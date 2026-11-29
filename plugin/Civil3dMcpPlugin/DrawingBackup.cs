@@ -32,7 +32,6 @@ internal static class DrawingBackup
   private const string FailedCode = "CIVIL3D.BACKUP_FAILED";
   private const int MaxNameAttempts = 100;
   private const int IndexLockAttempts = 20;
-  private static readonly TimeSpan TimeTolerance = TimeSpan.FromSeconds(2);
 
   /// <summary>Where copies made by the plugin are thinned.</summary>
   internal enum ThinningScope
@@ -285,6 +284,9 @@ internal static class DrawingBackup
       .ToList();
     foreach (var entry in SelectRemovals(group, localNow, settings.KeepLatest, settings.KeepDailyDays))
     {
+      // The copy of the write that is about to run always stays, also when
+      // the clock went back and it does not sort as the newest.
+      if (SamePath(entry.Path, added.Path)) continue;
       if (RemoveCopy(entries, entry)) removed.Add(entry);
     }
 
@@ -363,9 +365,12 @@ internal static class DrawingBackup
   private static bool IsAsWritten(Entry entry)
   {
     var file = new FileInfo(entry.Path);
+    // The time is the one read back from the copy right after it was written,
+    // so it is compared exactly: a file system that later reports another
+    // time only means that the copy is neither reused nor removed.
     return file.Exists
       && file.Length == entry.Bytes
-      && (file.LastWriteTimeUtc - entry.CopyWriteUtc).Duration() <= TimeTolerance;
+      && file.LastWriteTimeUtc == entry.CopyWriteUtc;
   }
 
   /// <summary>The name the plugin gives a copy: drawing name, a dot, the stamp, the extension.</summary>

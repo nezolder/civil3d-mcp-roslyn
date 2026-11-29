@@ -2192,6 +2192,28 @@ internal static class PluginCoreTests
     Assert(last is { Reused: false, Thinning: { RemovedCount: 0, Kept: 4 } }, "the last copy found nothing left to remove");
     Assert(byHand.All(path => File.ReadAllText(path) == "made by hand"), "files the plugin did not make are never touched");
 
+    // A copy rewritten with the same length is no longer the plugin's: its time gave it away.
+    ClearSafetyFiles();
+    drawingPath = CreateTestDrawingFile("Edited.dwg");
+    var onlyNewest = new DrawingBackup.Settings(DrawingBackup.ThinningScope.All, KeepLatest: 1, KeepDailyDays: 0, MaxBytes: 0);
+    var rewritten = CopyAt(drawingPath, new DateTime(2026, 11, 19, 8, 0, 0), onlyNewest).Path;
+    var rewrittenTime = File.GetLastWriteTimeUtc(rewritten);
+    File.WriteAllText(rewritten, new string('x', (int)new FileInfo(rewritten).Length));
+    File.SetLastWriteTimeUtc(rewritten, rewrittenTime.AddSeconds(1));
+    Assert(DrawingBackup.Ensure(drawingPath, null, new DateTime(2026, 11, 19, 8, 30, 0), onlyNewest) is { Reused: false },
+      "a rewritten copy of the same length is not offered as the backup");
+    Assert(File.Exists(rewritten), "and it is not removed either");
+
+    // When the clock goes back, the copy just made does not sort as the newest; it stays all the same.
+    ClearSafetyFiles();
+    drawingPath = CreateTestDrawingFile("Clock.dwg");
+    var newestThree = new DrawingBackup.Settings(DrawingBackup.ThinningScope.All, KeepLatest: 3, KeepDailyDays: 14, MaxBytes: 0);
+    CopyAt(drawingPath, new DateTime(2026, 10, 25, 1, 0, 0), newestThree);
+    foreach (var minute in new[] { 30, 40, 50 }) CopyAt(drawingPath, new DateTime(2026, 10, 25, 2, minute, 0), newestThree);
+    var afterClockWentBack = CopyAt(drawingPath, new DateTime(2026, 10, 25, 2, 10, 0), newestThree);
+    Assert(File.Exists(afterClockWentBack.Path) && afterClockWentBack.Thinning is { RemovedCount: 0, Kept: 5 },
+      "the copy of the write that is about to run is never thinned away");
+
     // The plain rule, without files: 27 copies in one day keep the first and the newest three.
     var crowded = Enumerable.Range(0, 27)
       .Select(i => new DrawingBackup.Entry(
