@@ -119,13 +119,13 @@ separate calls.
 | --- | --- |
 | `expectedDrawing` | Required for a write. The freshly identified full path and fingerprint. On a difference nothing runs. With several instances it selects the right one. |
 | `requireClean: true` | Nothing runs on a drawing with unsaved changes (`CIVIL3D.DRAWING_NOT_CLEAN`, `not_started`). |
-| `backup: true` | Before the script runs, the saved DWG file is copied to a time-stamped file, checked by size, never over an existing file. It needs a named drawing and asks for a clean one unless `requireClean: false` is set explicitly. If the copy fails nothing runs (`CIVIL3D.BACKUP_FAILED`). |
-| `backupDirectory` | Absolute folder for that copy. Without it the copy goes to a per-user folder on the computer that runs Civil 3D. Ask the user where backups belong. |
+| `backup: true` | Before the script runs, the saved DWG file is copied to a time-stamped file. A file unchanged since its last copy is not copied again (`backupReused`). It needs a named drawing and asks for a clean one unless `requireClean: false` is set. If the copy fails nothing runs (`CIVIL3D.BACKUP_FAILED`). |
+| `backupDirectory` | Absolute folder for that copy; by default a per-user folder on the computer that runs Civil 3D. Ask the user where backups belong. |
 | `saveDrawing: true` | The call saves the named drawing after the transaction and the document lock are closed. A read-only or unnamed drawing is refused before anything runs. |
-| `preview: true` | The script runs with write access, then its transaction is abandoned: no commit, no save, no backup, and `idempotencyKey` is not used up. Leave the other inputs as the real call will have them; their checks still run. The receipt lists what the script would change. |
+| `preview: true` | The script runs with write access, then its transaction is abandoned: no commit, no save, no backup, and `idempotencyKey` is not used up. Leave the other inputs as the real call will have them; their checks still run. |
 | `changeItems` | How many objects the receipt lists by handle and name in each group, 0 to 100, default 10. |
-| `description` | One line about the change. Shown on the Civil 3D command line and kept in the write journal, where the call is found later. |
-| `timeoutSeconds` | Script time limit for this call, 1 to 1800 seconds, default 120. Set it in advance for a known long operation. |
+| `description` | One line about the change. Shown on the Civil 3D command line and kept in the write journal. |
+| `timeoutSeconds` | Script time limit, 1 to 1800 seconds, default 120. Set it in advance for a known long operation. |
 | `idempotencyKey` | Optional. See the `errors` topic. |
 
 Rules for the script:
@@ -139,10 +139,11 @@ Rules for the script:
 - Split a risky change with several steps (clone, move to another layer, delete) into small
   separate calls and read the state back between them.
 
-In a series of writes to one drawing, request the backup on the first call only: every
-`backup: true` makes another full copy. `requireClean` can stay on a later call only when the
-previous call also saved; after a write without a save the drawing is not clean. Civil 3D can
-mark a saved drawing modified by itself (topic `civil`).
+In a series of writes to one drawing, request the backup on the first call only. After a new
+copy the plugin removes its older copies of that drawing in that folder, except the last days'
+and each older day's first (`backupThinning`); an earlier `backupPath` can be gone. Do not add
+copies by hand. `requireClean` can stay on a later call only when the previous call also saved.
+Civil 3D can mark a saved drawing modified by itself (topic `civil`).
 
 ### Several drawings
 
@@ -188,10 +189,9 @@ Fields: `drawing` (`databaseFilename`, `fingerprintGuid`), `dbmodBefore`, `dbmod
 `CIVIL3D.PLUGIN_UPDATE_REQUIRED` (`not_started`) means the running plugin predates an input of
 the call; the message names it. Do not silently drop the input. Tell the user. Until the plugin
 is updated, replace `requireClean` and `backup` by hand: a read-only query of
-`Application.GetSystemVariable("DBMOD")` before the write, an unchanged file copy checked by size
-before the first write, and another `DBMOD` check after the save. Do not write when the file
-is locked or the copy is unverified. Nothing replaces `preview`: never send the write
-itself as a trial.
+`Application.GetSystemVariable("DBMOD")` before the write, a file copy checked by size before
+the first write, and a `DBMOD` check after the save. Do not write when the file is locked or
+the copy is unverified. Nothing replaces `preview`: never send the write as a trial.
 
 <!-- topic: errors -->
 ## Errors, time limits and uncertain outcomes
@@ -285,8 +285,8 @@ are imported. Keep it synchronous: a script that uses `await` is rejected.
 
 - Returnable: primitives, strings, `Guid`, dates and times, anonymous objects and classes or
   records declared in the script, arrays, lists and other sequences (LINQ included), tuples,
-  `Dictionary<string, ...>`, `ObjectId`, `Handle`, `Point2d/3d`, `Vector2d/3d`. Enums come back
-  as their names.
+  `Dictionary<string, ...>`, `ObjectId`, `Handle`, `Point2d/3d`, `Vector2d/3d`, `Extents2d/3d`.
+  Enums come back as their names.
 - Not returnable: `DBObject` instances (entities, Civil objects). Return their fields.
 - A picture: return `ImageFile(path)` for a PNG or JPEG file the script wrote, for example a
   plot to `NewImagePath()`. It arrives as an image next to the result; at most 4 per result,

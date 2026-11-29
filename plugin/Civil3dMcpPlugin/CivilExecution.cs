@@ -457,7 +457,10 @@ public static class CivilExecution
       // still tell whether the real call would be refused.
       if (!record.Preview)
       {
-        record.BackupPath = DrawingBackup.Create(namedDrawingPath, record.BackupDirectory, DateTime.Now);
+        var backup = DrawingBackup.Ensure(namedDrawingPath, record.BackupDirectory, DateTime.Now);
+        record.BackupPath = backup.Path;
+        record.BackupReused = backup.Reused;
+        record.BackupThinning = backup.Thinning;
       }
     }
 

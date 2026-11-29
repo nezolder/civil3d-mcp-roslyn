@@ -415,6 +415,11 @@ internal static class ResultSerializerTests
       "{\"x\":-4,\"y\":5}");
     AssertJson(ResultSerializer.Serialize(new Vector3d(6, -7, 8)),
       "{\"x\":6,\"y\":-7,\"z\":8}");
+    // Extents, as GeometricExtents and Bounds return them.
+    AssertJson(ResultSerializer.Serialize(new Extents2d(new Point2d(1, 2), new Point2d(3.5, 4))),
+      "{\"min\":{\"x\":1,\"y\":2},\"max\":{\"x\":3.5,\"y\":4}}");
+    AssertJson(ResultSerializer.Serialize(new { box = new Extents3d(new Point3d(1, 2, 3), new Point3d(4, 5, 6)) }),
+      "{\"box\":{\"min\":{\"x\":1,\"y\":2,\"z\":3},\"max\":{\"x\":4,\"y\":5,\"z\":6}}}");
   }
 
   private static void ObjectIdValues()

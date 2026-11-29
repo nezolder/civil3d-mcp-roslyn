@@ -61,6 +61,8 @@ internal static class WriteJournal
         ["saved"] = record.Saved,
         ["requireClean"] = record.RequireClean,
         ["backupPath"] = record.BackupPath,
+        ["backupReused"] = record.BackupPath != null ? record.BackupReused : null,
+        ["backupsRemoved"] = record.BackupThinning?.RemovedCount,
         ["dbmodBefore"] = record.DbmodBefore,
         ["dbmodAfter"] = record.DbmodAfter,
         ["extraSaves"] = record.SaveSettle?.ExtraSaves,

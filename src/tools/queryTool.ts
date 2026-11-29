@@ -45,7 +45,7 @@ export const SCRIPT_RULES =
   "Script rules: keep code synchronous; a script that uses await is rejected because it could deadlock Civil 3D. " +
   "Return primitives, strings, Guid, dates/times (ISO 8601 text), anonymous objects or your own classes/records " +
   "(public properties and fields), arrays, lists, LINQ or other sequences, tuples (as arrays), Dictionary<string,...>, " +
-  "ObjectId, Handle, Point2d/3d, Vector2d/3d; enums return as their names. " +
+  "ObjectId, Handle, Point2d/3d, Vector2d/3d, Extents2d/3d; enums return as their names. " +
   "Not returnable: DBObject instances. Doubles are rounded to 10 significant digits (whole part untouched); " +
   "return a number as text when every digit matters. A result is kept below 40000 characters: a collection " +
   "keeps at most 1000 items, a longer result loses the end of its largest lists, and the reply becomes " +

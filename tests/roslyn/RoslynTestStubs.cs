@@ -41,6 +41,11 @@ namespace Autodesk.Civil.Settings { public class SettingsStub { } }
 
 namespace Autodesk.AutoCAD.DatabaseServices
 {
+  public readonly record struct Extents2d(
+    Autodesk.AutoCAD.Geometry.Point2d MinPoint, Autodesk.AutoCAD.Geometry.Point2d MaxPoint);
+  public readonly record struct Extents3d(
+    Autodesk.AutoCAD.Geometry.Point3d MinPoint, Autodesk.AutoCAD.Geometry.Point3d MaxPoint);
+
   public readonly struct Handle
   {
     public Handle(long value) => Value = value;

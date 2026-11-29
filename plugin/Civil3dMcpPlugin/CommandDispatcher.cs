@@ -280,6 +280,7 @@ public static class CommandDispatcher
   internal static readonly string[] Features =
   {
     "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
+    "backupThinning",
   };
 
   /// <summary>

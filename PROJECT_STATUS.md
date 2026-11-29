@@ -1,12 +1,22 @@
 # Published development status
 
-Updated: 2026-11-26
+Updated: 2026-11-29
 
 This repository contains the accepted runtime, six focused engineering recipes with scoped evidence, and an explicitly experimental, offline-validated surface-profile recipe. Client data, live-run artifacts, proprietary assemblies and private development history are excluded.
 
 ## Current catalogue
 
 The catalogue contains **50 skills** with **51 C# templates**; **49** of the skills run by name. These numbers, and the ones in the README, are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside the dated sections below describe the state at their date and are not updated.
+
+## Backup copies are reused and thinned; extents and the busy command (2026-11-29)
+
+- **Why:** a write journal of three weeks of field use showed 242 backup copies, up to 27 of one drawing in a day, most of them sent to one folder by `backupDirectory`. Every `backup: true` made a full copy and nothing ever removed one.
+- **Reuse:** the plugin lists the copies it made (`backup-index.jsonl`, `CIVIL3D_MCP_BACKUP_INDEX`). A drawing file that still has the size and time of its newest copy in that folder is not copied again; the receipt names that copy with `backupReused: true`.
+- **Thinning:** after a new copy the older copies of that drawing in that folder are thinned: every copy of the last 3 days stays, of each older day its first copy without a time limit, and in any case the newest 3; the default folder also has a size limit of 5000 MB. Only files from the plugin's list are removed, in any folder, and only while they still have the size, time and name they were written with; everything else is left alone. The receipt reports removals in `backupThinning`, the journal in `backupsRemoved`. Settings: `CIVIL3D_MCP_BACKUP_THINNING` (`all`, `own`, `off`), `CIVIL3D_MCP_BACKUP_KEEP_LATEST`, `CIVIL3D_MCP_BACKUP_KEEP_ALL_DAYS`, `CIVIL3D_MCP_BACKUP_KEEP_DAILY_DAYS`, `CIVIL3D_MCP_BACKUP_MAX_MB`. Feature `backupThinning`. Copies made before this build are not on the list and stay.
+- **Smaller changes:** a script can return `Extents2d` and `Extents3d` (as `min` and `max` points); the refusal `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` names the active command from `CMDNAMES` when a command or prompt held the command line.
+- **Looked at and left as it is:** `Table` stays without a default meaning. The Civil 3D `Table` does not derive from the AutoCAD one (unlike `Entity` and `DBObject`), so a default would make `obj as Table` quietly miss the other kind; the compile error that names both is the safer answer.
+
+Evidence boundaries: **proven offline:** plugin core tests for reuse, a changed file, a changed or rewritten copy, the rule (also when the clock went back), files made by hand, the three scopes, the size limit, the settings and the journal fields; serializer tests for the extents; the admission test for the command name. **Proven live** on the generated smoke drawing at 105f75d, with a rule set to show thinning in one session (`docs/validation/backup-reuse-thinning-105f75d-2026-11-30.md`): a copy made while Civil 3D has the drawing open, reuse for an unchanged file, a new copy after a saved write, thinning in the default folder and in a requested folder with a hand-made file of the same name pattern left alone, a new copy and its reuse through a UNC path, the journal fields, extents of a real entity, and the busy message naming `LINE`. **Unverified:** the default rule's day arithmetic in Civil 3D (plugin core tests only); thinning in a folder on a real network drive and the size limit; two instances thinning at the same moment. **Open:** the smoke run of that test stopped at fixture step `F4` with `DBMOD` 16 (view changed) left after three extra saves, in code this change does not touch, so the smoke cases after it were not run on this build.
 
 ## Codex approval rules in the connector plugin (2026-11-26)
 

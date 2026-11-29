@@ -61,9 +61,27 @@ internal static class ModalCommandAdmission
       if (!request.CanQueue) continue;
       var doc = App.DocumentManager.MdiActiveDocument;
       if (doc == null) { request.Abandon(new JsonRpcDispatchException("CIVIL3D.NO_DRAWING", "No active drawing.")); continue; }
-      if (!doc.Editor.IsQuiescent) { request.NoteBusyHost(); continue; }
+      if (!doc.Editor.IsQuiescent) { request.NoteBusyHost(ReadActiveCommandNames()); continue; }
       try { request.Queue(doc); }
       catch (Exception ex) { request.Abandon(ex); }
+    }
+  }
+
+  /// <summary>
+  /// The commands that hold the command line, as AutoCAD names them in
+  /// CMDNAMES (for example "PLINE", or "LINE'ZOOM" for a transparent one).
+  /// Null when nothing can be said. Runs on the main thread, in the Idle event.
+  /// </summary>
+  private static string? ReadActiveCommandNames()
+  {
+    try
+    {
+      var names = ExecutionRecord.ToSingleLine(App.GetSystemVariable("CMDNAMES") as string, 80);
+      return string.IsNullOrEmpty(names) ? null : names;
+    }
+    catch (Exception)
+    {
+      return null;
     }
   }
 
@@ -120,6 +138,7 @@ internal static class ModalCommandAdmission
     private bool _abandoned;
     private Exception? _error;
     private bool _hostWasBusy;
+    private string? _busyCommandNames;
     internal string Token { get; } = Guid.NewGuid().ToString("N");
     internal string CommandName { get; }
     internal TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -130,7 +149,14 @@ internal static class ModalCommandAdmission
       CommandName = commandName;
     }
     internal bool CanQueue { get { lock (_sync) return !_queued && !_abandoned; } }
-    internal void NoteBusyHost() { lock (_sync) _hostWasBusy = true; }
+    internal void NoteBusyHost(string? commandNames)
+    {
+      lock (_sync)
+      {
+        _hostWasBusy = true;
+        if (commandNames != null) _busyCommandNames = commandNames;
+      }
+    }
 
     /// <summary>Why the command has not started yet, as far as this side can tell.</summary>
     internal string DescribeWait()
@@ -144,7 +170,9 @@ internal static class ModalCommandAdmission
         // Idle moments were seen, but a command or prompt held the command line.
         if (_hostWasBusy)
         {
-          return "A command or prompt was waiting for input in Civil 3D: finish it there, then try again.";
+          return "A command or prompt was waiting for input in Civil 3D" +
+            (_busyCommandNames == null ? string.Empty : $" (active command: {_busyCommandNames})") +
+            ": finish it there, then try again.";
         }
         // No idle moment at all. A running command gives none either (seen
         // live with DELAY), so this side cannot tell the two cases apart.
