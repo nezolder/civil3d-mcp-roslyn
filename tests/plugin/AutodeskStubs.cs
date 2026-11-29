@@ -26,6 +26,11 @@ namespace Autodesk.AutoCAD.DatabaseServices
 
   public sealed class SecurityParameters { }
 
+  public readonly record struct Extents2d(
+    Autodesk.AutoCAD.Geometry.Point2d MinPoint, Autodesk.AutoCAD.Geometry.Point2d MaxPoint);
+  public readonly record struct Extents3d(
+    Autodesk.AutoCAD.Geometry.Point3d MinPoint, Autodesk.AutoCAD.Geometry.Point3d MaxPoint);
+
   public readonly struct Handle
   {
     public Handle(long value)
@@ -402,12 +407,15 @@ namespace Autodesk.AutoCAD.ApplicationServices
     public static int DwgTitled { get; set; } = 1;
     /// <summary>Unsaved-changes flag of the active drawing; 0 means clean.</summary>
     public static int DbMod { get; set; }
+    /// <summary>The commands holding the command line, as the CMDNAMES variable gives them.</summary>
+    public static string CmdNames { get; set; } = string.Empty;
 
     public static object GetSystemVariable(string name)
       => name switch
       {
         "DWGTITLED" => DwgTitled,
         "DBMOD" => DbMod,
+        "CMDNAMES" => CmdNames,
         _ => throw new InvalidOperationException($"Unsupported test system variable: {name}"),
       };
   }

@@ -185,6 +185,18 @@ internal static class ResultSerializer
         Point3d point => ConvertXyz(point.X, point.Y, point.Z, path),
         Vector2d vector => ConvertXy(vector.X, vector.Y, path),
         Vector3d vector => ConvertXyz(vector.X, vector.Y, vector.Z, path),
+        Extents2d extents => new JsonObject
+        {
+          ["min"] = ConvertXy(extents.MinPoint.X, extents.MinPoint.Y, PropertyPath(path, "min")),
+          ["max"] = ConvertXy(extents.MaxPoint.X, extents.MaxPoint.Y, PropertyPath(path, "max")),
+        },
+        Extents3d extents => new JsonObject
+        {
+          ["min"] = ConvertXyz(
+            extents.MinPoint.X, extents.MinPoint.Y, extents.MinPoint.Z, PropertyPath(path, "min")),
+          ["max"] = ConvertXyz(
+            extents.MaxPoint.X, extents.MaxPoint.Y, extents.MaxPoint.Z, PropertyPath(path, "max")),
+        },
         DBObject => throw SerializationError(
           "Returning AutoCAD DBObject instances is not supported; return explicit scalar values or ObjectId instead."
         ),

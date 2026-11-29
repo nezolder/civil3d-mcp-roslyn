@@ -117,7 +117,7 @@ Code executed via `civil3d_execute` or `civil3d_query` has access to:
 
 ### Return values
 
-Return a value to get it back as JSON. Supported: primitives, strings, `Guid`, dates and times (ISO 8601 text), anonymous objects and classes or records declared in the script (public properties and fields, camelCase names), arrays, lists and any other sequence including LINQ queries without `.ToList()`, tuples (as arrays; element names do not exist at run time), `Dictionary<string, …>`, `ObjectId`, `Handle`, `Point2d/3d` and `Vector2d/3d`. Enums return as their names (`"Tangent"`; combined flags as `"A, B"`). `DBObject` instances are refused.
+Return a value to get it back as JSON. Supported: primitives, strings, `Guid`, dates and times (ISO 8601 text), anonymous objects and classes or records declared in the script (public properties and fields, camelCase names), arrays, lists and any other sequence including LINQ queries without `.ToList()`, tuples (as arrays; element names do not exist at run time), `Dictionary<string, …>`, `ObjectId`, `Handle`, `Point2d/3d`, `Vector2d/3d` and `Extents2d/3d` (as `{"min": …, "max": …}`). Enums return as their names (`"Tangent"`; combined flags as `"A, B"`). `DBObject` instances are refused.
 
 Replies are kept small for the assistant that reads them. A `double` is rounded to 10 significant digits, and its whole part is never rounded: `650123.456789012` returns as `650123.4568`, `0.30000000000000004` as `0.3`. That is a tenth of a millimetre on a seven-digit coordinate and far finer than any angle or slope in a drawing; a script that needs every digit returns the number as text. `float` and `decimal` values are returned as they are.
 
@@ -154,7 +154,7 @@ Committing the `civil3d_execute` transaction changes the open drawing but does n
 |-------|--------|
 | `requireClean: true` | Runs only when the drawing has no unsaved changes (`DBMOD` is 0). Otherwise nothing runs: `CIVIL3D.DRAWING_NOT_CLEAN`, `outcome: "not_started"`. |
 | `backup: true` | Copies the saved DWG file to a time-stamped copy before the script runs, for example `Plan.20261111-103000.dwg`. The copy is verified by size, and an existing file is never overwritten. If it cannot be made, nothing runs (`CIVIL3D.BACKUP_FAILED`); an unnamed drawing is refused with `CIVIL3D.SAVE_PATH_REQUIRED`. Because the copy shows the last saved state, `backup` also asks for a clean drawing unless `requireClean: false` is set explicitly. |
-| `backupDirectory` | Absolute folder for that copy. Default: `CIVIL3D_MCP_BACKUP_DIR` of the Civil 3D process, else `%LOCALAPPDATA%\Civil3dMcpRoslyn\backups`. Copies are never deleted automatically. |
+| `backupDirectory` | Absolute folder for that copy. Default: `CIVIL3D_MCP_BACKUP_DIR` of the Civil 3D process, else `%LOCALAPPDATA%\Civil3dMcpRoslyn\backups`. The plugin thins its own copies, see [backup copies](#backup-copies-reuse-and-thinning). |
 | `description` | One line about the change. It is shown on the Civil 3D command line as `[Civil 3D MCP] …` before the script runs, and kept in the journal. |
 | `preview: true` | Runs the script with write access and then abandons its transaction: nothing is committed, saved or backed up, and an `idempotencyKey` is not used up. The other inputs stay as the real call will have them, and their checks (target drawing, clean state, a file that can be saved) still run, so a preview also shows that the real call would be refused. The receipt lists what the script would change. Needs a plugin with the feature `preview`; the server never sends a preview to an older plugin, which would commit it. |
 | `changeItems` | How many objects the receipt's change list names in each group, 0 to 100, default 10. With 0 only the counts by type remain. |
@@ -166,6 +166,7 @@ Every write that reached the drawing returns a **receipt** next to its result. T
   "dbmodBefore": 0, "dbmodAfter": 1, "preview": false, "committed": true, "saved": true,
   "fileLastWriteUtc": "2026-11-11T09:30:00.0000000+00:00", "fileBytes": 1843200,
   "backupPath": "C:\\Users\\me\\AppData\\Local\\Civil3dMcpRoslyn\\backups\\Plan.20261111-103000.dwg",
+  "backupReused": false,
   "changes": {
     "added": {"count": 3, "byType": {"Polyline": 2, "Alignment": 1},
       "items": [{"type": "Alignment", "handle": "2F3A", "name": "Axis-1", "layer": "C-ROAD"}, …]},
@@ -176,6 +177,17 @@ Every write that reached the drawing returns a **receipt** next to its result. T
 ```
 
 `committed` says whether the change is in the open drawing, `saved` whether this call wrote the file, and the file fields describe the file on disk after the call. A refused or failed write carries the same block (and `structuredContent.receipt`), so a failed save is visibly a committed, unsaved change. Queries have no receipt.
+
+#### Backup copies: reuse and thinning
+
+Every `backup: true` used to make another full copy, and nothing ever removed one. The plugin now keeps a list of the copies it made itself (`backup-index.jsonl`) and uses it for two things:
+
+- **Reuse.** When the drawing file still has the size and the exact time it had at its newest copy in that folder, and that copy is still as it was written, no new copy is made. The receipt names the existing one with `"backupReused": true`.
+- **Thinning.** After a new copy, the older copies of the same drawing in the same folder are thinned. What stays: the newest 3, and the first copy of each of the last 14 days. The receipt then carries `"backupThinning": {"kept": 4, "removedCount": 2, "removedBytes": 34706922, "removed": ["…", "…"]}` (at most 10 paths are named); without a removal the block is left out. The plugin's default folder also has a size limit of 5000 MB over all drawings; over it the oldest copies go first, never the one just made.
+
+Only a file from the plugin's own list is ever removed, wherever it is, and only while it still has the size and time it was written with and a name the plugin gives (`<drawing>.<stamp>.<extension>`). A copy somebody edited, replaced or made by hand is left alone, also when it has such a name. A copy that cannot be removed stays. Copies made before the list existed are not on it and are never removed. An earlier `backupPath` from an older receipt can therefore be gone later; the newest receipt says what exists.
+
+The rule is set per computer with `CIVIL3D_MCP_BACKUP_THINNING` (`all`, `own`, `off`), `CIVIL3D_MCP_BACKUP_KEEP_LATEST`, `CIVIL3D_MCP_BACKUP_KEEP_DAILY_DAYS` and `CIVIL3D_MCP_BACKUP_MAX_MB` in the Civil 3D process (see [environment](#environment-variables)). The list and the thinning are best effort: when the list cannot be read or written, the copy is still made and the write goes on. The plugin lists `backupThinning` among its `features`.
 
 #### What a write changed
 
@@ -204,7 +216,7 @@ A preview has limits that follow from how it works:
 - AutoCAD marks the drawing as modified (`DBMOD`) as soon as a script touches it, also when nothing is kept. When the drawing was clean before the preview and the check found nothing left behind, the plugin takes the mark off again, so the real call can still ask for `requireClean` or `backup`; `dbmodAfter` shows the outcome. The same is done after a script that failed before its commit. A drawing that already had unsaved changes, a preview with `rolledBack: false` and a failed commit keep the mark.
 - It is one Undo step in Civil 3D, like a write, and runs under the same command.
 
-The plugin also appends one line per write request to a local **journal**, `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl` (override with `CIVIL3D_MCP_JOURNAL_DIR` in the Civil 3D process): time, Civil 3D session, drawing, description, SHA-256 and size of the code, success or error code, preview, committed, saved, backup path, `DBMOD` before and after, the number of objects added, modified and erased, duration and plugin commit. It never contains the code, the result or an object name. A journal that cannot be written does not change the outcome of the write.
+The plugin also appends one line per write request to a local **journal**, `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl` (override with `CIVIL3D_MCP_JOURNAL_DIR` in the Civil 3D process): time, Civil 3D session, drawing, description, SHA-256 and size of the code, success or error code, preview, committed, saved, backup path (and whether it was reused, and how many older copies were removed), `DBMOD` before and after, the number of objects added, modified and erased, duration and plugin commit. It never contains the code, the result or an object name. A journal that cannot be written does not change the outcome of the write.
 
 A plugin from before these switches would ignore them silently. The server therefore asks the plugin for its feature list first and refuses with `CIVIL3D.PLUGIN_UPDATE_REQUIRED` (`not_started`) when `requireClean`, `backup` or `backupDirectory` cannot be honoured.
 
@@ -348,6 +360,11 @@ Neither command changes an MCP client's configuration.
 | `CIVIL3D_MCP_EXECUTION_BACKEND` | `modal` | Plugin process: `native` selects the legacy route for a controlled comparison in a fresh Civil session. |
 | `CIVIL3D_SAVE_TIMEOUT` | `600000` | Base wait for execute requests with `saveDrawing: true` (ms); extended the same way by `timeoutSeconds`. |
 | `CIVIL3D_MCP_BACKUP_DIR` | `%LOCALAPPDATA%\Civil3dMcpRoslyn\backups` | Plugin process: default folder for `backup: true` copies (absolute path). |
+| `CIVIL3D_MCP_BACKUP_THINNING` | `all` | Plugin process: where the plugin thins the backup copies it made itself: `all` in every folder it wrote one to, `own` only in its default folder, `off` nowhere. See [backup copies](#backup-copies-reuse-and-thinning). |
+| `CIVIL3D_MCP_BACKUP_KEEP_LATEST` | `3` | Plugin process: how many of the newest copies of a drawing stay in a folder (1 to 1000). |
+| `CIVIL3D_MCP_BACKUP_KEEP_DAILY_DAYS` | `14` | Plugin process: for how many days, today included, the first copy of each day stays (0 to 3650). |
+| `CIVIL3D_MCP_BACKUP_MAX_MB` | `5000` | Plugin process: size limit of the plugin's copies in its default folder, in megabytes; over it the oldest go first. `0` means no limit. |
+| `CIVIL3D_MCP_BACKUP_INDEX` | `%LOCALAPPDATA%\Civil3dMcpRoslyn\backup-index.jsonl` | Plugin process: the file that lists the copies the plugin made (absolute path). |
 | `CIVIL3D_MCP_JOURNAL_DIR` | `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal` | Plugin process: folder of the write journal (absolute path). |
 | `CIVIL3D_MCP_IMAGE_DIR` | `%LOCALAPPDATA%\Civil3dMcpRoslyn\images` | Plugin process: folder for the files of `NewImagePath()` (absolute path). |
 | `CIVIL3D_MCP_CHANGE_EVENTS` | `1` | Plugin process: with `0` the change list of a write does not listen to the drawing's notifications and uses the handles and the script's transaction only. A switch for the case that the notifications cause trouble; the list then says that it can be incomplete. |
@@ -386,7 +403,7 @@ The phase 2A host-independent recorder, the phase 2A.1 opt-in internal live trac
 
 An operation whose Civil command has not started within 15 seconds returns `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` with `outcome: "not_started"` and `retryable: false`. A subsequently arriving abandoned token performs no drawing work. This deadline limits admission, not execution: started work retains the serialized gate until the selected backend's host completion, and an uncertain write must still be reconciled rather than repeated. The targeted completion checks do not establish that every possible hang is eliminated.
 
-The timeout message says what is known about the cause: a command or prompt was waiting for input, the command was handed over but did not begin, or Civil 3D did not become idle at all (a command is still running, or its window needs one click).
+The timeout message says what is known about the cause: a command or prompt was waiting for input (with the name of the active command when AutoCAD gives one, for example `active command: PLINE`), the command was handed over but did not begin, or Civil 3D did not become idle at all (a command is still running, or its window needs one click).
 
 A query runs through its own internal command (`C3DMCPREAD`), registered without an Undo marker, so that queries do not pile up in the user's Undo list; a write runs through `C3DMCPRUN` and stays one Undo step. A query that opens an object for write can still mark the drawing as modified (`DBMOD`), although its change is rolled back; queries should only read.
 

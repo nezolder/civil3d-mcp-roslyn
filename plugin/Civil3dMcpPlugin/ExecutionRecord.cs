@@ -40,6 +40,10 @@ internal sealed class ExecutionRecord
   internal bool Committed { get; set; }
   internal bool Saved { get; set; }
   internal string? BackupPath { get; set; }
+  /// <summary>The file had not changed since its newest copy, so that copy is named instead of a new one.</summary>
+  internal bool BackupReused { get; set; }
+  /// <summary>Older copies removed after a new one; null when none was looked for.</summary>
+  internal DrawingBackup.ThinningReport? BackupThinning { get; set; }
   /// <summary>What the write added, modified and erased; null when it was not looked at.</summary>
   internal ChangeList? Changes { get; set; }
   /// <summary>What the saves after the command found; null when no save was settled.</summary>
@@ -133,6 +137,8 @@ internal sealed class ExecutionRecord
       ["fileBytes"] = FileBytes,
       ["backupPath"] = BackupPath,
     };
+    if (BackupPath != null) receipt["backupReused"] = BackupReused;
+    if (BackupThinning is { RemovedCount: > 0 }) receipt["backupThinning"] = BackupThinning.ToJson();
     if (SaveSettle != null) receipt["saveSettle"] = SaveSettle.ToJson();
     if (Changes != null) receipt["changes"] = Changes.ToJson();
     return receipt;

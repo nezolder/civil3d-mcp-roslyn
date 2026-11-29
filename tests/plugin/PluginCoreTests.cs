@@ -25,6 +25,7 @@ internal static class PluginCoreTests
   );
   private static readonly string JournalDirectory = Path.Combine(SafetyDirectory, "journal");
   private static readonly string BackupDirectory = Path.Combine(SafetyDirectory, "backups");
+  private static readonly string BackupIndexPath = Path.Combine(SafetyDirectory, "backup-index.jsonl");
 
   public static async Task Main()
   {
@@ -37,6 +38,7 @@ internal static class PluginCoreTests
     );
     Environment.SetEnvironmentVariable(WriteJournal.DirectoryEnvironmentVariable, JournalDirectory);
     Environment.SetEnvironmentVariable(DrawingBackup.DirectoryEnvironmentVariable, BackupDirectory);
+    Environment.SetEnvironmentVariable(DrawingBackup.IndexEnvironmentVariable, BackupIndexPath);
     var tests = new (string Name, Func<Task> Run)[]
     {
       ("compiled modal command registration preserves implied selection", ModalCommandRegistrationAsync),
@@ -51,6 +53,7 @@ internal static class PluginCoreTests
       ("save into a read-only drawing is refused before the script runs", ReadOnlyDrawingSaveAsync),
       ("requireClean refuses a drawing with unsaved changes before the script runs", RequireCleanAsync),
       ("backup copies the saved drawing first and fails closed", BackupBeforeWriteAsync),
+      ("an unchanged drawing is not copied again and older copies of the plugin are thinned", BackupReuseAndThinningAsync),
       ("a write returns a receipt next to its result and a query does not", WriteReceiptAsync),
       ("every write request leaves one journal line without code or result", WriteJournalAsync),
       ("the receipt lists what a write changed, read after the transaction closed", ChangeListReceiptAsync),
@@ -98,7 +101,7 @@ internal static class PluginCoreTests
       DirectGuardContractAsync, DrawingIdentityOrderingAsync, PrivateDrawingIdentityAsync,
       SaveAfterCommitOrderingAsync, SaveRequestValidationAsync, SaveFailureCompletesIdempotencyAsync,
       ReadOnlyDrawingSaveAsync, ScriptTimeLimitParameterAsync,
-      RequireCleanAsync, BackupBeforeWriteAsync, WriteReceiptAsync, WriteJournalAsync, DescriptionEchoAsync,
+      RequireCleanAsync, BackupBeforeWriteAsync, BackupReuseAndThinningAsync, WriteReceiptAsync, WriteJournalAsync, DescriptionEchoAsync,
       ChangeListReceiptAsync, SaveSettleAsync, ApiNotesReplyAsync, PreviewKeepsNothingAsync,
       SerializedDispatchStatusAsync, RunningScriptProgressAndCancellationAsync, ProgressCleanupAsync,
       HealthBypassesSerializedQueueAsync, ApiLookupBypassesSerializedQueueAsync,
@@ -160,6 +163,7 @@ internal static class PluginCoreTests
       }
       Environment.SetEnvironmentVariable(WriteJournal.DirectoryEnvironmentVariable, null);
       Environment.SetEnvironmentVariable(DrawingBackup.DirectoryEnvironmentVariable, null);
+      Environment.SetEnvironmentVariable(DrawingBackup.IndexEnvironmentVariable, null);
       if (Directory.Exists(SafetyDirectory))
       {
         Directory.Delete(SafetyDirectory, recursive: true);
@@ -297,9 +301,20 @@ internal static class PluginCoreTests
       try { await busy; throw new Exception("Expected a start timeout"); }
       catch (JsonRpcDispatchException ex)
       {
-        Assert(ex.Message.Contains("A command or prompt was waiting for input"),
+        Assert(ex.Message.Contains("A command or prompt was waiting for input in Civil 3D: finish it there"),
           "a busy command line is named as the reason");
       }
+      // The command that holds the command line is named when AutoCAD tells it.
+      Application.CmdNames = "PLINE";
+      var named = ModalCommandAdmission.ExecuteAsync(() => calls++, CancellationToken.None, () => false);
+      Application.RaiseIdle();
+      try { await named; throw new Exception("Expected a start timeout"); }
+      catch (JsonRpcDispatchException ex)
+      {
+        Assert(ex.Message.Contains("waiting for input in Civil 3D (active command: PLINE): finish it there"),
+          "the active command is named in the refusal");
+      }
+      finally { Application.CmdNames = string.Empty; }
       document.Editor.IsQuiescent = true;
       var handed = ModalCommandAdmission.ExecuteAsync(() => calls++, CancellationToken.None, () => false);
       Application.RaiseIdle();
@@ -2088,6 +2103,176 @@ internal static class PluginCoreTests
     AssertNoCivilResourcesOpened();
   }
 
+  private static async Task BackupReuseAndThinningAsync()
+  {
+    ClearSafetyFiles();
+    var drawingPath = CreateTestDrawingFile("Reuse.dwg");
+    ResetEnvironment(actualPath: drawingPath);
+    RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(code);
+    async Task<JsonObject> BackedUpWriteAsync(string id)
+      => JsonNode.Parse(await SendAsync(CreateSafetyWriteRequest(id, id, drawingPath, p => p["backup"] = true)))!
+        ["receipt"]!.AsObject();
+
+    // A file that has not changed since its copy is not copied again.
+    var first = await BackedUpWriteAsync("reuse-first");
+    var firstPath = first["backupPath"]!.GetValue<string>();
+    Assert(first["backupReused"]?.GetValue<bool>() == false && File.Exists(firstPath),
+      "the first request makes a copy and says it is new");
+    var second = await BackedUpWriteAsync("reuse-second");
+    Assert(second["backupPath"]?.GetValue<string>() == firstPath && second["backupReused"]?.GetValue<bool>() == true,
+      "an unchanged file names its existing copy again");
+    Assert(Directory.GetFiles(BackupDirectory).Length == 1, "no second copy of an unchanged file");
+    var reusedLine = JsonNode.Parse(ReadJournalLines().Last())!.AsObject();
+    Assert(reusedLine["backupPath"]?.GetValue<string>() == firstPath && reusedLine["backupReused"]?.GetValue<bool>() == true,
+      "the journal says that the copy was reused");
+
+    // A saved change brings a new copy.
+    File.WriteAllText(drawingPath, "saved drawing content after a change");
+    var third = await BackedUpWriteAsync("reuse-third");
+    var thirdPath = third["backupPath"]!.GetValue<string>();
+    Assert(thirdPath != firstPath && third["backupReused"]?.GetValue<bool>() == false
+      && File.ReadAllText(thirdPath) == "saved drawing content after a change",
+      "a changed file is copied again");
+    Assert(third["backupThinning"] == null, "nothing was removed, so the receipt has no thinning block");
+
+    // A copy somebody changed is no longer trusted as the backup.
+    File.AppendAllText(thirdPath, "!");
+    var fourth = await BackedUpWriteAsync("reuse-fourth");
+    Assert(fourth["backupPath"]?.GetValue<string>() != thirdPath && fourth["backupReused"]?.GetValue<bool>() == false,
+      "a copy that was changed afterwards is not reused");
+    Assert(first.ContainsKey("backupReused") && !JsonNode.Parse(await SendAsync(CreateSafetyWriteRequest(
+      "reuse-none", "reuse-none", drawingPath, _ => { })))!["receipt"]!.AsObject().ContainsKey("backupReused"),
+      "a write without a backup says nothing about reuse");
+
+    // The rule: the newest copies and the first copy of each recent day stay.
+    ClearSafetyFiles();
+    drawingPath = CreateTestDrawingFile("Rule.dwg");
+    Directory.CreateDirectory(BackupDirectory);
+    var byHand = new[]
+    {
+      Path.Combine(BackupDirectory, "Rule.20261117-070000.dwg"),
+      Path.Combine(BackupDirectory, "Rule kézi másolat.dwg"),
+    };
+    foreach (var path in byHand) File.WriteAllText(path, "made by hand");
+    var rule = new DrawingBackup.Settings(DrawingBackup.ThinningScope.All, KeepLatest: 2, KeepDailyDays: 3, MaxBytes: 0);
+    var saves = 0;
+    DrawingBackup.Outcome CopyAt(string path, DateTime when, DrawingBackup.Settings settings, string? directory = null)
+    {
+      // Every copy follows a save: new content and a new file time.
+      saves++;
+      File.WriteAllText(path, $"saved state {saves.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+      File.SetLastWriteTimeUtc(path, new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(saves));
+      return DrawingBackup.Ensure(path, directory, when, settings);
+    }
+    CopyAt(drawingPath, new DateTime(2026, 11, 17, 8, 0, 0), rule);
+    var changedLater = CopyAt(drawingPath, new DateTime(2026, 11, 17, 9, 0, 0), rule).Path;
+    File.AppendAllText(changedLater, " edited by hand");
+    CopyAt(drawingPath, new DateTime(2026, 11, 17, 10, 0, 0), rule);
+    CopyAt(drawingPath, new DateTime(2026, 11, 18, 8, 0, 0), rule);
+    CopyAt(drawingPath, new DateTime(2026, 11, 18, 9, 0, 0), rule);
+    CopyAt(drawingPath, new DateTime(2026, 11, 20, 8, 0, 0), rule);
+    var beforeLast = CopyAt(drawingPath, new DateTime(2026, 11, 20, 9, 0, 0), rule);
+    var last = CopyAt(drawingPath, new DateTime(2026, 11, 20, 10, 0, 0), rule);
+    var remaining = Directory.GetFiles(BackupDirectory).Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+    var expectedRemaining = new[]
+    {
+      "Rule kézi másolat.dwg",       // not on the plugin's list
+      "Rule.20261117-070000.dwg",    // made by hand with the plugin's name pattern: not on the list either
+      "Rule.20261117-090000.dwg",    // on the list, but changed afterwards: left alone
+      "Rule.20261118-080000.dwg",    // first copy of a day inside the window
+      "Rule.20261120-080000.dwg",    // first copy of the newest day
+      "Rule.20261120-090000.dwg",    // one of the newest two
+      "Rule.20261120-100000.dwg",    // the newest
+    }.OrderBy(name => name, StringComparer.Ordinal).ToArray();
+    Assert(remaining.SequenceEqual(expectedRemaining), $"unexpected copies after thinning: {string.Join(", ", remaining)}");
+    Assert(beforeLast.Thinning is { RemovedCount: 1, Kept: 3 } removedOne
+      && removedOne.Removed.Single() == Path.Combine(BackupDirectory, "Rule.20261118-090000.dwg")
+      && removedOne.RemovedBytes > 0,
+      "the report names what was removed");
+    Assert(last is { Reused: false, Thinning: { RemovedCount: 0, Kept: 4 } }, "the last copy found nothing left to remove");
+    Assert(byHand.All(path => File.ReadAllText(path) == "made by hand"), "files the plugin did not make are never touched");
+
+    // The plain rule, without files: 27 copies in one day keep the first and the newest three.
+    var crowded = Enumerable.Range(0, 27)
+      .Select(i => new DrawingBackup.Entry(
+        $"copy-{i:00}", "source", 1, DateTime.UtcNow, DateTime.UtcNow, new DateTime(2026, 11, 23, 8, 0, 0).AddMinutes(i)))
+      .ToList();
+    var let = DrawingBackup.SelectRemovals(crowded, new DateTime(2026, 11, 23, 18, 0, 0), 3, 14);
+    Assert(let.Count == 23 && !let.Any(entry => entry.Path is "copy-00" or "copy-24" or "copy-25" or "copy-26"),
+      "the default rule keeps the first copy of the day and the newest three");
+    Assert(DrawingBackup.SelectRemovals(crowded, new DateTime(2026, 12, 31, 8, 0, 0), 3, 14).Count == 24,
+      "after the daily window only the newest copies stay");
+
+    // "own" thins the plugin's default folder only; "off" removes nothing.
+    ClearSafetyFiles();
+    drawingPath = CreateTestDrawingFile("Scope.dwg");
+    var elsewhere = Path.Combine(SafetyDirectory, "project-archive");
+    var ownOnly = new DrawingBackup.Settings(DrawingBackup.ThinningScope.Own, KeepLatest: 1, KeepDailyDays: 0, MaxBytes: 0);
+    for (var hour = 8; hour <= 10; hour++)
+    {
+      Assert(CopyAt(drawingPath, new DateTime(2026, 11, 21, hour, 0, 0), ownOnly, elsewhere).Thinning == null,
+        "outside the own folder the scope 'own' looks for nothing");
+      CopyAt(drawingPath, new DateTime(2026, 11, 21, hour, 30, 0), ownOnly);
+    }
+    Assert(Directory.GetFiles(elsewhere).Length == 3 && Directory.GetFiles(BackupDirectory).Length == 1,
+      "'own' leaves a requested folder alone and thins the default one");
+    var off = ownOnly with { Scope = DrawingBackup.ThinningScope.Off };
+    CopyAt(drawingPath, new DateTime(2026, 11, 21, 11, 0, 0), off);
+    CopyAt(drawingPath, new DateTime(2026, 11, 21, 12, 0, 0), off);
+    Assert(Directory.GetFiles(BackupDirectory).Length == 3, "'off' removes nothing");
+    var all = ownOnly with { Scope = DrawingBackup.ThinningScope.All };
+    Assert(CopyAt(drawingPath, new DateTime(2026, 11, 21, 13, 0, 0), all, elsewhere).Thinning is { RemovedCount: 3, Kept: 1 }
+      && Directory.GetFiles(elsewhere).Length == 1,
+      "'all' thins the plugin's copies in a requested folder too");
+
+    // The size limit of the own folder lets the oldest copies go, whichever drawing they belong to.
+    ClearSafetyFiles();
+    var drawingA = CreateTestDrawingFile("LimitA.dwg");
+    var drawingB = CreateTestDrawingFile("LimitB.dwg");
+    File.WriteAllText(drawingA, "saved state 0");
+    var copyBytes = new FileInfo(drawingA).Length;
+    var limited = new DrawingBackup.Settings(DrawingBackup.ThinningScope.All, KeepLatest: 10, KeepDailyDays: 0, MaxBytes: copyBytes * 2 + 1);
+    saves = 0;
+    var oldestA = CopyAt(drawingA, new DateTime(2026, 11, 22, 8, 0, 0), limited).Path;
+    var onlyB = CopyAt(drawingB, new DateTime(2026, 11, 22, 9, 0, 0), limited).Path;
+    var newestA = CopyAt(drawingA, new DateTime(2026, 11, 22, 10, 0, 0), limited);
+    Assert(!File.Exists(oldestA) && File.Exists(onlyB) && File.Exists(newestA.Path)
+      && newestA.Thinning is { RemovedCount: 1 },
+      "over the size limit the oldest copy in the own folder goes first");
+
+    // Settings: unreadable values fall back to the defaults, they never widen what is removed.
+    try
+    {
+      Environment.SetEnvironmentVariable(DrawingBackup.KeepLatestEnvironmentVariable, "0");
+      Environment.SetEnvironmentVariable(DrawingBackup.KeepDailyDaysEnvironmentVariable, "many");
+      Environment.SetEnvironmentVariable(DrawingBackup.MaxMegabytesEnvironmentVariable, "-5");
+      Environment.SetEnvironmentVariable(DrawingBackup.ThinningEnvironmentVariable, "own");
+      var read = DrawingBackup.Settings.FromEnvironment();
+      Assert(read is { Scope: DrawingBackup.ThinningScope.Own, KeepLatest: DrawingBackup.DefaultKeepLatest,
+          KeepDailyDays: DrawingBackup.DefaultKeepDailyDays }
+        && read.MaxBytes == DrawingBackup.DefaultMaxMegabytes * 1024L * 1024L,
+        "invalid numbers fall back to the defaults");
+      Environment.SetEnvironmentVariable(DrawingBackup.ThinningEnvironmentVariable, "off");
+      Environment.SetEnvironmentVariable(DrawingBackup.KeepLatestEnvironmentVariable, "5");
+      Assert(DrawingBackup.Settings.FromEnvironment() is { Scope: DrawingBackup.ThinningScope.Off, KeepLatest: 5 },
+        "valid settings are read");
+    }
+    finally
+    {
+      foreach (var name in new[]
+      {
+        DrawingBackup.KeepLatestEnvironmentVariable, DrawingBackup.KeepDailyDaysEnvironmentVariable,
+        DrawingBackup.MaxMegabytesEnvironmentVariable, DrawingBackup.ThinningEnvironmentVariable,
+      })
+      {
+        Environment.SetEnvironmentVariable(name, null);
+      }
+    }
+    Assert(DrawingBackup.Settings.FromEnvironment() is
+      { Scope: DrawingBackup.ThinningScope.All, KeepLatest: 3, KeepDailyDays: 14 },
+      "the defaults: every folder, newest three, first copy of each of 14 days");
+  }
+
   private static async Task WriteReceiptAsync()
   {
     ClearSafetyFiles();
@@ -2717,7 +2902,11 @@ internal static class PluginCoreTests
       && unknown["build"]?.AsObject().ContainsKey("dirty") == true,
       "a build without a stamp says so instead of inventing a commit");
     Assert(unknown["features"]?.AsArray().Select(item => item?.GetValue<string>()).SequenceEqual(
-      new[] { "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes" }) == true,
+      new[]
+      {
+        "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
+        "backupThinning",
+      }) == true,
       "health lists what this plugin build can do");
 
     // The identity is picked up when the application is idle.

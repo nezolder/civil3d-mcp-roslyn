@@ -138,7 +138,9 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         .optional()
         .describe(
           "When true, copy the saved DWG file to a time-stamped backup before the script runs; the receipt " +
-            "returns its path. Needs a named drawing, and a clean one unless requireClean is explicitly false."
+            "returns its path. Needs a named drawing, and a clean one unless requireClean is explicitly false. " +
+            "A file unchanged since its last copy is not copied again (receipt backupReused), and after a new copy " +
+            "the plugin thins its own older copies of that drawing in that folder (receipt backupThinning)."
         ),
       preview: z
         .boolean()
