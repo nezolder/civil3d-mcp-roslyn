@@ -140,8 +140,8 @@ Rules for the script:
   separate calls and read the state back between them.
 
 In a series of writes to one drawing, request the backup on the first call only. After a new
-copy the plugin removes its older copies of that drawing in that folder, except the newest and
-each recent day's first (`backupThinning`); an earlier `backupPath` can be gone. Do not add
+copy the plugin removes its older copies of that drawing in that folder, except the last days'
+and each older day's first (`backupThinning`); an earlier `backupPath` can be gone. Do not add
 copies by hand. `requireClean` can stay on a later call only when the previous call also saved.
 Civil 3D can mark a saved drawing modified by itself (topic `civil`).
 

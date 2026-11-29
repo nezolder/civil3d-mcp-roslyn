@@ -183,11 +183,11 @@ Every write that reached the drawing returns a **receipt** next to its result. T
 Every `backup: true` used to make another full copy, and nothing ever removed one. The plugin now keeps a list of the copies it made itself (`backup-index.jsonl`) and uses it for two things:
 
 - **Reuse.** When the drawing file still has the size and the exact time it had at its newest copy in that folder, and that copy is still as it was written, no new copy is made. The receipt names the existing one with `"backupReused": true`.
-- **Thinning.** After a new copy, the older copies of the same drawing in the same folder are thinned. What stays: the newest 3, and the first copy of each of the last 14 days. The receipt then carries `"backupThinning": {"kept": 4, "removedCount": 2, "removedBytes": 34706922, "removed": ["…", "…"]}` (at most 10 paths are named); without a removal the block is left out. The plugin's default folder also has a size limit of 5000 MB over all drawings; over it the oldest copies go first, never the one just made.
+- **Thinning.** After a new copy, the older copies of the same drawing in the same folder are thinned. What stays: every copy of the last 3 days (today included), of each older day its first copy, without a time limit, and in any case the newest 3. A drawing that is written every day so keeps one copy a day as its history. The receipt then carries `"backupThinning": {"kept": 4, "removedCount": 2, "removedBytes": 34706922, "removed": ["…", "…"]}` (at most 10 paths are named); without a removal the block is left out. The plugin's default folder also has a size limit of 5000 MB over all drawings; over it the oldest copies go first, never the one just made.
 
 Only a file from the plugin's own list is ever removed, wherever it is, and only while it still has the size and time it was written with and a name the plugin gives (`<drawing>.<stamp>.<extension>`). A copy somebody edited, replaced or made by hand is left alone, also when it has such a name. A copy that cannot be removed stays. Copies made before the list existed are not on it and are never removed. An earlier `backupPath` from an older receipt can therefore be gone later; the newest receipt says what exists.
 
-The rule is set per computer with `CIVIL3D_MCP_BACKUP_THINNING` (`all`, `own`, `off`), `CIVIL3D_MCP_BACKUP_KEEP_LATEST`, `CIVIL3D_MCP_BACKUP_KEEP_DAILY_DAYS` and `CIVIL3D_MCP_BACKUP_MAX_MB` in the Civil 3D process (see [environment](#environment-variables)). The list and the thinning are best effort: when the list cannot be read or written, the copy is still made and the write goes on. The plugin lists `backupThinning` among its `features`.
+The rule is set per computer with `CIVIL3D_MCP_BACKUP_THINNING` (`all`, `own`, `off`), `CIVIL3D_MCP_BACKUP_KEEP_LATEST`, `CIVIL3D_MCP_BACKUP_KEEP_ALL_DAYS`, `CIVIL3D_MCP_BACKUP_KEEP_DAILY_DAYS` and `CIVIL3D_MCP_BACKUP_MAX_MB` in the Civil 3D process (see [environment](#environment-variables)). The list and the thinning are best effort: when the list cannot be read or written, the copy is still made and the write goes on. The plugin lists `backupThinning` among its `features`.
 
 #### What a write changed
 
@@ -361,8 +361,9 @@ Neither command changes an MCP client's configuration.
 | `CIVIL3D_SAVE_TIMEOUT` | `600000` | Base wait for execute requests with `saveDrawing: true` (ms); extended the same way by `timeoutSeconds`. |
 | `CIVIL3D_MCP_BACKUP_DIR` | `%LOCALAPPDATA%\Civil3dMcpRoslyn\backups` | Plugin process: default folder for `backup: true` copies (absolute path). |
 | `CIVIL3D_MCP_BACKUP_THINNING` | `all` | Plugin process: where the plugin thins the backup copies it made itself: `all` in every folder it wrote one to, `own` only in its default folder, `off` nowhere. See [backup copies](#backup-copies-reuse-and-thinning). |
-| `CIVIL3D_MCP_BACKUP_KEEP_LATEST` | `3` | Plugin process: how many of the newest copies of a drawing stay in a folder (1 to 1000). |
-| `CIVIL3D_MCP_BACKUP_KEEP_DAILY_DAYS` | `14` | Plugin process: for how many days, today included, the first copy of each day stays (0 to 3650). |
+| `CIVIL3D_MCP_BACKUP_KEEP_LATEST` | `3` | Plugin process: how many of the newest copies of a drawing stay in a folder whatever their age (1 to 1000). |
+| `CIVIL3D_MCP_BACKUP_KEEP_ALL_DAYS` | `3` | Plugin process: for how many days, today included, every copy stays (0 to 3650). |
+| `CIVIL3D_MCP_BACKUP_KEEP_DAILY_DAYS` | `0` | Plugin process: for how many days, today included, the first copy of each older day stays (1 to 36500). `0` means without a time limit. |
 | `CIVIL3D_MCP_BACKUP_MAX_MB` | `5000` | Plugin process: size limit of the plugin's copies in its default folder, in megabytes; over it the oldest go first. `0` means no limit. |
 | `CIVIL3D_MCP_BACKUP_INDEX` | `%LOCALAPPDATA%\Civil3dMcpRoslyn\backup-index.jsonl` | Plugin process: the file that lists the copies the plugin made (absolute path). |
 | `CIVIL3D_MCP_JOURNAL_DIR` | `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal` | Plugin process: folder of the write journal (absolute path). |

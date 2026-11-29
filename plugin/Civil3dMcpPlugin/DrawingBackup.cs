@@ -22,10 +22,13 @@ internal static class DrawingBackup
   internal const string IndexEnvironmentVariable = "CIVIL3D_MCP_BACKUP_INDEX";
   internal const string ThinningEnvironmentVariable = "CIVIL3D_MCP_BACKUP_THINNING";
   internal const string KeepLatestEnvironmentVariable = "CIVIL3D_MCP_BACKUP_KEEP_LATEST";
+  internal const string KeepAllDaysEnvironmentVariable = "CIVIL3D_MCP_BACKUP_KEEP_ALL_DAYS";
   internal const string KeepDailyDaysEnvironmentVariable = "CIVIL3D_MCP_BACKUP_KEEP_DAILY_DAYS";
   internal const string MaxMegabytesEnvironmentVariable = "CIVIL3D_MCP_BACKUP_MAX_MB";
   internal const int DefaultKeepLatest = 3;
-  internal const int DefaultKeepDailyDays = 14;
+  internal const int DefaultKeepAllDays = 3;
+  /// <summary>0 means that the first copy of a day is kept without a time limit.</summary>
+  internal const int DefaultKeepDailyDays = 0;
   internal const int DefaultMaxMegabytes = 5000;
   /// <summary>How many removed copies a receipt names; the count is always exact.</summary>
   internal const int MaxListedRemovals = 10;
@@ -44,12 +47,14 @@ internal static class DrawingBackup
     All,
   }
 
-  internal sealed record Settings(ThinningScope Scope, int KeepLatest, int KeepDailyDays, long MaxBytes)
+  internal sealed record Settings(
+    ThinningScope Scope, int KeepLatest, int KeepAllDays, int KeepDailyDays, long MaxBytes)
   {
     internal static Settings FromEnvironment() => new(
       ReadScope(Environment.GetEnvironmentVariable(ThinningEnvironmentVariable)),
       ReadNumber(KeepLatestEnvironmentVariable, DefaultKeepLatest, 1, 1000),
-      ReadNumber(KeepDailyDaysEnvironmentVariable, DefaultKeepDailyDays, 0, 3650),
+      ReadNumber(KeepAllDaysEnvironmentVariable, DefaultKeepAllDays, 0, 3650),
+      ReadNumber(KeepDailyDaysEnvironmentVariable, DefaultKeepDailyDays, 0, 36500),
       ReadNumber(MaxMegabytesEnvironmentVariable, DefaultMaxMegabytes, 0, 10_000_000) * 1024L * 1024L);
 
     private static ThinningScope ReadScope(string? value)
@@ -282,7 +287,8 @@ internal static class DrawingBackup
     var group = entries
       .Where(entry => SamePath(entry.Source, added.Source) && SamePath(DirectoryOf(entry.Path), directory))
       .ToList();
-    foreach (var entry in SelectRemovals(group, localNow, settings.KeepLatest, settings.KeepDailyDays))
+    foreach (var entry in SelectRemovals(
+      group, localNow, settings.KeepLatest, settings.KeepAllDays, settings.KeepDailyDays))
     {
       // The copy of the write that is about to run always stays, also when
       // the clock went back and it does not sort as the newest.
@@ -318,21 +324,27 @@ internal static class DrawingBackup
   }
 
   /// <summary>
-  /// The copies of one drawing in one folder that the rule lets go: everything
-  /// except the newest <paramref name="keepLatest"/> and the first copy of each
-  /// of the last <paramref name="keepDailyDays"/> days, today included.
+  /// The copies of one drawing in one folder that the rule lets go. What
+  /// stays: the newest <paramref name="keepLatest"/>; every copy of the last
+  /// <paramref name="keepAllDays"/> days, today included; and of each older
+  /// day its first copy, for <paramref name="keepDailyDays"/> days back, or
+  /// without a time limit when that is 0.
   /// </summary>
   internal static List<Entry> SelectRemovals(
-    IReadOnlyCollection<Entry> group, DateTime localNow, int keepLatest, int keepDailyDays)
+    IReadOnlyCollection<Entry> group, DateTime localNow, int keepLatest, int keepAllDays, int keepDailyDays)
   {
     var ordered = group
       .OrderBy(entry => entry.CreatedLocal)
       .ThenBy(entry => entry.Path, StringComparer.OrdinalIgnoreCase)
       .ToList();
     var keep = new HashSet<Entry>(ordered.Skip(Math.Max(0, ordered.Count - Math.Max(1, keepLatest))));
-    var firstDay = localNow.Date.AddDays(-(keepDailyDays - 1));
+
+    var firstFullDay = localNow.Date.AddDays(-(keepAllDays - 1));
+    if (keepAllDays > 0) keep.UnionWith(ordered.Where(entry => entry.CreatedLocal.Date >= firstFullDay));
+
+    var firstDailyDay = keepDailyDays > 0 ? localNow.Date.AddDays(-(keepDailyDays - 1)) : DateTime.MinValue;
     foreach (var day in ordered
-      .Where(entry => keepDailyDays > 0 && entry.CreatedLocal.Date >= firstDay)
+      .Where(entry => entry.CreatedLocal.Date >= firstDailyDay)
       .GroupBy(entry => entry.CreatedLocal.Date))
     {
       keep.Add(day.First());

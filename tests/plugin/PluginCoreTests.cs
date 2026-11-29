@@ -2154,7 +2154,8 @@ internal static class PluginCoreTests
       Path.Combine(BackupDirectory, "Rule kézi másolat.dwg"),
     };
     foreach (var path in byHand) File.WriteAllText(path, "made by hand");
-    var rule = new DrawingBackup.Settings(DrawingBackup.ThinningScope.All, KeepLatest: 2, KeepDailyDays: 3, MaxBytes: 0);
+    var rule = new DrawingBackup.Settings(
+      DrawingBackup.ThinningScope.All, KeepLatest: 2, KeepAllDays: 0, KeepDailyDays: 3, MaxBytes: 0);
     var saves = 0;
     DrawingBackup.Outcome CopyAt(string path, DateTime when, DrawingBackup.Settings settings, string? directory = null)
     {
@@ -2195,56 +2196,76 @@ internal static class PluginCoreTests
     // A copy rewritten with the same length is no longer the plugin's: its time gave it away.
     ClearSafetyFiles();
     drawingPath = CreateTestDrawingFile("Edited.dwg");
-    var onlyNewest = new DrawingBackup.Settings(DrawingBackup.ThinningScope.All, KeepLatest: 1, KeepDailyDays: 0, MaxBytes: 0);
+    var onlyNewest = new DrawingBackup.Settings(
+      DrawingBackup.ThinningScope.All, KeepLatest: 1, KeepAllDays: 0, KeepDailyDays: 0, MaxBytes: 0);
+    CopyAt(drawingPath, new DateTime(2026, 11, 19, 7, 0, 0), onlyNewest);
     var rewritten = CopyAt(drawingPath, new DateTime(2026, 11, 19, 8, 0, 0), onlyNewest).Path;
     var rewrittenTime = File.GetLastWriteTimeUtc(rewritten);
     File.WriteAllText(rewritten, new string('x', (int)new FileInfo(rewritten).Length));
     File.SetLastWriteTimeUtc(rewritten, rewrittenTime.AddSeconds(1));
     Assert(DrawingBackup.Ensure(drawingPath, null, new DateTime(2026, 11, 19, 8, 30, 0), onlyNewest) is { Reused: false },
       "a rewritten copy of the same length is not offered as the backup");
-    Assert(File.Exists(rewritten), "and it is not removed either");
+    Assert(File.Exists(rewritten) && Directory.GetFiles(BackupDirectory).Length == 3,
+      "and it is not removed either, although the rule keeps only the day's first copy and the newest");
 
     // When the clock goes back, the copy just made does not sort as the newest; it stays all the same.
     ClearSafetyFiles();
     drawingPath = CreateTestDrawingFile("Clock.dwg");
-    var newestThree = new DrawingBackup.Settings(DrawingBackup.ThinningScope.All, KeepLatest: 3, KeepDailyDays: 14, MaxBytes: 0);
+    var newestThree = new DrawingBackup.Settings(
+      DrawingBackup.ThinningScope.All, KeepLatest: 3, KeepAllDays: 0, KeepDailyDays: 14, MaxBytes: 0);
     CopyAt(drawingPath, new DateTime(2026, 10, 25, 1, 0, 0), newestThree);
     foreach (var minute in new[] { 30, 40, 50 }) CopyAt(drawingPath, new DateTime(2026, 10, 25, 2, minute, 0), newestThree);
     var afterClockWentBack = CopyAt(drawingPath, new DateTime(2026, 10, 25, 2, 10, 0), newestThree);
     Assert(File.Exists(afterClockWentBack.Path) && afterClockWentBack.Thinning is { RemovedCount: 0, Kept: 5 },
       "the copy of the write that is about to run is never thinned away");
 
-    // The plain rule, without files: 27 copies in one day keep the first and the newest three.
+    // The default rule, without files: the last three days stay whole, an older day keeps its first copy.
     var crowded = Enumerable.Range(0, 27)
       .Select(i => new DrawingBackup.Entry(
         $"copy-{i:00}", "source", 1, DateTime.UtcNow, DateTime.UtcNow, new DateTime(2026, 11, 23, 8, 0, 0).AddMinutes(i)))
       .ToList();
-    var let = DrawingBackup.SelectRemovals(crowded, new DateTime(2026, 11, 23, 18, 0, 0), 3, 14);
-    Assert(let.Count == 23 && !let.Any(entry => entry.Path is "copy-00" or "copy-24" or "copy-25" or "copy-26"),
-      "the default rule keeps the first copy of the day and the newest three");
-    Assert(DrawingBackup.SelectRemovals(crowded, new DateTime(2026, 12, 31, 8, 0, 0), 3, 14).Count == 24,
-      "after the daily window only the newest copies stay");
+    Assert(DrawingBackup.SelectRemovals(crowded, new DateTime(2026, 11, 25, 23, 0, 0), 3, 3, 0).Count == 0,
+      "copies of the last three days all stay");
+    var afterThreeDays = DrawingBackup.SelectRemovals(crowded, new DateTime(2026, 11, 26, 0, 30, 0), 3, 3, 0);
+    Assert(afterThreeDays.Count == 23
+      && !afterThreeDays.Any(entry => entry.Path is "copy-00" or "copy-24" or "copy-25" or "copy-26"),
+      "after three days a day keeps its first copy; the newest three stay whatever their age");
+    var history = new[] { (Day: 1, Copies: 5), (Day: 10, Copies: 4), (Day: 18, Copies: 3), (Day: 19, Copies: 2), (Day: 20, Copies: 6) }
+      .SelectMany(day => Enumerable.Range(0, day.Copies).Select(i => new DrawingBackup.Entry(
+        $"day-{day.Day:00}-{i}", "source", 1, DateTime.UtcNow, DateTime.UtcNow, new DateTime(2026, 11, day.Day, 8, i, 0))))
+      .ToList();
+    var thinned = DrawingBackup.SelectRemovals(history, new DateTime(2026, 11, 20, 18, 0, 0), 3, 3, 0);
+    Assert(thinned.Count == 7 && thinned.All(entry => entry.Path.StartsWith("day-01-", StringComparison.Ordinal)
+        || entry.Path.StartsWith("day-10-", StringComparison.Ordinal))
+      && !thinned.Any(entry => entry.Path is "day-01-0" or "day-10-0"),
+      "older days keep one copy each, for good; the last three days keep all");
+    Assert(DrawingBackup.SelectRemovals(history, new DateTime(2027, 11, 20, 8, 0, 0), 3, 3, 0).Count == 20 - 5 - 3,
+      "a year later every day still has its first copy, next to the newest three");
+    Assert(DrawingBackup.SelectRemovals(history, new DateTime(2027, 11, 20, 8, 0, 0), 3, 3, 30).Count == 20 - 3,
+      "with a limit on the daily copies only the newest stay after it");
 
     // "own" thins the plugin's default folder only; "off" removes nothing.
     ClearSafetyFiles();
     drawingPath = CreateTestDrawingFile("Scope.dwg");
     var elsewhere = Path.Combine(SafetyDirectory, "project-archive");
-    var ownOnly = new DrawingBackup.Settings(DrawingBackup.ThinningScope.Own, KeepLatest: 1, KeepDailyDays: 0, MaxBytes: 0);
+    // With this rule a day keeps its first copy and the newest one.
+    var ownOnly = new DrawingBackup.Settings(
+      DrawingBackup.ThinningScope.Own, KeepLatest: 1, KeepAllDays: 0, KeepDailyDays: 0, MaxBytes: 0);
     for (var hour = 8; hour <= 10; hour++)
     {
       Assert(CopyAt(drawingPath, new DateTime(2026, 11, 21, hour, 0, 0), ownOnly, elsewhere).Thinning == null,
         "outside the own folder the scope 'own' looks for nothing");
       CopyAt(drawingPath, new DateTime(2026, 11, 21, hour, 30, 0), ownOnly);
     }
-    Assert(Directory.GetFiles(elsewhere).Length == 3 && Directory.GetFiles(BackupDirectory).Length == 1,
+    Assert(Directory.GetFiles(elsewhere).Length == 3 && Directory.GetFiles(BackupDirectory).Length == 2,
       "'own' leaves a requested folder alone and thins the default one");
     var off = ownOnly with { Scope = DrawingBackup.ThinningScope.Off };
     CopyAt(drawingPath, new DateTime(2026, 11, 21, 11, 0, 0), off);
     CopyAt(drawingPath, new DateTime(2026, 11, 21, 12, 0, 0), off);
-    Assert(Directory.GetFiles(BackupDirectory).Length == 3, "'off' removes nothing");
+    Assert(Directory.GetFiles(BackupDirectory).Length == 4, "'off' removes nothing");
     var all = ownOnly with { Scope = DrawingBackup.ThinningScope.All };
-    Assert(CopyAt(drawingPath, new DateTime(2026, 11, 21, 13, 0, 0), all, elsewhere).Thinning is { RemovedCount: 3, Kept: 1 }
-      && Directory.GetFiles(elsewhere).Length == 1,
+    Assert(CopyAt(drawingPath, new DateTime(2026, 11, 21, 13, 0, 0), all, elsewhere).Thinning is { RemovedCount: 2, Kept: 2 }
+      && Directory.GetFiles(elsewhere).Length == 2,
       "'all' thins the plugin's copies in a requested folder too");
 
     // The size limit of the own folder lets the oldest copies go, whichever drawing they belong to.
@@ -2253,7 +2274,8 @@ internal static class PluginCoreTests
     var drawingB = CreateTestDrawingFile("LimitB.dwg");
     File.WriteAllText(drawingA, "saved state 0");
     var copyBytes = new FileInfo(drawingA).Length;
-    var limited = new DrawingBackup.Settings(DrawingBackup.ThinningScope.All, KeepLatest: 10, KeepDailyDays: 0, MaxBytes: copyBytes * 2 + 1);
+    var limited = new DrawingBackup.Settings(
+      DrawingBackup.ThinningScope.All, KeepLatest: 10, KeepAllDays: 0, KeepDailyDays: 0, MaxBytes: copyBytes * 2 + 1);
     saves = 0;
     var oldestA = CopyAt(drawingA, new DateTime(2026, 11, 22, 8, 0, 0), limited).Path;
     var onlyB = CopyAt(drawingB, new DateTime(2026, 11, 22, 9, 0, 0), limited).Path;
@@ -2267,23 +2289,28 @@ internal static class PluginCoreTests
     {
       Environment.SetEnvironmentVariable(DrawingBackup.KeepLatestEnvironmentVariable, "0");
       Environment.SetEnvironmentVariable(DrawingBackup.KeepDailyDaysEnvironmentVariable, "many");
+      Environment.SetEnvironmentVariable(DrawingBackup.KeepAllDaysEnvironmentVariable, "-1");
       Environment.SetEnvironmentVariable(DrawingBackup.MaxMegabytesEnvironmentVariable, "-5");
       Environment.SetEnvironmentVariable(DrawingBackup.ThinningEnvironmentVariable, "own");
       var read = DrawingBackup.Settings.FromEnvironment();
       Assert(read is { Scope: DrawingBackup.ThinningScope.Own, KeepLatest: DrawingBackup.DefaultKeepLatest,
-          KeepDailyDays: DrawingBackup.DefaultKeepDailyDays }
+          KeepAllDays: DrawingBackup.DefaultKeepAllDays, KeepDailyDays: DrawingBackup.DefaultKeepDailyDays }
         && read.MaxBytes == DrawingBackup.DefaultMaxMegabytes * 1024L * 1024L,
         "invalid numbers fall back to the defaults");
       Environment.SetEnvironmentVariable(DrawingBackup.ThinningEnvironmentVariable, "off");
       Environment.SetEnvironmentVariable(DrawingBackup.KeepLatestEnvironmentVariable, "5");
-      Assert(DrawingBackup.Settings.FromEnvironment() is { Scope: DrawingBackup.ThinningScope.Off, KeepLatest: 5 },
+      Environment.SetEnvironmentVariable(DrawingBackup.KeepAllDaysEnvironmentVariable, "7");
+      Environment.SetEnvironmentVariable(DrawingBackup.KeepDailyDaysEnvironmentVariable, "365");
+      Assert(DrawingBackup.Settings.FromEnvironment() is
+          { Scope: DrawingBackup.ThinningScope.Off, KeepLatest: 5, KeepAllDays: 7, KeepDailyDays: 365 },
         "valid settings are read");
     }
     finally
     {
       foreach (var name in new[]
       {
-        DrawingBackup.KeepLatestEnvironmentVariable, DrawingBackup.KeepDailyDaysEnvironmentVariable,
+        DrawingBackup.KeepLatestEnvironmentVariable, DrawingBackup.KeepAllDaysEnvironmentVariable,
+        DrawingBackup.KeepDailyDaysEnvironmentVariable,
         DrawingBackup.MaxMegabytesEnvironmentVariable, DrawingBackup.ThinningEnvironmentVariable,
       })
       {
@@ -2291,8 +2318,8 @@ internal static class PluginCoreTests
       }
     }
     Assert(DrawingBackup.Settings.FromEnvironment() is
-      { Scope: DrawingBackup.ThinningScope.All, KeepLatest: 3, KeepDailyDays: 14 },
-      "the defaults: every folder, newest three, first copy of each of 14 days");
+      { Scope: DrawingBackup.ThinningScope.All, KeepLatest: 3, KeepAllDays: 3, KeepDailyDays: 0 },
+      "the defaults: every folder, newest three, three whole days, then one copy a day without a time limit");
   }
 
   private static async Task WriteReceiptAsync()
