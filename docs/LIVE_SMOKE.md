@@ -35,7 +35,9 @@ code `0` when every case passed, `1` when a case failed and `2` when it could no
    a save while it updates a new profile view or corridor by itself (seen live: `DBMOD` 1 some
    40 ms after a saved write had reported 0). Before the write cases, and after the corridor
    rebuild (and after the real write, see `W2b`), a settle step saves, waits 1.5 s and reads `DBMOD`, at most three times, until the
-   drawing stays clean.
+   drawing stays clean. A fixture step whose save leaves only the window or view bits of `DBMOD`
+   (8, 16) is a warning, not a stop: no drawing content is unsaved (seen live twice at the profile
+   view step, both times in the first run after a fresh start). Any other bit still stops the run.
 4. **Reading**: catalog recipes by name (`drawing_info`, `list_alignments`, `list_surfaces`,
    `list_profiles`, `section_inventory`, `surface_elevation`, `profile_elevation_at_station`,
    `station_offset`, `corridor_summary`), with values checked against the generated geometry.
