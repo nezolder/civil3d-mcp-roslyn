@@ -22,14 +22,15 @@ attempts are allowed, how results are reported) are not part of it.
 
 1. Before the first drawing call, call `civil3d_skills` with `action: "status"`. It runs no command
    in Civil 3D and lists every running instance: `instanceId`, plugin build, the full path and
-   `fingerprintGuid` of its active drawing, and whether an operation is running
-   (`operationInProgress`, `queueDepth`). Do not send a drawing call behind a running operation.
+   `fingerprintGuid` of its active drawing, and whether an operation is running. Do not send a
+   drawing call behind a running operation.
 2. Identify the target drawing by full path and fingerprint and pass both as `expectedDrawing` on
    every later call. A window title or "the one I opened" is not an identification.
 3. Read with `civil3d_query`. Reading needs no save and no backup. Keep queries bounded and say so
    when a result was truncated.
-4. Prefer a catalog skill: `civil3d_skills` `search`, then `get` with `view: "card"`. When
-   `run_by_name` is true, run it with `skill` and `params` instead of sending code.
+4. Prefer a catalog skill: `civil3d_skills` `search`, then `get` with `view: "card"`; first read
+   the task guide its `guides` names. When `run_by_name` is true, run it with `skill` and `params`
+   instead of sending code.
 5. Write with one `civil3d_execute` call that carries its own checks: `expectedDrawing`,
    `requireClean: true`, `backup: true`, `saveDrawing: true` when the change should reach the file,
    and a one-line `description`. The script must not save by itself (`Database.SaveAs`, `QSAVE`).

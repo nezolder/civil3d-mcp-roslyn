@@ -22,6 +22,8 @@ export interface McpSkills {
   names: string[];
   /** For each recipe a skill names, the resource URIs of those skills. */
   guides: ReadonlyMap<string, string[]>;
+  /** The SKILL.md text of each skill, by name, for clients that cannot read resources. */
+  texts: ReadonlyMap<string, string>;
   attach(server: McpServer): void;
 }
 
@@ -40,19 +42,29 @@ export function recipeNamesIn(text: string): string[] {
   return [...new Set(names)].filter((name) => !tools.has(name));
 }
 
+/** The SKILL.md text of each skill; a skill whose file cannot be read is left out. */
+function textsOf(directory: string, names: string[]): Map<string, string> {
+  const texts = new Map<string, string>();
+  for (const name of names) {
+    try {
+      texts.set(name, fs.readFileSync(path.join(directory, name, "SKILL.md"), "utf8"));
+    } catch (error) {
+      log.warn("MCP skill text could not be read", {
+        name,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return texts;
+}
+
 /**
  * Clients do not show the skills by themselves yet, so the catalogue points
  * to them: a recipe named in a skill carries that skill's URI.
  */
-function guidesOf(directory: string, names: string[]): Map<string, string[]> {
+function guidesOf(texts: ReadonlyMap<string, string>): Map<string, string[]> {
   const guides = new Map<string, string[]>();
-  for (const name of names) {
-    let text: string;
-    try {
-      text = fs.readFileSync(path.join(directory, name, "SKILL.md"), "utf8");
-    } catch {
-      continue;
-    }
+  for (const [name, text] of texts) {
     for (const recipe of recipeNamesIn(text)) {
       guides.set(recipe, [...(guides.get(recipe) ?? []), skillUri(name)]);
     }
@@ -75,9 +87,11 @@ export async function loadMcpSkills(directory = MCP_SKILLS_DIR): Promise<McpSkil
       onWarning: (warning) => log.warn("MCP skill skipped or incomplete", { ...warning }),
     });
     const names = catalog.entries.map((skill) => skill.frontmatter.name);
+    const texts = textsOf(directory, names);
     return {
       names,
-      guides: guidesOf(directory, names),
+      guides: guidesOf(texts),
+      texts,
       attach: (server) => catalog.attach(server),
     };
   } catch (error) {

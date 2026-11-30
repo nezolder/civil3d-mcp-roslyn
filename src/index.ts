@@ -20,7 +20,7 @@ async function createServer(skills: McpSkills | undefined) {
     // instructions, so the tool descriptions point to the guide as well.
     { instructions: usageInstructions() }
   );
-  await registerTools(server, { guides: skills?.guides });
+  await registerTools(server, { guides: skills?.guides, taskGuides: skills?.texts });
   skills?.attach(server);
   return server;
 }

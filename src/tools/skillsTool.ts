@@ -9,7 +9,7 @@ import { SERVER_BUILD, SERVER_VERSION, UNKNOWN_COMMIT } from "../buildInfo.js";
 import { Civil3dMcpError, createStructuredToolErrorResult } from "../errors/structuredError.js";
 import { instanceIdSchema } from "./instanceSelection.js";
 import { describeParameters, isRunnableByName, omitCodeTemplate } from "./skillBinding.js";
-import { GUIDE_POINTER, GUIDE_TOPICS, GUIDE_UNAVAILABLE_TEXT, usageGuideText } from "../usageGuide.js";
+import { GUIDE_POINTER, GUIDE_TOPICS, GUIDE_UNAVAILABLE_TEXT, type GuideTopic, usageGuideText } from "../usageGuide.js";
 
 const log = createLogger("SkillsTool");
 
@@ -37,6 +37,8 @@ interface SkillsToolOptions {
   listInstances?: () => Promise<InstanceStatus[]>;
   // Recipe name -> URIs of the MCP skills (task guides) that name it.
   guides?: ReadonlyMap<string, string[]>;
+  // Task guide (MCP skill) name -> its SKILL.md text, also served by action "guide".
+  taskGuides?: ReadonlyMap<string, string>;
 }
 
 interface SkillMetadata {
@@ -476,6 +478,15 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
     const guides = options.guides?.get(name);
     return guides && guides.length > 0 ? { guides } : {};
   };
+  // Task guides are read with action "guide" too, since not every client reads MCP resources.
+  const usageTopics: readonly string[] = GUIDE_TOPICS;
+  const taskGuideNames = [...(options.taskGuides?.keys() ?? [])].filter((name) => !usageTopics.includes(name));
+  const topics = [...GUIDE_TOPICS, ...taskGuideNames] as [string, ...string[]];
+  const taskGuideTopicText =
+    taskGuideNames.length > 0
+      ? ` Or the name of a task guide (${taskGuideNames.join(", ")}): the order of work, the recipes and the traps ` +
+        "of that kind of task, the same text as its skill:// resource."
+      : "";
   const readInstances = options.listInstances ?? listInstances;
   const apiLookup = options.apiLookup ?? ((parameters: ApiLookupParameters, instanceId?: string) =>
     withApplicationConnection(
@@ -502,24 +513,26 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       "When run_by_name is true, read its parameter card with get and view='card' (type, default and row fields " +
       "of every parameter), then pass skill and params to civil3d_query (read skills) or civil3d_execute " +
       "(write skills) instead of sending the code; get with includeCode=false adds the usage notes without the code. " +
-      "A recipe's guides lists MCP resources (skill://<name>/SKILL.md) with the order of work, the reading of the answers " +
-      "and the traps for its task: read the guide as a resource before the first call of that task.",
+      "A recipe's guides names the task guides of its task (skill://<name>/SKILL.md: the order of work, the reading of " +
+      "the answers and the traps): before the first call of that task read the guide, as an MCP resource or with " +
+      "action 'guide' and topic <name>.",
     inputSchema: {
       action: z
         .enum(["list", "search", "get", "api_lookup", "status", "guide"])
         .describe(
           "list = browse skill metadata, search = find by keyword, get = read full skill, " +
             "api_lookup = read-only public API metadata search, status = server and plugin versions plus running instances, " +
-            "guide = how to work with this server (working order; details with topic)"
+            "guide = how to work with this server (working order; details, or a task guide, with topic)"
         ),
       topic: z
-        .enum(GUIDE_TOPICS)
+        .enum(topics)
         .optional()
         .describe(
           "For 'guide': drawing = identify the target drawing and read, writing = safety inputs, receipt and readback, " +
             "errors = outcomes, time limits and uncertain results, csharp = script rules and API pitfalls, " +
-            "civil = Civil 3D behaviour (modified flag, data shortcuts, sections, profiles, corridors). " +
-            "Omit it for the short working order."
+            "civil = Civil 3D behaviour (modified flag, data shortcuts, sections, profiles, corridors)." +
+            taskGuideTopicText +
+            " Omit it for the short working order."
         ),
       category: z.string().optional().describe("Filter by category (surfaces, alignments, points, etc.)"),
       query: z.string().optional().describe("Search query for 'search' or 'api_lookup' action"),
@@ -733,7 +746,11 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
 
           case "guide": {
             // Plain markdown, not JSON: the text is meant to be read as it is.
-            const text = usageGuideText(args.topic);
+            const taskGuide = args.topic === undefined ? undefined : options.taskGuides?.get(args.topic);
+            if (taskGuide !== undefined) {
+              return { content: [{ type: "text" as const, text: taskGuide }] };
+            }
+            const text = usageGuideText(args.topic as GuideTopic | undefined);
             return text === null
               ? { content: [{ type: "text" as const, text: GUIDE_UNAVAILABLE_TEXT }], isError: true }
               : { content: [{ type: "text" as const, text }] };

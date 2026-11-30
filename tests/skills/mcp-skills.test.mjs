@@ -11,6 +11,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import { MCP_SKILLS_DIR, loadMcpSkills, recipeNamesIn, skillUri } from "../../build/mcpSkills.js";
 import { findSkill } from "../../build/tools/skillsTool.js";
+import { GUIDE_TOPICS } from "../../build/usageGuide.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const entry = path.join(root, "build", "index.js");
@@ -20,6 +21,24 @@ const TOOLS = ["civil3d_execute", "civil3d_query", "civil3d_skills"];
 async function skillFolders() {
   const entries = await readdir(MCP_SKILLS_DIR, { withFileTypes: true });
   return entries.filter((item) => item.isDirectory()).map((item) => item.name).sort();
+}
+
+/** A catalogue recipe that no MCP skill names, so its replies carry no guides. */
+async function unguidedRecipe() {
+  const named = new Set();
+  for (const folder of await skillFolders()) {
+    for (const name of recipeNamesIn(await readFile(path.join(MCP_SKILLS_DIR, folder, "SKILL.md"), "utf8"))) named.add(name);
+  }
+  const recipes = [];
+  for (const category of await readdir(path.join(root, "skills"), { withFileTypes: true })) {
+    if (!category.isDirectory()) continue;
+    for (const file of await readdir(path.join(root, "skills", category.name))) {
+      if (file.endsWith(".skill.md")) recipes.push(file.slice(0, -".skill.md".length));
+    }
+  }
+  const name = recipes.sort().find((recipe) => !named.has(recipe));
+  assert.ok(name, "at least one recipe is named by no skill");
+  return name;
 }
 
 async function connect(versionNegotiation) {
@@ -122,10 +141,11 @@ test("the catalogue points from a recipe to the skills that name it", async () =
       assert.ok(skills.guides.get(name)?.includes(skillUri(folder)), `${name} points to ${folder}`);
     }
   }
-  assert.equal(skills.guides.has("compare_surface_elevations"), false, "a recipe no skill names has no guide");
+  assert.equal(skills.guides.has(await unguidedRecipe()), false, "a recipe no skill names has no guide");
 });
 
 test("a client of the 2025 protocol gets the same three tools, and the skills as resources", async () => {
+  const unguided = await unguidedRecipe();
   const session = rawSession();
   try {
     const init = await session.request("initialize", {
@@ -141,6 +161,10 @@ test("a client of the 2025 protocol gets the same three tools, and the skills as
 
     const tools = await session.request("tools/list");
     assert.deepEqual(tools.result.tools.map((tool) => tool.name).sort(), TOOLS);
+    const topic = tools.result.tools.find((tool) => tool.name === "civil3d_skills").inputSchema.properties.topic;
+    for (const folder of await skillFolders()) {
+      assert.ok(topic.enum.includes(folder), `the guide action offers the task guide ${folder}`);
+    }
 
     const call = await session.request("tools/call", {
       name: "civil3d_skills",
@@ -158,7 +182,7 @@ test("a client of the 2025 protocol gets the same three tools, and the skills as
     assert.deepEqual(JSON.parse(card.result.content[0].text).guides, [skillUri("civil3d-corridor-reading")]);
     const other = await session.request("tools/call", {
       name: "civil3d_skills",
-      arguments: { action: "get", skillName: "compare_surface_elevations", view: "card" },
+      arguments: { action: "get", skillName: unguided, view: "card" },
     });
     assert.equal("guides" in JSON.parse(other.result.content[0].text), false, "no empty guides field");
 
@@ -167,6 +191,17 @@ test("a client of the 2025 protocol gets the same three tools, and the skills as
       resources.result.resources.map((resource) => resource.uri).sort(),
       (await skillFolders()).map((folder) => `skill://${folder}/SKILL.md`)
     );
+
+    // A client that cannot read resources gets the same text through the tool.
+    for (const folder of await skillFolders()) {
+      const resource = await session.request("resources/read", { uri: skillUri(folder) });
+      const guide = await session.request("tools/call", {
+        name: "civil3d_skills",
+        arguments: { action: "guide", topic: folder },
+      });
+      assert.notEqual(guide.result.isError, true, folder);
+      assert.equal(guide.result.content[0].text, resource.result.contents[0].text, `${folder}: same text as the resource`);
+    }
   } finally {
     assert.equal(await session.close(), 0, "the server exits when its input closes");
   }
@@ -220,6 +255,8 @@ test("a missing or broken skills folder leaves a server that still serves its to
       const hit = JSON.parse(reply.content[0].text).results.find((item) => item.name === "corridor_points_by_code");
       assert.ok(hit, "the recipe is still found");
       assert.equal("guides" in hit, false);
+      const topic = (await plain.listTools()).tools[0].inputSchema.properties.topic;
+      assert.deepEqual(topic.enum, [...GUIDE_TOPICS], "only the usage guide topics without skills");
     } finally {
       await plain.close();
       await bare.close();
