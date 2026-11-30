@@ -86,6 +86,13 @@ interface EndpointHealth {
     /** The command that held the command line at that look; null when none, or when the plugin does not say. */
     activeCommand: string | null;
   } | null;
+  /**
+   * Every drawing open in that Civil 3D at the same look, active one marked.
+   * Null when the plugin does not say (older plugins).
+   */
+  openDrawings: OpenDrawing[] | null;
+  /** More drawings were open than the plugin listed. */
+  openDrawingsTruncated: boolean;
   build: BuildInfo | null;
   features: string[];
   operationInProgress: boolean;
@@ -99,6 +106,18 @@ interface EndpointHealth {
   /** Whether the plugin asks for the token; null for a plugin that cannot say. */
   tokenRequired: boolean | null;
 }
+
+/** A drawing open in a Civil 3D instance, as its health reply lists it. */
+export interface OpenDrawing {
+  databaseFilename: string;
+  fingerprintGuid: string;
+  isActive: boolean;
+  /** Null when the plugin could not read it. */
+  isReadOnly: boolean | null;
+}
+
+/** The plugin lists at most 32; more is not passed on. */
+const MAX_OPEN_DRAWINGS = 64;
 
 interface LiveEndpoint {
   host: string;
@@ -137,6 +156,9 @@ export interface InstanceStatus {
   buildMatchesServer: boolean | null;
   activeDrawingKnown: boolean;
   activeDrawing: EndpointHealth["activeDrawing"];
+  /** Every open drawing; null when the plugin cannot say. */
+  openDrawings: OpenDrawing[] | null;
+  openDrawingsTruncated: boolean;
   operationInProgress: boolean;
   queueDepth: number | null;
   executionBackend: string | null;
@@ -189,6 +211,8 @@ export async function listInstances(): Promise<InstanceStatus[]> {
       buildMatchesServer: pluginBuild ? matchesServerBuild(pluginBuild) : null,
       activeDrawingKnown: health?.activeDrawingKnown ?? false,
       activeDrawing: health?.activeDrawing ?? null,
+      openDrawings: health?.openDrawings ?? null,
+      openDrawingsTruncated: health?.openDrawingsTruncated ?? false,
       operationInProgress: health?.operationInProgress ?? false,
       queueDepth: health?.queueDepth ?? null,
       executionBackend: health?.executionBackend ?? null,
@@ -600,6 +624,10 @@ function readEndpointHealth(payload: Record<string, unknown>): EndpointHealth {
   return {
     activeDrawingKnown: payload.activeDrawingKnown === true,
     activeDrawing: payload.activeDrawingKnown === true ? activeDrawing : null,
+    openDrawings: payload.activeDrawingKnown === true ? readOpenDrawings(payload.openDrawings) : null,
+    openDrawingsTruncated:
+      payload.openDrawingsTruncated === true ||
+      (Array.isArray(payload.openDrawings) && payload.openDrawings.length > MAX_OPEN_DRAWINGS),
     build:
       buildRecord && typeof buildRecord.commit === "string"
         ? {
@@ -617,6 +645,24 @@ function readEndpointHealth(payload: Record<string, unknown>): EndpointHealth {
     authorized: payload.authorized !== false,
     tokenRequired: typeof payload.tokenRequired === "boolean" ? payload.tokenRequired : null,
   };
+}
+
+/** The open drawing list of a health reply; entries without a name are left out. */
+function readOpenDrawings(value: unknown): OpenDrawing[] | null {
+  if (!Array.isArray(value)) return null;
+  const drawings: OpenDrawing[] = [];
+  for (const item of value.slice(0, MAX_OPEN_DRAWINGS)) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const { databaseFilename, fingerprintGuid, isActive, isReadOnly } = item as Record<string, unknown>;
+    if (typeof databaseFilename !== "string" || typeof fingerprintGuid !== "string") continue;
+    drawings.push({
+      databaseFilename,
+      fingerprintGuid,
+      isActive: isActive === true,
+      isReadOnly: typeof isReadOnly === "boolean" ? isReadOnly : null,
+    });
+  }
+  return drawings;
 }
 
 const warnedBuildMismatches = new Set<string>();

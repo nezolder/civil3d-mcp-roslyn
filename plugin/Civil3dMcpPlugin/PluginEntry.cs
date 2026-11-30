@@ -18,6 +18,7 @@ public sealed class PluginEntry : IExtensionApplication
   {
     if (!CivilExecution.UseNativeBackend) ModalCommandAdmission.Initialize();
     ActiveDrawingTracker.Initialize();
+    DrawingSwitch.Initialize();
     try
     {
       PluginRuntime.StartServer();
@@ -32,6 +33,7 @@ public sealed class PluginEntry : IExtensionApplication
   public void Terminate()
   {
     PluginRuntime.StopServer();
+    DrawingSwitch.Terminate();
     ActiveDrawingTracker.Terminate();
     ModalCommandAdmission.Terminate();
   }

@@ -213,11 +213,20 @@ namespace Autodesk.AutoCAD.ApplicationServices
     }
   }
 
-  public sealed class DocumentCollection
+  public sealed class DocumentCollection : System.Collections.IEnumerable
   {
     private int _commandContextCallCount;
 
     public Document? MdiActiveDocument { get; set; }
+    /// <summary>The open drawings; when empty, the active drawing alone counts as open.</summary>
+    public List<Document> OpenDocuments { get; } = new();
+    public bool DocumentActivationEnabled { get; set; } = true;
+
+    public System.Collections.IEnumerator GetEnumerator()
+    {
+      if (OpenDocuments.Count > 0) return OpenDocuments.ToList().GetEnumerator();
+      return (MdiActiveDocument == null ? new List<Document>() : new List<Document> { MdiActiveDocument }).GetEnumerator();
+    }
     public TimeSpan CommandContextDelay { get; set; }
     public Exception? CommandContextScheduleException { get; set; }
     public Exception? CommandContextCompletionException { get; set; }

@@ -52,8 +52,12 @@ function param(code, name) {
 }
 
 /** A simulated Civil 3D with just enough behaviour for the smoke run. */
-function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = null, pluginCommit = "abc", previewLeft = null, profileViewDbmod = 0 } = {}) {
+const NEW_FEATURES = ["activeDrawing", "writeSafety", "drawingFile", "drawingSwitch", "openDrawings"];
+
+function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = null, pluginCommit = "abc", previewLeft = null, profileViewDbmod = 0, features = NEW_FEATURES } = {}) {
   const civil = {
+    active: drawing,
+    open: [{ databaseFilename: drawing, fingerprintGuid: "{F1}", isReadOnly: false }],
     calls: [],
     dbmod: 0,
     counts: { surfaces: 0, alignments: 0, corridors: 0, assemblies: 0, modelSpaceEntities: 0 },
@@ -90,7 +94,30 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
     return { dbmodBefore, dbmodAfter: civil.dbmod, preview, committed: keep, saved, backupPath, changes };
   }
 
+  function switchDrawing(args) {
+    const target = args.params.filePath;
+    let entry = civil.open.find((item) => item.databaseFilename === target);
+    const opened = !entry;
+    if (!entry) {
+      entry = { databaseFilename: target, fingerprintGuid: "{F1}", isReadOnly: args.params.openReadOnly !== false };
+      civil.open.push(entry);
+    }
+    const ranIn = civil.active;
+    civil.active = target;
+    const none = { count: 0, byType: {} };
+    return ok({ success: true, requested: target, callRanIn: ranIn }, {
+      drawing: { databaseFilename: ranIn, fingerprintGuid: "{F1}" },
+      dbmodBefore: civil.dbmod, dbmodAfter: civil.dbmod, preview: false, committed: true, saved: false, backupPath: null,
+      changes: { added: { ...none, items: [] }, modified: none, erased: none },
+      drawingSwitch: {
+        requested: target, openReadOnly: true, done: true, finished: true, opened, alreadyActive: false, ms: 5,
+        activeDrawing: { databaseFilename: target, fingerprintGuid: entry.fingerprintGuid, isReadOnly: entry.isReadOnly },
+      },
+    });
+  }
+
   function runWrite(args) {
+    if (args.skill === "switch_drawing") return switchDrawing(args);
     if (args.skill === "create_tin_surface") {
       civil.counts.surfaces++;
       return ok({ success: true, handle: nextHandle() }, receipt(args, { added: { TinSurface: 1 } }));
@@ -175,11 +202,26 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
     throw new Error(`unexpected write: ${code.slice(0, 80)}`);
   }
 
+  function readFile(args) {
+    const code = args.code ?? "";
+    const info = { path: args.drawingFile, fingerprintGuid: "{F1}", openInThisCivil: false, state: "saved file as it is on disk" };
+    const withFile = (data) => ({ content: [text(data), text({ drawingFile: info })] });
+    // The file is the backup copied before the probe write: no probe line, the old description.
+    if (code.includes("how many lines lie on the given segment")) {
+      return withFile({ lines: 0, description: "", databaseFilename: args.drawingFile, dbmod: civil.dbmod });
+    }
+    if (args.skill === "drawing_info") {
+      return withFile({ drawing: { source: "saved file (drawingFile)", path: args.drawingFile }, objectCounts: { alignments: 1 } });
+    }
+    throw new Error(`unexpected file read: ${JSON.stringify(args).slice(0, 120)}`);
+  }
+
   function runQuery(args) {
+    if (args.drawingFile !== undefined) return readFile(args);
     const code = args.code ?? "";
     if (code.includes("identity of the active drawing")) {
       return ok({
-        databaseFilename: drawing,
+        databaseFilename: civil.active,
         fingerprintGuid: "{F1}",
         dbmod: civil.dbmod,
         counts: { ...civil.counts },
@@ -230,12 +272,16 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
         server: { commit: "abc" },
         instances: [{
           port: PORT, processId: 7, pluginBuild: { commit: pluginCommit }, buildMatchesServer: pluginCommit === "abc",
-          authorized: !wrongToken, tokenRequired: true, operationInProgress: false,
+          authorized: !wrongToken, tokenRequired: true, operationInProgress: false, features,
+          activeDrawing: { databaseFilename: civil.active, fingerprintGuid: "{F1}" },
+          ...(features.includes("openDrawings")
+            ? { openDrawings: civil.open.map((item) => ({ ...item, isActive: item.databaseFilename === civil.active })) }
+            : {}),
         }],
       });
     }
     if (wrongToken) return failure("CIVIL3D.UNAUTHORIZED", "not_started");
-    if (args.expectedDrawing && args.expectedDrawing.databaseFilename !== drawing) {
+    if (args.expectedDrawing && args.expectedDrawing.databaseFilename !== civil.active) {
       return failure("CIVIL3D.DRAWING_MISMATCH", "not_started");
     }
     if (name === "civil3d_query") return runQuery(args);
@@ -288,19 +334,29 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.equal(report.ok, true);
   assert.deepEqual(
     report.steps.map((step) => step.id),
-    ["S1", "S1b", "S2", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
-      "W0", "W1", "W2", "W2b", "W2c", "W3", "W4", "W5", "W6", "W7", "W7b", "W8", "W9", "W10", "G1", "G2", "E1"]
+    ["S1", "S1b", "S2", "S3", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
+      "W0", "W1", "W2", "W2b", "W2c", "D1", "W3", "W4", "W5", "W6", "W7", "W7b", "W8", "W9", "W10", "G1", "G2", "E1",
+      "X1", "X2", "X3", "X4"]
   );
   // The fixture steps do not ask for a clean drawing, so a drawing Civil 3D
   // marks modified after a save does not stop them; the write cases do.
   const fixtureWrites = civil.calls.filter((item) => item.args.description?.startsWith("MCP smoke: ") && item.args.requireClean === false);
   assert.ok(fixtureWrites.length >= 7);
   assert.equal(report.steps.find((step) => step.id === "W9").details.rounds.length, 1, JSON.stringify(report.steps.find((step) => step.id === "W9")));
-  // Every write names the drawing and carries a description.
+  // Every write names the drawing and carries a description. Only the switch
+  // back runs in the backup copy that the first switch opened read-only.
   for (const call of civil.calls.filter((item) => item.name === "civil3d_execute")) {
-    assert.equal(call.args.expectedDrawing.databaseFilename, FIXTURE);
+    const back = call.args.description === "MCP smoke: back to the fixture";
+    assert.equal(call.args.expectedDrawing.databaseFilename, back ? civil.backups[0] : FIXTURE);
     assert.match(call.args.description, /^MCP smoke: /);
   }
+  // The file read and the switches did their part.
+  const d1 = report.steps.find((step) => step.id === "D1");
+  assert.equal(d1.details.read.lines, 0);
+  assert.equal(d1.details.file.path, civil.backups[0]);
+  assert.deepEqual(civil.calls.filter((item) => item.args.skill === "switch_drawing").map((item) => item.args.params.filePath),
+    [civil.backups[0], FIXTURE]);
+  assert.equal(civil.active, FIXTURE, "the run ends on the fixture");
   // Apart from the deliberate saves of the settle steps, only the idempotency
   // case sends a write a second time.
   const writes = civil.calls
@@ -380,6 +436,15 @@ test("a corridor without the stock subassembly is a warning, not a failure", asy
   assert.equal(report.steps.find((step) => step.id === "F7").status, "warn");
   assert.equal(report.counts.fail, 0);
   assert.equal(report.ok, true);
+});
+
+test("a plugin without the drawing abilities skips those cases with a warning", async () => {
+  const civil = simulatedCivil({ features: ["activeDrawing", "writeSafety"] });
+  const report = await run(civil);
+  assert.equal(report.ok, true);
+  assert.equal(report.steps.find((step) => step.id === "S3").status, "warn");
+  assert.ok(!report.steps.some((step) => ["D1", "X1", "X2", "X3", "X4"].includes(step.id)));
+  assert.ok(!civil.calls.some((item) => item.args.drawingFile !== undefined || item.args.skill === "switch_drawing"));
 });
 
 test("a plugin from another build is a warning, not a stop", async () => {

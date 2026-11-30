@@ -216,3 +216,101 @@ public static class RoslynExecutor
     }
   }
 }
+
+/// <summary>
+/// Stands in for reading a saved drawing file into a side database: a stub
+/// database named after the file, or the failure the test sets.
+/// </summary>
+internal sealed class SideDrawing : IDisposable
+{
+  public static int OpenCount { get; private set; }
+  public static int DisposeCount { get; private set; }
+  public static string? LastPath { get; private set; }
+  public static SideDrawing? Last { get; private set; }
+  public static string FingerprintGuid { get; set; } = "side-fingerprint";
+  public static JsonRpcDispatchException? Failure { get; set; }
+
+  internal Autodesk.AutoCAD.DatabaseServices.Database Database { get; }
+  internal Autodesk.AutoCAD.DatabaseServices.Transaction Transaction { get; }
+  internal Autodesk.Civil.ApplicationServices.CivilDocument CivilDocument { get; } = new();
+  internal DrawingFileInfo Info { get; }
+  public bool Disposed { get; private set; }
+
+  private SideDrawing(string path)
+  {
+    Database = new Autodesk.AutoCAD.DatabaseServices.Database { Filename = path, FingerprintGuid = FingerprintGuid };
+    Transaction = Database.TransactionManager.StartTransaction();
+    Info = new DrawingFileInfo(path, FingerprintGuid, null, null, 1);
+  }
+
+  internal static SideDrawing Open(string path)
+  {
+    OpenCount++;
+    LastPath = path;
+    if (Failure != null) throw Failure;
+    Last = new SideDrawing(path);
+    return Last;
+  }
+
+  public void Dispose()
+  {
+    if (Disposed) return;
+    Disposed = true;
+    DisposeCount++;
+    Transaction.Dispose();
+  }
+
+  public static void Reset()
+  {
+    OpenCount = 0;
+    DisposeCount = 0;
+    LastPath = null;
+    Last = null;
+    FingerprintGuid = "side-fingerprint";
+    Failure = null;
+  }
+}
+
+/// <summary>Stands in for opening or activating a drawing after a write.</summary>
+internal static class DrawingSwitch
+{
+  internal static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(60);
+  public static int InitializeCount { get; private set; }
+  public static int CallCount { get; private set; }
+  public static DrawingSwitchRequest? LastRequest { get; private set; }
+  /// <summary>Whether the operation gate was still held when the switch ran.</summary>
+  public static bool? GateHeldDuringSwitch { get; private set; }
+
+  public static Func<DrawingSwitchRequest, DrawingSwitchReport> Handler { get; set; } = DefaultHandler;
+
+  internal static void Initialize() => InitializeCount++;
+  internal static void Terminate() { }
+
+  internal static Task<DrawingSwitchReport> RunAsync(DrawingSwitchRequest request, TimeSpan wait)
+  {
+    CallCount++;
+    LastRequest = request;
+    GateHeldDuringSwitch = PluginRuntime.GetStatus().OperationInProgress;
+    return Task.FromResult(Handler(request));
+  }
+
+  private static DrawingSwitchReport DefaultHandler(DrawingSwitchRequest request) => new()
+  {
+    RequestedPath = request.Path,
+    OpenReadOnly = request.OpenReadOnly,
+    Done = true,
+    Opened = true,
+    ActiveDatabaseFilename = request.Path,
+    ActiveFingerprintGuid = "switched-fingerprint",
+    ActiveIsReadOnly = request.OpenReadOnly,
+    Ms = 5,
+  };
+
+  public static void Reset()
+  {
+    CallCount = 0;
+    LastRequest = null;
+    GateHeldDuringSwitch = null;
+    Handler = DefaultHandler;
+  }
+}

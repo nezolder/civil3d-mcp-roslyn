@@ -503,7 +503,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       "Use 'list' to see available skills, 'search' to find by keyword, " +
       "'get' to read the full skill with code template, 'api_lookup' to search public metadata from already-loaded Civil 3D host assemblies, " +
       "'status' to see the server's version and folder and every running Civil 3D instance with its plugin version, " +
-      "active drawing and instanceId (runs no command in Civil 3D), " +
+      "active drawing, all open drawings and instanceId (runs no command in Civil 3D), " +
       "or 'guide' to read how to work with this server: the working order, and with a topic the details on " +
       "identifying the target drawing, writing, errors and C# scripts. Read the guide before the first write. " +
       "Search matches every word across metadata, Hungarian/English aliases and workflow tags, ignoring accents and hyphens; " +

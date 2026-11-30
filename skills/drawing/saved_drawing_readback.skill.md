@@ -39,6 +39,8 @@ var compareWithOpen = true;
 var includeCivil = true;
 var limit = 100;
 
+if (DrawingFile != null)
+    return new { success = false, error = "This recipe reads the saved file itself; run it without drawingFile and pass the file as filePath." };
 handles ??= new string[] { };
 if (handles.Length > 200) return new { success = false, error = "handles must hold at most 200 items." };
 if (limit < 1 || limit > 500) return new { success = false, error = "limit must be between 1 and 500." };

@@ -193,6 +193,18 @@ test("the instance list shows each plugin build and whether it matches the serve
       });
       assert.equal(same.activeDrawing.dbmod, 1);
       assert.equal(same.activeDrawing.activeCommand, "PLINE");
+      // Every open drawing, active one marked; malformed entries are left out.
+      assert.deepEqual(same.openDrawings, [
+        { ...SECOND_DRAWING, isActive: true, isReadOnly: false },
+        {
+          databaseFilename: "C:\\Projects\\Plans\\Reference.dwg",
+          fingerprintGuid: "{99999999-2222-4333-8444-555555555555}",
+          isActive: false,
+          isReadOnly: true,
+        },
+      ]);
+      assert.equal(same.openDrawingsTruncated, false);
+      assert.equal(other.openDrawings, null, "a plugin that does not list open drawings says nothing about them");
       assert.equal(other.activeDrawingKnown, true);
       assert.deepEqual(other.features, ["activeDrawing", "writeSafety"]);
       // The test may run from a build without git; then nothing can be compared.
@@ -213,6 +225,7 @@ test("the instance list shows each plugin build and whether it matches the serve
       assert.equal(older.activeDrawingKnown, false);
       assert.equal(older.activeDrawing, null);
       assert.deepEqual(older.features, []);
+      assert.equal(older.openDrawings, null);
     }
   );
 
@@ -348,6 +361,22 @@ async function startMockPlugin({ instanceId, processId, drawing, reportsDrawing,
                         ...(instanceId === SECOND_INSTANCE ? { dbmod: 1, activeCommand: "PLINE" } : {}),
                       }
                     : null,
+                ...(instanceId === SECOND_INSTANCE && drawing
+                  ? {
+                      openDrawings: [
+                        { ...drawing, isActive: true, isReadOnly: false },
+                        {
+                          databaseFilename: "C:\\Projects\\Plans\\Reference.dwg",
+                          fingerprintGuid: "{99999999-2222-4333-8444-555555555555}",
+                          isActive: false,
+                          isReadOnly: true,
+                        },
+                        { fingerprintGuid: "{no-name}", isActive: false },
+                        "not a drawing",
+                      ],
+                      openDrawingsTruncated: false,
+                    }
+                  : {}),
                 build: build ?? { commit: "unknown", dirty: null, builtAtUtc: null },
                 features: ["activeDrawing", "writeSafety"],
               }

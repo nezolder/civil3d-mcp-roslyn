@@ -48,6 +48,8 @@ internal static class SingleCodeCheck
     Editor Editor = null;
     object ImageFile(string path) => path;
     string NewImagePath(string extension = "png") => extension;
+    string DrawingFile = null;
+    string ActivateDrawingAfterCall(string path, bool openReadOnly = true) => path;
     """;
 
   private static readonly CSharpParseOptions ScriptParse =

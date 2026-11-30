@@ -45,6 +45,8 @@ const WRITE_SAFETY_FEATURE = "writeSafety";
 const PREVIEW_FEATURE = "preview";
 /** Plugin ability behind the change list in the receipt (and its changeItems input). */
 const CHANGE_LIST_FEATURE = "changeList";
+/** Plugin ability behind ActivateDrawingAfterCall (recipe switch_drawing). */
+const DRAWING_SWITCH_FEATURE = "drawingSwitch";
 
 /** The plugin's account of what happened to the drawing, sent next to the result. */
 function readReceipt(response: Record<string, unknown>): Record<string, unknown> | undefined {
@@ -103,7 +105,10 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
       "preview=true runs the same call without keeping anything (no commit, no save, no backup) and reports what it would change. " +
       "The reply has a second text block {\"receipt\": {...}} with DBMOD before/after, preview, committed, saved, the file time, the backup path " +
       "and changes: the objects the write added, modified and erased, counted by type and listed by handle and name, " +
-      "read back from the drawing after the commit. So no separate checks are needed around a write.",
+      "read back from the drawing after the commit. So no separate checks are needed around a write. " +
+      "To open another drawing or bring it to the front, run skill switch_drawing: the switch happens after the call " +
+      "and the receipt's drawingSwitch names the drawing active afterwards; never set MdiActiveDocument or open " +
+      "drawings from the code.",
     inputSchema: {
       code: z.string().optional().describe(
         "C# code to execute. Has access to Document, CivilDoc, Database, Transaction, Editor. " +
@@ -210,6 +215,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         ...(usesWriteSafety ? [WRITE_SAFETY_FEATURE] : []),
         ...(args.preview === true ? [PREVIEW_FEATURE] : []),
         ...(args.changeItems !== undefined ? [CHANGE_LIST_FEATURE] : []),
+        ...(code.includes("ActivateDrawingAfterCall") ? [DRAWING_SWITCH_FEATURE] : []),
       ];
       let receipt: Record<string, unknown> | undefined;
       let images: ResultImage[] = [];

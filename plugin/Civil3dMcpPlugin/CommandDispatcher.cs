@@ -59,17 +59,41 @@ public static class CommandDispatcher
         "Parameter 'saveDrawing' is only valid when readOnly is false."
       );
     }
+    var drawingFile = DrawingPaths.ParseDrawingFile(parameters, readOnly);
     var expectedDrawing = DrawingGuard.Parse(parameters, required: !readOnly);
     var timeLimit = ReadScriptTimeLimit(parameters);
     ReadWriteSafetyOptions(parameters, readOnly, saveDrawing, record);
     // Keep the plugin debug output free of caller-provided description text.
     System.Diagnostics.Debug.WriteLine($"[C3D-MCP] {(readOnly ? "QUERY" : "EXECUTE")}");
+    var drawingSwitch = readOnly ? null : new DrawingSwitchSlot();
 
     // Execute on Civil 3D main thread with proper document locking
-    return await CivilExecution.ExecuteAsync((doc, civilDoc, db, tr) =>
+    var result = await CivilExecution.ExecuteAsync((doc, civilDoc, db, tr) =>
     {
-      var context = new ScriptContext(doc, civilDoc, db, tr);
+      if (drawingFile != null)
+      {
+        // A read of a saved file: the globals point at a database of its own,
+        // which is closed again before the call answers.
+        using var side = SideDrawing.Open(drawingFile);
+        var info = side.Info with { OpenInThisCivil = ActiveDrawingTracker.IsOpen(drawingFile) };
+        if (record != null) record.DrawingFile = info;
+        var sideContext = new ScriptContext(doc, side.CivilDocument, side.Database, side.Transaction, drawingFile, null);
+        return RunScript(sideContext);
+      }
+      return RunScript(new ScriptContext(doc, civilDoc, db, tr, null, drawingSwitch));
+    }, write: !readOnly, expectedDrawing, benchmarkMeasurement, saveDrawing, progress, cancellationToken, record);
 
+    if (drawingSwitch?.Request is { } request)
+    {
+      var report = record is { Preview: true }
+        ? DrawingSwitchReport.ForPreview(request)
+        : await RunDrawingSwitchAsync(request, progress);
+      if (record != null) record.DrawingSwitch = report;
+    }
+    return result;
+
+    System.Text.Json.Nodes.JsonNode? RunScript(ScriptContext context)
+    {
       // Run the Roslyn script synchronously within the command context
       // (we're already on the main thread here)
       var rawResult = RoslynExecutor
@@ -80,7 +104,21 @@ public static class CommandDispatcher
       // A lazy result runs caller code while it is serialized; keep it stoppable.
       return RoslynExecutor.RunWithScriptCancellation(
         () => ResultSerializer.Serialize(rawResult, record?.Images), cancellationToken, timeLimit);
-    }, write: !readOnly, expectedDrawing, benchmarkMeasurement, saveDrawing, progress, cancellationToken, record);
+    }
+  }
+
+  /// <summary>
+  /// Opens or activates the drawing a write asked for, after its command has
+  /// ended and while the call still holds the operation gate.
+  /// </summary>
+  private static async Task<DrawingSwitchReport> RunDrawingSwitchAsync(
+    DrawingSwitchRequest request,
+    OperationProgress? progress)
+  {
+    progress?.SetStage(OperationStage.SwitchingDrawing);
+    var report = await DrawingSwitch.RunAsync(request, DrawingSwitch.DefaultWait).ConfigureAwait(false);
+    progress?.SetStage(OperationStage.ReturningResult);
+    return report;
   }
 
   /// <summary>
@@ -235,6 +273,16 @@ public static class CommandDispatcher
           dbmod = drawing.Dbmod,
           activeCommand = drawing.ActiveCommand,
         },
+      // Every drawing open in this Civil 3D as of the same look; empty until
+      // the first look. openDrawingsTruncated: more were open than listed.
+      openDrawings = observation?.OpenDrawings.Select(open => new
+      {
+        databaseFilename = open.DatabaseFilename,
+        fingerprintGuid = open.FingerprintGuid,
+        isActive = open.IsActive,
+        isReadOnly = open.IsReadOnly,
+      }).ToArray() ?? Array.Empty<object>(),
+      openDrawingsTruncated = observation?.OpenDrawingsTruncated ?? false,
       build = new
       {
         commit = BuildInfo.Commit,
@@ -284,7 +332,7 @@ public static class CommandDispatcher
   internal static readonly string[] Features =
   {
     "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-    "backupThinning",
+    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings",
   };
 
   /// <summary>

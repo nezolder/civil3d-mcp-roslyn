@@ -77,25 +77,29 @@ internal static class ApiNotes
       "document-switch",
       "field",
       "A script must not open, close or switch drawings: the call is bound to the active drawing and its " +
-        "transaction. Read another file in a side database (recipe saved_drawing_readback) or ask the user.",
+        "transaction. Read another file with civil3d_query input drawingFile; open or activate one with the " +
+        "skill switch_drawing.",
       "drawing"),
     [("Autodesk.AutoCAD.ApplicationServices.DocumentCollectionExtension", "Add")] = new(
       "document-switch",
       "field",
       "A script must not open, close or switch drawings: the call is bound to the active drawing and its " +
-        "transaction. Read another file in a side database (recipe saved_drawing_readback) or ask the user.",
+        "transaction. Read another file with civil3d_query input drawingFile; open or activate one with the " +
+        "skill switch_drawing.",
       "drawing"),
     [("Autodesk.AutoCAD.ApplicationServices.DocumentExtension", "CloseAndSave")] = new(
       "document-switch",
       "field",
       "A script must not open, close or switch drawings: the call is bound to the active drawing and its " +
-        "transaction. Read another file in a side database (recipe saved_drawing_readback) or ask the user.",
+        "transaction. Read another file with civil3d_query input drawingFile; open or activate one with the " +
+        "skill switch_drawing.",
       "drawing"),
     [("Autodesk.AutoCAD.ApplicationServices.DocumentExtension", "CloseAndDiscard")] = new(
       "document-switch",
       "field",
       "A script must not open, close or switch drawings: the call is bound to the active drawing and its " +
-        "transaction. Read another file in a side database (recipe saved_drawing_readback) or ask the user.",
+        "transaction. Read another file with civil3d_query input drawingFile; open or activate one with the " +
+        "skill switch_drawing.",
       "drawing"),
   };
 

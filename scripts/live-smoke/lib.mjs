@@ -204,6 +204,7 @@ export function readToolResult(result) {
   const texts = blocks.filter((block) => block?.type === "text").map((block) => block.text ?? "");
   let data;
   let receipt = result?.structuredContent?.receipt;
+  let drawingFile = result?.structuredContent?.drawingFile;
   for (const [index, text] of texts.entries()) {
     let parsed;
     try {
@@ -213,6 +214,8 @@ export function readToolResult(result) {
     }
     if (index > 0 && parsed && typeof parsed === "object" && "receipt" in parsed) {
       receipt = receipt ?? parsed.receipt;
+    } else if (index > 0 && parsed && typeof parsed === "object" && "drawingFile" in parsed) {
+      drawingFile = drawingFile ?? parsed.drawingFile;
     } else if (index === 0) {
       data = parsed;
     }
@@ -222,6 +225,7 @@ export function readToolResult(result) {
     data,
     text: texts[0] ?? "",
     receipt,
+    drawingFile,
     error: result?.structuredContent?.error,
   };
 }
@@ -448,6 +452,31 @@ export async function runSmoke(deps) {
       fingerprintGuid: found.fingerprintGuid,
     };
   });
+
+  const hasFeature = (name) => (state.instance?.features ?? []).includes(name);
+  const status = async () => {
+    const result = await callTool(deps.client, "civil3d_skills", { action: "status" }, deps.timeouts.callMs);
+    return (result.data?.instances ?? []).find((item) => item.port === deps.port) ?? null;
+  };
+
+  // Cases of the newer abilities run when the plugin reports them; an older
+  // plugin gets a warning instead.
+  await step(
+    "S3",
+    "Open drawings listed in status",
+    async ({ problems, details, warnings }) => {
+      if (!hasFeature("openDrawings")) {
+        warnings.push("the plugin does not report openDrawings; the drawing file and switch cases are skipped too");
+        return;
+      }
+      const open = state.instance.openDrawings ?? [];
+      details.openDrawings = open;
+      const fixture = open.find((item) => samePath(item.databaseFilename, state.expectedDrawing.databaseFilename));
+      check(fixture?.isActive === true, "status does not list the fixture as the active open drawing", problems);
+      check(open.filter((item) => item.isActive).length === 1, "status does not mark exactly one open drawing active", problems);
+    },
+    { optional: true }
+  );
 
   // --- Fixture -------------------------------------------------------------
   await required("F1", "Ground surface (create_tin_surface)", async ({ problems, details, warnings }) => {
@@ -712,6 +741,7 @@ export async function runSmoke(deps) {
     const receipt = result.receipt ?? {};
     const changes = receipt.changes ?? {};
     details.backupPath = receipt.backupPath;
+    state.backupPath = receipt.backupPath;
     details.saveSettle = receipt.saveSettle;
     details.changes = { added: changes.added?.byType, modified: changes.modified?.byType };
     check(typeof receipt.backupPath === "string" && deps.fileExists(receipt.backupPath), "the backup copy is missing", problems);
@@ -747,6 +777,36 @@ export async function runSmoke(deps) {
     { optional: true }
   );
   await settle("W2c", "Saved and still clean before the next requireClean write");
+
+  // The backup of W2 was copied before its write, so it has no probe line:
+  // a read that finds none there and one in the active drawing read the file.
+  if (hasFeature("drawingFile") && state.backupPath) {
+    await step("D1", "Read the backup file without opening it (drawingFile)", async ({ problems, details }) => {
+      const result = await query(guarded({
+        drawingFile: state.backupPath,
+        code: script("probe_read", { alignmentHandle: state.handles.alignment, ...PROBE_LINE }),
+      }));
+      if (result.isError) {
+        problems.push(`error ${result.error?.code ?? ""}: ${result.text}`.trim());
+        return;
+      }
+      details.file = result.drawingFile;
+      details.read = { lines: result.data?.lines, databaseFilename: result.data?.databaseFilename };
+      check(samePath(result.drawingFile?.path, state.backupPath), "the reply does not name the backup file", problems);
+      check(result.drawingFile?.openInThisCivil === false, "the reply does not say that the file is not open", problems);
+      check(samePath(result.data?.databaseFilename, state.backupPath), "the script's Database is not the backup file", problems);
+      check(result.data?.lines === 0, `${result.data?.lines} probe lines in the backup, expected 0 (copied before the write)`, problems);
+      check(result.data?.description !== state.marker, "the backup holds the description of the later write", problems);
+      const info = await query(guarded({ drawingFile: state.backupPath, skill: "drawing_info" }));
+      if (info.isError) throw new Error(`drawing_info on the file failed: ${info.text}`);
+      details.info = info.data?.drawing;
+      check(info.data?.drawing?.source === "saved file (drawingFile)", "drawing_info does not say it read the file", problems);
+      check(info.data?.objectCounts?.alignments === 1, "drawing_info finds no alignment in the backup", problems);
+      const active = await readProbe(PROBE_LINE);
+      details.active = active;
+      check(active.lines === 1 && active.dbmod === 0, "the active drawing is not as before the file read", problems);
+    });
+  }
 
   await step("W3", "Failing script: rolled back, the drawing stays clean", async ({ problems, details }) => {
     const result = await execute(guarded({
@@ -902,6 +962,59 @@ export async function runSmoke(deps) {
     check(found?.counts?.surfaces === 1 && found?.counts?.alignments === 1, "surface or alignment count is off", problems);
     check(found?.counts?.corridors === (state.corridor ? 1 : 0), "corridor count is off", problems);
   });
+
+  // --- Switching drawings (last: it changes the active drawing) ------------
+  if (hasFeature("drawingSwitch") && state.backupPath) {
+    const switchTo = (filePath, expectedDrawing, description) =>
+      execute({ expectedDrawing, skill: "switch_drawing", params: { filePath }, description });
+    const switched = await step("X1", "Open the backup read-only (switch_drawing)", async ({ problems, details }) => {
+      const result = await switchTo(state.backupPath, state.expectedDrawing, "MCP smoke: open the backup read-only");
+      if (!expectWrite(result, problems, { saved: false })) return null;
+      const report = result.receipt?.drawingSwitch ?? {};
+      details.drawingSwitch = report;
+      details.changes = result.receipt?.changes;
+      check(report.done === true && report.finished === true, `the switch did not finish (${report.error ?? "no error"})`, problems);
+      check(report.opened === true, "the backup was not opened", problems);
+      check(samePath(report.activeDrawing?.databaseFilename, state.backupPath), "the backup is not the active drawing", problems);
+      check(report.activeDrawing?.isReadOnly === true, "the backup was not opened read-only", problems);
+      check((result.receipt?.changes?.added?.count ?? 0) === 0 && (result.receipt?.changes?.modified?.count ?? 0) === 0,
+        "the switch call changed objects", problems);
+      check(samePath(result.receipt?.drawing?.databaseFilename, state.expectedDrawing.databaseFilename),
+        "the receipt does not name the drawing the call ran in", problems);
+      return { databaseFilename: report.activeDrawing?.databaseFilename, fingerprintGuid: report.activeDrawing?.fingerprintGuid };
+    });
+    if (switched) {
+      await step("X2", "Status lists both drawings, the backup active", async ({ problems, details }) => {
+        const instance = await status();
+        const open = instance?.openDrawings ?? [];
+        details.openDrawings = open;
+        const backup = open.find((item) => samePath(item.databaseFilename, state.backupPath));
+        const fixture = open.find((item) => samePath(item.databaseFilename, state.expectedDrawing.databaseFilename));
+        check(backup?.isActive === true && backup?.isReadOnly === true, "the backup is not listed as active and read-only", problems);
+        check(fixture && fixture.isActive === false, "the fixture is not listed as open in the background", problems);
+        check(samePath(instance?.activeDrawing?.databaseFilename, state.backupPath), "activeDrawing is not the backup", problems);
+      });
+      await required("X3", "Back to the fixture (switch_drawing)", async ({ problems, details }) => {
+        const result = await switchTo(state.expectedDrawing.databaseFilename, switched, "MCP smoke: back to the fixture");
+        if (!expectWrite(result, problems, { saved: false })) return;
+        const report = result.receipt?.drawingSwitch ?? {};
+        details.drawingSwitch = report;
+        check(report.done === true && report.opened === false, `the switch back did not finish (${report.error ?? "no error"})`, problems);
+        check(samePath(report.activeDrawing?.databaseFilename, state.expectedDrawing.databaseFilename), "the fixture is not active again", problems);
+      });
+      await step(
+        "X4",
+        "The fixture is still clean after it became active again",
+        async ({ problems, details }) => {
+          const result = await query(guarded({ code: script("discover") }));
+          if (result.isError) throw new Error(`read failed: ${result.text}`);
+          details.dbmod = result.data?.dbmod;
+          check(result.data?.dbmod === 0, `DBMOD is ${result.data?.dbmod} after switching back`, problems);
+        },
+        { optional: true }
+      );
+    }
+  }
 
   const counts = { pass: 0, warn: 0, fail: 0, skip: 0 };
   for (const item of steps) counts[item.status] += 1;

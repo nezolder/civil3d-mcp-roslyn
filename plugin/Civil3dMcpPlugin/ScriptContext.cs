@@ -11,23 +11,57 @@ namespace Civil3DMcpPlugin;
 /// </summary>
 public class ScriptContext
 {
-  public Document Document { get; }
+  private const string NoDocumentMessage =
+    "Document and Editor belong to the active drawing, and this call reads the saved file named by drawingFile. " +
+    "Use Database, Transaction and CivilDoc, which point at that file; DrawingFile is its path.";
+
+  private readonly Document? _document;
+  private readonly Editor? _editor;
+  private readonly DrawingSwitchSlot? _drawingSwitch;
+
+  /// <summary>The active drawing. Not available when the call reads drawingFile.</summary>
+  public Document Document => _document ?? throw new InvalidOperationException(NoDocumentMessage);
   public CivilDocument CivilDoc { get; }
   public Database Database { get; }
   public Transaction Transaction { get; }
-  public Editor Editor { get; }
+  /// <summary>The active drawing's editor. Not available when the call reads drawingFile.</summary>
+  public Editor Editor => _editor ?? throw new InvalidOperationException(NoDocumentMessage);
+
+  /// <summary>
+  /// The saved drawing file this read looks at instead of the active drawing
+  /// (input drawingFile), or null when the call works on the active drawing.
+  /// </summary>
+  public string? DrawingFile { get; }
 
   public ScriptContext(
     Document document,
     CivilDocument civilDoc,
     Database database,
     Transaction transaction)
+    : this(document, civilDoc, database, transaction, null, null)
   {
-    Document = document;
+  }
+
+  /// <summary>
+  /// drawingFile set: the globals point at a database read from that file, and
+  /// Document and Editor are not available. drawingSwitch set: the script may
+  /// ask for one drawing to be opened or activated after the call.
+  /// </summary>
+  internal ScriptContext(
+    Document? document,
+    CivilDocument civilDoc,
+    Database database,
+    Transaction transaction,
+    string? drawingFile,
+    DrawingSwitchSlot? drawingSwitch)
+  {
+    _document = drawingFile == null ? document : null;
+    _editor = _document?.Editor;
     CivilDoc = civilDoc;
     Database = database;
     Transaction = transaction;
-    Editor = document.Editor;
+    DrawingFile = drawingFile;
+    _drawingSwitch = drawingSwitch;
   }
 
   /// <summary>
@@ -43,4 +77,22 @@ public class ScriptContext
   /// after a day. Extension: png, jpg, jpeg or pdf.
   /// </summary>
   public string NewImagePath(string extension = "png") => ScriptImages.NewPath(extension, DateTime.Now);
+
+  /// <summary>
+  /// Asks Civil 3D to open or bring to the front the drawing at this full .dwg
+  /// path once this write call has ended: the call's own changes go to the
+  /// drawing it started on, and the receipt's drawingSwitch says which drawing
+  /// is active afterwards. A drawing that is not open yet is opened read-only
+  /// unless openReadOnly is false. Drawings are never closed. One switch per
+  /// call; a preview does not switch.
+  /// </summary>
+  public string ActivateDrawingAfterCall(string path, bool openReadOnly = true)
+  {
+    if (_drawingSwitch == null)
+    {
+      throw new InvalidOperationException(
+        "Switching drawings needs a write call (civil3d_execute); a read does not change the active drawing.");
+    }
+    return _drawingSwitch.Ask(path, openReadOnly);
+  }
 }
