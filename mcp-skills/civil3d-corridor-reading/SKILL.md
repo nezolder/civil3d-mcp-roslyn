@@ -32,8 +32,9 @@ writing C#: they already handle the Civil 3D API traps listed at the end.
 
 ## Reading the answers
 
-- Read recipes report the corridor as last built. When `corridorOutOfDate` is true the numbers are
-  old: rebuild first, and only on the user's request, because a rebuild changes the drawing.
+- When `corridorOutOfDate` is true the numbers are not a fresh build, and point elevations may
+  already follow a changed profile (seen live). Judge from that mark, not from the elevations;
+  rebuild only on the user's request, because a rebuild changes the drawing.
 - A corridor has sections only at its built stations. A station between two of them is reported as
   not built, with the built stations before and after; do not interpolate without saying so.
 - Offsets are measured from the baseline, negative to the left.

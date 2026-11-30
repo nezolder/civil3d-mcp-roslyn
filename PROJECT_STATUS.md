@@ -1,6 +1,6 @@
 # Published development status
 
-Updated: 2026-11-29
+Updated: 2026-11-30
 
 This repository contains the accepted runtime, six focused engineering recipes with scoped evidence, and an explicitly experimental, offline-validated surface-profile recipe. Client data, live-run artifacts, proprietary assemblies and private development history are excluded.
 
