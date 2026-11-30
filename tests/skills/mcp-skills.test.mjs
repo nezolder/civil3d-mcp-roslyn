@@ -89,7 +89,8 @@ test("each MCP skill folder holds a SKILL.md named after the folder, and all of 
   const skills = await loadMcpSkills();
   assert.deepEqual([...skills.names].sort(), folders);
   for (const folder of folders) {
-    const text = await readFile(path.join(MCP_SKILLS_DIR, folder, "SKILL.md"), "utf8");
+    // A Windows checkout can turn the line ends into CRLF; the loader accepts both.
+    const text = (await readFile(path.join(MCP_SKILLS_DIR, folder, "SKILL.md"), "utf8")).replace(/\r\n/g, "\n");
     const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(text);
     assert.ok(frontmatter, `${folder}: SKILL.md starts with frontmatter`);
     assert.match(frontmatter[1], new RegExp(`^name: ${folder}$`, "m"));
