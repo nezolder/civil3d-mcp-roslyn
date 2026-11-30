@@ -52,7 +52,7 @@ function param(code, name) {
 }
 
 /** A simulated Civil 3D with just enough behaviour for the smoke run. */
-function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = null, pluginCommit = "abc", previewLeft = null } = {}) {
+function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = null, pluginCommit = "abc", previewLeft = null, profileViewDbmod = 0 } = {}) {
   const civil = {
     calls: [],
     dbmod: 0,
@@ -100,7 +100,13 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
       return ok({ success: true, handle: nextHandle() }, receipt(args, { added: { Polyline: 1 } }));
     }
     if (args.skill === "create_surface_profile_view" || args.skill === "create_sample_lines") {
-      const reply = ok({ success: true, createdCount: 19 }, receipt(args, { added: { Profile: 1 } }));
+      const r = receipt(args, { added: { Profile: 1 } });
+      if (args.skill === "create_surface_profile_view" && profileViewDbmod !== 0) {
+        // Seen live: the save went through, yet DBMOD kept the view bit.
+        civil.dbmod = profileViewDbmod;
+        r.dbmodAfter = profileViewDbmod;
+      }
+      const reply = ok({ success: true, createdCount: 19 }, r);
       // Civil 3D updates a new profile view after the save and marks the drawing modified again.
       if (args.skill === "create_surface_profile_view") civil.dirtyLater = true;
       return reply;
@@ -345,6 +351,27 @@ test("a call without reply stops the run and nothing is sent after it", async ()
   assert.equal(index, civil.calls.length - 1, "no call after the one without reply");
   assert.equal(report.steps.find((step) => step.id === "F3").status, "fail");
   assert.ok(report.steps.filter((step) => step.id > "F3" && step.id.startsWith("F")).every((step) => step.status === "skip"));
+});
+
+test("a fixture save that leaves only the view bit of DBMOD is a warning, not a stop", async () => {
+  const civil = simulatedCivil({ profileViewDbmod: 16 });
+  const report = await run(civil);
+  const f4 = report.steps.find((step) => step.id === "F4");
+  assert.equal(f4.status, "warn", JSON.stringify(f4));
+  assert.match(f4.warnings.join("; "), /dbmodAfter is 16 \(window or view changed only/);
+  assert.equal(report.counts.fail, 0);
+  assert.equal(report.ok, true);
+  // The settle step before the write cases still makes the drawing clean.
+  assert.equal(report.steps.find((step) => step.id === "W0").status, "pass");
+  assert.match(renderMarkdown(report), /\| F4 \| .* \| warning \| .*window or view changed only/);
+});
+
+test("a fixture save that leaves content unsaved still stops the run", async () => {
+  const civil = simulatedCivil({ profileViewDbmod: 17 });
+  const report = await run(civil);
+  assert.equal(report.steps.find((step) => step.id === "F4").status, "fail");
+  assert.equal(report.ok, false);
+  assert.match(report.stopped, /F4 failed/);
 });
 
 test("a corridor without the stock subassembly is a warning, not a failure", async () => {

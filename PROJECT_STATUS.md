@@ -8,6 +8,13 @@ This repository contains the accepted runtime, six focused engineering recipes w
 
 The catalogue contains **53 skills** with **54 C# templates**; **52** of the skills run by name. These numbers, and the ones in the README, are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside the dated sections below describe the state at their date and are not updated.
 
+## Live smoke: a view-only modified mark after a fixture save is a warning (2026-11-30)
+
+- **Why:** twice, in the first smoke run after a fresh Civil 3D start, the profile view fixture step (`F4`) saved, yet `DBMOD` stayed 16 (view changed only), and the whole run stopped there; a second run on a new drawing passed every case.
+- **Change:** a fixture step whose save leaves only the window or view bits of `DBMOD` (8, 16) now reports a warning with the value; the settle step before the write cases still has to reach a clean drawing, and every other bit still stops the run. The write cases are unchanged.
+
+Evidence boundaries: **proven offline:** the simulated run (a view-only mark gives a warning at `F4` and the run passes; a content bit still stops it). **Found live** at 1b2440a and before at 105f75d: `F4` stopped with `dbmodAfter` 16; the rerun on a fresh drawing passed 36 of 36. **Unverified:** what changes the view in that first run (a guess: the window coming up or being clicked while the step runs), and a live run that takes the new warning path.
+
 ## Three more MCP skills (2026-11-30)
 
 - **Skills:** `civil3d-cross-sections` (sample lines, also on surveyed cross rows; section sources; section view groups sized to sheets; view elevations; names; material lists), `civil3d-surfaces` (surfaces and their definition, elevations, comparison, breaklines from surveyed strings, point deletion, volume surfaces and bounded volumes) and `civil3d-alignments-profiles` (alignments from PIs or a polyline, offset alignments, station and offset, geometry audit, design and ground profiles). Each one names the recipes for its questions, a typical order of work, how to read the answers and the API traps its recipes handle; no C#. Through `guides`, the recipes they name now point to them.

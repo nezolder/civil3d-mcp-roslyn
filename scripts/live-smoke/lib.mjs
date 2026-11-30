@@ -291,10 +291,11 @@ export async function runSmoke(deps) {
     }
     const begin = now();
     const problems = [];
+    const warnings = [];
     const details = {};
     let value = null;
     try {
-      value = await body({ problems, details });
+      value = await body({ problems, details, warnings });
     } catch (error) {
       if (error instanceof StopRun) {
         problems.push(error.message);
@@ -304,9 +305,10 @@ export async function runSmoke(deps) {
       }
     }
     const failed = problems.length > 0;
-    const status = failed ? (optional && !stopReason ? "warn" : "fail") : "pass";
-    steps.push({ id, title, status, ms: Math.round(now() - begin), problems, details });
-    log(`${status.toUpperCase().padEnd(4)} ${id} ${title}${failed ? `: ${problems.join(" | ")}` : ""}`);
+    const status = failed ? (optional && !stopReason ? "warn" : "fail") : warnings.length > 0 ? "warn" : "pass";
+    const notes = failed ? problems : warnings;
+    steps.push({ id, title, status, ms: Math.round(now() - begin), problems, warnings, details });
+    log(`${status.toUpperCase().padEnd(4)} ${id} ${title}${notes.length > 0 ? `: ${notes.join(" | ")}` : ""}`);
     return failed ? null : value ?? true;
   }
 
@@ -317,7 +319,17 @@ export async function runSmoke(deps) {
     return value;
   }
 
-  function expectWrite(result, problems, { saved }) {
+  /**
+   * A fixture write may leave only the window or view bits of DBMOD (8, 16)
+   * after its save: no drawing content is unsaved. Seen live twice at the
+   * profile view step, both times in the first run after a fresh start; a
+   * later save was clean. It is a warning there, and the settle step before
+   * the write cases still has to get the drawing fully clean.
+   */
+  const VIEW_ONLY_DBMOD = 8 | 16;
+  const viewOnly = (dbmod) => Number.isInteger(dbmod) && dbmod !== 0 && (dbmod & ~VIEW_ONLY_DBMOD) === 0;
+
+  function expectWrite(result, problems, { saved, warnings = null }) {
     if (result.isError) {
       problems.push(`error ${result.error?.code ?? ""}: ${result.text}`.trim());
       return false;
@@ -326,7 +338,11 @@ export async function runSmoke(deps) {
     check(receipt?.committed === true, "receipt.committed is not true", problems);
     if (saved) {
       check(receipt?.saved === true, "receipt.saved is not true", problems);
-      check(receipt?.dbmodAfter === 0, `receipt.dbmodAfter is ${receipt?.dbmodAfter}, not 0`, problems);
+      if (warnings && viewOnly(receipt?.dbmodAfter)) {
+        warnings.push(`receipt.dbmodAfter is ${receipt.dbmodAfter} (window or view changed only; content saved)`);
+      } else {
+        check(receipt?.dbmodAfter === 0, `receipt.dbmodAfter is ${receipt?.dbmodAfter}, not 0`, problems);
+      }
     }
     if (result.data && typeof result.data === "object" && result.data.success === false) {
       problems.push(`the script reported: ${result.data.error ?? "success false"}`);
@@ -434,7 +450,7 @@ export async function runSmoke(deps) {
   });
 
   // --- Fixture -------------------------------------------------------------
-  await required("F1", "Ground surface (create_tin_surface)", async ({ problems, details }) => {
+  await required("F1", "Ground surface (create_tin_surface)", async ({ problems, details, warnings }) => {
     const points = surfacePoints();
     const result = await execute(guarded({
       ...fixtureSwitches,
@@ -442,26 +458,26 @@ export async function runSmoke(deps) {
       params: { surfaceName: NAMES.surface, points, description: "MCP live smoke test" },
       description: "MCP smoke: ground surface",
     }));
-    if (!expectWrite(result, problems, { saved: true })) return;
+    if (!expectWrite(result, problems, { saved: true, warnings })) return;
     state.handles.surface = result.data?.handle;
     details.handle = state.handles.surface;
     details.added = result.receipt?.changes?.added?.byType;
     check(typeof state.handles.surface === "string", "no surface handle in the result", problems);
   });
 
-  await required("F2", "Centerline polyline (create_polyline)", async ({ problems }) => {
+  await required("F2", "Centerline polyline (create_polyline)", async ({ problems, warnings }) => {
     const result = await execute(guarded({
       ...fixtureSwitches,
       skill: "create_polyline",
       params: { vertices: centerlineVertices() },
       description: "MCP smoke: centerline polyline",
     }));
-    if (!expectWrite(result, problems, { saved: true })) return;
+    if (!expectWrite(result, problems, { saved: true, warnings })) return;
     state.handles.polyline = result.data?.handle;
     check(typeof state.handles.polyline === "string", "no polyline handle in the result", problems);
   });
 
-  await required("F3", "Alignment from the polyline", async ({ problems, details }) => {
+  await required("F3", "Alignment from the polyline", async ({ problems, details, warnings }) => {
     const result = await execute(guarded({
       ...fixtureSwitches,
       code: script("create_alignment", {
@@ -472,7 +488,7 @@ export async function runSmoke(deps) {
       }),
       description: "MCP smoke: alignment",
     }));
-    if (!expectWrite(result, problems, { saved: true })) return;
+    if (!expectWrite(result, problems, { saved: true, warnings })) return;
     state.handles.alignment = result.data?.handle;
     state.alignment = result.data;
     details.length = result.data?.length;
@@ -480,7 +496,7 @@ export async function runSmoke(deps) {
     check(result.data?.entityCount === 3, `the alignment has ${result.data?.entityCount} elements, not 3`, problems);
   });
 
-  await required("F4", "Ground profile and profile view (create_surface_profile_view)", async ({ problems, details }) => {
+  await required("F4", "Ground profile and profile view (create_surface_profile_view)", async ({ problems, details, warnings }) => {
     const result = await execute(guarded({
       ...fixtureSwitches,
       skill: "create_surface_profile_view",
@@ -498,11 +514,11 @@ export async function runSmoke(deps) {
       },
       description: "MCP smoke: ground profile",
     }));
-    if (!expectWrite(result, problems, { saved: true })) return;
+    if (!expectWrite(result, problems, { saved: true, warnings })) return;
     details.added = result.receipt?.changes?.added?.byType;
   });
 
-  await required("F5", "Design profile (create_design_profile_from_pvis)", async ({ problems }) => {
+  await required("F5", "Design profile (create_design_profile_from_pvis)", async ({ problems, warnings }) => {
     const result = await execute(guarded({
       ...fixtureSwitches,
       skill: "create_design_profile_from_pvis",
@@ -515,12 +531,12 @@ export async function runSmoke(deps) {
       },
       description: "MCP smoke: design profile",
     }));
-    if (!expectWrite(result, problems, { saved: true })) return;
+    if (!expectWrite(result, problems, { saved: true, warnings })) return;
     state.handles.designProfile = result.data?.handle;
     check(typeof state.handles.designProfile === "string", "no profile handle in the result", problems);
   });
 
-  await required("F6", "Sample lines every 20 units (create_sample_lines)", async ({ problems, details }) => {
+  await required("F6", "Sample lines every 20 units (create_sample_lines)", async ({ problems, details, warnings }) => {
     const result = await execute(guarded({
       ...fixtureSwitches,
       skill: "create_sample_lines",
@@ -534,14 +550,14 @@ export async function runSmoke(deps) {
       },
       description: "MCP smoke: sample lines",
     }));
-    if (!expectWrite(result, problems, { saved: true })) return;
+    if (!expectWrite(result, problems, { saved: true, warnings })) return;
     details.created = result.data?.createdCount ?? result.data?.created?.length;
   });
 
   await step(
     "F7",
     "Assembly and corridor (BasicLane, rebuilt)",
-    async ({ problems, details }) => {
+    async ({ problems, details, warnings }) => {
       const result = await execute(guarded({
         ...fixtureSwitches,
         code: script("create_corridor", {
@@ -554,7 +570,7 @@ export async function runSmoke(deps) {
         }),
         description: "MCP smoke: corridor",
       }));
-      if (!expectWrite(result, problems, { saved: true })) return;
+      if (!expectWrite(result, problems, { saved: true, warnings })) return;
       state.corridor = true;
       state.handles.corridor = result.data?.corridorHandle;
       details.subassemblies = result.data?.subassemblies;
@@ -920,7 +936,7 @@ export function renderMarkdown(report, extra = {}) {
   lines.push("| Case | What | Status | Time (s) | Notes |");
   lines.push("| --- | --- | --- | --- | --- |");
   for (const item of report.steps) {
-    const note = item.problems.join("; ").replace(/\|/g, "/").replace(/\r?\n/g, " ");
+    const note = (item.problems.length > 0 ? item.problems : item.warnings ?? []).join("; ").replace(/\|/g, "/").replace(/\r?\n/g, " ");
     const seconds = typeof item.ms === "number" ? (item.ms / 1000).toFixed(1) : "-";
     lines.push(`| ${item.id} | ${item.title} | ${STATUS_LABEL[item.status]} | ${seconds} | ${note} |`);
   }
