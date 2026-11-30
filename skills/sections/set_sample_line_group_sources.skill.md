@@ -80,6 +80,15 @@ foreach (var pair in wanted)
     var styleId = ObjectId.Null;
     if (pair.Value != "")
     {
+        // Civil 3D does not let the style of a pipe network or grading source be set.
+        if (source.SourceType == SectionSourceType.PipeNetwork || source.SourceType == SectionSourceType.Grading)
+            return new
+            {
+                success = false,
+                error = "The style of a pipe network or grading source cannot be set; leave its styleName empty.",
+                source = source.SourceName,
+                type = source.SourceType.ToString()
+            };
         // A corridor is drawn with a code set style, every other source with a section style.
         var isCorridor = source.SourceType == SectionSourceType.Corridor;
         try { styleId = isCorridor ? CivilDoc.Styles.CodeSetStyles[pair.Value] : CivilDoc.Styles.SectionStyles[pair.Value]; }
@@ -142,7 +151,7 @@ return new
 
 - Run it once with no `sources` (and `preview: true`) to list what the group can sample: each source with its type, handle, sampled state and style. Civil 3D gives the list only on a group opened for write, which is why listing needs `civil3d_execute` too.
 - `sources` rows name each source by the handle that list shows for it. `sampled: false` switches the listed sources off; their style is then left as it is.
-- Style: a corridor source takes a code set style name, every other source a section style name. An empty name keeps the style the source has; a newly sampled source then gets Civil 3D's default.
+- Style: a corridor source takes a code set style name, a surface source a section style name. A pipe network or grading source takes none: a style named for one is refused before anything is changed. An empty name keeps the style the source has; a newly sampled source then gets Civil 3D's default.
 - Switching a source on makes Civil 3D compute its sections at every sample line of the group, which can take long on a big group; give the call a `timeoutSeconds` that fits, and after a timeout find out what happened before sending anything again.
 - Existing section views do not show a newly sampled source by themselves: the source has to be switched on in the section view group's display too (not done by this recipe).
 - Civil 3D may mark the drawing modified again right after the save while it updates section views; that is not a failed write.
