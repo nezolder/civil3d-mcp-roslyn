@@ -21,9 +21,17 @@ test("engineering recipes are discoverable with complete arguments and correct w
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
-    const list = await client.callTool({ name: "civil3d_skills", arguments: { action: "list", limit: 50 } });
-    assert.notEqual(list.isError, true);
-    const inventory = JSON.parse(list.content[0].text);
+    // One page holds at most 50 recipes, so the catalogue is read page by page.
+    const inventory = { skills: [], total: 0 };
+    let cursor;
+    do {
+      const list = await client.callTool({ name: "civil3d_skills", arguments: { action: "list", limit: 50, ...(cursor ? { cursor } : {}) } });
+      assert.notEqual(list.isError, true);
+      const page = JSON.parse(list.content[0].text);
+      inventory.skills.push(...page.skills);
+      inventory.total = page.total;
+      cursor = page.nextCursor;
+    } while (cursor);
     const entries = new Map(inventory.skills.map(s => [s.name, s]));
     assert.equal(entries.size, inventory.total);
     for (const [name, [writes, category, parameters]] of Object.entries(expected)) {

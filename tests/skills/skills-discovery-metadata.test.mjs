@@ -139,11 +139,19 @@ test("real catalogue aliases cover engineering work words without claiming new o
 
 test("pages expose scoped evidence and write flags, with aliases only in get", async () => {
   await withClient(async (call) => {
-    const inventory = await call({ action: "list", limit: 50 });
+    // One page holds at most 50 recipes, so the catalogue is read page by page.
+    const inventory = { skills: [], total: 0 };
+    let cursor;
+    do {
+      const page = await call({ action: "list", limit: 50, ...(cursor ? { cursor } : {}) });
+      inventory.skills.push(...page.skills);
+      inventory.total = page.total;
+      cursor = page.nextCursor;
+    } while (cursor);
     // The number is not kept by hand here; documented-counts.test.mjs ties the
     // documentation to the same folder.
     assert.equal(inventory.total, countSkillFiles(SKILLS_DIR));
-    assert.ok(inventory.total <= 50, "raise the page limit of this test when the catalogue outgrows one page");
+    assert.equal(inventory.skills.length, inventory.total);
     for (const item of inventory.skills) {
       assert.ok(item.workflow_tags.length > 0, item.name);
       assert.equal(item.tested_civil_version, "2025", item.name);
