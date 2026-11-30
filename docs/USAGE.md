@@ -61,6 +61,8 @@ Details: `civil3d_skills` with `action: "guide"` and a `topic`:
 - `activeDrawing` also carries `dbmod` (0 means no unsaved change, so `requireClean` will pass) and
   `activeCommand` (the command or prompt holding the command line, `null` when none). Both are as
   of `observedAtUtc`, not live, and `null` when the plugin does not report them (older build).
+- `openDrawings` lists every drawing open in that instance (`databaseFilename`,
+  `fingerprintGuid`, `isActive`, `isReadOnly`), as of the same look; `null` from an older build.
 - When `activeDrawingKnown` is false, or the action is not available (older installation), read
   `Database.Filename` and `Database.FingerprintGuid.ToString()` with one small `civil3d_query`
   sent without `expectedDrawing`. That is the only call that may omit it.
@@ -81,9 +83,13 @@ Details: `civil3d_skills` with `action: "guide"` and a `topic`:
 - Identify again after the user switches windows or drawings, after a drawing is closed or
   reopened, and after Civil 3D restarts. Object references kept from before (an `ObjectId`, a
   cached object) are no longer valid then; look the objects up again.
-- Do not switch drawings for the user. A script must not open, close or activate a document
-  (`DocumentManager.Open`, `MdiActiveDocument`, closing or saving another drawing). When another
-  drawing is active, ask the user to bring the target drawing to the front, then identify again.
+- To only read another drawing, use `drawingFile` (below); it changes nothing on screen.
+- When the work needs another drawing active, switch with the skill `switch_drawing`, a
+  `civil3d_execute` call. It changes what the person at the computer sees, so say so first. After
+  the call it brings an open drawing to the front or opens the file, read-only unless
+  `openReadOnly: false`; it never closes one. The receipt's `drawingSwitch` says what happened
+  (`done`, `opened`, `error`, `activeDrawing`). Identify again before the next call. A script must
+  not open, close or activate a document itself (`DocumentManager.Open`, `MdiActiveDocument`).
 
 ### Reading
 
@@ -105,6 +111,13 @@ Details: `civil3d_skills` with `action: "guide"` and a `topic`:
   still mark the drawing as modified, and `requireClean` then refuses the next write.
 - A query reads the open drawing as it is in memory, including unsaved changes. Say whether a
   statement rests on the open drawing or on the saved file.
+- To read a drawing without opening it (another file, a backup), pass `drawingFile` with its full
+  path to `civil3d_query`, with code or a read skill. `Database`, `Transaction` and `CivilDoc` then
+  point at that file as saved on disk; `Document` and `Editor` are not available, and
+  `Application` and `WorkingDatabase` still mean the active drawing. The reply's `drawingFile`
+  block names the file, its fingerprint and time, and `openInThisCivil`: unsaved changes of a
+  drawing open in Civil 3D are not in the read. Reading the active drawing's own file once raised
+  its `DBMOD` to 16 (view only) in a test; check `dbmod` before a write with `requireClean`.
 - Pass `timeoutSeconds` in advance for a read that is known to take long.
 - To see the drawing, run the skill `plot_view_image`: it returns a picture of the extents or of
   a window, drawn by the plot engine. A picture shows the look; read sizes and coordinates with

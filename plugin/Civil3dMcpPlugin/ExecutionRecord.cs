@@ -51,6 +51,11 @@ internal sealed class ExecutionRecord
   internal DateTimeOffset? FileLastWriteUtc { get; private set; }
   internal long? FileBytes { get; private set; }
 
+  /// <summary>The saved file a read looked at instead of the active drawing; null for the active drawing.</summary>
+  internal DrawingFileInfo? DrawingFile { get; set; }
+  /// <summary>What became of the drawing switch the script asked for; null when it asked for none.</summary>
+  internal DrawingSwitchReport? DrawingSwitch { get; set; }
+
   /// <summary>Notes on API members the script uses; sent next to the result, never journaled.</summary>
   internal List<ApiNote> Notes { get; } = new();
 
@@ -141,6 +146,7 @@ internal sealed class ExecutionRecord
     if (BackupThinning is { RemovedCount: > 0 }) receipt["backupThinning"] = BackupThinning.ToJson();
     if (SaveSettle != null) receipt["saveSettle"] = SaveSettle.ToJson();
     if (Changes != null) receipt["changes"] = Changes.ToJson();
+    if (DrawingSwitch != null) receipt["drawingSwitch"] = DrawingSwitch.ToJson();
     return receipt;
   }
 

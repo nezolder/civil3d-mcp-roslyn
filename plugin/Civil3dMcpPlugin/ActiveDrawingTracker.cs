@@ -16,8 +16,23 @@ internal sealed record ActiveDrawingSnapshot(
   int? Dbmod = null,
   string? ActiveCommand = null);
 
-/// <summary>One look at the application: the active drawing, or null when none is open.</summary>
-internal sealed record ActiveDrawingObservation(ActiveDrawingSnapshot? Drawing);
+/// <summary>A drawing open in this Civil 3D, as seen in the same look.</summary>
+internal sealed record OpenDrawingSnapshot(
+  string DatabaseFilename,
+  string FingerprintGuid,
+  bool IsActive,
+  bool? IsReadOnly);
+
+/// <summary>
+/// One look at the application: the active drawing, or null when none is open,
+/// and every open drawing (at most <see cref="ActiveDrawingTracker.MaxOpenDrawings"/>).
+/// </summary>
+internal sealed record ActiveDrawingObservation(ActiveDrawingSnapshot? Drawing)
+{
+  internal IReadOnlyList<OpenDrawingSnapshot> OpenDrawings { get; init; } = Array.Empty<OpenDrawingSnapshot>();
+  /// <summary>More drawings were open than the list holds.</summary>
+  internal bool OpenDrawingsTruncated { get; init; }
+}
 
 /// <summary>
 /// Remembers which drawing is active so that the health reply can say so
@@ -30,6 +45,7 @@ internal sealed record ActiveDrawingObservation(ActiveDrawingSnapshot? Drawing);
 /// </summary>
 internal static class ActiveDrawingTracker
 {
+  internal const int MaxOpenDrawings = 32;
   private static readonly long RefreshIntervalTicks = Stopwatch.Frequency / 4;
   private static ActiveDrawingObservation? _observation;
   private static long _lastRefreshTimestamp;
@@ -52,6 +68,17 @@ internal static class ActiveDrawingTracker
   /// <summary>Null until the application has been looked at once.</summary>
   internal static ActiveDrawingObservation? Current => Volatile.Read(ref _observation);
 
+  /// <summary>
+  /// Whether the file was open in this Civil 3D at the last look; null when
+  /// that is not known.
+  /// </summary>
+  internal static bool? IsOpen(string path)
+  {
+    var observation = Current;
+    if (observation == null || observation.OpenDrawingsTruncated) return null;
+    return observation.OpenDrawings.Any(drawing => DrawingPaths.Same(drawing.DatabaseFilename, path));
+  }
+
   private static void OnIdle(object? sender, EventArgs args)
   {
     var last = Volatile.Read(ref _lastRefreshTimestamp);
@@ -65,40 +92,76 @@ internal static class ActiveDrawingTracker
     Volatile.Write(ref _lastRefreshTimestamp, Stopwatch.GetTimestamp());
     try
     {
-      var database = App.DocumentManager.MdiActiveDocument?.Database;
+      var manager = App.DocumentManager;
+      var active = manager.MdiActiveDocument;
+      var database = active?.Database;
       var previous = Volatile.Read(ref _observation);
-      if (database == null)
+      var (openDrawings, truncated) = ReadOpenDrawings(manager, active);
+      ActiveDrawingSnapshot? drawing = null;
+      if (database != null)
       {
-        if (previous == null || previous.Drawing != null)
-        {
-          Volatile.Write(ref _observation, new ActiveDrawingObservation(null));
-        }
-        return;
+        var filename = database.Filename ?? string.Empty;
+        var fingerprint = database.FingerprintGuid?.ToString() ?? string.Empty;
+        var dbmod = ReadDbmod();
+        var activeCommand = ReadActiveCommand();
+        drawing = previous?.Drawing != null
+          && string.Equals(previous.Drawing.DatabaseFilename, filename, StringComparison.Ordinal)
+          && string.Equals(previous.Drawing.FingerprintGuid, fingerprint, StringComparison.Ordinal)
+          && previous.Drawing.Dbmod == dbmod
+          && string.Equals(previous.Drawing.ActiveCommand, activeCommand, StringComparison.Ordinal)
+            ? previous.Drawing
+            : new ActiveDrawingSnapshot(filename, fingerprint, DateTimeOffset.UtcNow, dbmod, activeCommand);
       }
-
-      var filename = database.Filename ?? string.Empty;
-      var fingerprint = database.FingerprintGuid?.ToString() ?? string.Empty;
-      var dbmod = ReadDbmod();
-      var activeCommand = ReadActiveCommand();
       // Keep the object when nothing changed: Idle fires very often.
-      if (previous?.Drawing != null
-        && string.Equals(previous.Drawing.DatabaseFilename, filename, StringComparison.Ordinal)
-        && string.Equals(previous.Drawing.FingerprintGuid, fingerprint, StringComparison.Ordinal)
-        && previous.Drawing.Dbmod == dbmod
-        && string.Equals(previous.Drawing.ActiveCommand, activeCommand, StringComparison.Ordinal))
+      if (previous != null
+        && ReferenceEquals(previous.Drawing, drawing)
+        && previous.OpenDrawingsTruncated == truncated
+        && previous.OpenDrawings.SequenceEqual(openDrawings))
       {
         return;
       }
       Volatile.Write(
         ref _observation,
-        new ActiveDrawingObservation(
-          new ActiveDrawingSnapshot(filename, fingerprint, DateTimeOffset.UtcNow, dbmod, activeCommand)));
+        new ActiveDrawingObservation(drawing) { OpenDrawings = openDrawings, OpenDrawingsTruncated = truncated });
     }
     catch (Exception)
     {
       // A drawing that is just opening or closing may not be readable yet.
       // Keep the previous answer; the next idle moment tries again.
     }
+  }
+
+  /// <summary>Every open drawing, in the order Civil 3D lists them. A drawing that cannot be read yet is left out.</summary>
+  private static (IReadOnlyList<OpenDrawingSnapshot> Drawings, bool Truncated) ReadOpenDrawings(
+    Autodesk.AutoCAD.ApplicationServices.DocumentCollection manager,
+    Autodesk.AutoCAD.ApplicationServices.Document? active)
+  {
+    var drawings = new List<OpenDrawingSnapshot>();
+    var truncated = false;
+    foreach (Autodesk.AutoCAD.ApplicationServices.Document document in manager)
+    {
+      if (drawings.Count >= MaxOpenDrawings)
+      {
+        truncated = true;
+        break;
+      }
+      try
+      {
+        var database = document.Database;
+        bool? readOnly = null;
+        try { readOnly = document.IsReadOnly; } catch (Exception) { }
+        drawings.Add(new OpenDrawingSnapshot(
+          database.Filename ?? string.Empty,
+          database.FingerprintGuid?.ToString() ?? string.Empty,
+          ReferenceEquals(document, active),
+          readOnly));
+      }
+      catch (Exception)
+      {
+        // Opening or closing; the next look sees it.
+      }
+    }
+    return (drawings, truncated);
   }
 
   /// <summary>DBMOD of the active drawing: 0 when it has no unsaved changes. Null when unreadable.</summary>

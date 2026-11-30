@@ -77,6 +77,7 @@ function classifyPluginCode(code: string): {
     case "CIVIL3D.SAVE_PATH_REQUIRED":
     case "CIVIL3D.DRAWING_READ_ONLY":
     case "CIVIL3D.DRAWING_NOT_CLEAN":
+    case "CIVIL3D.DRAWING_FILE_UNREADABLE":
       return { category: "drawing", outcome: "not_started" };
     case "CIVIL3D.BACKUP_FAILED":
       // Raised before the document lock: the script never ran.

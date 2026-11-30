@@ -1,23 +1,30 @@
 ---
 name: drawing_info
 category: drawing
-description: Get comprehensive information about the active Civil 3D drawing
+description: Get comprehensive information about the active Civil 3D drawing, or about a saved DWG read with drawingFile
 requires_write: false
 aliases: ["aktív rajz adatai és koordináta-beállításai", "active drawing metadata and coordinate information", "rajzadatok összefoglalója"]
 workflow_tags: ["source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Live: empty inventory fixture only; data-bearing cases remain unverified."
+validation_summary: "Offline: 2025 API compilation. Live: empty inventory fixture; with drawingFile on a saved backup of the smoke drawing (f79c6b6) it said so and counted its alignment. Other data-bearing cases remain unverified."
 parameters: []
 ---
 
 ## Code Template
 
 ```csharp
+// With drawingFile the call reads a saved file: Database and CivilDoc are that
+// file's, there is no Document, and the active drawing's name, read-only state
+// and DBMOD do not apply. Detected through Document, so the recipe still
+// compiles on older plugins that have no global for the file.
+bool fromFile;
+try { fromFile = Document == null; }
+catch (InvalidOperationException) { fromFile = true; }
 var settings = CivilDoc.Settings.DrawingSettings;
-var dbmod = Convert.ToInt32(
+int? dbmod = fromFile ? (int?)null : Convert.ToInt32(
     Autodesk.AutoCAD.ApplicationServices.Application.GetSystemVariable("DBMOD")
 );
-var isNamed = Convert.ToInt16(
+var isNamed = fromFile || Convert.ToInt16(
     Autodesk.AutoCAD.ApplicationServices.Application.GetSystemVariable("DWGTITLED")
 ) != 0;
 
@@ -31,14 +38,15 @@ var pointCount = CivilDoc.CogoPoints.Count;
 
 return new {
     drawing = new {
-        name = Document.Name,
+        source = fromFile ? "saved file (drawingFile)" : "active drawing",
+        name = fromFile ? System.IO.Path.GetFileName(Database.Filename) : Document.Name,
         path = Database.Filename,
         fingerprintGuid = Database.FingerprintGuid.ToString(),
         isNamed,
-        isReadOnly = Document.IsReadOnly,
+        isReadOnly = fromFile ? (bool?)null : Document.IsReadOnly,
         dbmod,
-        hasUnsavedChanges = dbmod != 0,
-        isSavedAndClean = isNamed && dbmod == 0,
+        hasUnsavedChanges = fromFile ? (bool?)null : dbmod != 0,
+        isSavedAndClean = fromFile ? (bool?)null : isNamed && dbmod == 0,
         coordinateSystem = settings.UnitZoneSettings.CoordinateSystemCode,
         units = settings.UnitZoneSettings.DrawingUnits.ToString(),
         angularUnits = settings.UnitZoneSettings.AngularUnits.ToString()
@@ -61,3 +69,4 @@ return new {
 - `isReadOnly` is true when the drawing was opened read-only; `saveDrawing` is refused for it before anything runs
 - Coordinate system code follows EPSG or Autodesk format
 - Units can be Meter, Foot, etc.
+- With `drawingFile` it describes that saved file: `source` says so, and `isReadOnly`, `dbmod`, `hasUnsavedChanges` and `isSavedAndClean` are `null` because they belong to an open drawing

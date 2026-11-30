@@ -377,6 +377,7 @@ public static class PluginRuntime
         benchmarkMeasurement.ToJsonObject();
     }
     AddReceipt(response, record);
+    AddDrawingFile(response, record);
     AddApiNotes(response, record);
     AddImages(response, record);
     return response.ToJsonString(JsonSerializerOptions);
@@ -443,6 +444,17 @@ public static class PluginRuntime
 
   internal const string ReceiptPropertyName = "receipt";
 
+  /// <summary>
+  /// A read of a saved file (input drawingFile) names the file it looked at,
+  /// on a success and on an error after the file was read.
+  /// </summary>
+  private static void AddDrawingFile(JsonObject response, ExecutionRecord? record)
+  {
+    if (record?.DrawingFile != null) response[DrawingFilePropertyName] = record.DrawingFile.ToJson();
+  }
+
+  internal const string DrawingFilePropertyName = "drawingFile";
+
   private static string SerializeError(
     JsonNode? id,
     string code,
@@ -466,6 +478,7 @@ public static class PluginRuntime
         benchmarkMeasurement.ToJsonObject();
     }
     AddReceipt(response, record);
+    AddDrawingFile(response, record);
     AddApiNotes(response, record);
     return response.ToJsonString(JsonSerializerOptions);
   }

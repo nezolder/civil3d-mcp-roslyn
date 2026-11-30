@@ -23,7 +23,10 @@ code `0` when every case passed, `1` when a case failed and `2` when it could no
 2. **Target check**: `civil3d_skills` `status` must show the instance with the session token
    accepted and nothing running (differing plugin and server builds are a warning). A read must then show that the active drawing is
    this run's `mcp_smoke*.dwg`, still holds no surface, alignment, corridor or assembly, and has no
-   unsaved changes. Otherwise the run stops before its first write.
+   unsaved changes. Otherwise the run stops before its first write. A fresh `status` after that
+   read must also list that drawing as the one active open drawing (case `S3`; the first `status`
+   can come before the plugin has looked at the drawings at all; a warning for a plugin without
+   `openDrawings`, which also skips the cases of steps 5 and 8 that need the newer abilities).
 3. **Test drawing**, each step one write with `expectedDrawing` and `saveDrawing`:
    a planar TIN surface from a 21 x 9 grid, a centerline polyline, an alignment made from it, a
    ground profile with a profile view, a design profile from three PVIs, sample lines every 20
@@ -50,11 +53,19 @@ code `0` when every case passed, `1` when a case failed and `2` when it could no
    corridor hanging on it; case `W2b` reports as a warning when Civil 3D marks the drawing modified
    again right after that save (seen in every live run so far), and a settle step follows before
    the next write that asks for a clean drawing.
+   Case `D1` then reads the backup copy of the real write with `drawingFile`, without opening it:
+   the probe line must be missing there (the copy was made before the write), `drawing_info` must
+   say it read the file, and the active drawing must be unchanged.
    Last, a preview creates a new layer with three 3D polylines (case `W10`): the receipt must say
    `rolledBack: true`, and the layer, the polylines and the modified mark must be gone.
 6. **Guards**: a wrong `expectedDrawing` and a wrong session token are both refused with nothing
    run.
 7. **Final state**: still the same drawing, saved, with the expected object counts.
+8. **Switching drawings** (after the final state, since it changes the active drawing): the
+   `switch_drawing` recipe opens that backup copy read-only (`X1`, receipt `drawingSwitch`),
+   `status` lists both drawings with the copy active (`X2`), a second `switch_drawing` brings the
+   test drawing back (`X3`), and `X4` reports as a warning when Civil 3D marked it modified when it
+   became active again. The copy stays open read-only; nothing is written to it.
 
 The C# bodies it sends are in `scripts/live-smoke/csharp/`. `npm run test:skills` compiles each of
 them like the plugin does, and `npm run test:smoke` runs the whole sequence against a simulated
@@ -63,7 +74,9 @@ Civil 3D (order, checks and stop rules only; that is not evidence of Civil 3D be
 ## Safety
 
 - It writes only to its own drawing: a file named `mcp_smoke*.dwg` that held no Civil 3D objects
-  when the run started (with `--start-civil`, exactly the file it created).
+  when the run started (with `--start-civil`, exactly the file it created). The switch back (`X3`)
+  is a write call that runs in the backup copy opened read-only; it changes no object and saves
+  nothing.
 - A call without reply or with an unknown outcome stops the run. Nothing is sent again, except the
   one idempotency case, which repeats a save on purpose to see it refused.
 - It installs nothing and never closes Civil 3D. The test drawing, its backups (in the plugin's

@@ -427,8 +427,8 @@ test("phase 3A.1 read-only inventory skills stay discoverable and bounded", asyn
     assert.match(drawingInfo.content, /Database\.FingerprintGuid\.ToString\(\)/);
     assert.match(drawingInfo.content, /GetSystemVariable\("DBMOD"\)/);
     assert.match(drawingInfo.content, /GetSystemVariable\("DWGTITLED"\)/);
-    assert.match(drawingInfo.content, /hasUnsavedChanges = dbmod != 0/);
-    assert.match(drawingInfo.content, /isSavedAndClean = isNamed && dbmod == 0/);
+    assert.match(drawingInfo.content, /hasUnsavedChanges = fromFile \? \(bool\?\)null : dbmod != 0/);
+    assert.match(drawingInfo.content, /isSavedAndClean = fromFile \? \(bool\?\)null : isNamed && dbmod == 0/);
 
   });
 });

@@ -1,0 +1,54 @@
+// Recipes are sent to whatever plugin is installed. A global that only newer
+// plugins have makes a recipe fail to compile on older ones, so a recipe may
+// use one only where the server checks the plugin first.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+
+const skillsRoot = path.resolve("skills");
+
+function recipeFiles(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return recipeFiles(full);
+    return entry.name.endsWith(".skill.md") ? [full] : [];
+  });
+}
+
+function codeWithoutComments(text) {
+  const match = /```csharp\r?\n([\s\S]*?)```/.exec(text);
+  if (!match) return "";
+  return match[1]
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\/\/.*$/, ""))
+    .join("\n");
+}
+
+const recipes = recipeFiles(skillsRoot).map((file) => {
+  const text = fs.readFileSync(file, "utf8");
+  return {
+    name: path.basename(file, ".skill.md"),
+    write: /^requires_write:\s*true\s*$/m.test(text),
+    code: codeWithoutComments(text),
+  };
+});
+
+test("recipes are found", () => {
+  assert.ok(recipes.length > 40, `only ${recipes.length} recipes found`);
+});
+
+test("no recipe uses the DrawingFile global, which older plugins do not have", () => {
+  // A query is checked for the drawingFile ability only when the input is
+  // given, so a recipe run without it reaches older plugins as well.
+  const using = recipes.filter((recipe) => /\bDrawingFile\b/.test(recipe.code)).map((recipe) => recipe.name);
+  assert.deepEqual(using, []);
+});
+
+test("only write recipes ask for a drawing switch", () => {
+  // civil3d_execute checks the drawingSwitch ability when the code asks for a
+  // switch; civil3d_query has no such check, and a read cannot switch.
+  const using = recipes.filter((recipe) => /\bActivateDrawingAfterCall\b/.test(recipe.code));
+  assert.deepEqual(using.map((recipe) => recipe.name), ["switch_drawing"]);
+  assert.ok(using.every((recipe) => recipe.write));
+});

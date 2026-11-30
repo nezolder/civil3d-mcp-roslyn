@@ -36,6 +36,20 @@ import { imageContentBlocks, readResultImages, type ResultImage } from "./result
 import { apiNotesContentBlocks, readApiNotes, type ApiNote } from "./apiNotes.js";
 
 const log = createLogger("QueryTool");
+/** Plugin ability behind drawingFile; an older plugin would read the active drawing instead. */
+const DRAWING_FILE_FEATURE = "drawingFile";
+
+/** What the plugin says about the saved file a read looked at, or nothing. */
+function readDrawingFile(response: Record<string, unknown>): Record<string, unknown> | undefined {
+  const file = response.drawingFile;
+  return typeof file === "object" && file !== null && !Array.isArray(file)
+    ? (file as Record<string, unknown>)
+    : undefined;
+}
+
+function drawingFileBlocks(file: Record<string, unknown> | undefined): Array<{ type: "text"; text: string }> {
+  return file ? [{ type: "text" as const, text: JSON.stringify({ drawingFile: file }) }] : [];
+}
 
 /**
  * Guidance for the synchronous Civil command context and bounded result
@@ -89,6 +103,9 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
       "Omit expectedDrawing only to bootstrap Database.Filename and Database.FingerprintGuid; " +
       "otherwise supply it to guard the active drawing. " +
       "Instead of code you can pass skill and params to run a read skill whose run_by_name is true. " +
+      "With drawingFile the call reads a saved DWG without opening it: Database, Transaction and CivilDoc point at " +
+      "that file as saved on disk, Document and Editor are not available, and a block {\"drawingFile\": {...}} " +
+      "after the result names the file as read. " +
       SCRIPT_RULES,
     inputSchema: {
       code: z.string().optional().describe(
@@ -101,6 +118,17 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
       skill: skillNameSchema,
       params: skillParamsSchema,
       expectedDrawing: expectedDrawingSchema.optional(),
+      drawingFile: z
+        .string()
+        .min(1)
+        .max(1024)
+        .optional()
+        .describe(
+          "Full path of a saved .dwg or .dwt to read instead of the active drawing, without opening it in the " +
+            "editor (also another project's drawing or a backup copy). The file is read and closed again at once; " +
+            "unsaved changes of a drawing open in Civil 3D are not in it. Civil 3D still needs an open drawing to " +
+            "run the call; expectedDrawing, when given, still guards that active drawing."
+        ),
       instanceId: instanceIdSchema,
       timeoutSeconds: timeoutSecondsSchema,
     },
@@ -133,6 +161,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
       const audit = createOperationAuditContext("civil3d_query", code, performance.now());
       let images: ResultImage[] = [];
       let apiNotes: ApiNote[] = [];
+      let drawingFile: Record<string, unknown> | undefined;
       try {
         const commandResult = await withApplicationConnection(
           async (client) =>
@@ -142,6 +171,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
                 code,
                 readOnly: true,
                 expectedDrawing: args.expectedDrawing,
+                drawingFile: args.drawingFile,
                 timeoutSeconds: args.timeoutSeconds,
               },
               benchmarkTrace,
@@ -149,6 +179,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
               ctx.mcpReq.signal,
               (response) => {
                 images = readResultImages(response);
+                drawingFile = readDrawingFile(response);
                 // A catalog recipe already handles what a note would say.
                 apiNotes = args.skill ? [] : readApiNotes(response);
               }
@@ -157,6 +188,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
             expectedDrawing: args.expectedDrawing,
             instanceId: args.instanceId,
             signal: ctx.mcpReq.signal,
+            requiredFeatures: args.drawingFile !== undefined ? [DRAWING_FILE_FEATURE] : undefined,
           }
         );
         const result = benchmarkTrace
@@ -173,6 +205,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
               type: "text" as const,
               text: JSON.stringify(result) ?? "null",
             },
+            ...drawingFileBlocks(drawingFile),
             ...apiNotesContentBlocks(apiNotes),
             ...imageContentBlocks(images),
           ],
@@ -186,12 +219,21 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
         const normalizedError = normalizeCivil3dError(error);
         logOperationFailure(log, audit, performance.now(), normalizedError);
         const errorResult = createStructuredToolErrorResult(error, "Query failed: ");
+        // A script that failed on a saved file still says which file it read.
         const normalResult =
-          apiNotes.length > 0
+          apiNotes.length > 0 || drawingFile
             ? {
                 ...errorResult,
-                content: [...errorResult.content, ...apiNotesContentBlocks(apiNotes)],
-                structuredContent: { ...errorResult.structuredContent, apiNotes },
+                content: [
+                  ...errorResult.content,
+                  ...drawingFileBlocks(drawingFile),
+                  ...apiNotesContentBlocks(apiNotes),
+                ],
+                structuredContent: {
+                  ...errorResult.structuredContent,
+                  ...(drawingFile ? { drawingFile } : {}),
+                  ...(apiNotes.length > 0 ? { apiNotes } : {}),
+                },
               }
             : errorResult;
         return withBenchmarkEventMeta(

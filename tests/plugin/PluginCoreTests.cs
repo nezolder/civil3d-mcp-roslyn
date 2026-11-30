@@ -60,6 +60,9 @@ internal static class PluginCoreTests
       ("a saved write saves again after its command until the drawing stays clean", SaveSettleAsync),
       ("API notes travel next to the result of a query, a write and a failed script", ApiNotesReplyAsync),
       ("a preview runs the script and keeps nothing: no commit, save, backup or used key", PreviewKeepsNothingAsync),
+      ("a read of a saved drawing file binds the script to that file and names it in the reply", DrawingFileReadAsync),
+      ("a write can ask for a drawing switch, which runs after its command and is reported in the receipt", DrawingSwitchAfterWriteAsync),
+      ("a switch that never started is dropped when the wait ends, one that started is waited for", IdleHandoffAsync),
       ("the listener runs a request only with the session token from its endpoint record", SessionTokenAsync),
       ("the description is shown on the command line as plain text", DescriptionEchoAsync),
       ("health reports the cached active drawing and the build without a command", HealthActiveDrawingAsync),
@@ -103,6 +106,7 @@ internal static class PluginCoreTests
       ReadOnlyDrawingSaveAsync, ScriptTimeLimitParameterAsync,
       RequireCleanAsync, BackupBeforeWriteAsync, BackupReuseAndThinningAsync, WriteReceiptAsync, WriteJournalAsync, DescriptionEchoAsync,
       ChangeListReceiptAsync, SaveSettleAsync, ApiNotesReplyAsync, PreviewKeepsNothingAsync,
+      DrawingFileReadAsync, DrawingSwitchAfterWriteAsync,
       SerializedDispatchStatusAsync, RunningScriptProgressAndCancellationAsync, ProgressCleanupAsync,
       HealthBypassesSerializedQueueAsync, ApiLookupBypassesSerializedQueueAsync,
       CancellationAndErrorCleanupAsync, GateWaitMeasurementAsync, ExecuteResultSerializationAsync,
@@ -1134,10 +1138,12 @@ internal static class PluginCoreTests
         beforeStatusDiagnostic.ReturnedCallbackTaskObservedElapsedMs is double callbackTaskObservedElapsedMs &&
         callbackTaskObservedElapsedMs >= callbackExitedElapsedMs,
         "callback entry, exit, and returned-task observation must use operation-relative timing");
-      // The remembered active drawing is a deliberate health field of its own;
-      // everything else, the diagnostics above all, stays free of drawing data.
+      // The remembered active drawing and the list of open drawings are
+      // deliberate health fields of their own; everything else, the
+      // diagnostics above all, stays free of drawing data.
       var withoutActiveDrawing = beforeNativeCompletion.DeepClone().AsObject();
       withoutActiveDrawing.Remove("activeDrawing");
+      withoutActiveDrawing.Remove("openDrawings");
       var healthJson = withoutActiveDrawing.ToJsonString();
       Assert(!healthJson.Contains("Target.dwg", StringComparison.Ordinal) &&
         !healthJson.Contains(ActualFingerprint.ToString("D"), StringComparison.OrdinalIgnoreCase) &&
@@ -1937,6 +1943,284 @@ internal static class PluginCoreTests
     var failed = JsonNode.Parse(await SendAsync(CreateRequest("notes-failed", readOnly: true, code: "noted-failure")))!.AsObject();
     Assert(failed["error"] != null && failed["apiNotes"]?.AsArray().Count == 1,
       "a failed script still gets its notes: the failure is often what the note is about");
+    AssertCleanStatus();
+  }
+
+  private static string CreateDrawingFileRequest(string id, JsonNode? drawingFile, bool readOnly = true, string code = "side")
+  {
+    var request = JsonNode.Parse(CreateRequest(id, readOnly: readOnly, code: code))!.AsObject();
+    request["params"]!.AsObject()["drawingFile"] = drawingFile?.DeepClone();
+    return request.ToJsonString();
+  }
+
+  private static async Task DrawingFileReadAsync()
+  {
+    ClearSafetyFiles();
+    var sidePath = CreateTestDrawingFile("Side.dwg");
+    ResetEnvironment();
+    ScriptContext? seen = null;
+    RoslynExecutor.Handler = (_, context) =>
+    {
+      seen = context;
+      return Task.FromResult<object?>($"{context.Database.Filename}|{context.DrawingFile}");
+    };
+
+    var read = JsonNode.Parse(await SendAsync(CreateDrawingFileRequest("side-read", sidePath)))!.AsObject();
+    Assert(read["result"]?.GetValue<string>() == $"{sidePath}|{sidePath}",
+      $"the script's Database is the file's own database, got: {read.ToJsonString()}");
+    var info = read["drawingFile"]?.AsObject();
+    Assert(info?["path"]?.GetValue<string>() == sidePath
+      && info["fingerprintGuid"]?.GetValue<string>() == "side-fingerprint"
+      && info["state"]?.GetValue<string>().StartsWith("saved file", StringComparison.Ordinal) == true
+      && info.ContainsKey("openInThisCivil") && info["openInThisCivil"] == null,
+      $"the reply names the file it read, as it was read, got: {info?.ToJsonString()}");
+    Assert(!read.ContainsKey("receipt"), "a read has no receipt");
+    Assert(SideDrawing.OpenCount == 1 && SideDrawing.Last?.Disposed == true,
+      "the file is read once and closed again before the reply");
+    Assert(ReferenceEquals(seen!.Transaction, SideDrawing.Last!.Transaction)
+      && ReferenceEquals(seen.CivilDoc, SideDrawing.Last.CivilDocument),
+      "Transaction and CivilDoc belong to the file's database too");
+    Assert(CurrentDatabase.TransactionManager.CommittedCount == 0, "nothing is committed in the active drawing");
+    foreach (var (member, access) in new (string, Action)[]
+    {
+      ("Document", () => _ = seen.Document),
+      ("Editor", () => _ = seen.Editor),
+    })
+    {
+      try
+      {
+        access();
+        Assert(false, $"{member} must not be reachable when the call reads a file");
+      }
+      catch (InvalidOperationException ex)
+      {
+        Assert(ex.Message.Contains("drawingFile", StringComparison.Ordinal), $"{member} names the reason");
+      }
+    }
+    try
+    {
+      seen.ActivateDrawingAfterCall(sidePath);
+      Assert(false, "a read must not ask for a drawing switch");
+    }
+    catch (InvalidOperationException ex)
+    {
+      Assert(ex.Message.Contains("civil3d_execute", StringComparison.Ordinal), "the refusal names the write tool");
+    }
+
+    // Without drawingFile nothing changes: the active drawing, and no file block.
+    ResetEnvironment();
+    RoslynExecutor.Handler = (_, context) =>
+    {
+      seen = context;
+      return Task.FromResult<object?>("active");
+    };
+    var plain = JsonNode.Parse(await SendAsync(CreateRequest("side-plain", readOnly: true)))!.AsObject();
+    Assert(plain["result"]?.GetValue<string>() == "active" && !plain.ContainsKey("drawingFile")
+      && seen!.DrawingFile == null && ReferenceEquals(seen.Document, CurrentDocument) && SideDrawing.OpenCount == 0,
+      "a read without drawingFile works on the active drawing as before");
+
+    // A file that is open in this Civil 3D as well is marked, with what that means.
+    ResetEnvironment();
+    Application.DocumentManager.OpenDocuments.AddRange(new[]
+    {
+      CurrentDocument,
+      new Document(new Database { Filename = sidePath, FingerprintGuid = "{open}" }),
+    });
+    ActiveDrawingTracker.Refresh();
+    var open = JsonNode.Parse(await SendAsync(CreateDrawingFileRequest("side-open", sidePath)))!.AsObject();
+    Assert(open["drawingFile"]?["openInThisCivil"]?.GetValue<bool>() == true
+      && open["drawingFile"]?["state"]?.GetValue<string>().Contains("unsaved changes", StringComparison.Ordinal) == true,
+      $"a file open in this Civil 3D says that its unsaved changes are not in the read, got: {open.ToJsonString()}");
+    ActiveDrawingTracker.Refresh();
+    Application.DocumentManager.OpenDocuments.RemoveAt(1);
+    ActiveDrawingTracker.Refresh();
+    var closed = JsonNode.Parse(await SendAsync(CreateDrawingFileRequest("side-closed", sidePath)))!.AsObject();
+    Assert(closed["drawingFile"]?["openInThisCivil"]?.GetValue<bool>() == false,
+      "a file that is not open is marked so");
+
+    // Refusals come before anything runs.
+    foreach (var (id, value, readOnly) in new (string, JsonNode?, bool)[]
+    {
+      ("side-write", sidePath, false),
+      ("side-relative", "Side.dwg", true),
+      ("side-extension", Path.ChangeExtension(sidePath, ".txt"), true),
+      ("side-missing", Path.Combine(Path.GetDirectoryName(sidePath)!, "Missing.dwg"), true),
+      ("side-number", 5, true),
+      ("side-empty", " ", true),
+    })
+    {
+      ResetEnvironment();
+      var refused = await SendAsync(CreateDrawingFileRequest(id, value, readOnly));
+      AssertError(refused, "CIVIL3D.INVALID_INPUT");
+      Assert(RoslynExecutor.CallCount == 0 && SideDrawing.OpenCount == 0 && CurrentDocument.LockCount == 0,
+        $"{id}: a refused drawingFile must stop the call before anything runs");
+    }
+    Assert(JsonNode.Parse(await SendAsync(CreateDrawingFileRequest("side-write-message", sidePath, readOnly: false)))!
+      ["error"]!["message"]!.GetValue<string>().Contains("civil3d_query", StringComparison.Ordinal),
+      "the write refusal says where drawingFile belongs");
+
+    // A file Civil 3D cannot read stops the call before the script.
+    ResetEnvironment();
+    SideDrawing.Failure = new JsonRpcDispatchException("CIVIL3D.DRAWING_FILE_UNREADABLE", "not a drawing");
+    var unreadable = await SendAsync(CreateDrawingFileRequest("side-unreadable", sidePath));
+    AssertError(unreadable, "CIVIL3D.DRAWING_FILE_UNREADABLE");
+    Assert(RoslynExecutor.CallCount == 0 && !JsonNode.Parse(unreadable)!.AsObject().ContainsKey("drawingFile"),
+      "an unreadable file runs no script and names no file state");
+
+    // A failing script still closes the file, and the error names the file it read.
+    ResetEnvironment();
+    RoslynExecutor.Handler = (_, _) => throw new InvalidOperationException("script failed");
+    var failed = JsonNode.Parse(await SendAsync(CreateDrawingFileRequest("side-failed", sidePath)))!.AsObject();
+    Assert(failed["error"] != null && failed["drawingFile"]?["path"]?.GetValue<string>() == sidePath
+      && SideDrawing.Last?.Disposed == true,
+      "a failed script closes the file and its error says which file was read");
+    AssertCleanStatus();
+  }
+
+  private static async Task IdleHandoffAsync()
+  {
+    var handoff = new IdleHandoff<string, string>();
+
+    // Civil 3D becomes idle in time: the work runs once and answers.
+    var quick = handoff.SubmitAsync("a", TimeSpan.FromSeconds(5));
+    handoff.RunWaiting(request => request + "-done");
+    Assert(await quick == "a-done", "work handed to an idle Civil 3D runs and answers");
+
+    // Not idle within the wait: the work is dropped and never runs at a later
+    // idle, when the caller no longer holds the operation gate.
+    var runs = 0;
+    var dropped = await handoff.SubmitAsync("b", TimeSpan.FromMilliseconds(50));
+    Assert(dropped == null, "work that never started is dropped when the wait ends");
+    handoff.RunWaiting(request =>
+    {
+      runs++;
+      return request;
+    });
+    Assert(runs == 0, "dropped work never runs later");
+
+    // Started in time but slow: the caller waits past its limit for the end.
+    using var started = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    var slow = handoff.SubmitAsync("c", TimeSpan.FromMilliseconds(100));
+    var idle = Task.Run(() => handoff.RunWaiting(request =>
+    {
+      started.Set();
+      release.Wait(TimeSpan.FromSeconds(5));
+      return request + "-slow";
+    }));
+    Assert(started.Wait(TimeSpan.FromSeconds(5)), "the slow work starts");
+    await Task.Delay(300);
+    Assert(!slow.IsCompleted, "work that has started is waited for past the limit");
+    release.Set();
+    Assert(await slow == "c-slow", "the started work answers with its own result");
+    await idle;
+
+    // A failure inside the work reaches the caller.
+    var failing = handoff.SubmitAsync("d", TimeSpan.FromSeconds(5));
+    handoff.RunWaiting(_ => throw new InvalidOperationException("switch failed"));
+    var failure = "";
+    try
+    {
+      await failing;
+    }
+    catch (InvalidOperationException ex)
+    {
+      failure = ex.Message;
+    }
+    Assert(failure == "switch failed", $"the failure reaches the caller, got: '{failure}'");
+
+    // The receipt of a dropped switch says that nothing happened and nothing will.
+    var notStarted = DrawingSwitchReport.NotStarted(
+      new DrawingSwitchRequest(@"C:\Drawings\Other.dwg", true), TimeSpan.FromSeconds(60)).ToJson();
+    Assert(notStarted["done"]?.GetValue<bool>() == false && notStarted["opened"]?.GetValue<bool>() == false
+      && notStarted["skipped"]?.GetValue<string>() == DrawingSwitchReport.SkippedNotIdle
+      && notStarted["error"]?.GetValue<string>().Contains("nothing is left pending", StringComparison.Ordinal) == true
+      && !notStarted.ContainsKey("finished"),
+      $"a dropped switch is reported as not done and not pending, got: {notStarted.ToJsonString()}");
+  }
+
+  private static async Task DrawingSwitchAfterWriteAsync()
+  {
+    ClearSafetyFiles();
+    var drawingPath = CreateTestDrawingFile("SwitchFrom.dwg");
+    var target = Path.Combine(Path.GetDirectoryName(drawingPath)!, "SwitchTo.dwg");
+    string Write(string id) => CreateSafetyWriteRequest(id, "switch", drawingPath, _ => { });
+
+    ResetEnvironment(actualPath: drawingPath);
+    int? switchesDuringScript = null;
+    RoslynExecutor.Handler = (_, context) =>
+    {
+      context.ActivateDrawingAfterCall(target);
+      switchesDuringScript = DrawingSwitch.CallCount;
+      return Task.FromResult<object?>("written");
+    };
+    var switched = JsonNode.Parse(await SendAsync(Write("switch-run")))!.AsObject();
+    Assert(switched["result"]?.GetValue<string>() == "written", $"the write answers as usual, got: {switched.ToJsonString()}");
+    Assert(switchesDuringScript == 0 && DrawingSwitch.CallCount == 1 && DrawingSwitch.GateHeldDuringSwitch == true,
+      "the switch runs once, after the script, while the call still holds the operation gate");
+    Assert(CurrentDatabase.TransactionManager.CommittedCount == 1, "the write is committed in the drawing it started on");
+    var report = switched["receipt"]?["drawingSwitch"]?.AsObject();
+    Assert(report?["requested"]?.GetValue<string>() == target && report["openReadOnly"]?.GetValue<bool>() == true
+      && report["done"]?.GetValue<bool>() == true
+      && report["opened"]?.GetValue<bool>() == true
+      && report["activeDrawing"]?["databaseFilename"]?.GetValue<string>() == target
+      && switched["receipt"]?["drawing"]?["databaseFilename"]?.GetValue<string>() == drawingPath,
+      $"the receipt names the written drawing and, apart, the one active afterwards, got: {switched["receipt"]?.ToJsonString()}");
+
+    // openReadOnly false is passed on as asked.
+    ResetEnvironment(actualPath: drawingPath);
+    RoslynExecutor.Handler = (_, context) => Task.FromResult<object?>(context.ActivateDrawingAfterCall(target, openReadOnly: false));
+    var writable = JsonNode.Parse(await SendAsync(Write("switch-writable")))!.AsObject();
+    Assert(DrawingSwitch.LastRequest?.OpenReadOnly == false
+      && writable["result"]?.GetValue<string>().Contains("once this call has ended", StringComparison.Ordinal) == true,
+      "the request keeps openReadOnly and the script gets a plain answer");
+
+    // A failed switch does not undo the write; the receipt says what went wrong.
+    ResetEnvironment(actualPath: drawingPath);
+    DrawingSwitch.Handler = request => DrawingSwitchReport.Failed(request, "The drawing is not open and its file does not exist.");
+    RoslynExecutor.Handler = (_, context) => Task.FromResult<object?>(context.ActivateDrawingAfterCall(target));
+    var failedSwitch = JsonNode.Parse(await SendAsync(Write("switch-failed")))!.AsObject();
+    Assert(failedSwitch["result"] != null && failedSwitch["receipt"]?["committed"]?.GetValue<bool>() == true
+      && failedSwitch["receipt"]?["drawingSwitch"]?["done"]?.GetValue<bool>() == false
+      && failedSwitch["receipt"]?["drawingSwitch"]?["error"]?.GetValue<string>().Contains("does not exist", StringComparison.Ordinal) == true,
+      $"a failed switch is reported next to a kept write, got: {failedSwitch.ToJsonString()}");
+
+    // Invalid asks fail the script, so nothing is kept and nothing switches.
+    foreach (var (id, ask) in new (string, Action<ScriptContext>)[]
+    {
+      ("switch-twice", context => { context.ActivateDrawingAfterCall(target); context.ActivateDrawingAfterCall(target); }),
+      ("switch-relative", context => context.ActivateDrawingAfterCall("SwitchTo.dwg")),
+      ("switch-template", context => context.ActivateDrawingAfterCall(Path.ChangeExtension(target, ".dwt"))),
+      ("switch-then-fail", context => { context.ActivateDrawingAfterCall(target); throw new InvalidOperationException("late"); }),
+    })
+    {
+      ResetEnvironment(actualPath: drawingPath);
+      RoslynExecutor.Handler = (_, context) =>
+      {
+        ask(context);
+        return Task.FromResult<object?>("must-not-answer");
+      };
+      var refused = JsonNode.Parse(await SendAsync(Write(id)))!.AsObject();
+      Assert(refused["error"] != null && DrawingSwitch.CallCount == 0
+        && CurrentDatabase.TransactionManager.CommittedCount == 0,
+        $"{id}: a failed script neither commits nor switches");
+    }
+
+    // A preview keeps nothing and switches nothing; the receipt says it was skipped.
+    ResetEnvironment(actualPath: drawingPath);
+    RoslynExecutor.Handler = (_, context) => Task.FromResult<object?>(context.ActivateDrawingAfterCall(target));
+    var preview = JsonNode.Parse(await SendAsync(CreateSafetyWriteRequest("switch-preview", "switch", drawingPath,
+      p => p["preview"] = true)))!.AsObject();
+    Assert(DrawingSwitch.CallCount == 0 && preview["receipt"]?["drawingSwitch"]?["skipped"]?.GetValue<string>() == "preview"
+      && preview["receipt"]?["drawingSwitch"]?["done"]?.GetValue<bool>() == false,
+      $"a preview does not switch, got: {preview["receipt"]?.ToJsonString()}");
+
+    // A write that asks for nothing has no switch in its receipt.
+    ResetEnvironment(actualPath: drawingPath);
+    RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(code);
+    var plain = JsonNode.Parse(await SendAsync(Write("switch-none")))!.AsObject();
+    Assert(plain["receipt"] != null && !plain["receipt"]!.AsObject().ContainsKey("drawingSwitch") && DrawingSwitch.CallCount == 0,
+      "a write without a switch keeps its receipt shape");
     AssertCleanStatus();
   }
 
@@ -2954,7 +3238,7 @@ internal static class PluginCoreTests
       new[]
       {
         "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-        "backupThinning",
+        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings",
       }) == true,
       "health lists what this plugin build can do");
 
@@ -2992,17 +3276,41 @@ internal static class PluginCoreTests
       Application.CmdNames = string.Empty;
       ActiveDrawingTracker.Refresh();
 
+      var single = (await GetHealthAsync())["openDrawings"]?.AsArray();
+      Assert(single?.Count == 1 && single[0]!["databaseFilename"]?.GetValue<string>() == ActualPath
+        && single[0]!["isActive"]?.GetValue<bool>() == true && single[0]!["isReadOnly"]?.GetValue<bool>() == false,
+        $"health lists the one open drawing as active, got: {single?.ToJsonString()}");
+
       // Switching to another drawing shows up at the next look.
       const string otherPath = @"C:\Projects\Plans\Other.dwg";
-      Application.DocumentManager.MdiActiveDocument = new Document(new Database
+      var first = CurrentDocument;
+      var other = new Document(new Database
       {
         Filename = otherPath,
         FingerprintGuid = "{AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE}",
-      });
+      }) { IsReadOnly = true };
+      Application.DocumentManager.OpenDocuments.AddRange(new[] { first, other });
+      Application.DocumentManager.MdiActiveDocument = other;
       ActiveDrawingTracker.Refresh();
       var switched = await GetHealthAsync();
       Assert(switched["activeDrawing"]?["databaseFilename"]?.GetValue<string>() == otherPath,
         "a switched drawing must replace the remembered one");
+      var both = switched["openDrawings"]?.AsArray();
+      Assert(both?.Count == 2
+        && both[0]!["databaseFilename"]?.GetValue<string>() == ActualPath && both[0]!["isActive"]?.GetValue<bool>() == false
+        && both[1]!["databaseFilename"]?.GetValue<string>() == otherPath && both[1]!["isActive"]?.GetValue<bool>() == true
+        && both[1]!["isReadOnly"]?.GetValue<bool>() == true
+        && both[1]!["fingerprintGuid"]?.GetValue<string>() == "{AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE}"
+        && switched["openDrawingsTruncated"]?.GetValue<bool>() == false,
+        $"health lists every open drawing in order with the active and read-only marks, got: {both?.ToJsonString()}");
+
+      // A drawing opened in the background shows up although the active one stayed.
+      var third = new Document(new Database { Filename = @"C:\Projects\Plans\Third.dwg", FingerprintGuid = "{third}" });
+      Application.DocumentManager.OpenDocuments.Add(third);
+      ActiveDrawingTracker.Refresh();
+      Assert((await GetHealthAsync())["openDrawings"]?.AsArray().Count == 3,
+        "a newly opened drawing appears at the next look");
+      Application.DocumentManager.OpenDocuments.Clear();
 
       // No open drawing is a known state of its own.
       Application.DocumentManager.MdiActiveDocument = null;
@@ -3510,6 +3818,8 @@ internal static class PluginCoreTests
         "executionBackend",
         "activeDrawingKnown",
         "activeDrawing",
+        "openDrawings",
+        "openDrawingsTruncated",
         "build",
         "features",
         "authorized",
@@ -3851,6 +4161,9 @@ internal static class PluginCoreTests
     RoslynExecutor.Reset();
     DrawingChangeTracker.Reset();
     DrawingModifiedFlag.Reset();
+    Application.DocumentManager.OpenDocuments.Clear();
+    SideDrawing.Reset();
+    DrawingSwitch.Reset();
   }
 
   private static JsonObject Guard(string databaseFilename, Guid fingerprintGuid)
