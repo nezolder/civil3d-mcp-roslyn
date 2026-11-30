@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using Autodesk.AutoCAD.ApplicationServices;
 using App = Autodesk.AutoCAD.ApplicationServices.Application;
@@ -10,7 +9,9 @@ namespace Civil3DMcpPlugin;
 /// ActivateDrawingAfterCall. It runs after the call's command has ended, in
 /// the application's Idle event (application context), while the call still
 /// holds the operation gate, so no other request runs in between and the
-/// reply can name the drawing that is active afterwards.
+/// reply can name the drawing that is active afterwards. A switch that has
+/// not started when the wait ends is dropped, so it never happens after the
+/// gate is released; one that has started is waited for to its end.
 ///
 /// Seen live in Civil 3D 2025: opening (also read-only) and activating from
 /// the Idle event works and takes effect at once; a switch made inside the
@@ -20,10 +21,10 @@ namespace Civil3DMcpPlugin;
 /// </summary>
 internal static class DrawingSwitch
 {
-  /// <summary>How long the call waits for the switch before it answers without it.</summary>
+  /// <summary>How long the call waits for Civil 3D to become idle before it drops the switch.</summary>
   internal static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(60);
 
-  private static readonly ConcurrentQueue<Pending> Queue = new();
+  private static readonly IdleHandoff<DrawingSwitchRequest, DrawingSwitchReport> Handoff = new();
   private static bool _initialized;
 
   internal static void Initialize()
@@ -42,31 +43,34 @@ internal static class DrawingSwitch
 
   internal static async Task<DrawingSwitchReport> RunAsync(DrawingSwitchRequest request, TimeSpan wait)
   {
-    var pending = new Pending(request);
-    Queue.Enqueue(pending);
-    var finished = await Task.WhenAny(pending.Completion.Task, Task.Delay(wait)).ConfigureAwait(false);
-    if (finished == pending.Completion.Task) return await pending.Completion.Task.ConfigureAwait(false);
-    return DrawingSwitchReport.NotFinished(request, wait);
+    try
+    {
+      return await Handoff.SubmitAsync(request, wait).ConfigureAwait(false)
+        ?? DrawingSwitchReport.NotStarted(request, wait);
+    }
+    catch (Exception ex)
+    {
+      return DrawingSwitchReport.Failed(request, ex.Message);
+    }
   }
 
-  private static void OnIdle(object? sender, EventArgs args)
+  private static void OnIdle(object? sender, EventArgs args) => Handoff.RunWaiting(PerformAndRefresh);
+
+  private static DrawingSwitchReport PerformAndRefresh(DrawingSwitchRequest request)
   {
-    while (Queue.TryDequeue(out var pending))
+    var watch = Stopwatch.StartNew();
+    DrawingSwitchReport report;
+    try
     {
-      var watch = Stopwatch.StartNew();
-      DrawingSwitchReport report;
-      try
-      {
-        report = Perform(pending.Request, watch);
-      }
-      catch (Exception ex)
-      {
-        report = DrawingSwitchReport.Failed(pending.Request, ex.Message, watch.ElapsedMilliseconds);
-      }
-      // Keep the health reply's drawing identity current before the call answers.
-      ActiveDrawingTracker.Refresh();
-      pending.Completion.TrySetResult(report);
+      report = Perform(request, watch);
     }
+    catch (Exception ex)
+    {
+      report = DrawingSwitchReport.Failed(request, ex.Message, watch.ElapsedMilliseconds);
+    }
+    // Keep the health reply's drawing identity current before the call answers.
+    ActiveDrawingTracker.Refresh();
+    return report;
   }
 
   private static DrawingSwitchReport Perform(DrawingSwitchRequest request, Stopwatch watch)
@@ -158,12 +162,5 @@ internal static class DrawingSwitch
     {
       return true;
     }
-  }
-
-  private sealed class Pending(DrawingSwitchRequest request)
-  {
-    internal DrawingSwitchRequest Request { get; } = request;
-    internal TaskCompletionSource<DrawingSwitchReport> Completion { get; } =
-      new(TaskCreationOptions.RunContinuationsAsynchronously);
   }
 }

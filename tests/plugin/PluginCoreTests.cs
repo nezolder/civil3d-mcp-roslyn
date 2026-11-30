@@ -62,6 +62,7 @@ internal static class PluginCoreTests
       ("a preview runs the script and keeps nothing: no commit, save, backup or used key", PreviewKeepsNothingAsync),
       ("a read of a saved drawing file binds the script to that file and names it in the reply", DrawingFileReadAsync),
       ("a write can ask for a drawing switch, which runs after its command and is reported in the receipt", DrawingSwitchAfterWriteAsync),
+      ("a switch that never started is dropped when the wait ends, one that started is waited for", IdleHandoffAsync),
       ("the listener runs a request only with the session token from its endpoint record", SessionTokenAsync),
       ("the description is shown on the command line as plain text", DescriptionEchoAsync),
       ("health reports the cached active drawing and the build without a command", HealthActiveDrawingAsync),
@@ -1137,10 +1138,12 @@ internal static class PluginCoreTests
         beforeStatusDiagnostic.ReturnedCallbackTaskObservedElapsedMs is double callbackTaskObservedElapsedMs &&
         callbackTaskObservedElapsedMs >= callbackExitedElapsedMs,
         "callback entry, exit, and returned-task observation must use operation-relative timing");
-      // The remembered active drawing is a deliberate health field of its own;
-      // everything else, the diagnostics above all, stays free of drawing data.
+      // The remembered active drawing and the list of open drawings are
+      // deliberate health fields of their own; everything else, the
+      // diagnostics above all, stays free of drawing data.
       var withoutActiveDrawing = beforeNativeCompletion.DeepClone().AsObject();
       withoutActiveDrawing.Remove("activeDrawing");
+      withoutActiveDrawing.Remove("openDrawings");
       var healthJson = withoutActiveDrawing.ToJsonString();
       Assert(!healthJson.Contains("Target.dwg", StringComparison.Ordinal) &&
         !healthJson.Contains(ActualFingerprint.ToString("D"), StringComparison.OrdinalIgnoreCase) &&
@@ -2074,6 +2077,68 @@ internal static class PluginCoreTests
     AssertCleanStatus();
   }
 
+  private static async Task IdleHandoffAsync()
+  {
+    var handoff = new IdleHandoff<string, string>();
+
+    // Civil 3D becomes idle in time: the work runs once and answers.
+    var quick = handoff.SubmitAsync("a", TimeSpan.FromSeconds(5));
+    handoff.RunWaiting(request => request + "-done");
+    Assert(await quick == "a-done", "work handed to an idle Civil 3D runs and answers");
+
+    // Not idle within the wait: the work is dropped and never runs at a later
+    // idle, when the caller no longer holds the operation gate.
+    var runs = 0;
+    var dropped = await handoff.SubmitAsync("b", TimeSpan.FromMilliseconds(50));
+    Assert(dropped == null, "work that never started is dropped when the wait ends");
+    handoff.RunWaiting(request =>
+    {
+      runs++;
+      return request;
+    });
+    Assert(runs == 0, "dropped work never runs later");
+
+    // Started in time but slow: the caller waits past its limit for the end.
+    using var started = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    var slow = handoff.SubmitAsync("c", TimeSpan.FromMilliseconds(100));
+    var idle = Task.Run(() => handoff.RunWaiting(request =>
+    {
+      started.Set();
+      release.Wait(TimeSpan.FromSeconds(5));
+      return request + "-slow";
+    }));
+    Assert(started.Wait(TimeSpan.FromSeconds(5)), "the slow work starts");
+    await Task.Delay(300);
+    Assert(!slow.IsCompleted, "work that has started is waited for past the limit");
+    release.Set();
+    Assert(await slow == "c-slow", "the started work answers with its own result");
+    await idle;
+
+    // A failure inside the work reaches the caller.
+    var failing = handoff.SubmitAsync("d", TimeSpan.FromSeconds(5));
+    handoff.RunWaiting(_ => throw new InvalidOperationException("switch failed"));
+    var failure = "";
+    try
+    {
+      await failing;
+    }
+    catch (InvalidOperationException ex)
+    {
+      failure = ex.Message;
+    }
+    Assert(failure == "switch failed", $"the failure reaches the caller, got: '{failure}'");
+
+    // The receipt of a dropped switch says that nothing happened and nothing will.
+    var notStarted = DrawingSwitchReport.NotStarted(
+      new DrawingSwitchRequest(@"C:\Drawings\Other.dwg", true), TimeSpan.FromSeconds(60)).ToJson();
+    Assert(notStarted["done"]?.GetValue<bool>() == false && notStarted["opened"]?.GetValue<bool>() == false
+      && notStarted["skipped"]?.GetValue<string>() == DrawingSwitchReport.SkippedNotIdle
+      && notStarted["error"]?.GetValue<string>().Contains("nothing is left pending", StringComparison.Ordinal) == true
+      && !notStarted.ContainsKey("finished"),
+      $"a dropped switch is reported as not done and not pending, got: {notStarted.ToJsonString()}");
+  }
+
   private static async Task DrawingSwitchAfterWriteAsync()
   {
     ClearSafetyFiles();
@@ -2096,7 +2161,7 @@ internal static class PluginCoreTests
     Assert(CurrentDatabase.TransactionManager.CommittedCount == 1, "the write is committed in the drawing it started on");
     var report = switched["receipt"]?["drawingSwitch"]?.AsObject();
     Assert(report?["requested"]?.GetValue<string>() == target && report["openReadOnly"]?.GetValue<bool>() == true
-      && report["done"]?.GetValue<bool>() == true && report["finished"]?.GetValue<bool>() == true
+      && report["done"]?.GetValue<bool>() == true
       && report["opened"]?.GetValue<bool>() == true
       && report["activeDrawing"]?["databaseFilename"]?.GetValue<string>() == target
       && switched["receipt"]?["drawing"]?["databaseFilename"]?.GetValue<string>() == drawingPath,

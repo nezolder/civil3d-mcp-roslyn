@@ -973,7 +973,7 @@ export async function runSmoke(deps) {
       const report = result.receipt?.drawingSwitch ?? {};
       details.drawingSwitch = report;
       details.changes = result.receipt?.changes;
-      check(report.done === true && report.finished === true, `the switch did not finish (${report.error ?? "no error"})`, problems);
+      check(report.done === true, `the switch was not done (${report.error ?? "no error"})`, problems);
       check(report.opened === true, "the backup was not opened", problems);
       check(samePath(report.activeDrawing?.databaseFilename, state.backupPath), "the backup is not the active drawing", problems);
       check(report.activeDrawing?.isReadOnly === true, "the backup was not opened read-only", problems);

@@ -39,7 +39,13 @@ var compareWithOpen = true;
 var includeCivil = true;
 var limit = 100;
 
-if (DrawingFile != null)
+// With drawingFile there is no Document (reading it throws); this recipe opens
+// the file itself. Checked through Document, so the recipe still compiles on
+// older plugins that have no global for the file.
+bool readsFileInput;
+try { readsFileInput = Document == null; }
+catch (InvalidOperationException) { readsFileInput = true; }
+if (readsFileInput)
     return new { success = false, error = "This recipe reads the saved file itself; run it without drawingFile and pass the file as filePath." };
 handles ??= new string[] { };
 if (handles.Length > 200) return new { success = false, error = "handles must hold at most 200 items." };

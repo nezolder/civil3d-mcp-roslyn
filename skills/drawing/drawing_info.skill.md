@@ -14,8 +14,12 @@ parameters: []
 
 ```csharp
 // With drawingFile the call reads a saved file: Database and CivilDoc are that
-// file's, and the active drawing's name, read-only state and DBMOD do not apply.
-var fromFile = DrawingFile != null;
+// file's, there is no Document, and the active drawing's name, read-only state
+// and DBMOD do not apply. Detected through Document, so the recipe still
+// compiles on older plugins that have no global for the file.
+bool fromFile;
+try { fromFile = Document == null; }
+catch (InvalidOperationException) { fromFile = true; }
 var settings = CivilDoc.Settings.DrawingSettings;
 int? dbmod = fromFile ? (int?)null : Convert.ToInt32(
     Autodesk.AutoCAD.ApplicationServices.Application.GetSystemVariable("DBMOD")
@@ -35,7 +39,7 @@ var pointCount = CivilDoc.CogoPoints.Count;
 return new {
     drawing = new {
         source = fromFile ? "saved file (drawingFile)" : "active drawing",
-        name = fromFile ? System.IO.Path.GetFileName(DrawingFile) : Document.Name,
+        name = fromFile ? System.IO.Path.GetFileName(Database.Filename) : Document.Name,
         path = Database.Filename,
         fingerprintGuid = Database.FingerprintGuid.ToString(),
         isNamed,

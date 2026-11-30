@@ -110,7 +110,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
       dbmodBefore: civil.dbmod, dbmodAfter: civil.dbmod, preview: false, committed: true, saved: false, backupPath: null,
       changes: { added: { ...none, items: [] }, modified: none, erased: none },
       drawingSwitch: {
-        requested: target, openReadOnly: true, done: true, finished: true, opened, alreadyActive: false, ms: 5,
+        requested: target, openReadOnly: true, done: true, opened, alreadyActive: false, ms: 5,
         activeDrawing: { databaseFilename: target, fingerprintGuid: entry.fingerprintGuid, isReadOnly: entry.isReadOnly },
       },
     });

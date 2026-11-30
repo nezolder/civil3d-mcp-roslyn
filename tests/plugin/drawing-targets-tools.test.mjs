@@ -115,7 +115,8 @@ test("a read recipe run by name can read a saved file too", async () => {
     assert.notEqual(reply.isError, true);
     const sent = mockPlugin.scripts().at(-1).params;
     assert.equal(sent.drawingFile, sideFile);
-    assert.match(sent.code, /DrawingFile != null/);
+    assert.match(sent.code, /fromFile = Document == null/);
+    assert.doesNotMatch(sent.code, /\bDrawingFile\b/, "the recipe must compile on plugins without the DrawingFile global");
   });
 });
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json.Nodes;
 
@@ -155,13 +156,12 @@ internal sealed class DrawingSwitchSlot
 internal sealed class DrawingSwitchReport
 {
   internal const string SkippedPreview = "preview";
+  internal const string SkippedNotIdle = "notIdle";
 
   internal required string RequestedPath { get; init; }
   internal bool OpenReadOnly { get; init; }
   /// <summary>The requested drawing is the active one now.</summary>
   internal bool Done { get; init; }
-  /// <summary>False when the plugin stopped waiting; the switch may still be going on.</summary>
-  internal bool Finished { get; init; } = true;
   internal bool Opened { get; init; }
   internal bool AlreadyActive { get; init; }
   internal string? Skipped { get; init; }
@@ -178,14 +178,18 @@ internal sealed class DrawingSwitchReport
     Skipped = SkippedPreview,
   };
 
-  internal static DrawingSwitchReport NotFinished(DrawingSwitchRequest request, TimeSpan waited) => new()
+  /// <summary>
+  /// Civil 3D never became idle while the call waited, so the switch was
+  /// dropped before it started: nothing is left to happen later.
+  /// </summary>
+  internal static DrawingSwitchReport NotStarted(DrawingSwitchRequest request, TimeSpan waited) => new()
   {
     RequestedPath = request.Path,
     OpenReadOnly = request.OpenReadOnly,
-    Finished = false,
+    Skipped = SkippedNotIdle,
     Ms = (long)waited.TotalMilliseconds,
-    Error = $"Civil 3D did not finish within {waited.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s. " +
-      "The drawing may still be opening, or a dialog may be waiting there. Call status before the next call.",
+    Error = $"Civil 3D did not become idle within {waited.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s, " +
+      "so the drawing was not switched and nothing is left pending. Call status, then ask again when Civil 3D is free.",
   };
 
   internal static DrawingSwitchReport Failed(DrawingSwitchRequest request, string error, long ms = 0) => new()
@@ -203,7 +207,6 @@ internal sealed class DrawingSwitchReport
       ["requested"] = RequestedPath,
       ["openReadOnly"] = OpenReadOnly,
       ["done"] = Done,
-      ["finished"] = Finished,
       ["opened"] = Opened,
       ["alreadyActive"] = AlreadyActive,
       ["ms"] = Ms,
@@ -220,5 +223,63 @@ internal sealed class DrawingSwitchReport
       };
     }
     return json;
+  }
+}
+
+/// <summary>
+/// Hands work to the application's idle event and waits a limited time for it.
+/// Work that has not started when the wait ends is dropped and never runs
+/// later, after the caller has let go of the operation gate. Work that has
+/// started is awaited to its end, so the caller keeps the gate while Civil 3D
+/// is busy with it.
+/// </summary>
+internal sealed class IdleHandoff<TRequest, TResult> where TResult : class
+{
+  private readonly ConcurrentQueue<Item> _queue = new();
+
+  /// <summary>The work's result, or null when it was dropped before it started.</summary>
+  internal async Task<TResult?> SubmitAsync(TRequest request, TimeSpan wait)
+  {
+    var item = new Item(request);
+    _queue.Enqueue(item);
+    var completion = item.Completion.Task;
+    if (await Task.WhenAny(completion, Task.Delay(wait)).ConfigureAwait(false) != completion &&
+        item.TryDrop())
+    {
+      return null;
+    }
+    return await completion.ConfigureAwait(false);
+  }
+
+  /// <summary>Runs the work that is still waiting; called from the idle event.</summary>
+  internal void RunWaiting(Func<TRequest, TResult> perform)
+  {
+    while (_queue.TryDequeue(out var item))
+    {
+      if (!item.TryStart()) continue;
+      try
+      {
+        item.Completion.TrySetResult(perform(item.Request));
+      }
+      catch (Exception ex)
+      {
+        item.Completion.TrySetException(ex);
+      }
+    }
+  }
+
+  private sealed class Item(TRequest request)
+  {
+    private const int Waiting = 0;
+    private const int Started = 1;
+    private const int Dropped = 2;
+    private int _state = Waiting;
+
+    internal TRequest Request { get; } = request;
+    internal TaskCompletionSource<TResult> Completion { get; } =
+      new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal bool TryStart() => Interlocked.CompareExchange(ref _state, Started, Waiting) == Waiting;
+    internal bool TryDrop() => Interlocked.CompareExchange(ref _state, Dropped, Waiting) == Waiting;
   }
 }
