@@ -42,7 +42,12 @@ test("the token of the endpoint record travels with every request, also the heal
     const [instance] = await listInstances();
     assert.equal(instance.authorized, true);
     assert.equal(instance.tokenRequired, true);
-    assert.deepEqual(instance.activeDrawing, { ...DRAWING, observedAtUtc: "2026-11-24T09:00:00Z" });
+    assert.deepEqual(instance.activeDrawing, {
+      ...DRAWING,
+      observedAtUtc: "2026-11-24T09:00:00Z",
+      dbmod: null,
+      activeCommand: null,
+    });
   });
 });
 

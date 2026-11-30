@@ -208,6 +208,20 @@ test("known Civil 3D situations add a hint to the plugin message", () => {
   assert.match(readOpen.message, /Hint: eNotOpenForWrite/);
   assert.match(readOpen.message, /OpenMode\.ForWrite/);
 
+  for (const message of [
+    "Script threw Autodesk.Civil.PointNotOnEntityException at script line 12: The point is not on the entity.",
+    "Script threw System.ArgumentException at script line 7: Value does not fall within the expected range.",
+  ]) {
+    const outside = civil3dErrorFromPlugin({ code: "CIVIL3D.TRANSACTION_FAILED", message });
+    assert.match(outside.message, /Hint: with Alignment\.StationOffset/);
+    assert.match(outside.message, /StartingStation and EndingStation/);
+  }
+  const otherArgument = civil3dErrorFromPlugin({
+    code: "CIVIL3D.TRANSACTION_FAILED",
+    message: "Script threw System.ArgumentException at script line 7: An item with the same key has already been added.",
+  });
+  assert.doesNotMatch(otherArgument.message, /Hint:/);
+
   const subassemblyName = civil3dErrorFromPlugin({
     code: "CIVIL3D.COMPILATION_ERROR",
     message: "C# compilation failed:\n(85,66): error CS0118: 'Subassembly' is a namespace but is used like a type",

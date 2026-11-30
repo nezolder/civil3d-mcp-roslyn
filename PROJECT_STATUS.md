@@ -8,6 +8,16 @@ This repository contains the accepted runtime, six focused engineering recipes w
 
 The catalogue contains **53 skills** with **54 C# templates**; **52** of the skills run by name. These numbers, and the ones in the README, are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside the dated sections below describe the state at their date and are not updated.
 
+## Recipes and hints from a second log review (2026-11-30)
+
+- **Why:** a review of three weeks of calls showed that after the previous build only 4 of 189 calls ran a recipe; the rest sent own C#. The most repeated own scripts became recipes, and the most frequent real runtime error got a hint.
+- **Recipes:** `corridor_points_by_code` (read-only: offset and elevation of coded corridor points along a baseline, over a station range or at listed stations, with the profile elevation and optional shape areas), `rebuild_corridors` (rebuilds out-of-date or listed corridors and optionally out-of-date surfaces, reports the state before and after), `set_sample_line_group_sources` (switches section sources of a sample line group on or off with an optional style, and lists every source).
+- **Error hint:** `CIVIL3D.TRANSACTION_FAILED` with `PointNotOnEntityException` or `ArgumentException: Value does not fall within the expected range` now says that with `StationOffset`, `PointLocation` or `ElevationAt` this is most often a station or point outside the object's range (43 of 119 real runtime errors in the review).
+- **Status:** `civil3d_skills` `status` shows for each instance `activeDrawing.dbmod` and `activeDrawing.activeCommand`, remembered with the active drawing and refreshed when either changes, so an assistant can see an unsaved change or a busy command line before it sends a write. No command runs in Civil 3D for it. Both are `null` from a plugin that does not report them.
+- **Catalogue paging:** the catalogue passed 50 recipes, the largest page; the tests that read the whole catalogue now follow the cursor.
+
+Evidence boundaries: **proven offline:** the three recipes compile against the Civil 3D 2025 API and bind their parameters by name; error tests for the hint (both messages, and no hint for another `ArgumentException`); transport tests and a plugin core test for the two status fields. **Unverified:** everything in Civil 3D: the three recipes on a real corridor and sample line group, and the two status fields in a running instance.
+
 ## Backup copies are reused and thinned; extents and the busy command (2026-11-29)
 
 - **Why:** a write journal of three weeks of field use showed 242 backup copies, up to 27 of one drawing in a day, most of them sent to one folder by `backupDirectory`. Every `backup: true` made a full copy and nothing ever removed one.

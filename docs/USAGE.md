@@ -57,6 +57,9 @@ Details: `civil3d_skills` with `action: "guide"` and a `topic`:
   `databaseFilename` (full path) and `fingerprintGuid`, the plugin build, `operationInProgress` and
   `queueDepth`. It uses the plugin's health reply and runs no command in Civil 3D, so it does not
   disturb an instance somebody else is working in.
+- `activeDrawing` also carries `dbmod` (0 means no unsaved change, so `requireClean` will pass) and
+  `activeCommand` (the command or prompt holding the command line, `null` when none). Both are as
+  of `observedAtUtc`, not live, and `null` when the plugin does not report them (older build).
 - When `activeDrawingKnown` is false, or the action is not available (older installation), read
   `Database.Filename` and `Database.FingerprintGuid.ToString()` with one small `civil3d_query`
   sent without `expectedDrawing`. That is the only call that may omit it.

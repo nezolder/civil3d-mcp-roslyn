@@ -230,6 +230,10 @@ public static class CommandDispatcher
           databaseFilename = drawing.DatabaseFilename,
           fingerprintGuid = drawing.FingerprintGuid,
           observedAtUtc = drawing.ObservedAtUtc,
+          // As of the same look: the modified mark (0 = no unsaved changes)
+          // and the command that held the command line, null when none.
+          dbmod = drawing.Dbmod,
+          activeCommand = drawing.ActiveCommand,
         },
       build = new
       {
