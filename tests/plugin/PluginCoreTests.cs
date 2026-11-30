@@ -3818,6 +3818,8 @@ internal static class PluginCoreTests
         "executionBackend",
         "activeDrawingKnown",
         "activeDrawing",
+        "openDrawings",
+        "openDrawingsTruncated",
         "build",
         "features",
         "authorized",
