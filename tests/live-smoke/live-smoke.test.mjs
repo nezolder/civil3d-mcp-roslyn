@@ -268,13 +268,18 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
 
   function respond(name, args, wrongToken) {
     if (name === "civil3d_skills") {
+      // As seen live: the first status can come before the plugin's first
+      // look at the drawings; after an operation it has looked.
+      civil.statusCalls = (civil.statusCalls ?? 0) + 1;
+      const looked = civil.statusCalls > 1;
       return ok({
         server: { commit: "abc" },
         instances: [{
           port: PORT, processId: 7, pluginBuild: { commit: pluginCommit }, buildMatchesServer: pluginCommit === "abc",
           authorized: !wrongToken, tokenRequired: true, operationInProgress: false, features,
-          activeDrawing: { databaseFilename: civil.active, fingerprintGuid: "{F1}" },
-          ...(features.includes("openDrawings")
+          activeDrawingKnown: looked,
+          activeDrawing: looked ? { databaseFilename: civil.active, fingerprintGuid: "{F1}" } : null,
+          ...(features.includes("openDrawings") && looked
             ? { openDrawings: civil.open.map((item) => ({ ...item, isActive: item.databaseFilename === civil.active })) }
             : {}),
         }],

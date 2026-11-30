@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["aktív rajz adatai és koordináta-beállításai", "active drawing metadata and coordinate information", "rajzadatok összefoglalója"]
 workflow_tags: ["source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Live: empty inventory fixture only; data-bearing cases remain unverified."
+validation_summary: "Offline: 2025 API compilation. Live: empty inventory fixture; with drawingFile on a saved backup of the smoke drawing (f79c6b6) it said so and counted its alignment. Other data-bearing cases remain unverified."
 parameters: []
 ---
 

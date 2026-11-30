@@ -469,8 +469,14 @@ export async function runSmoke(deps) {
         warnings.push("the plugin does not report openDrawings; the drawing file and switch cases are skipped too");
         return;
       }
-      const open = state.instance.openDrawings ?? [];
+      // A fresh look: the status of S1 can come before the plugin's first
+      // look at the drawings (seen live: openDrawings empty there). The read
+      // of S2 ended with one, since the plugin looks after every operation.
+      const instance = await status();
+      details.activeDrawingKnown = instance?.activeDrawingKnown;
+      const open = instance?.openDrawings ?? [];
       details.openDrawings = open;
+      check(instance?.activeDrawingKnown === true, "the plugin has not looked at the open drawings yet", problems);
       const fixture = open.find((item) => samePath(item.databaseFilename, state.expectedDrawing.databaseFilename));
       check(fixture?.isActive === true, "status does not list the fixture as the active open drawing", problems);
       check(open.filter((item) => item.isActive).length === 1, "status does not mark exactly one open drawing active", problems);

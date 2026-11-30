@@ -23,8 +23,9 @@ code `0` when every case passed, `1` when a case failed and `2` when it could no
 2. **Target check**: `civil3d_skills` `status` must show the instance with the session token
    accepted and nothing running (differing plugin and server builds are a warning). A read must then show that the active drawing is
    this run's `mcp_smoke*.dwg`, still holds no surface, alignment, corridor or assembly, and has no
-   unsaved changes. Otherwise the run stops before its first write. `status` must also list that
-   drawing as the one active open drawing (case `S3`; a warning for a plugin without
+   unsaved changes. Otherwise the run stops before its first write. A fresh `status` after that
+   read must also list that drawing as the one active open drawing (case `S3`; the first `status`
+   can come before the plugin has looked at the drawings at all; a warning for a plugin without
    `openDrawings`, which also skips the cases of steps 5 and 8 that need the newer abilities).
 3. **Test drawing**, each step one write with `expectedDrawing` and `saveDrawing`:
    a planar TIN surface from a 21 x 9 grid, a centerline polyline, an alignment made from it, a

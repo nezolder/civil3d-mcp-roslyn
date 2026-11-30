@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["másik rajz megnyitása vagy előtérbe hozása", "open or activate another drawing", "rajzváltás aktív rajz cseréje", "switch the active drawing", "rajz megnyitása csak olvasásra"]
 workflow_tags: ["source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation and plugin core tests of the switch after the call. Live: pending."
+validation_summary: "Offline: 2025 API compilation, plugin core tests (switch after the call, dropped when Civil 3D is not idle in time). Live (f79c6b6, smoke drawing): a copy opened read-only and active, status listed both, switched back. Not live: openReadOnly false, a dropped switch."
 parameters:
   - name: filePath
     type: string
