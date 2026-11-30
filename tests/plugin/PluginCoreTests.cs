@@ -2969,6 +2969,28 @@ internal static class PluginCoreTests
         && known["activeDrawing"]?["fingerprintGuid"]?.GetValue<string>() == ActualFingerprint.ToString("B").ToUpperInvariant()
         && known["activeDrawing"]?["observedAtUtc"] != null,
         "health repeats the identity exactly as the drawing reports it");
+      Assert(known["activeDrawing"]?["dbmod"]?.GetValue<int>() == 0
+        && known["activeDrawing"]?.AsObject().ContainsKey("activeCommand") == true
+        && known["activeDrawing"]?["activeCommand"] == null,
+        "a saved drawing with a free command line reports DBMOD 0 and no active command");
+
+      // An unsaved change and a waiting command show up at the next look,
+      // although the drawing is the same.
+      Application.DbMod = 5;
+      Application.CmdNames = "PLINE";
+      ActiveDrawingTracker.Refresh();
+      var busy = await GetHealthAsync();
+      Assert(busy["activeDrawing"]?["dbmod"]?.GetValue<int>() == 5
+        && busy["activeDrawing"]?["activeCommand"]?.GetValue<string>() == "PLINE",
+        "health reports the modified mark and the command that holds the command line");
+      // The look after an MCP operation happens inside the plugin's own command.
+      Application.CmdNames = ModalCommandAdmission.CommandName;
+      ActiveDrawingTracker.Refresh();
+      Assert((await GetHealthAsync())["activeDrawing"]?["activeCommand"] == null,
+        "the plugin's own command is not reported as an active command");
+      Application.DbMod = 0;
+      Application.CmdNames = string.Empty;
+      ActiveDrawingTracker.Refresh();
 
       // Switching to another drawing shows up at the next look.
       const string otherPath = @"C:\Projects\Plans\Other.dwg";

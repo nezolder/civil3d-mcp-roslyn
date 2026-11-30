@@ -44,6 +44,20 @@ async function callSkillsError(client, args, expectedMessage) {
   assert.match(result.content[0].text, expectedMessage);
 }
 
+/** Every recipe of the catalogue, read page by page (one page holds at most 50). */
+async function listEverySkill(client) {
+  const skills = [];
+  let cursor;
+  let total = 0;
+  do {
+    const page = await callSkills(client, { action: "list", limit: 50, ...(cursor ? { cursor } : {}) });
+    skills.push(...page.skills);
+    total = page.total;
+    cursor = page.nextCursor;
+  } while (cursor);
+  return { skills, total };
+}
+
 function assertPageContract(payload, resultField) {
   assert.equal(payload.count, payload[resultField].length);
   assert.equal(payload.returned, payload[resultField].length);
@@ -66,7 +80,7 @@ test("list/search keep compatible fields, deterministic order, and metadata-only
     const repeated = await callSkills(client, { action: "list", limit: 50 });
     assert.deepEqual(repeated, first);
     assertPageContract(first, "skills");
-    assert.equal(first.truncated, false);
+    assert.equal(first.truncated, first.total > 50);
 
     const names = first.skills.map((skill) => skill.name);
     assert.deepEqual(names, [...names].sort());
@@ -101,8 +115,9 @@ test("list/search keep compatible fields, deterministic order, and metadata-only
 
 test("list cursor covers first, middle, and last pages without overlap or omission", async () => {
   await withSkillsClient(async (client) => {
-    const inventory = await callSkills(client, { action: "list", limit: 50 });
+    const inventory = await listEverySkill(client);
     assert.ok(inventory.total >= 6, "pagination fixture requires at least six skills");
+    assert.equal(inventory.skills.length, inventory.total);
     const limit = Math.ceil(inventory.total / 3);
 
     const first = await callSkills(client, { action: "list", limit });

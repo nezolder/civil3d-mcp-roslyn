@@ -230,7 +230,7 @@ return new
 
 ## Usage Notes
 
-- Read-only: it reads the corridor as last built and changes nothing. With `corridorOutOfDate` true the section is the old build; ask the user to rebuild first.
+- Read-only: it reads the corridor as last built and changes nothing. With `corridorOutOfDate` true the section is not a fresh build (after a profile change the points can already sit at the new profile's elevation); ask the user to rebuild first.
 - The section is read at a built corridor station. A station within `stationSnapTolerance` of one is read there (`snapped: true`); otherwise the reply names the built stations before and after. `add_sample_line_stations_to_corridor` adds a station to the regions.
 - `offset` is measured from the baseline: negative is left. `elevation`, `startElevation` and `endElevation` are drawing elevations (from the point's XYZ); `elevationToBaseline` and `originElevationToBaseline` are relative to the baseline's profile point at that station. `x` and `y` of a point are drawing coordinates. A link's `slopeOutwardPercent` runs from its end nearer the baseline to the end farther out, so a negative value falls away from the baseline; a vertical link has none.
 - `adjustedElevation` is `null` where Civil 3D cannot give it ("Cannot get adjusted elevation", seen live on a plain corridor along a design profile).

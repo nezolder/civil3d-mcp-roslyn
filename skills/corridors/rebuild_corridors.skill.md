@@ -1,0 +1,162 @@
+---
+name: rebuild_corridors
+category: corridors
+description: Rebuild corridors of the drawing - those that are out of date, or the listed ones - and optionally out-of-date surfaces, and report for each whether it was out of date before and after
+requires_write: true
+aliases: ["elavult nyomtervek újraépítése", "rebuild out of date corridors", "korridor újraépítés és elavult felületek frissítése", "rebuild corridor and surfaces"]
+workflow_tags: ["modeling", "source_state"]
+tested_civil_version: "2025"
+validation_summary: "Live 2025: up-to-date corridor left alone, non-corridor handle refused, corridor out of date after a PVI edit rebuilt and saved with backup (up to date, same stations), forced rebuild in preview kept nothing. Surface rebuild untested."
+parameters:
+  - name: corridorHandles
+    type: array
+    required: false
+    description: Hex handles of the corridors to rebuild; empty takes every corridor of the drawing that passes the other filters (default none)
+  - name: nameContains
+    type: string
+    required: false
+    description: Only corridors whose name contains this text, ignoring case; used when corridorHandles is empty (default "")
+  - name: onlyOutOfDate
+    type: bool
+    required: false
+    description: Rebuild only corridors that Civil 3D marks out of date; false rebuilds every selected corridor (default true)
+  - name: rebuildOutOfDateSurfaces
+    type: bool
+    required: false
+    description: After the corridors, also rebuild every surface of the drawing that is still out of date; reference surfaces are skipped (default false)
+  - name: maxCorridors
+    type: int
+    required: false
+    description: Refuse when more corridors than this would be rebuilt, 1 to 200 (default 20)
+---
+
+## Code Template
+
+```csharp
+var corridorHandles = new string[] { };
+var nameContains = "";
+var onlyOutOfDate = true;
+var rebuildOutOfDateSurfaces = false;
+var maxCorridors = 20;
+
+corridorHandles ??= new string[] { };
+nameContains = (nameContains ?? "").Trim();
+if (maxCorridors < 1 || maxCorridors > 200) return new { success = false, error = "maxCorridors must be between 1 and 200." };
+
+var selected = new List<Corridor>();
+if (corridorHandles.Length > 0)
+{
+    foreach (var text in corridorHandles)
+    {
+        Corridor found = null;
+        if (long.TryParse((text ?? "").Trim(), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            && value > 0 && Database.TryGetObjectId(new Handle(value), out var id) && !id.IsErased)
+            found = Transaction.GetObject(id, OpenMode.ForRead) as Corridor;
+        if (found == null) return new { success = false, error = "A corridor handle does not resolve to a corridor in this drawing.", handle = text };
+        if (!selected.Any(c => c.ObjectId == found.ObjectId)) selected.Add(found);
+    }
+}
+else
+{
+    foreach (ObjectId id in CivilDoc.CorridorCollection)
+    {
+        if (id.IsNull || id.IsErased) continue;
+        if (!(Transaction.GetObject(id, OpenMode.ForRead) is Corridor corridor)) continue;
+        if (nameContains != "" && corridor.Name.IndexOf(nameContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
+        selected.Add(corridor);
+    }
+}
+
+var plan = selected.Where(c => !onlyOutOfDate || c.IsOutOfDate).ToList();
+var skippedUpToDate = selected.Where(c => onlyOutOfDate && !c.IsOutOfDate).Select(c => c.Name).ToList();
+if (plan.Count > maxCorridors)
+    return new
+    {
+        success = false,
+        error = "More corridors would be rebuilt than maxCorridors allows; narrow the selection or raise maxCorridors.",
+        wouldRebuild = plan.Select(c => c.Name).ToList()
+    };
+
+int BuiltStations(Corridor corridor)
+{
+    var count = 0;
+    foreach (Baseline baseline in corridor.Baselines)
+    {
+        try { count += baseline.SortedStations().Length; }
+        catch (System.Exception) { }
+    }
+    return count;
+}
+
+// A failed rebuild throws, so nothing of this call is kept.
+var corridors = new List<object>();
+foreach (var corridor in plan)
+{
+    var wasOutOfDate = corridor.IsOutOfDate;
+    var stationsBefore = BuiltStations(corridor);
+    corridor.UpgradeOpen();
+    try { corridor.Rebuild(); }
+    catch (System.Exception ex)
+    {
+        throw new InvalidOperationException($"Corridor '{corridor.Name}' could not be rebuilt: {ex.Message}", ex);
+    }
+    corridors.Add(new
+    {
+        name = corridor.Name,
+        handle = corridor.Handle.ToString(),
+        wasOutOfDate,
+        outOfDateAfter = corridor.IsOutOfDate,
+        builtStationsBefore = stationsBefore,
+        builtStationsAfter = BuiltStations(corridor)
+    });
+}
+
+var surfaces = new List<object>();
+if (rebuildOutOfDateSurfaces)
+{
+    foreach (ObjectId id in CivilDoc.GetSurfaceIds())
+    {
+        if (id.IsNull || id.IsErased) continue;
+        if (!(Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Surface surface)) continue;
+        if (!surface.IsOutOfDate) continue;
+        if (surface.IsReferenceObject)
+        {
+            surfaces.Add(new { name = surface.Name, handle = surface.Handle.ToString(), rebuilt = false, outOfDateAfter = true, reason = "Reference surface: synchronize it from its source drawing." });
+            continue;
+        }
+        surface.UpgradeOpen();
+        try { surface.Rebuild(); }
+        catch (System.Exception ex)
+        {
+            throw new InvalidOperationException($"Surface '{surface.Name}' could not be rebuilt: {ex.Message}", ex);
+        }
+        surfaces.Add(new { name = surface.Name, handle = surface.Handle.ToString(), rebuilt = true, outOfDateAfter = surface.IsOutOfDate, reason = (string)null });
+    }
+}
+
+var stillOutOfDate = new List<string>();
+foreach (ObjectId id in CivilDoc.CorridorCollection)
+{
+    if (id.IsNull || id.IsErased) continue;
+    if (Transaction.GetObject(id, OpenMode.ForRead) is Corridor corridor && corridor.IsOutOfDate) stillOutOfDate.Add(corridor.Name);
+}
+
+return new
+{
+    success = true,
+    rebuiltCount = corridors.Count,
+    corridors,
+    skippedUpToDate,
+    surfaces,
+    corridorsStillOutOfDate = stillOutOfDate
+};
+```
+
+## Usage Notes
+
+- Selection: `corridorHandles` when given, otherwise every corridor of the drawing, narrowed by `nameContains`. With `onlyOutOfDate` (the default) a corridor that Civil 3D does not mark out of date is left alone and named in `skippedUpToDate`. Run it with `preview: true` first to see what would be rebuilt. Decide from the out-of-date mark, not from point elevations: a corridor left out of date by a profile change can already show its points at the new profile's elevation.
+- Corridors are rebuilt in the order given, or in the drawing's order. When one corridor takes its targets from another, a corridor can be out of date again after the other was rebuilt: `corridorsStillOutOfDate` names those, and a second run rebuilds them.
+- A rebuild can take long on a big corridor; give the call a `timeoutSeconds` that fits, and after a timeout find out what happened before sending anything again.
+- A failed rebuild stops the call and nothing is kept. `builtStationsBefore` and `builtStationsAfter` count the built corridor stations over all baselines; a drop to 0 means the corridor lost its sections (for example a missing target or profile).
+- Corridor surfaces follow their corridor. `rebuildOutOfDateSurfaces` is for other surfaces that stayed out of date (for example a surface pasted from a corridor surface); a reference surface is only reported.
+- Civil 3D may mark the drawing modified again right after the save while it updates objects that depend on the corridor (section views, sampled sections); that is not a failed write.

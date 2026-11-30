@@ -183,7 +183,16 @@ test("the instance list shows each plugin build and whether it matches the serve
       assert.equal(other.pluginBuild.commit, OTHER_COMMIT);
       assert.equal(other.processId, 41001);
       assert.equal(other.port, first.port);
-      assert.deepEqual(other.activeDrawing, { ...FIRST_DRAWING, observedAtUtc: "2026-11-11T09:00:00Z" });
+      // The first stand-in answers like a plugin from before the modified mark
+      // and the active command were reported; the second one reports them.
+      assert.deepEqual(other.activeDrawing, {
+        ...FIRST_DRAWING,
+        observedAtUtc: "2026-11-11T09:00:00Z",
+        dbmod: null,
+        activeCommand: null,
+      });
+      assert.equal(same.activeDrawing.dbmod, 1);
+      assert.equal(same.activeDrawing.activeCommand, "PLINE");
       assert.equal(other.activeDrawingKnown, true);
       assert.deepEqual(other.features, ["activeDrawing", "writeSafety"]);
       // The test may run from a build without git; then nothing can be compared.
@@ -332,7 +341,13 @@ async function startMockPlugin({ instanceId, processId, drawing, reportsDrawing,
             ? {
                 activeDrawingKnown: drawingKnown,
                 activeDrawing:
-                  drawingKnown && drawing ? { ...drawing, observedAtUtc: "2026-11-11T09:00:00Z" } : null,
+                  drawingKnown && drawing
+                    ? {
+                        ...drawing,
+                        observedAtUtc: "2026-11-11T09:00:00Z",
+                        ...(instanceId === SECOND_INSTANCE ? { dbmod: 1, activeCommand: "PLINE" } : {}),
+                      }
+                    : null,
                 build: build ?? { commit: "unknown", dirty: null, builtAtUtc: null },
                 features: ["activeDrawing", "writeSafety"],
               }

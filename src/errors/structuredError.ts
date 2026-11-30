@@ -136,6 +136,18 @@ export function pluginErrorHint(code: string, message: string): string | undefin
       "preview: true to try it without keeping anything."
     );
   }
+  if (
+    code === "CIVIL3D.TRANSACTION_FAILED" &&
+    (/Autodesk\.Civil\.PointNotOnEntityException/.test(message) ||
+      /System\.ArgumentException[^:]*: Value does not fall within the expected range/.test(message))
+  ) {
+    return (
+      "Hint: with Alignment.StationOffset, Alignment.PointLocation or Profile.ElevationAt this is most often " +
+      "a station or point outside the object's range. Read StartingStation and EndingStation first and skip " +
+      "or clamp what lies outside; StationOffset also throws for a point that cannot be projected onto the " +
+      "alignment (before its start or beyond its end), so catch the exception for such points."
+    );
+  }
   if (code === "CIVIL3D.COMPILATION_ERROR" && /CS0118: 'Subassembly' is a namespace/.test(message)) {
     return (
       "Hint: a loaded subassembly library defines a namespace named Subassembly. Write the type in full, " +

@@ -77,7 +77,15 @@ interface EndpointHealth {
   /** True when the plugin has looked at its active drawing; false for plugins that cannot say. */
   activeDrawingKnown: boolean;
   /** The remembered active drawing, or null when none is open (or unknown). */
-  activeDrawing: { databaseFilename: string; fingerprintGuid: string; observedAtUtc: string | null } | null;
+  activeDrawing: {
+    databaseFilename: string;
+    fingerprintGuid: string;
+    observedAtUtc: string | null;
+    /** DBMOD at that look: 0 means no unsaved changes. Null when the plugin does not say. */
+    dbmod: number | null;
+    /** The command that held the command line at that look; null when none, or when the plugin does not say. */
+    activeCommand: string | null;
+  } | null;
   build: BuildInfo | null;
   features: string[];
   operationInProgress: boolean;
@@ -574,6 +582,13 @@ function readEndpointHealth(payload: Record<string, unknown>): EndpointHealth {
           observedAtUtc:
             typeof (drawing as Record<string, unknown>).observedAtUtc === "string"
               ? ((drawing as Record<string, unknown>).observedAtUtc as string)
+              : null,
+          dbmod: Number.isInteger((drawing as Record<string, unknown>).dbmod)
+            ? ((drawing as Record<string, unknown>).dbmod as number)
+            : null,
+          activeCommand:
+            typeof (drawing as Record<string, unknown>).activeCommand === "string"
+              ? ((drawing as Record<string, unknown>).activeCommand as string)
               : null,
         }
       : null;
