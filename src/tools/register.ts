@@ -12,9 +12,9 @@ import { registerSkillsTool } from "./skillsTool.js";
  */
 export async function registerTools(
   server: McpServer,
-  options: { guides?: ReadonlyMap<string, string[]> } = {}
+  options: { guides?: ReadonlyMap<string, string[]>; taskGuides?: ReadonlyMap<string, string> } = {}
 ) {
   registerExecuteTool(server);
   registerQueryTool(server);
-  registerSkillsTool(server, { guides: options.guides });
+  registerSkillsTool(server, { guides: options.guides, taskGuides: options.taskGuides });
 }
