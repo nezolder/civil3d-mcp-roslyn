@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
 import { withApplicationConnection } from "../utils/ConnectionManager.js";
@@ -77,8 +77,10 @@ const QUERY_GUIDE_POINTER =
  * Use this for listing objects, getting properties, analyzing data, etc.
  */
 export function registerQueryTool(server: McpServer, options: ScriptSourceOptions = {}) {
-  server.tool(
+  server.registerTool(
     "civil3d_query",
+    {
+      description:
     "Execute C# code in Civil 3D in READ-ONLY mode (no changes saved). " +
       QUERY_GUIDE_POINTER +
       "Available globals: Document, CivilDoc, Database, Transaction, Editor. " +
@@ -88,7 +90,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
       "otherwise supply it to guard the active drawing. " +
       "Instead of code you can pass skill and params to run a read skill whose run_by_name is true. " +
       SCRIPT_RULES,
-    {
+    inputSchema: {
       code: z.string().optional().describe(
         "C# code to query data. Has access to Document, CivilDoc, Database, Transaction, Editor. " +
           "Example: var surfaces = new List<object>(); " +
@@ -104,11 +106,12 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
     },
     // Not marked read-only: the transaction is rolled back, but the script is
     // arbitrary code and can still act outside it (files, sysvars, commands).
-    { title: "Civil 3D query (rolled back)", destructiveHint: false, openWorldHint: false },
-    async (args, extra) => {
+    annotations: { title: "Civil 3D query (rolled back)", destructiveHint: false, openWorldHint: false },
+    },
+    async (args, ctx) => {
       let benchmarkTrace: BenchmarkTraceRequest | undefined;
       try {
-        benchmarkTrace = getBenchmarkTraceRequest(extra);
+        benchmarkTrace = getBenchmarkTraceRequest({ _meta: ctx.mcpReq._meta, requestId: ctx.mcpReq.id });
       } catch {
         return createStructuredToolErrorResult(
           new Civil3dMcpError(
@@ -143,7 +146,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
               },
               benchmarkTrace,
               commandWaitMs(COMMAND_TIMEOUT_MS, args.timeoutSeconds),
-              extra.signal,
+              ctx.mcpReq.signal,
               (response) => {
                 images = readResultImages(response);
                 // A catalog recipe already handles what a note would say.
@@ -153,7 +156,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
           {
             expectedDrawing: args.expectedDrawing,
             instanceId: args.instanceId,
-            signal: extra.signal,
+            signal: ctx.mcpReq.signal,
           }
         );
         const result = benchmarkTrace

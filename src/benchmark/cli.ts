@@ -1,8 +1,8 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { Client } from "@modelcontextprotocol/client";
 import {
   StdioClientTransport,
   getDefaultEnvironment,
-} from "@modelcontextprotocol/sdk/client/stdio.js";
+} from "@modelcontextprotocol/client/stdio";
 import { randomBytes } from "node:crypto";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -130,7 +130,6 @@ async function connectReadOnlyProbeClient(
     callTool: async (params) => {
       const result = await client.callTool(
         params,
-        undefined,
         params.name === "civil3d_query"
           ? { timeout: settings.sdkRequestTimeoutMs }
           : undefined

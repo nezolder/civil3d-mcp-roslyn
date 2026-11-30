@@ -8,6 +8,15 @@ This repository contains the accepted runtime, six focused engineering recipes w
 
 The catalogue contains **53 skills** with **54 C# templates**; **52** of the skills run by name. These numbers, and the ones in the README, are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside the dated sections below describe the state at their date and are not updated.
 
+## MCP SDK v2 and a pilot skill through the MCP Skills extension (2026-11-30)
+
+- **Why:** the log review showed that assistants rarely look into the recipe catalogue: it takes a search call they do not think of. The MCP Skills extension (`io.modelcontextprotocol/skills`) lets the server hand over named instructions that a supporting client shows without a call.
+- **SDK:** the server moved from `@modelcontextprotocol/sdk` 1.32.2 to `@modelcontextprotocol/server` and `@modelcontextprotocol/client` 2.4.0. It is started with `serveStdio`, which answers a 2025-protocol opening (`initialize`) and a 2026-07-28 opening (`server/discover`) from one process. The three tools, their descriptions and input fields are unchanged. Seen by a 2025-protocol client, the differences are: the tool schemas name JSON Schema 2020-12 instead of draft-07, the `execution.taskSupport` field is gone, the text of an input validation error is worded differently, and the capabilities add `resources` and the extension.
+- **Pilot skill:** `mcp-skills/civil3d-corridor-reading/SKILL.md` tells which corridor recipe answers which question and how to read the answers. It is installed with the server. A missing or unreadable skills folder is logged and the server starts without skills.
+- **Recipes stay:** a skill holds instructions only; the C# stays in the recipes, and `civil3d_skills` is unchanged for clients without the extension.
+
+Evidence boundaries: **proven offline:** the whole Node test set on SDK v2; a raw 2025-protocol session (tools, a call, skills listed as resources, exit when the input closes); a 2026-07-28 session with the SDK client (tools, a call, skills listed and each file verified against its digest); the installed copy answers. **Proven with a real client:** Codex CLI 0.172.0 with a stand-in model starts the built server, a `civil3d_skills` call returns recipes, and the skill is listed and read as an MCP resource (`scripts/check-codex-server.mjs`, run in CI); that Codex version does not show the skill by itself, an assistant has to list the resources. **Unverified:** Claude and Claude Code: whether they start the server, call the tools and show the skill; Codex with its real model; Civil 3D behaviour is not touched by this change.
+
 ## Recipes and hints from a second log review (2026-11-30)
 
 - **Why:** a review of three weeks of calls showed that after the previous build only 4 of 189 calls ran a recipe; the rest sent own C#. The most repeated own scripts became recipes, and the most frequent real runtime error got a hint.

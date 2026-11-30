@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
 import { withApplicationConnection } from "../utils/ConnectionManager.js";
@@ -86,8 +86,10 @@ const EXECUTE_GUIDE_POINTER =
  * Return a value to send it back as JSON to the AI.
  */
 export function registerExecuteTool(server: McpServer, options: ScriptSourceOptions = {}) {
-  server.tool(
+  server.registerTool(
     "civil3d_execute",
+    {
+      description:
     "Execute C# code in Civil 3D with write access. The code runs inside a committed transaction. " +
       EXECUTE_GUIDE_POINTER +
       "Available globals: Document, CivilDoc, Database, Transaction, Editor. " +
@@ -102,7 +104,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
       "The reply has a second text block {\"receipt\": {...}} with DBMOD before/after, preview, committed, saved, the file time, the backup path " +
       "and changes: the objects the write added, modified and erased, counted by type and listed by handle and name, " +
       "read back from the drawing after the commit. So no separate checks are needed around a write.",
-    {
+    inputSchema: {
       code: z.string().optional().describe(
         "C# code to execute. Has access to Document, CivilDoc, Database, Transaction, Editor. " +
           "Example: var id = TinSurface.Create(Database, \"MySurface\"); return new { success = true };"
@@ -171,17 +173,18 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         ),
       timeoutSeconds: timeoutSecondsSchema,
     },
-    {
+    annotations: {
       title: "Civil 3D execute (writes the drawing)",
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false,
     },
-    async (args, extra) => {
+    },
+    async (args, ctx) => {
       let benchmarkTrace: BenchmarkTraceRequest | undefined;
       try {
-        benchmarkTrace = getBenchmarkTraceRequest(extra);
+        benchmarkTrace = getBenchmarkTraceRequest({ _meta: ctx.mcpReq._meta, requestId: ctx.mcpReq.id });
       } catch {
         return createStructuredToolErrorResult(
           new Civil3dMcpError(
@@ -235,7 +238,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
                 args.saveDrawing ? SAVE_COMMAND_TIMEOUT_MS : COMMAND_TIMEOUT_MS,
                 args.timeoutSeconds
               ),
-              extra.signal,
+              ctx.mcpReq.signal,
               (response) => {
                 receipt = readReceipt(response);
                 images = readResultImages(response);
@@ -246,7 +249,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
           {
             expectedDrawing: args.expectedDrawing,
             instanceId: args.instanceId,
-            signal: extra.signal,
+            signal: ctx.mcpReq.signal,
             requiredFeatures: requiredFeatures.length > 0 ? requiredFeatures : undefined,
           }
         );

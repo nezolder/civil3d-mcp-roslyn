@@ -143,6 +143,7 @@ function installServer(options) {
     fs.mkdirSync(staging, { recursive: true });
     fs.cpSync(buildDirectory, path.join(staging, "build"), { recursive: true });
     fs.cpSync(path.join(root, "skills"), path.join(staging, "skills"), { recursive: true });
+    fs.cpSync(path.join(root, "mcp-skills"), path.join(staging, "mcp-skills"), { recursive: true });
     for (const file of ["package.json", "package-lock.json"]) {
       fs.copyFileSync(path.join(root, file), path.join(staging, file));
     }

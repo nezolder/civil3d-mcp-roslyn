@@ -242,7 +242,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
   }
 
   const makeClient = (wrongToken) => ({
-    async callTool({ name, arguments: args }, _schema, options) {
+    async callTool({ name, arguments: args }, options) {
       assert.ok(options?.timeout > 0, "every call carries a timeout");
       civil.calls.push({ name, args, wrongToken });
       if (civil.dirtyLater) {

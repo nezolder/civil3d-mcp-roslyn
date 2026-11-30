@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { McpServer } from "@modelcontextprotocol/server";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { z } from "zod";
@@ -213,8 +213,8 @@ test("local MCP SDK preserves request and response benchmark metadata", async ()
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const server = new McpServer({ name: "metadata-test-server", version: "1.0.0" });
   let receivedMeta;
-  server.tool("metadata_echo", "metadata test", { value: z.string() }, async (_args, extra) => {
-    receivedMeta = extra._meta;
+  server.registerTool("metadata_echo", { description: "metadata test", inputSchema: { value: z.string() } }, async (_args, ctx) => {
+    receivedMeta = ctx.mcpReq._meta;
     return {
       content: [{ type: "text", text: "ok" }],
       _meta: { [MCP_BENCHMARK_META_KEY]: { marker: "response" } },
@@ -230,7 +230,6 @@ test("local MCP SDK preserves request and response benchmark metadata", async ()
         arguments: { value: "test" },
         _meta: { [MCP_BENCHMARK_META_KEY]: { marker: "request" } },
       },
-      undefined,
       { timeout: 1_000 }
     );
     assert.deepEqual(receivedMeta[MCP_BENCHMARK_META_KEY], { marker: "request" });

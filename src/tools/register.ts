@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { registerExecuteTool } from "./executeTool.js";
 import { registerQueryTool } from "./queryTool.js";
 import { registerSkillsTool } from "./skillsTool.js";

@@ -29,8 +29,9 @@ test("the server is copied to a folder that runs on its own and keeps the previo
       "build/index.js",
       "build/build-info.json",
       "skills",
+      "mcp-skills/civil3d-corridor-reading/SKILL.md",
       "package.json",
-      "node_modules/@modelcontextprotocol/sdk/package.json",
+      "node_modules/@modelcontextprotocol/server/package.json",
       "node_modules/zod/package.json",
     ]) {
       assert.ok(existsSync(path.join(target, expected)), `${expected} must be installed`);

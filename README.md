@@ -101,6 +101,14 @@ skills/
 └── workflows/          # Complex multi-object operations
 ```
 
+### Skills for the assistant (MCP Skills extension)
+
+Besides the recipes, the server ships a few skills in the sense of the MCP Skills extension (`io.modelcontextprotocol/skills`): short instructions that tell an assistant which recipes answer which kind of question, and in what order. A client that supports the extension shows their names and descriptions without any call and loads the text when the task needs it; other clients see them as MCP resources (`skill://<name>/SKILL.md`), and the `civil3d_skills` catalogue works as before for every client.
+
+They live in `mcp-skills/<name>/SKILL.md` (frontmatter `name` equal to the folder name, and `description`) and are installed with the server, so they always match its recipes; a test fails when a skill names a recipe that is not in the catalogue. A skill holds no C#: code stays in the recipes. Shipped now, as a pilot: `civil3d-corridor-reading`.
+
+The server uses the MCP TypeScript SDK v2 (`@modelcontextprotocol/server`) and answers both a client of the 2025 protocol and one that asks for revision 2026-07-28 from the same process.
+
 ### Script Globals
 
 Code executed via `civil3d_execute` or `civil3d_query` has access to:

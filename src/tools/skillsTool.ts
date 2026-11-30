@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import * as fs from "fs";
 import * as path from "path";
@@ -477,8 +477,10 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
     )
   );
 
-  server.tool(
+  server.registerTool(
     "civil3d_skills",
+    {
+      description:
     "Browse and read Civil 3D code skills (documented C# code templates). " +
       "Use 'list' to see available skills, 'search' to find by keyword, " +
       "'get' to read the full skill with code template, 'api_lookup' to search public metadata from already-loaded Civil 3D host assemblies, " +
@@ -493,7 +495,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       "When run_by_name is true, read its parameter card with get and view='card' (type, default and row fields " +
       "of every parameter), then pass skill and params to civil3d_query (read skills) or civil3d_execute " +
       "(write skills) instead of sending the code; get with includeCode=false adds the usage notes without the code.",
-    {
+    inputSchema: {
       action: z
         .enum(["list", "search", "get", "api_lookup", "status", "guide"])
         .describe(
@@ -538,7 +540,8 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
         .optional()
         .describe("Opaque nextCursor from a prior list/search call with the same filters"),
     },
-    { title: "Civil 3D skills and API lookup", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "Civil 3D skills and API lookup", readOnlyHint: true, openWorldHint: false },
+    },
     async (args) => {
       try {
         switch (args.action) {

@@ -30,12 +30,13 @@ assistant --stdio--> Node MCP server (src/) --TCP JSON-RPC--> Civil 3D plugin (p
 | `src/` | Node/TypeScript MCP server: tool registration (`src/tools/`), instance discovery and transport (`src/utils/`), structured errors and hints (`src/errors/`), guide loader (`src/usageGuide.ts`), benchmark (`src/benchmark/`) |
 | `plugin/Civil3dMcpPlugin/` | C# plugin (net8.0-windows): RPC server, `RoslynExecutor`, `ScriptSandbox`, `DrawingGuard`, `DrawingBackup`, `ChangeList`, `WriteJournal`, `SessionAuth`, `ResultSerializer` |
 | `skills/` | Recipe files by category |
+| `mcp-skills/` | Skills served through the MCP Skills extension: `<name>/SKILL.md`, instructions that point to recipes, no C# (`src/mcpSkills.ts`, `tests/skills/mcp-skills.test.mjs`) |
 | `docs/USAGE.md` | The working order for assistants, served by the running server (see below) |
 | `docs/SKILL_CATALOG.md` | Recipe metadata, search, run-by-name rules |
 | `docs/ENGINEERING_SKILLS.md`, `docs/LIVE_SMOKE.md` | Engineering recipes; one-command live smoke test |
 | `docs/validation/` | Records of live tests, named `<topic>-<commit>-<date>.md` |
 | `tests/` | `errors`, `transport`, `plugin`, `roslyn`, `skills`, `benchmark`, `live-smoke`, `packaging` |
-| `scripts/` | Build helpers, `install.mjs` (server and plugin install), `live-smoke.mjs`, `package-connector.mjs` (connector plugin packaging), `check-codex-install.mjs` (installs the Codex plugin with a real Codex CLI, reads it back and checks its approval rules in real calls) |
+| `scripts/` | Build helpers, `install.mjs` (server and plugin install), `live-smoke.mjs`, `package-connector.mjs` (connector plugin packaging), `check-codex-install.mjs` (installs the Codex plugin with a real Codex CLI, reads it back and checks its approval rules in real calls), `check-codex-server.mjs` (a real Codex CLI starts the built server, calls it and lists its skills) |
 | `packaging/claude-plugin/`, `packaging/codex-plugin/` | The connector plugin `nezolder-civil3d-mcp` for Claude and Codex (launcher only, no skills; the launcher lives in `claude-plugin/`). Keep the name and the server name `civil3d_roslyn`; bump `version` in both manifests to release it (`.github/workflows/connector-release.yml`) |
 | `C_References/` | Autodesk reference DLLs, never committed (see its README) |
 | `PROJECT_STATUS.md` | Dated change log with evidence boundaries; update it with each feature |
