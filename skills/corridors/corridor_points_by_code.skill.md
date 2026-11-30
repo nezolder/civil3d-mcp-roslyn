@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor pontkódok eltolása és magassága több szelvényen", "corridor point codes offset elevation along stations", "nyomterv szelvénypontjai kód szerint szelvénytartományban", "corridor feature points by code over a station range"]
 workflow_tags: ["geometry_query", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Recipe-specific live coverage is not recorded here; verify the required case before use."
+validation_summary: "Live 2025 on a generated BasicLane corridor: all stations, code filter and side, listed stations with snap and not-built report, shape areas, same points as an independent read, drawing left unmodified."
 parameters:
   - name: corridorHandle
     type: string
@@ -230,9 +230,9 @@ return new
 
 ## Usage Notes
 
-- Read-only: it reads the corridor as last built and changes nothing. With `corridorOutOfDate` true the values are the old build; rebuild first (`rebuild_corridors`).
+- Read-only: it reads the corridor and changes nothing. With `corridorOutOfDate` true the values are not a fresh build, and they are not simply the old one either: in a live test the points of a corridor left out of date by a profile change were already read at the changed profile's elevation. Rebuild first (`rebuild_corridors`); do not judge from the elevations whether a rebuild is needed.
 - Stations: give `stations` for chosen stations (each is read at the built corridor station within `stationSnapTolerance`; the others come back in `stationsNotBuilt` with the built stations before and after), or leave it empty to read every built station from `startStation` to `endStation`.
-- `offset` is measured from the baseline: negative is left. `elevation` is the drawing elevation of the point; `elevationToBaseline` is relative to the baseline's profile point at that station. `profileElevation` is the baseline profile's elevation there, `null` when the baseline has no profile or the station is outside it.
+- `offset` is measured from the baseline: negative is left. `elevation` is the drawing elevation of the point; `elevationToBaseline` is relative to the baseline's profile point at that station. `profileElevation` is the baseline profile's elevation there, `null` when the baseline has no profile or the station is outside it. The last built station can lie a fraction of a millimetre past the profile's end (seen with a profile drawn to a rounded end station), so `null` there is normal.
 - A point is listed once with all its codes when any of them is in `pointCodes`. `pointCodesFound` names every point code met at the stations read, also those left out by the filter; run once with a short range and no filter to learn the drawing's codes.
 - `itemLimitReached: true` means the list was cut at `maxItems`; narrow the range or the codes, then call again for the rest.
 - `corridor_applied_section` shows one station in full (links with slope, subassembly names); `corridor_section_check` checks many stations for faults.

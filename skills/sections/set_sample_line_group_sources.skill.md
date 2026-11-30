@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["mintavonal-csoport mintavételi forrásainak bekapcsolása", "sample more sources in a sample line group", "új nyomterv felület hozzáadása a keresztszelvényekhez", "set section sources sampled and style"]
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Recipe-specific live coverage is not recorded here; verify the required case before use."
+validation_summary: "Live 2025: sources listed in preview; corridor source switched on and off with save (one corridor section per sample line added, then removed); missing style and a section style for a corridor refused. Setting a style untested."
 parameters:
   - name: sampleLineGroupHandle
     type: string

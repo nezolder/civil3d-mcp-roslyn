@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["elavult nyomtervek újraépítése", "rebuild out of date corridors", "korridor újraépítés és elavult felületek frissítése", "rebuild corridor and surfaces"]
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Recipe-specific live coverage is not recorded here; verify the required case before use."
+validation_summary: "Live 2025: up-to-date corridor left alone, non-corridor handle refused, corridor out of date after a PVI edit rebuilt and saved with backup (up to date, same stations), forced rebuild in preview kept nothing. Surface rebuild untested."
 parameters:
   - name: corridorHandles
     type: array
@@ -154,7 +154,7 @@ return new
 
 ## Usage Notes
 
-- Selection: `corridorHandles` when given, otherwise every corridor of the drawing, narrowed by `nameContains`. With `onlyOutOfDate` (the default) a corridor that Civil 3D does not mark out of date is left alone and named in `skippedUpToDate`. Run it with `preview: true` first to see what would be rebuilt.
+- Selection: `corridorHandles` when given, otherwise every corridor of the drawing, narrowed by `nameContains`. With `onlyOutOfDate` (the default) a corridor that Civil 3D does not mark out of date is left alone and named in `skippedUpToDate`. Run it with `preview: true` first to see what would be rebuilt. Decide from the out-of-date mark, not from point elevations: a corridor left out of date by a profile change can already show its points at the new profile's elevation.
 - Corridors are rebuilt in the order given, or in the drawing's order. When one corridor takes its targets from another, a corridor can be out of date again after the other was rebuilt: `corridorsStillOutOfDate` names those, and a second run rebuilds them.
 - A rebuild can take long on a big corridor; give the call a `timeoutSeconds` that fits, and after a timeout find out what happened before sending anything again.
 - A failed rebuild stops the call and nothing is kept. `builtStationsBefore` and `builtStationsAfter` count the built corridor stations over all baselines; a drop to 0 means the corridor lost its sections (for example a missing target or profile).
