@@ -35,6 +35,8 @@ interface SkillsToolOptions {
   skillsDirectory?: string;
   // Narrow test seam; production asks the running Civil 3D instances for their health.
   listInstances?: () => Promise<InstanceStatus[]>;
+  // Recipe name -> URIs of the MCP skills (task guides) that name it.
+  guides?: ReadonlyMap<string, string[]>;
 }
 
 interface SkillMetadata {
@@ -469,6 +471,11 @@ function buildStatus(instances: InstanceStatus[], skillsDirectory: string) {
 
 export function registerSkillsTool(server: McpServer, options: SkillsToolOptions = {}) {
   const skillsDirectory = options.skillsDirectory ?? SKILLS_DIR;
+  // Only recipes that a guide names carry the field, so other replies keep their size.
+  const guidesFor = (name: string) => {
+    const guides = options.guides?.get(name);
+    return guides && guides.length > 0 ? { guides } : {};
+  };
   const readInstances = options.listInstances ?? listInstances;
   const apiLookup = options.apiLookup ?? ((parameters: ApiLookupParameters, instanceId?: string) =>
     withApplicationConnection(
@@ -494,7 +501,9 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       "Skills are pre-built C# patterns you can adapt and execute via civil3d_execute or civil3d_query. " +
       "When run_by_name is true, read its parameter card with get and view='card' (type, default and row fields " +
       "of every parameter), then pass skill and params to civil3d_query (read skills) or civil3d_execute " +
-      "(write skills) instead of sending the code; get with includeCode=false adds the usage notes without the code.",
+      "(write skills) instead of sending the code; get with includeCode=false adds the usage notes without the code. " +
+      "A recipe's guides lists MCP resources (skill://<name>/SKILL.md) with the order of work, the reading of the answers " +
+      "and the traps for its task: read the guide as a resource before the first call of that task.",
     inputSchema: {
       action: z
         .enum(["list", "search", "get", "api_lookup", "status", "guide"])
@@ -559,6 +568,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
               requires_write: s.metadata.requires_write,
               parameters: s.metadata.parameters.map((p) => p.name),
               ...discoverySummary(s),
+              ...guidesFor(s.metadata.name),
             }));
 
             return {
@@ -604,6 +614,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
               description: s.metadata.description,
               requires_write: s.metadata.requires_write,
               ...discoverySummary(s),
+              ...guidesFor(s.metadata.name),
             }));
 
             return {
@@ -658,7 +669,11 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
             }
 
             if (args.view === "card") {
-              return { content: [{ type: "text" as const, text: JSON.stringify(parameterCard(skill)) }] };
+              return {
+                content: [
+                  { type: "text" as const, text: JSON.stringify({ ...parameterCard(skill), ...guidesFor(skill.metadata.name) }) },
+                ],
+              };
             }
 
             return {
@@ -669,6 +684,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
                     {
                       ...skill.metadata,
                       run_by_name: isRunnableByName(skill.content, skill.metadata.parameters),
+                      ...guidesFor(skill.metadata.name),
                       content: args.includeCode === false ? omitCodeTemplate(skill.content) : skill.content,
                     }),
                 },

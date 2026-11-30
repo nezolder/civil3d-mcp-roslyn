@@ -103,7 +103,7 @@ skills/
 
 ### Skills for the assistant (MCP Skills extension)
 
-Besides the recipes, the server ships a few skills in the sense of the MCP Skills extension (`io.modelcontextprotocol/skills`): short instructions that tell an assistant which recipes answer which kind of question, and in what order. A client that supports the extension shows their names and descriptions without any call and loads the text when the task needs it; other clients see them as MCP resources (`skill://<name>/SKILL.md`), and the `civil3d_skills` catalogue works as before for every client.
+Besides the recipes, the server ships a few skills in the sense of the MCP Skills extension (`io.modelcontextprotocol/skills`): short instructions that tell an assistant which recipes answer which kind of question, and in what order. A client that supports the extension shows their names and descriptions without any call and loads the text when the task needs it; other clients see them as MCP resources (`skill://<name>/SKILL.md`), and the `civil3d_skills` catalogue works as before for every client. Since the clients tried so far (Claude Code 2.1.332, Codex CLI 0.172.0) do not show the skills by themselves, a recipe that a skill names carries that skill's URI in `guides` in `list`, `search` and `get` replies, and the tool description says to read it before the first call of that task.
 
 They live in `mcp-skills/<name>/SKILL.md` (frontmatter `name` equal to the folder name, and `description`) and are installed with the server, so they always match its recipes; a test fails when a skill names a recipe that is not in the catalogue. A skill holds no C#: code stays in the recipes. Shipped now, as a pilot: `civil3d-corridor-reading`.
 

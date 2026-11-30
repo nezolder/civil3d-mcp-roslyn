@@ -9,7 +9,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
-import { MCP_SKILLS_DIR, loadMcpSkills } from "../../build/mcpSkills.js";
+import { MCP_SKILLS_DIR, loadMcpSkills, recipeNamesIn, skillUri } from "../../build/mcpSkills.js";
 import { findSkill } from "../../build/tools/skillsTool.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -105,16 +105,24 @@ test("every recipe an MCP skill names exists in the catalogue", async () => {
   for (const folder of await skillFolders()) {
     const text = await readFile(path.join(MCP_SKILLS_DIR, folder, "SKILL.md"), "utf8");
     // Recipe names are written in backticks, lower case with underscores.
-    const named = new Set(
-      [...text.matchAll(/`([a-z0-9]+(?:_[a-z0-9]+)+)`/g)]
-        .map((match) => match[1])
-        .filter((name) => !TOOLS.includes(name))
-    );
+    const named = new Set(recipeNamesIn(text));
     assert.ok(named.size > 0, `${folder}: names at least one recipe`);
+    assert.ok(TOOLS.every((tool) => !named.has(tool)), `${folder}: tool names are not taken for recipes`);
     for (const name of named) {
       assert.ok(findSkill(name), `${folder}: recipe '${name}' is not in the catalogue`);
     }
   }
+});
+
+test("the catalogue points from a recipe to the skills that name it", async () => {
+  const skills = await loadMcpSkills();
+  for (const folder of await skillFolders()) {
+    const text = await readFile(path.join(MCP_SKILLS_DIR, folder, "SKILL.md"), "utf8");
+    for (const name of recipeNamesIn(text)) {
+      assert.ok(skills.guides.get(name)?.includes(skillUri(folder)), `${name} points to ${folder}`);
+    }
+  }
+  assert.equal(skills.guides.has("compare_surface_elevations"), false, "a recipe no skill names has no guide");
 });
 
 test("a client of the 2025 protocol gets the same three tools, and the skills as resources", async () => {
@@ -139,6 +147,20 @@ test("a client of the 2025 protocol gets the same three tools, and the skills as
       arguments: { action: "search", query: "corridor points code" },
     });
     assert.notEqual(call.result.isError, true);
+    const found = JSON.parse(call.result.content[0].text).results;
+    const points = found.find((item) => item.name === "corridor_points_by_code");
+    assert.deepEqual(points?.guides, [skillUri("civil3d-corridor-reading")], "a search result names its guide");
+
+    const card = await session.request("tools/call", {
+      name: "civil3d_skills",
+      arguments: { action: "get", skillName: "corridor_points_by_code", view: "card" },
+    });
+    assert.deepEqual(JSON.parse(card.result.content[0].text).guides, [skillUri("civil3d-corridor-reading")]);
+    const other = await session.request("tools/call", {
+      name: "civil3d_skills",
+      arguments: { action: "get", skillName: "compare_surface_elevations", view: "card" },
+    });
+    assert.equal("guides" in JSON.parse(other.result.content[0].text), false, "no empty guides field");
 
     const resources = await session.request("resources/list");
     assert.deepEqual(
@@ -182,6 +204,26 @@ test("a missing or broken skills folder leaves a server that still serves its to
   const work = await mkdtemp(path.join(os.tmpdir(), "mcp-skills-"));
   try {
     assert.equal(await loadMcpSkills(path.join(work, "absent")), undefined);
+    // Without skills the catalogue still answers, without guides.
+    const { registerSkillsTool } = await import("../../build/tools/skillsTool.js");
+    const bare = new McpServer({ name: "bare", version: "1.0.0" });
+    registerSkillsTool(bare, { guides: undefined });
+    const [bareClient, bareServer] = InMemoryTransport.createLinkedPair();
+    const plain = new Client({ name: "bare-client", version: "1.0.0" });
+    await bare.connect(bareServer);
+    await plain.connect(bareClient);
+    try {
+      const reply = await plain.callTool(
+        { name: "civil3d_skills", arguments: { action: "search", query: "corridor_points_by_code" } },
+        { timeout: 10_000 }
+      );
+      const hit = JSON.parse(reply.content[0].text).results.find((item) => item.name === "corridor_points_by_code");
+      assert.ok(hit, "the recipe is still found");
+      assert.equal("guides" in hit, false);
+    } finally {
+      await plain.close();
+      await bare.close();
+    }
 
     // A folder whose SKILL.md has no frontmatter is skipped, not fatal.
     const broken = path.join(work, "broken");

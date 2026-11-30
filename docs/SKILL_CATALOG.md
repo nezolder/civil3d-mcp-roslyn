@@ -23,6 +23,7 @@ Existing response fields and pagination fields remain. `search` additionally ret
 | `tested_civil_version` | Civil version covered by the recorded checks, including offline API compilation. It is not a live certification. | `list`, `search`, `get`. |
 | `validation_summary` | Short scoped evidence and remaining limitations. Read the body for the full evidence. | `list`, `search`, `get`. |
 | `run_by_name` | Whether the recipe can run by name with bound parameters (see below). | `list`, `search`, `get`. |
+| `guides` | URIs of the MCP skills (`skill://<name>/SKILL.md`, see README) that name this recipe: the order of work and the reading of the answers for its task. Present only when a skill names the recipe. | `list`, `search`, `get` (also the card). |
 
 Absent or invalid string evidence fields are `null`, meaning unknown; absent or invalid alias/tag arrays are empty. The loader does not infer live, saved or reopened success from an action name, the version, or a successful run. The read/write flag does not replace drawing guards, authorized scope, backups or independent saved-state checks.
 
