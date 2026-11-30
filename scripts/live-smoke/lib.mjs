@@ -260,7 +260,7 @@ export async function runSmoke(deps) {
   async function callTool(client, name, args, timeoutMs) {
     let raw;
     try {
-      raw = await client.callTool({ name, arguments: args }, undefined, {
+      raw = await client.callTool({ name, arguments: args }, {
         timeout: timeoutMs,
         maxTotalTimeout: timeoutMs,
       });

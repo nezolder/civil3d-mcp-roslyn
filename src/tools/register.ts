@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { registerExecuteTool } from "./executeTool.js";
 import { registerQueryTool } from "./queryTool.js";
 import { registerSkillsTool } from "./skillsTool.js";
@@ -10,8 +10,11 @@ import { registerSkillsTool } from "./skillsTool.js";
  * - civil3d_query: Read-only operations (no commit)
  * - civil3d_skills: Browse/search/read code skill templates
  */
-export async function registerTools(server: McpServer) {
+export async function registerTools(
+  server: McpServer,
+  options: { guides?: ReadonlyMap<string, string[]> } = {}
+) {
   registerExecuteTool(server);
   registerQueryTool(server);
-  registerSkillsTool(server);
+  registerSkillsTool(server, { guides: options.guides });
 }

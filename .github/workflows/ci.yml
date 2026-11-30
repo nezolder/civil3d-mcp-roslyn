@@ -60,3 +60,5 @@ jobs:
           npm install --prefix "$env:RUNNER_TEMP\codex" --no-audit --no-fund "@openai/codex@0.172.0"
           node scripts/package-connector.mjs
           node scripts/check-codex-install.mjs --codex-js "$env:RUNNER_TEMP\codex\node_modules\@openai\codex\bin\codex.js"
+      - name: Codex starts the built server and reads its skills
+        run: node scripts/check-codex-server.mjs --codex-js "$env:RUNNER_TEMP\codex\node_modules\@openai\codex\bin\codex.js"

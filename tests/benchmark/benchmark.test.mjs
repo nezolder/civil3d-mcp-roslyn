@@ -247,7 +247,7 @@ test("benchmark tracing is opt-in through namespaced MCP metadata and uses opaqu
 test("invalid enabled benchmark metadata fails closed before an execute connection", async () => {
   let callback;
   const fakeServer = {
-    tool: (...args) => {
+    registerTool: (...args) => {
       callback = args.at(-1);
     },
   };
@@ -256,11 +256,13 @@ test("invalid enabled benchmark metadata fails closed before an execute connecti
   const result = await callback(
     { code: "return 1;", description: "write must not run" },
     {
-      requestId: 7,
-      _meta: {
-        [MCP_BENCHMARK_META_KEY]: {
-          enabled: true,
-          run_id: "SENSITIVE_INVALID_RUN_ID",
+      mcpReq: {
+        id: 7,
+        _meta: {
+          [MCP_BENCHMARK_META_KEY]: {
+            enabled: true,
+            run_id: "SENSITIVE_INVALID_RUN_ID",
+          },
         },
       },
     }
