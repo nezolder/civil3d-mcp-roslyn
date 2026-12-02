@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -7,6 +9,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 // Execute only the skill's input-validation prefix. These small coordinate value
 // stand-ins are NOT Civil mocks and cannot prove native construction or rollback.
+// Inputs are the JSON parameters a caller sends to run the recipe by name.
 internal static class FixedPrimitiveInputTests
 {
   internal static void Run(string repositoryRoot, IEnumerable<MetadataReference> platformReferences)
@@ -33,57 +36,55 @@ internal static class FixedPrimitiveInputTests
         {
       """ + prefix + "\nreturn new { success = true };\n}}";
 
-    var configured = new Dictionary<string, string>
-    {
-      ["alignmentHandle"] = "\"AB12\"",
-      ["auditVerifiedPlainIndependentCentreline"] = "true",
-      ["auditVerifiedNoStationEquations"] = "true",
-      ["auditVerifiedNoSuperelevation"] = "true",
-    };
-    var reverseChain = new Dictionary<string, string>(configured);
-    var fixture = File.ReadAllText(Path.Combine(repositoryRoot, "tests", "skills", "fixtures", "fixed-primitive-reverse-inputs.csharp"));
-    foreach (var variable in CSharpSyntaxTree.ParseText(fixture).GetRoot()
-      .DescendantNodes().OfType<VariableDeclaratorSyntax>())
-      reverseChain[variable.Identifier.ValueText] = variable.Initializer!.Value.ToString();
+    var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(repositoryRoot, "tests", "skills", "fixtures", "fixed-primitive-params.json")))!;
+    var simple = fixture["simple"]!.AsObject();
+    var reverseChain = fixture["reverseChain"]!.AsObject();
+    var none = new JsonObject();
 
-    var cases = new (string Name, bool Expected, Dictionary<string, string> Values)[]
+    var cases = new (string Name, bool Expected, JsonObject Parameters, Func<JsonObject, JsonObject>? Edit, Dictionary<string, string>? Expressions)[]
     {
-      ("unchanged placeholders refuse authoring", false, new()),
-      ("configured simple input reaches host boundary", true, new(configured)),
-      ("unknown superelevation refuses authoring", false, Change("auditVerifiedNoSuperelevation", "false")),
-      ("invalid handle refuses authoring", false, Change("alignmentHandle", "\"not-a-handle\"")),
-      ("NaN tolerance refuses authoring", false, Change("tolerance", "double.NaN")),
-      ("infinite angular tolerance refuses authoring", false, Change("directionTolerance", "double.PositiveInfinity")),
-      ("NaN starting station refuses authoring", false, Change("expectedStartingStation", "double.NaN")),
-      ("nonzero start is not hidden by coordinate tolerance", false, Change("expectedStartingStation", "0.0005")),
-      ("infinite endpoint refuses authoring", false, Change("expectedEnd", "new Point2d(double.PositiveInfinity, 0)")),
-      ("empty plan refuses authoring", false, Change("plannedPrimitives", "($original).Take(0).ToArray()")),
-      ("oversized plan refuses authoring", false, Change("plannedPrimitives", "Enumerable.Repeat(($original)[0], 65).ToArray()")),
-      ("disconnected plan refuses authoring", false, Change("plannedPrimitives", "Enumerable.Repeat(($original)[0], 2).ToArray()")),
-      ("missing baseline refuses authoring", false, Change("expectedExistingPrimitives", "($original).Take(0).ToArray()")),
-      ("bounded speed records refuse excess input", false, Change("expectedSpeedRecords", "Enumerable.Repeat(($original)[0], 33).ToArray()")),
-      ("speed station outside replacement refuses authoring", false, Change("expectedSpeedRecords", "new[] { new { station = 2.0, value = 80.0, comment = \"outside\" } }")),
-      ("synthetic reverse clothoid chain reaches host boundary", true, new(reverseChain)),
-      ("reverse chain with inconsistent join direction refuses authoring", false, new(reverseChain)
-      {
-        ["plannedPrimitives"] = reverseChain["plannedPrimitives"].Replace("startDirection = 0.8726646259971649", "startDirection = 0.8"),
-      }),
-      ("negative infinity is not a tangent radius", false, new(reverseChain)
-      {
-        ["plannedPrimitives"] = reverseChain["plannedPrimitives"].Replace("radiusIn = double.PositiveInfinity", "radiusIn = double.NegativeInfinity"),
-      }),
+      ("unchanged placeholders refuse authoring", false, none, null, null),
+      ("configured simple input reaches host boundary", true, simple, null, null),
+      ("unknown superelevation refuses authoring", false, simple, p => Set(p, "auditVerifiedNoSuperelevation", false), null),
+      ("invalid handle refuses authoring", false, simple, p => Set(p, "alignmentHandle", "not-a-handle"), null),
+      ("NaN tolerance refuses authoring", false, simple, null, new() { ["tolerance"] = "double.NaN" }),
+      ("infinite angular tolerance refuses authoring", false, simple, null, new() { ["directionTolerance"] = "double.PositiveInfinity" }),
+      ("missing start point refuses authoring", false, simple, p => { p.Remove("expectedStartX"); return p; }, null),
+      ("infinite endpoint refuses authoring", false, simple, null, new() { ["expectedEndX"] = "double.PositiveInfinity" }),
+      ("empty plan refuses authoring", false, simple, p => Set(p, "plannedPrimitives", new JsonArray()), null),
+      ("oversized plan refuses authoring", false, simple, p => Repeat(p, "plannedPrimitives", 65), null),
+      ("disconnected plan refuses authoring", false, simple, p => Repeat(p, "plannedPrimitives", 2), null),
+      ("missing baseline refuses authoring", false, simple, p => Set(p, "expectedExistingPrimitives", new JsonArray()), null),
+      ("bounded speed records refuse excess input", false, simple, p => Repeat(p, "expectedSpeedRecords", 33), null),
+      ("speed station outside replacement refuses authoring", false, simple,
+        p => Set(p, "expectedSpeedRecords", new JsonArray(new JsonObject { ["station"] = 2.0, ["value"] = 80.0, ["comment"] = "outside" })), null),
+      ("first planned primitive must be a line", false, reverseChain, p => { p["plannedPrimitives"]!.AsArray().RemoveAt(0); return p; }, null),
+      ("synthetic reverse clothoid chain reaches host boundary", true, reverseChain, null, null),
+      ("reverse chain with inconsistent join direction refuses authoring", false, reverseChain,
+        p => { p["plannedPrimitives"]![4]!["startDirection"] = 0.8; return p; }, null),
+      ("negative radius is not a tangent radius", false, reverseChain,
+        p => { p["plannedPrimitives"]![1]!["radiusIn"] = -1.0; return p; }, null),
+      ("spiral without in/out curve type refuses authoring", false, reverseChain,
+        p => { p["plannedPrimitives"]![1]!["curveType"] = ""; return p; }, null),
     };
 
     for (var index = 0; index < cases.Length; index++)
     {
       var test = cases[index];
+      var parameters = (JsonObject)test.Parameters.DeepClone();
+      if (test.Edit != null) parameters = test.Edit(parameters);
+
       var syntax = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest)).GetRoot();
-      foreach (var (name, replacement) in test.Values)
+      var replacements = parameters.ToDictionary(pair => pair.Key, pair => (Func<string, string>)(original => Bind(original, pair.Value!)));
+      foreach (var (name, expression) in test.Expressions ?? new())
+        replacements[name] = _ => expression;
+      foreach (var (name, replace) in replacements)
       {
+        if (name.StartsWith('_')) continue;
         var variable = syntax.DescendantNodes().OfType<VariableDeclaratorSyntax>()
           .Single(node => node.Identifier.ValueText == name);
         var original = variable.Initializer?.Value ?? throw new InvalidOperationException("Missing initializer: " + name);
-        syntax = syntax.ReplaceNode(original, SyntaxFactory.ParseExpression(replacement.Replace("$original", original.ToString())));
+        syntax = syntax.ReplaceNode(original, SyntaxFactory.ParseExpression(replace(original.ToString())));
       }
       var compilation = CSharpCompilation.Create("FixedPrimitiveInputProbe" + index,
         new[] { CSharpSyntaxTree.Create((CompilationUnitSyntax)syntax) }, platformReferences,
@@ -106,10 +107,49 @@ internal static class FixedPrimitiveInputTests
     }
     Console.WriteLine($"Fixed-primitive skill input validation passed {cases.Length} host-free cases (native Civil behavior not tested).");
 
-    Dictionary<string, string> Change(string name, string expression)
+    static JsonObject Set(JsonObject parameters, string name, JsonNode? value)
     {
-      var values = new Dictionary<string, string>(configured) { [name] = expression };
-      return values;
+      parameters[name] = value;
+      return parameters;
     }
+
+    static JsonObject Repeat(JsonObject parameters, string name, int count)
+    {
+      var first = parameters[name]![0]!;
+      parameters[name] = new JsonArray(Enumerable.Range(0, count).Select(_ => first.DeepClone()).ToArray());
+      return parameters;
+    }
+  }
+
+  // The C# literal a run by name puts in place of the template default: rows go
+  // into the declared tuple array in the declared field order.
+  private static string Bind(string original, JsonNode value)
+  {
+    if (value is not JsonArray rows) return Literal(value);
+    var fields = Regex.Match(original, @"^new \((.*)\)\[\] \{\s*\}$").Groups[1].Value
+      .Split(',').Select(field => field.Trim().Split(' ')[1]).ToArray();
+    if (fields.Length == 0) throw new InvalidOperationException("Not a row parameter: " + original);
+    var bound = rows.Select(row =>
+    {
+      var item = row!.AsObject();
+      if (item.Count != fields.Length || fields.Any(field => !item.ContainsKey(field)))
+        throw new InvalidOperationException("Row fields differ from " + string.Join(", ", fields));
+      return "(" + string.Join(", ", fields.Select(field => Literal(item[field]!))) + ")";
+    });
+    return original[..original.LastIndexOf('{')] + "{ " + string.Join(", ", bound) + " }";
+  }
+
+  private static string Literal(JsonNode value)
+  {
+    using var document = System.Text.Json.JsonDocument.Parse(value.ToJsonString());
+    var element = document.RootElement;
+    return element.ValueKind switch
+    {
+      System.Text.Json.JsonValueKind.String => SymbolDisplay.FormatLiteral(element.GetString()!, true),
+      System.Text.Json.JsonValueKind.True => "true",
+      System.Text.Json.JsonValueKind.False => "false",
+      System.Text.Json.JsonValueKind.Number => element.GetDouble().ToString("R", CultureInfo.InvariantCulture) + "d",
+      _ => throw new InvalidOperationException("Unsupported parameter value: " + value.ToJsonString()),
+    };
   }
 }

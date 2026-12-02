@@ -225,17 +225,43 @@ function skillNames(directory = SKILLS_DIR) {
   );
 }
 
-test("every recipe runs by name except the free-form replacement recipe", () => {
+test("every recipe runs by name", () => {
   const names = skillNames();
   assert.ok(names.length >= 39);
   for (const name of names) {
     const skill = findSkill(name);
     assert.ok(skill, name);
-    // Its input is a table of anonymous records with points and infinite radii;
-    // changing that shape would void the live validation of a write recipe.
-    const expected = name !== "replace_alignment_with_fixed_primitives";
-    assert.equal(isRunnableByName(skill.content, skill.metadata.parameters), expected, name);
+    assert.equal(isRunnableByName(skill.content, skill.metadata.parameters), true, name);
   }
+});
+
+test("the fixed-primitive replacement binds its audit and plan rows", () => {
+  const name = "replace_alignment_with_fixed_primitives";
+  const skill = findSkill(name);
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("./fixtures/fixed-primitive-params.json", import.meta.url), "utf8"));
+  const code = bindSkillCode(name, skill.content, skill.metadata.parameters, fixture.reverseChain).replace(/\r\n/g, "\n");
+  const lines = code.split("\n");
+  assert.ok(lines.includes('var expectedName = "SyntheticCentreline";'));
+  assert.ok(lines.includes("var auditVerifiedNoSuperelevation = true;"));
+  const speeds = lines.find((line) => line.startsWith("var expectedSpeedRecords = "));
+  assert.equal(speeds, 'var expectedSpeedRecords = new (double station, double value, string comment)[] ' +
+    '{ (0d, 80d, "first"), (200d, 60d, "approach") };');
+  const planned = lines.find((line) => line.startsWith("var plannedPrimitives = "));
+  assert.equal(planned.match(/\("(?:line|curve|spiral)",/g).length, 8);
+  // A tangent spiral end is bound as radius 0, which the template reads as infinite.
+  assert.ok(planned.includes('("spiral", 120d, 0d, 0d, 0d, 159.96001851424518d, 1.332381255358287d, ' +
+    '146.68064830587338d, 0d, 40d, 200d, 40d, 0d, 200d, 1.5707963267948966d, 1.4707963267948965d, "InCurve", false)'));
+  assert.match(code, /double SpiralRadius\(double radius\)\s*\{\s*return radius == 0\.0 \? double\.PositiveInfinity : radius;/);
+
+  // Without the audit and plan nothing is sent; one reply names every missing input.
+  assert.throws(() => bindSkillCode(name, skill.content, skill.metadata.parameters, { alignmentHandle: "AB12" }),
+    /requires parameters 'expectedName', .*'plannedPrimitives'\. Parameters: alignmentHandle \(string, required\); /);
+  // An infinite radius cannot be bound; the tangent is written as 0.
+  const infinite = structuredClone(fixture.reverseChain);
+  infinite.plannedPrimitives[1].radiusIn = Infinity;
+  assert.throws(() => bindSkillCode(name, skill.content, skill.metadata.parameters, infinite),
+    /plannedPrimitives\[1\]\.radiusIn' must be a finite number/);
 });
 
 test("the recipes that became runnable by name bind their documented parameters", () => {
@@ -373,7 +399,7 @@ test("query and execute send the bound template; invalid sources never reach the
       ["civil3d_query", { skill: "compare_surface_elevations", params: { surfaceAHandle: "1A" } },
         /requires parameters 'surfaceBHandle', 'samplePoints', 'tolerance'\. Parameters: surfaceAHandle \(string, required\); /],
       ["civil3d_execute", { skill: "replace_alignment_with_fixed_primitives", params: {}, expectedDrawing },
-        /cannot run by name/],
+        /requires parameters 'alignmentHandle', /],
     ]) {
       const result = await client.callTool({ name, arguments: args });
       assert.equal(result.isError, true, JSON.stringify(args));
@@ -426,13 +452,17 @@ test("query and execute send the bound template; invalid sources never reach the
     })).content[0].text);
     assert.match(writeCard.next, /^Pass skill and params to civil3d_execute\. .*before the first write/);
 
-    const freeForm = JSON.parse((await client.callTool({
+    const replacement = JSON.parse((await client.callTool({
       name: "civil3d_skills",
       arguments: { action: "get", skillName: "replace_alignment_with_fixed_primitives", view: "card" },
     })).content[0].text);
-    assert.equal(freeForm.run_by_name, false);
-    assert.match(freeForm.next, /does not run by name/);
-    assert.equal(freeForm.parameters.find((parameter) => parameter.name === "expectedBaseline").type, "object");
+    assert.equal(replacement.run_by_name, true);
+    assert.match(replacement.next, /^Pass skill and params to civil3d_execute\./);
+    const plan = replacement.parameters.find((parameter) => parameter.name === "plannedPrimitives");
+    assert.equal(plan.type, "rows");
+    assert.equal(plan.fields.length, 18);
+    assert.deepEqual(plan.fields.slice(0, 2), [{ name: "kind", type: "string" }, { name: "startX", type: "double" }]);
+    assert.equal(replacement.parameters.find((parameter) => parameter.name === "tolerance").default, 0.001);
 
     const { tools: listed } = await client.listTools();
     const skillsTool = listed.find((tool) => tool.name === "civil3d_skills");

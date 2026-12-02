@@ -1,12 +1,20 @@
 # Published development status
 
-Updated: 2026-11-30
+Updated: 2026-12-02
 
 This repository contains the accepted runtime, six focused engineering recipes with scoped evidence, and an explicitly experimental, offline-validated surface-profile recipe. Client data, live-run artifacts, proprietary assemblies and private development history are excluded.
 
 ## Current catalogue
 
-The catalogue contains **54 skills** with **55 C# templates**; **53** of the skills run by name. These numbers, and the ones in the README, are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside the dated sections below describe the state at their date and are not updated.
+The catalogue contains **54 skills** with **55 C# templates**; **54** of the skills run by name. These numbers, and the ones in the README, are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside the dated sections below describe the state at their date and are not updated.
+
+## The fixed-primitive alignment replacement runs by name (2026-12-02)
+
+- **Why:** it was the last recipe that had to be fetched and edited by hand: its audit baseline and plan were tables of anonymous records with points and infinite radii, which binding cannot carry.
+- **Change:** the inputs are now bindable: the audited name, layer, style, design-speed mode and end points as single values, the three audit assertions as booleans, and three row tables: `expectedSpeedRecords` (station, value, comment), `expectedExistingPrimitives` (15 fields) and `plannedPrimitives` (18 fields). A tangent spiral end is written as radius 0 and read as infinite; a planned spiral's `curveType` is `InCurve` or `OutCurve`. The template turns the rows into the same points and values as before, so the checks, the construction and the verification after it are unchanged. `expectedStartingStation` is gone: the recipe already refused any start station other than 0.
+- **Not changed:** the scope (zero start station, no station equations, superelevation, profiles or corridor baselines) and the write order.
+
+Evidence boundaries: **proven offline:** the recipe binds by name (a missing input is named with the others; an infinite radius is refused before sending), the bound eight-primitive reverse-clothoid chain compiles against the Civil 3D 2025 assemblies, and 19 host-free input cases run the validation prefix with the parameters a caller sends. **Proven live** on the generated smoke drawing (`docs/validation/fixed-primitive-run-by-name-27dfca4-2026-12-02.md`; smoke 40 pass, 2 warnings): by name, a stale audit refused, a preview leaving nothing, and the replacement of a one-line siteless alignment with two design speeds by the eight-primitive reverse-clothoid chain with backup and save; the saved file, read with `drawingFile`, held the planned geometry, spiral types and both speeds with comments. **Unverified:** other baselines (arcs, spirals), `UseDesignSpeed` true, a reopen in a new session. A live check script, `scripts/live-checks/fixed-primitive-replacement.mjs`, repeats the test in a smoke drawing.
 
 ## Reading another drawing and switching drawings (2026-11-30)
 
