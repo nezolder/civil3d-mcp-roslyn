@@ -230,8 +230,8 @@ return new { alignment.Name, alignment.Layer, alignment.StyleName, alignment.Sta
   const speedsOk = saved?.speeds?.length === 2
     && params.expectedSpeedRecords.every((speed) => saved.speeds.some((item) =>
       near(item.station, speed.station) && near(item.value, speed.value) && item.comment === speed.comment));
-  record("C12 saved file readback", geometryOk && speedsOk && saved.Name === params.expectedName
-    && saved.Layer === params.expectedLayer && saved.StyleName === params.expectedStyle && near(saved.StartingStation, 0),
+  record("C12 saved file readback", geometryOk && speedsOk && saved.name === params.expectedName
+    && saved.layer === params.expectedLayer && saved.styleName === params.expectedStyle && near(saved.startingStation, 0),
     { saved, drawingFile: readback.drawingFile });
 
   const finalDbmod = await readDbmod();
