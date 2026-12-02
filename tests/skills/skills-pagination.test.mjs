@@ -472,9 +472,22 @@ test("phase 3D.3 fixed-primitive recipe is discoverable as an explicitly write-c
       skill.parameters.map(({ name, type, required }) => ({ name, type, required })),
       [
         { name: "alignmentHandle", type: "string", required: true },
-        { name: "expectedBaseline", type: "object", required: true },
+        { name: "expectedName", type: "string", required: true },
+        { name: "expectedLayer", type: "string", required: true },
+        { name: "expectedStyle", type: "string", required: true },
+        { name: "expectedUseDesignSpeed", type: "bool", required: true },
+        { name: "expectedStartX", type: "double", required: true },
+        { name: "expectedStartY", type: "double", required: true },
+        { name: "expectedEndX", type: "double", required: true },
+        { name: "expectedEndY", type: "double", required: true },
+        { name: "auditVerifiedPlainIndependentCentreline", type: "bool", required: true },
+        { name: "auditVerifiedNoStationEquations", type: "bool", required: true },
+        { name: "auditVerifiedNoSuperelevation", type: "bool", required: true },
+        { name: "expectedSpeedRecords", type: "array", required: true },
+        { name: "expectedExistingPrimitives", type: "array", required: true },
         { name: "plannedPrimitives", type: "array", required: true },
-        { name: "tolerance", type: "number", required: false },
+        { name: "preserveEndpoints", type: "bool", required: false },
+        { name: "tolerance", type: "double", required: false },
       ]
     );
     assert.doesNotMatch(skill.content, /Database\.SaveAs\s*\(|SendStringToExecute\s*\(|Transaction\.Commit\s*\(/);

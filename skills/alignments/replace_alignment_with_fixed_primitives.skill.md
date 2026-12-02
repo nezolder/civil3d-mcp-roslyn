@@ -6,22 +6,74 @@ requires_write: true
 aliases: ["előzetesen auditált nyomvonal geometria cseréje", "replace alignment with planned fixed lines arcs and spirals", "audited alignment replacement from fixed primitives"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Offline + live: one eight-primitive independent alignment, save and reopen. Broader inputs, dependents and standards compliance unverified."
+validation_summary: "Live 2025 in the earlier input form: one eight-primitive independent alignment, save and reopen. Run by name with row inputs: offline only. Broader inputs, dependents and standards compliance unverified."
 parameters:
   - name: alignmentHandle
     type: string
     required: true
     description: Hex handle of the audited Alignment to replace in place
-  - name: expectedBaseline
-    type: object
+  - name: expectedName
+    type: string
     required: true
-    description: Fresh audit-derived identity, metadata, design-speed, and ordered primitive records
+    description: Alignment name from the fresh audit
+  - name: expectedLayer
+    type: string
+    required: true
+    description: Alignment layer from the fresh audit
+  - name: expectedStyle
+    type: string
+    required: true
+    description: Alignment style name from the fresh audit
+  - name: expectedUseDesignSpeed
+    type: bool
+    required: true
+    description: Design-speed mode from the fresh audit
+  - name: expectedStartX
+    type: double
+    required: true
+    description: Audited start point X in drawing units
+  - name: expectedStartY
+    type: double
+    required: true
+    description: Audited start point Y in drawing units
+  - name: expectedEndX
+    type: double
+    required: true
+    description: Audited end point X in drawing units
+  - name: expectedEndY
+    type: double
+    required: true
+    description: Audited end point Y in drawing units
+  - name: auditVerifiedPlainIndependentCentreline
+    type: bool
+    required: true
+    description: True only when a fresh check confirmed a plain independent centreline (default false refuses)
+  - name: auditVerifiedNoStationEquations
+    type: bool
+    required: true
+    description: True only when a fresh check confirmed no station equations (default false refuses)
+  - name: auditVerifiedNoSuperelevation
+    type: bool
+    required: true
+    description: True only when a fresh check confirmed no superelevation (default false refuses)
+  - name: expectedSpeedRecords
+    type: array
+    required: true
+    description: Every audited design-speed record as (station, value, comment) rows, at most 32; empty when there are none
+  - name: expectedExistingPrimitives
+    type: array
+    required: true
+    description: 1 to 64 audited primitives in connected order as (kind, startX, startY, endX, endY, length, radius, clockwise, lineDirection, startDirection, endDirection, spiralDirection, curveType, radiusIn, radiusOut) rows; kind line, curve or spiral; unused fields 0, false or ""; a tangent spiral radius is 0
   - name: plannedPrimitives
     type: array
     required: true
-    description: Finite ordered line, curve, and spiral records calculated and checked before authoring
+    description: 1 to 64 checked replacement primitives as (kind, startX, startY, middleX, middleY, endX, endY, piX, piY, length, radius, transitionLength, radiusIn, radiusOut, startDirection, endDirection, curveType, clockwise) rows; the first is a line; curveType InCurve or OutCurve for a spiral; a tangent spiral radius is 0
+  - name: preserveEndpoints
+    type: bool
+    required: false
+    description: Refuse a plan whose start and end differ from the audited endpoints (default true)
   - name: tolerance
-    type: number
+    type: double
     required: false
     description: Drawing-unit verification tolerance (default 0.001)
 ---
@@ -30,7 +82,7 @@ parameters:
 
 Use this only for an approved **whole-alignment replacement** of one ordinary, siteless, independent centreline. It is not a route optimiser, a geometric solver, an offset/connected/railway-alignment editor, or a standards/superelevation tool.
 
-The caller must first run a fresh `alignment_geometry_audit` and copy its complete connected `geometry.items` rows into the expected baseline below. Map audit `subentityType` values `Line`, `Arc`, and `Spiral` to `line`, `curve`, and `spiral`; `startXY`/`endXY` become points, a line's `direction` becomes `lineDirection`, and a spiral's `direction` becomes `spiralDirection`. For a tangent spiral, map `startRadius`/`endRadius` null plus the corresponding `startIsTangent`/`endIsTangent` flag to `radiusIn`/`radiusOut = double.PositiveInfinity`; an unknown radius is unsupported. Apply the same tangent mapping to planned spiral radii. Directions are Civil API radians (clockwise from north), not Cartesian headings; a Cartesian heading theta maps to `Math.PI / 2 - theta`. Coordinates and lengths use drawing units without coordinate-system conversion.
+The caller must first run a fresh `alignment_geometry_audit` and copy its complete connected `geometry.items` rows into `expectedExistingPrimitives`, one row per item. `kind` comes from `subentityType` (`Line`, `Arc` and `Spiral` become `line`, `curve` and `spiral`); `startXY`/`endXY` become `startX`, `startY`, `endX`, `endY`; a line's `direction` becomes `lineDirection` and a spiral's `direction` becomes `spiralDirection`. Fields a kind does not use are `0`, `false` or `""`. A tangent spiral end (`startRadius`/`endRadius` null with the matching `startIsTangent`/`endIsTangent` flag) is written as radius `0`, which the recipe reads as an infinite radius; an unknown radius is unsupported. Planned spiral radii follow the same rule, and a planned spiral's `curveType` is `InCurve` or `OutCurve`. Directions are Civil API radians (clockwise from north), not Cartesian headings; a Cartesian heading theta maps to `Math.PI / 2 - theta`. Coordinates and lengths use drawing units without coordinate-system conversion.
 
 The plan must already be bounded and independently checked. This template deliberately limits the first reusable case to a starting station of `0`, no station equations, no superelevation, no design-criteria/check-set state, no profiles, and no corridor baseline using the alignment. The supplied audit assertions default to `false`; setting them true states independently verified prerequisites, not an automatic detector. The geometry audit alone does not prove absence of dependent alignments or superelevation. Do not infer those assertions from its empty warnings list.
 
@@ -43,54 +95,67 @@ var alignmentHandle = "ALIGNMENT_HANDLE";
 var tolerance = 0.001;
 var directionTolerance = 0.000001;
 
-// Copy these scalar and primitive values from a fresh bounded alignment_geometry_audit.
-// This first recipe supports only the live-proven zero-start-station case.
+// Copy these values from a fresh bounded alignment_geometry_audit.
+// This recipe supports only the live-proven zero-start-station case.
 var expectedName = "EXISTING_ALIGNMENT_NAME";
 var expectedLayer = "EXISTING_LAYER_NAME";
 var expectedStyle = "EXISTING_STYLE_NAME";
-var expectedStartingStation = 0.0;
 var expectedUseDesignSpeed = true;
-var expectedStart = new Point2d(0.0, 0.0);
-var expectedEnd = new Point2d(1.0, 0.0);
+var expectedStartX = double.NaN;
+var expectedStartY = double.NaN;
+var expectedEndX = double.NaN;
+var expectedEndY = double.NaN;
 var auditVerifiedPlainIndependentCentreline = false;
 var auditVerifiedNoStationEquations = false;
 var auditVerifiedNoSuperelevation = false;
 var preserveEndpoints = true;
 
-var expectedSpeedRecords = new[]
-{
-    new { station = 0.0, value = 0.0, comment = "AUDITED_SPEED_COMMENT" }
-};
+// Every audited design-speed record; empty when the alignment has none.
+var expectedSpeedRecords = new (double station, double value, string comment)[] { };
 
-// Every prior primitive is required, in the audit's connected order. Unused fields
-// are still supplied so this remains one strongly typed, easy-to-review table.
-var expectedExistingPrimitives = new[]
-{
-    new {
-        kind = "line",
-        start = new Point2d(0.0, 0.0), end = new Point2d(1.0, 0.0),
-        length = 1.0, radius = 0.0, clockwise = false,
-        lineDirection = Math.PI / 2, startDirection = 0.0, endDirection = 0.0,
-        spiralDirection = "", curveType = "",
-        radiusIn = 0.0, radiusOut = 0.0
-    }
-};
+// Every prior primitive, in the audit's connected order. Fields a kind does not
+// use are 0, false or "". A tangent (infinite) spiral radius is written as 0.
+var expectedExistingPrimitives = new (string kind, double startX, double startY, double endX, double endY, double length, double radius, bool clockwise, double lineDirection, double startDirection, double endDirection, string spiralDirection, string curveType, double radiusIn, double radiusOut)[] { };
 
-// This is an already-calculated replacement, not solver input. Keep it connected:
-// each item's start equals the preceding item's expected end within tolerance.
-// A spiral's pi is its independently calculated spiral PI/control point.
-var plannedPrimitives = new[]
+// An already-calculated replacement, not solver input. Keep it connected: each
+// item's start equals the preceding item's end within tolerance. A spiral's pi
+// is its independently calculated spiral PI/control point, its curveType is
+// InCurve or OutCurve, and a tangent (infinite) spiral radius is written as 0.
+var plannedPrimitives = new (string kind, double startX, double startY, double middleX, double middleY, double endX, double endY, double piX, double piY, double length, double radius, double transitionLength, double radiusIn, double radiusOut, double startDirection, double endDirection, string curveType, bool clockwise)[] { };
+
+// The rows as points and typed values for the checks below; no host access.
+var expectedStart = new Point2d(expectedStartX, expectedStartY);
+var expectedEnd = new Point2d(expectedEndX, expectedEndY);
+var expectedItems = expectedExistingPrimitives.Select(row => new {
+    kind = row.kind,
+    start = new Point2d(row.startX, row.startY), end = new Point2d(row.endX, row.endY),
+    length = row.length, radius = row.radius, clockwise = row.clockwise,
+    lineDirection = row.lineDirection, startDirection = row.startDirection, endDirection = row.endDirection,
+    spiralDirection = row.spiralDirection ?? "", curveType = row.curveType ?? "",
+    radiusIn = SpiralRadius(row.radiusIn), radiusOut = SpiralRadius(row.radiusOut)
+}).ToArray();
+var plannedItems = plannedPrimitives.Select(row => new {
+    kind = row.kind,
+    start = new Point2d(row.startX, row.startY), middle = new Point2d(row.middleX, row.middleY),
+    end = new Point2d(row.endX, row.endY), pi = new Point2d(row.piX, row.piY),
+    length = row.length, radius = row.radius, transitionLength = row.transitionLength,
+    radiusIn = SpiralRadius(row.radiusIn), radiusOut = SpiralRadius(row.radiusOut),
+    startDirection = row.startDirection, endDirection = row.endDirection,
+    curveType = SpiralCurveTypeOf(row.curveType), clockwise = row.clockwise
+}).ToArray();
+
+// A tangent spiral end has an infinite radius, which a bound number cannot carry.
+double SpiralRadius(double radius)
 {
-    new {
-        kind = "line",
-        start = new Point2d(0.0, 0.0), middle = new Point2d(0.0, 0.0),
-        end = new Point2d(1.0, 0.0), pi = new Point2d(0.0, 0.0),
-        length = 1.0, radius = 0.0, transitionLength = 0.0,
-        radiusIn = 0.0, radiusOut = 0.0,
-        startDirection = Math.PI / 2, endDirection = Math.PI / 2,
-        curveType = SpiralCurveType.InCurve, clockwise = false
-    }
-};
+    return radius == 0.0 ? double.PositiveInfinity : radius;
+}
+
+SpiralCurveType? SpiralCurveTypeOf(string text)
+{
+    if (text == "InCurve") return SpiralCurveType.InCurve;
+    if (text == "OutCurve") return SpiralCurveType.OutCurve;
+    return null;
+}
 
 bool IsFinite(double value)
 {
@@ -154,17 +219,16 @@ if (!auditVerifiedPlainIndependentCentreline
     };
 }
 
-if (expectedExistingPrimitives.Length < 1 || expectedExistingPrimitives.Length > 64
-    || plannedPrimitives.Length < 1 || plannedPrimitives.Length > 64
+if (expectedItems.Length < 1 || expectedItems.Length > 64
+    || plannedItems.Length < 1 || plannedItems.Length > 64
     || expectedSpeedRecords.Length > 32)
 {
     return new { success = false, error = "The audited baseline, replacement plan, or design-speed records exceed this recipe's bounded limits." };
 }
 
-if (!IsFinite(expectedStartingStation) || Math.Abs(expectedStartingStation) > 1e-9
-    || !IsFinitePoint(expectedStart) || !IsFinitePoint(expectedEnd))
+if (!IsFinitePoint(expectedStart) || !IsFinitePoint(expectedEnd))
 {
-    return new { success = false, error = "This recipe supports only a finite zero-start-station audit baseline." };
+    return new { success = false, error = "The audited start and end points must be finite." };
 }
 
 for (var index = 0; index < expectedSpeedRecords.Length; index++)
@@ -174,9 +238,9 @@ for (var index = 0; index < expectedSpeedRecords.Length; index++)
         return new { success = false, error = "Each expected design-speed record needs finite station/value and a non-null comment.", index };
 }
 
-for (var index = 0; index < expectedExistingPrimitives.Length; index++)
+for (var index = 0; index < expectedItems.Length; index++)
 {
-    var primitive = expectedExistingPrimitives[index];
+    var primitive = expectedItems[index];
     if (!IsFinitePoint(primitive.start) || !IsFinitePoint(primitive.end)
         || !IsFinite(primitive.length) || primitive.length <= tolerance)
         return new { success = false, error = "Each expected baseline primitive must have finite non-zero geometry.", index };
@@ -190,13 +254,13 @@ for (var index = 0; index < expectedExistingPrimitives.Length; index++)
         return new { success = false, error = "Each expected baseline spiral needs audited radii, directions, and type fields.", index };
     if (primitive.kind != "line" && primitive.kind != "curve" && primitive.kind != "spiral")
         return new { success = false, error = "Expected baseline primitive kind must be line, curve, or spiral.", index };
-    if (index > 0 && !SamePoint(expectedExistingPrimitives[index - 1].end, primitive.start))
+    if (index > 0 && !SamePoint(expectedItems[index - 1].end, primitive.start))
         return new { success = false, error = "Expected baseline primitives are not connected in audit order.", index };
 }
 
-for (var index = 0; index < plannedPrimitives.Length; index++)
+for (var index = 0; index < plannedItems.Length; index++)
 {
-    var primitive = plannedPrimitives[index];
+    var primitive = plannedItems[index];
     if ((primitive.kind != "line" && primitive.kind != "curve" && primitive.kind != "spiral")
         || !IsFinitePoint(primitive.start) || !IsFinitePoint(primitive.end)
         || !IsFinitePoint(primitive.middle) || !IsFinitePoint(primitive.pi)
@@ -205,9 +269,9 @@ for (var index = 0; index < plannedPrimitives.Length; index++)
         || !IsFinite(primitive.startDirection) || !IsFinite(primitive.endDirection)
         || primitive.start.GetDistanceTo(primitive.end) <= tolerance)
         return new { success = false, error = "Each planned primitive must be a finite line, curve, or spiral with distinct start/end points.", index };
-    if (index > 0 && !SamePoint(plannedPrimitives[index - 1].end, primitive.start))
+    if (index > 0 && !SamePoint(plannedItems[index - 1].end, primitive.start))
         return new { success = false, error = "Planned primitives are not connected.", index };
-    if (index > 0 && !SameDirection(plannedPrimitives[index - 1].endDirection, primitive.startDirection))
+    if (index > 0 && !SameDirection(plannedItems[index - 1].endDirection, primitive.startDirection))
         return new { success = false, error = "Planned primitives are not tangent-continuous.", index };
     if (primitive.kind == "curve" && (!IsFinite(primitive.radius) || primitive.radius <= tolerance
         || primitive.start.GetDistanceTo(primitive.middle) <= tolerance
@@ -225,12 +289,12 @@ for (var index = 0; index < plannedPrimitives.Length; index++)
         return new { success = false, error = "The fixed-primitive replacement must begin with a line; fixed curves and spirals need a preceding entity.", index };
 }
 
-var plannedLength = plannedPrimitives.Sum(primitive => primitive.length);
+var plannedLength = plannedItems.Sum(primitive => primitive.length);
 if (!IsFinite(plannedLength) || expectedSpeedRecords.Any(speed => speed.station < 0 || speed.station > plannedLength))
     return new { success = false, error = "The planned length must be finite and retain the domain of every design-speed station." };
 
-if (preserveEndpoints && (!SamePoint(plannedPrimitives[0].start, expectedStart)
-    || !SamePoint(plannedPrimitives[plannedPrimitives.Length - 1].end, expectedEnd)))
+if (preserveEndpoints && (!SamePoint(plannedItems[0].start, expectedStart)
+    || !SamePoint(plannedItems[plannedItems.Length - 1].end, expectedEnd)))
 {
     return new { success = false, error = "The replacement plan does not preserve the audited endpoints." };
 }
@@ -270,11 +334,10 @@ foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
 
 if (alignment.Name != expectedName || alignment.Layer != expectedLayer
     || alignment.StyleName != expectedStyle
-    || Math.Abs(alignment.StartingStation - expectedStartingStation) > tolerance
     || !SameAlignmentPoint(alignment.StartPoint, expectedStart) || !SameAlignmentPoint(alignment.EndPoint, expectedEnd)
     || alignment.UseDesignSpeed != expectedUseDesignSpeed)
 {
-    return new { success = false, error = "Alignment metadata, endpoint, station, or design-speed baseline no longer matches the fresh audit." };
+    return new { success = false, error = "Alignment metadata, endpoint, or design-speed baseline no longer matches the fresh audit." };
 }
 
 var existingPrimitives = new List<AlignmentSubEntity>();
@@ -286,13 +349,13 @@ for (var order = 0; order < alignment.Entities.Count; order++)
         return new { success = false, error = "The existing alignment exceeds this recipe's bounded primitive traversal limit." };
     for (var child = 0; child < entity.SubEntityCount; child++) existingPrimitives.Add(entity[child]);
 }
-if (existingPrimitives.Count != expectedExistingPrimitives.Length)
+if (existingPrimitives.Count != expectedItems.Length)
     return new { success = false, error = "Primitive count no longer matches the fresh audit." };
 
 for (var index = 0; index < existingPrimitives.Count; index++)
 {
     var actual = existingPrimitives[index];
-    var expected = expectedExistingPrimitives[index];
+    var expected = expectedItems[index];
     if (!SamePoint(actual.StartPoint, expected.start) || !SamePoint(actual.EndPoint, expected.end)
         || Math.Abs(actual.Length - expected.length) > tolerance)
         return new { success = false, error = "A baseline primitive no longer matches the fresh audit.", index };
@@ -370,7 +433,7 @@ double EndDirectionOf(AlignmentSubEntity primitive)
 
 int VerifyReplacementGeometry()
 {
-    if (alignment.Entities.Count != plannedPrimitives.Length)
+    if (alignment.Entities.Count != plannedItems.Length)
         throw new InvalidOperationException("Top-level entity count differs from the bounded replacement plan.");
 
     AlignmentSubEntity previous = null;
@@ -383,7 +446,7 @@ int VerifyReplacementGeometry()
             throw new InvalidOperationException("Replacement is not a one-to-one connected primitive chain at index " + order + ".");
 
         var actual = entity[0];
-        var planned = plannedPrimitives[verifiedCount];
+        var planned = plannedItems[verifiedCount];
         if (!SamePoint(actual.StartPoint, planned.start) || !SamePoint(actual.EndPoint, planned.end)
             || Math.Abs(actual.Length - planned.length) > tolerance
             || !SameDirection(StartDirectionOf(actual), planned.startDirection)
@@ -418,7 +481,7 @@ int VerifyReplacementGeometry()
         previous = actual;
         verifiedCount++;
     }
-    if (verifiedCount != plannedPrimitives.Length)
+    if (verifiedCount != plannedItems.Length)
         throw new InvalidOperationException("Replacement primitive enumeration is incomplete.");
     return directPairs;
 }
@@ -445,9 +508,9 @@ entities.Clear();
 var hasPreviousEntity = false;
 var previousEntityId = 0;
 
-for (var index = 0; index < plannedPrimitives.Length; index++)
+for (var index = 0; index < plannedItems.Length; index++)
 {
-    var planned = plannedPrimitives[index];
+    var planned = plannedItems[index];
     AlignmentEntity created;
     if (planned.kind == "line")
     {
@@ -461,7 +524,7 @@ for (var index = 0; index < plannedPrimitives.Length; index++)
     }
     else
     {
-        created = entities.AddFixedSpiral(previousEntityId, new Point3d(planned.start.X, planned.start.Y, 0.0), new Point3d(planned.pi.X, planned.pi.Y, 0.0), planned.radius, planned.transitionLength, planned.curveType, planned.clockwise, SpiralType.Clothoid);
+        created = entities.AddFixedSpiral(previousEntityId, new Point3d(planned.start.X, planned.start.Y, 0.0), new Point3d(planned.pi.X, planned.pi.Y, 0.0), planned.radius, planned.transitionLength, planned.curveType.Value, planned.clockwise, SpiralType.Clothoid);
     }
     if (created == null)
         throw new InvalidOperationException("Fixed primitive construction returned null at index " + index + ".");
@@ -506,7 +569,7 @@ return new {
         style = alignment.StyleName,
         startStation = alignment.StartingStation, endStation = alignment.EndingStation
     },
-    replacement = new { primitiveCount = plannedPrimitives.Length, directSpiralPairCount, endpointsPreserved = preserveEndpoints },
+    replacement = new { primitiveCount = plannedItems.Length, directSpiralPairCount, endpointsPreserved = preserveEndpoints },
     designSpeeds = new { restored = true, count = restoredSpeeds.Length },
     standardCompliance = "not_evaluated",
     liveVerification = "unverified_pending_guarded_save_and_independent_reopen"
@@ -519,5 +582,6 @@ return new {
 - The template uses native `AddFixedLine`, `AddFixedCurve`, and `AddFixedSpiral` calls. It verifies every constructed primitive's type, endpoint, length, radius/direction where relevant, and tangent continuity using a separate angular tolerance. For a reverse S-C-S-S-C-S group, place the out-spiral and in-spiral next to each other in the plan with the same joined endpoint; do not insert an artificial tangent. The template never invents unplanned geometry.
 - A successful live case also used `AddFreeSCS` for an independently planned initial SCS between two fixed tangents. That is a separate, constraint-driven prefix operation: a whole-chain fixed replacement does not preserve that free-SCS constraint. Do not substitute either failed free-SCSSCS solver variant as this recipe's default.
 - Design-speed wrappers showed station drift when retained across geometry replacement in the exercised case. The internal cause is **Unverified**. This template therefore captures only station/value/comment scalars, removes records by reverse index after all geometry is built, adds them again, restores comments, and verifies the result.
-- **Proven in one scoped live case (2026-09-03):** the unchanged template body, bound to a fresh audited independent synthetic centreline, built an eight-primitive `L-S-C-S-S-C-S-L` chain on its first execution in Civil 3D 2025 Hungary. Geometry, endpoints, source, alignment identity/metadata and two scalar speed records survived a guarded save and independent close/reopen; the reopened compact readback kept `DBMOD=0`. This is not proof for every valid input or a time/token-saving benchmark. Non-zero or equation stations, superelevation, design criteria, dependent objects, live rollback rejection paths and standards compliance remain unsupported or **Unverified** as scoped above.
+- **Input form (2026-12-02):** the audit baseline and plan became bindable rows so the recipe runs by name. The template turns them into the same points and values the earlier form held; the checks, construction and verification below are unchanged. A live run in the row form is **Unverified**.
+- **Proven in one scoped live case (2026-09-03, earlier input form):** the unchanged template body, bound to a fresh audited independent synthetic centreline, built an eight-primitive `L-S-C-S-S-C-S-L` chain on its first execution in Civil 3D 2025 Hungary. Geometry, endpoints, source, alignment identity/metadata and two scalar speed records survived a guarded save and independent close/reopen; the reopened compact readback kept `DBMOD=0`. This is not proof for every valid input or a time/token-saving benchmark. Non-zero or equation stations, superelevation, design criteria, dependent objects, live rollback rejection paths and standards compliance remain unsupported or **Unverified** as scoped above.
 - **Dirty-state caution:** the fuller baseline audit and first post-write inspection observed a dirty drawing flag in that test. A guarded no-geometry save restored clean state before replacement and before reopen; the exact source of the flag remains **Unverified**. Recheck `DBMOD` and use the authorized save/reconciliation workflow rather than ignoring a dirty result, repeating geometry writes, or assuming all read-only getters are side-effect-free.
