@@ -19,7 +19,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { isFixturePath, readToolResult, samePath } from "../live-smoke/lib.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ALIGNMENT_NAME = "MCP_FixedPrimitive_Test";
+// A new name each run, so a second run in the same drawing adds its own test alignment.
+const ALIGNMENT_NAME = `MCP_FixedPrimitive_Test_${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)}`;
 const TOLERANCE = 0.001;
 
 function parseArguments(argv) {
@@ -190,8 +191,8 @@ return new { count = alignment.DesignSpeeds.Count, alignment.UseDesignSpeed };`,
   const preview = await execute({ skill: "replace_alignment_with_fixed_primitives", params, preview: true,
     description: "Fixed-primitive live check: preview" });
   const afterPreview = await readDbmod();
-  record("C10 preview", preview.data?.success === true && preview.receipt?.rolledBack === true && afterPreview === 0,
-    { result: preview.data, rolledBack: preview.receipt?.rolledBack, dbmod: afterPreview });
+  record("C10 preview", preview.data?.success === true && preview.receipt?.changes?.rolledBack === true && afterPreview === 0,
+    { result: preview.data, rolledBack: preview.receipt?.changes?.rolledBack, dbmod: afterPreview });
 
   // C11: the replacement, by name, with backup and save.
   const written = await execute({ skill: "replace_alignment_with_fixed_primitives", params,
