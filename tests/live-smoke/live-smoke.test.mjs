@@ -91,7 +91,17 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
     });
     const changes = { added: { ...group(added), items }, modified: group(modified), erased: group({}) };
     if (rolledBack !== undefined) changes.rolledBack = rolledBack;
-    return { dbmodBefore, dbmodAfter: civil.dbmod, preview, committed: keep, saved, backupPath, changes };
+    // As the server passes it on: no drawing block for the expected drawing,
+    // preview only when true, no backupPath without a copy.
+    return {
+      dbmodBefore,
+      dbmodAfter: civil.dbmod,
+      ...(preview ? { preview } : {}),
+      committed: keep,
+      saved,
+      ...(backupPath ? { backupPath } : {}),
+      changes,
+    };
   }
 
   function switchDrawing(args) {
@@ -105,9 +115,9 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
     const ranIn = civil.active;
     civil.active = target;
     const none = { count: 0, byType: {} };
+    // The call ran in its expectedDrawing, so the server leaves the drawing block out.
     return ok({ success: true, requested: target, callRanIn: ranIn }, {
-      drawing: { databaseFilename: ranIn, fingerprintGuid: "{F1}" },
-      dbmodBefore: civil.dbmod, dbmodAfter: civil.dbmod, preview: false, committed: true, saved: false, backupPath: null,
+      dbmodBefore: civil.dbmod, dbmodAfter: civil.dbmod, committed: true, saved: false,
       changes: { added: { ...none, items: [] }, modified: none, erased: none },
       drawingSwitch: {
         requested: target, openReadOnly: true, done: true, opened, alreadyActive: false, ms: 5,

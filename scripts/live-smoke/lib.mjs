@@ -986,8 +986,10 @@ export async function runSmoke(deps) {
       check(report.activeDrawing?.isReadOnly === true, "the backup was not opened read-only", problems);
       check((result.receipt?.changes?.added?.count ?? 0) === 0 && (result.receipt?.changes?.modified?.count ?? 0) === 0,
         "the switch call changed objects", problems);
-      check(samePath(result.receipt?.drawing?.databaseFilename, state.expectedDrawing.databaseFilename),
-        "the receipt does not name the drawing the call ran in", problems);
+      // The server names the written drawing only when it is not the expectedDrawing.
+      const written = result.receipt?.drawing;
+      check(written === undefined || samePath(written.databaseFilename, state.expectedDrawing.databaseFilename),
+        `the receipt names another drawing than the call ran in (${written?.databaseFilename})`, problems);
       return { databaseFilename: report.activeDrawing?.databaseFilename, fingerprintGuid: report.activeDrawing?.fingerprintGuid };
     });
     if (switched) {
