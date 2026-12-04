@@ -32,7 +32,7 @@ function instance(overrides) {
   };
 }
 
-async function readStatus(listInstances) {
+async function readStatus(listInstances, view) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const server = new McpServer({ name: "status-test", version: "1.0.0" });
   registerSkillsTool(server, { listInstances });
@@ -40,7 +40,10 @@ async function readStatus(listInstances) {
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
-    return await client.callTool({ name: "civil3d_skills", arguments: { action: "status" } });
+    return await client.callTool({
+      name: "civil3d_skills",
+      arguments: view ? { action: "status", view } : { action: "status" },
+    });
   } finally {
     await client.close();
     await server.close();
@@ -59,7 +62,7 @@ test("status names the server build, its skills folder and every running instanc
       buildMatchesServer: SERVER_BUILD.commit === "unknown" ? null : false,
     }),
   ];
-  const result = await readStatus(async () => instances);
+  const result = await readStatus(async () => instances, "full");
   assert.notEqual(result.isError, true);
   const status = JSON.parse(result.content[0].text);
 
@@ -163,4 +166,81 @@ test("the version label carries the commit only when it is known", () => {
   assert.equal(buildsDiffer(known, { ...known, commit: OTHER_COMMIT.toUpperCase() }), false);
   assert.equal(buildsDiffer(known, { ...known, commit: "f".repeat(40) }), true);
   assert.equal(buildsDiffer(known, unknown), null, "an unknown side makes no claim either way");
+});
+
+test("the default status is compact and keeps what a call is decided on", async () => {
+  const active = {
+    databaseFilename: "C:\\Projects\\First.dwg",
+    fingerprintGuid: "{AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE}",
+    isActive: true,
+    isReadOnly: true,
+  };
+  const other = {
+    databaseFilename: "C:\\Projects\\Second.dwg",
+    fingerprintGuid: "{BBBBBBBB-BBBB-4CCC-8DDD-EEEEEEEEEEEE}",
+    isActive: false,
+    isReadOnly: false,
+  };
+  const matching = instance({
+    pluginBuild: { ...SERVER_BUILD, dirty: false },
+    buildMatchesServer: true,
+    openDrawings: [active, other],
+    openDrawingsTruncated: false,
+    authorized: true,
+    tokenRequired: true,
+  });
+  const differing = instance({
+    instanceId: SECOND_INSTANCE,
+    processId: 41002,
+    port: 49152,
+    pluginBuild: { commit: OTHER_COMMIT, dirty: false, builtAtUtc: "2026-11-01T08:00:00Z" },
+    buildMatchesServer: false,
+    openDrawings: null,
+    openDrawingsTruncated: false,
+    operationInProgress: true,
+    queueDepth: 1,
+    authorized: false,
+    tokenRequired: false,
+  });
+  const listInstances = async () => [matching, differing];
+  const compactReply = await readStatus(listInstances);
+  const fullReply = await readStatus(listInstances, "full");
+  const compact = JSON.parse(compactReply.content[0].text);
+  const full = JSON.parse(fullReply.content[0].text);
+
+  assert.deepEqual(compact.warnings, full.warnings);
+  assert.equal(compact.guide, full.guide);
+  // dirty is named only when the server was built from uncommitted changes.
+  assert.deepEqual(
+    Object.keys(compact.server),
+    SERVER_BUILD.dirty === true
+      ? ["version", "commit", "dirty", "skillCount", "runByNameCount"]
+      : ["version", "commit", "skillCount", "runByNameCount"]
+  );
+  assert.equal(compact.server.commit, SERVER_BUILD.commit);
+  assert.ok(compactReply.content[0].text.length < fullReply.content[0].text.length * 0.75);
+
+  const [first, second] = compact.instances;
+  // A matching build needs no detail; the active drawing is not repeated.
+  assert.deepEqual(first, {
+    instanceId: FIRST_INSTANCE,
+    buildMatchesServer: true,
+    activeDrawingKnown: true,
+    activeDrawing: { ...matching.activeDrawing, isReadOnly: true },
+    otherOpenDrawings: [{ databaseFilename: other.databaseFilename, fingerprintGuid: other.fingerprintGuid }],
+    operationInProgress: false,
+    queueDepth: 0,
+    features: matching.features,
+  });
+  for (const dropped of ["processId", "port", "startedAtUtc", "executionBackend", "openDrawings", "pluginBuild"]) {
+    assert.equal(Object.hasOwn(first, dropped), false, dropped);
+  }
+  // Anything unusual stays: another build, a refused token, a running operation.
+  assert.deepEqual(second.pluginBuild, differing.pluginBuild);
+  assert.equal(second.buildMatchesServer, false);
+  assert.equal(second.authorized, false);
+  assert.equal(second.tokenRequired, false);
+  assert.equal(second.operationInProgress, true);
+  assert.equal(second.queueDepth, 1);
+  assert.equal(Object.hasOwn(second, "otherOpenDrawings"), false, "an older plugin that lists none gets no list");
 });

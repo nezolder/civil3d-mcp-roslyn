@@ -9,6 +9,7 @@ import { SERVER_BUILD, SERVER_VERSION, UNKNOWN_COMMIT } from "../buildInfo.js";
 import { Civil3dMcpError, createStructuredToolErrorResult } from "../errors/structuredError.js";
 import { instanceIdSchema } from "./instanceSelection.js";
 import { describeParameters, isRunnableByName, omitCodeTemplate } from "./skillBinding.js";
+import { compactStatus, groupApiLookup } from "./compactReplies.js";
 import { GUIDE_POINTER, GUIDE_TOPICS, GUIDE_UNAVAILABLE_TEXT, type GuideTopic, usageGuideText } from "../usageGuide.js";
 
 const log = createLogger("SkillsTool");
@@ -166,6 +167,22 @@ function discoverySummary(skill: SkillFile) {
 }
 
 /**
+ * One line of a list or search page: enough to choose a skill. Tags, the
+ * tested version, the validation summary and the parameters are on its card
+ * (get with view "card"), or on the page with view "full".
+ */
+function compactSummary(skill: SkillFile) {
+  const metadata = skill.metadata;
+  return {
+    name: metadata.name,
+    category: metadata.category,
+    description: metadata.description,
+    requires_write: metadata.requires_write,
+    run_by_name: isRunnableByName(skill.content, metadata.parameters),
+  };
+}
+
+/**
  * The compact form of a skill: enough to run it by name, a fraction of the
  * full text. Types, defaults and row fields come from the template, so the
  * card states what a run by name accepts.
@@ -178,6 +195,9 @@ function parameterCard(skill: SkillFile) {
     description: metadata.description,
     requires_write: metadata.requires_write,
     run_by_name: runByName,
+    // What was proven, so the choice to run it rests on the card alone.
+    tested_civil_version: metadata.tested_civil_version,
+    validation_summary: metadata.validation_summary,
     parameters: describeParameters(skill.content, metadata.parameters),
     next: runByName
       ? `Pass skill and params to ${metadata.requires_write ? "civil3d_execute" : "civil3d_query"}. ` +
@@ -502,13 +522,14 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
     "Browse and read Civil 3D code skills (documented C# code templates). " +
       "Use 'list' to see available skills, 'search' to find by keyword, " +
       "'get' to read the full skill with code template, 'api_lookup' to search public metadata from already-loaded Civil 3D host assemblies, " +
-      "'status' to see the server's version and folder and every running Civil 3D instance with its plugin version, " +
-      "active drawing, all open drawings and instanceId (runs no command in Civil 3D), " +
+      "'status' to see the server's version and every running Civil 3D instance with its instanceId, active drawing, " +
+      "other open drawings, running operation and whether its plugin build matches (runs no command in Civil 3D), " +
       "or 'guide' to read how to work with this server: the working order, and with a topic the details on " +
       "identifying the target drawing, writing, errors and C# scripts. Read the guide before the first write. " +
       "Search matches every word across metadata, Hungarian/English aliases and workflow tags, ignoring accents and hyphens; " +
       "when no skill has every word it returns the closest ones with partial=true. " +
-      "List/search include write scope, tested Civil version and a scoped validation summary; missing evidence stays null. " +
+      "List/search give name, category, description, write scope and run_by_name; the card adds the tested Civil version " +
+      "and the scoped validation summary (null when there is no evidence). " +
       "Skills are pre-built C# patterns you can adapt and execute via civil3d_execute or civil3d_query. " +
       "When run_by_name is true, read its parameter card with get and view='card' (type, default and row fields " +
       "of every parameter), then pass skill and params to civil3d_query (read skills) or civil3d_execute " +
@@ -546,7 +567,8 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
         .optional()
         .describe(
           "For 'get': card = only what is needed to run the skill by name (each parameter's type, default, " +
-            "row fields and one-line description); full = the whole skill (default)."
+            "row fields and one-line description); full = the whole skill (default). For 'status', 'list', " +
+            "'search' and 'api_lookup': full = every field (default: the compact form)."
         ),
       assembly: z.string().optional().describe("Allowlisted loaded host assembly filter for api_lookup"),
       namespace: z.string().optional().describe("Namespace prefix filter for api_lookup"),
@@ -574,15 +596,19 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
               limit: args.limit,
               cursor: args.cursor,
             });
-            const summary = page.items.map((s) => ({
-              name: s.metadata.name,
-              category: s.metadata.category,
-              description: s.metadata.description,
-              requires_write: s.metadata.requires_write,
-              parameters: s.metadata.parameters.map((p) => p.name),
-              ...discoverySummary(s),
-              ...guidesFor(s.metadata.name),
-            }));
+            const summary = page.items.map((s) =>
+              args.view === "full"
+                ? {
+                    name: s.metadata.name,
+                    category: s.metadata.category,
+                    description: s.metadata.description,
+                    requires_write: s.metadata.requires_write,
+                    parameters: s.metadata.parameters.map((p) => p.name),
+                    ...discoverySummary(s),
+                    ...guidesFor(s.metadata.name),
+                  }
+                : { ...compactSummary(s), ...guidesFor(s.metadata.name) }
+            );
 
             return {
               content: [
@@ -621,14 +647,18 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
               limit: args.limit,
               cursor: args.cursor,
             });
-            const results = page.items.map((s) => ({
-              name: s.metadata.name,
-              category: s.metadata.category,
-              description: s.metadata.description,
-              requires_write: s.metadata.requires_write,
-              ...discoverySummary(s),
-              ...guidesFor(s.metadata.name),
-            }));
+            const results = page.items.map((s) =>
+              args.view === "full"
+                ? {
+                    name: s.metadata.name,
+                    category: s.metadata.category,
+                    description: s.metadata.description,
+                    requires_write: s.metadata.requires_write,
+                    ...discoverySummary(s),
+                    ...guidesFor(s.metadata.name),
+                  }
+                : { ...compactSummary(s), ...guidesFor(s.metadata.name) }
+            );
 
             return {
               content: [
@@ -729,7 +759,9 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
               args.instanceId
             );
             return {
-              content: [{ type: "text" as const, text: JSON.stringify(result) }],
+              content: [
+                { type: "text" as const, text: JSON.stringify(args.view === "full" ? result : groupApiLookup(result)) },
+              ],
             };
           }
 
@@ -738,7 +770,11 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
               content: [
                 {
                   type: "text" as const,
-                  text: JSON.stringify(buildStatus(await readInstances(), skillsDirectory)),
+                  text: JSON.stringify(
+                    args.view === "full"
+                      ? buildStatus(await readInstances(), skillsDirectory)
+                      : compactStatus(buildStatus(await readInstances(), skillsDirectory))
+                  ),
                 },
               ],
             };

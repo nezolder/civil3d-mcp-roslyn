@@ -55,14 +55,15 @@ Details: `civil3d_skills` with `action: "guide"` and a `topic`:
 ### Identifying the target drawing
 
 - `civil3d_skills` with `action: "status"` gives, for each running instance, `activeDrawing` with
-  `databaseFilename` (full path) and `fingerprintGuid`, the plugin build, `operationInProgress` and
-  `queueDepth`. It uses the plugin's health reply and runs no command in Civil 3D, so it does not
-  disturb an instance somebody else is working in.
+  `databaseFilename` (full path) and `fingerprintGuid`, `buildMatchesServer` (`pluginBuild` when
+  it does not match), `operationInProgress` and `queueDepth`. It uses the plugin's health reply
+  and runs no command in Civil 3D, so it does not disturb an instance somebody else is working in.
 - `activeDrawing` also carries `dbmod` (0 means no unsaved change, so `requireClean` will pass) and
   `activeCommand` (the command or prompt holding the command line, `null` when none). Both are as
   of `observedAtUtc`, not live, and `null` when the plugin does not report them (older build).
-- `openDrawings` lists every drawing open in that instance (`databaseFilename`,
-  `fingerprintGuid`, `isActive`, `isReadOnly`), as of the same look; `null` from an older build.
+- `otherOpenDrawings` lists the other drawings open in that instance (`databaseFilename`,
+  `fingerprintGuid`), as of the same look; missing from an older build. `isReadOnly: true` marks
+  a read-only drawing. `view: "full"` adds `openDrawings`, process, port and times.
 - When `activeDrawingKnown` is false, or the action is not available (older installation), read
   `Database.Filename` and `Database.FingerprintGuid.ToString()` with one small `civil3d_query`
   sent without `expectedDrawing`. That is the only call that may omit it.
@@ -96,7 +97,9 @@ Details: `civil3d_skills` with `action: "guide"` and a `topic`:
 - A read needs no saved state, no `DBMOD` check and no backup. The query transaction is never
   committed. `civil3d_query` still runs the code it is given, so send only code meant to read.
 - Bound each query: name the objects or the area, the fields, and a maximum count; page through
-  long lists. Process large geometry inside the script and return the summary.
+  long lists. Process large geometry inside the script and return the summary. Count and
+  summarize first, then list what the task needs, rounded, without text drawings: a
+  40000-character reply costs 25000 to 35000 tokens and stays in the conversation.
 - A result is kept below 40000 characters. A collection keeps at most 1000 items, and a result
   that is still too long loses the end of its largest lists, then of long texts. The reply is
   then wrapped as `{result, truncated: [{path, returned, total}]}`, with `reason: "size"` on a
@@ -104,9 +107,8 @@ Details: `civil3d_skills` with `action: "guide"` and a `topic`:
   `{result, nonFinite: {count, paths}}`. Say so when you report such a result; a capped list was
   not fully checked. Ask for the rest with a narrower query: a name, a station range, or
   `Skip` and `Take`.
-- Numbers are rounded to 10 significant digits; the whole part is never rounded. That keeps a
-  tenth of a millimetre on a seven-digit coordinate. Return a number as text when every digit
-  matters.
+- Numbers are rounded to 10 significant digits; the whole part is never rounded. Return a
+  number as text when every digit matters.
 - Do not create temporary objects in a query. The rollback removes them, but Civil 3D can
   still mark the drawing as modified, and `requireClean` then refuses the next write.
 - A query reads the open drawing as it is in memory, including unsaved changes. Say whether a
@@ -149,8 +151,8 @@ Rules for the script:
 
 - It must not save: no `Database.SaveAs`, no queued `QSAVE`. Use `saveDrawing: true`.
 - `WBLOCK`, `-WBLOCK` and `Database.Wblock()` are not backups.
-- It runs on the main thread, under the document lock, inside the provided `Transaction`, which
-  the call commits. Do not start parallel work and do not send two writes at once.
+- It runs on the main thread inside the provided `Transaction`, which the call commits. Do not
+  start parallel work or send two writes at once.
 - Check the postcondition inside the script and throw when it does not hold. The transaction is
   then rolled back, so a successful reply never hides a half-made change.
 - Split a risky change with several steps (clone, move to another layer, delete) into small
@@ -174,29 +176,30 @@ per drawing which ones were changed and saved.
 
 Every write that reached the drawing returns a receipt as a second text block,
 `{"receipt": {...}}`, failed and refused ones too, also in `structuredContent.receipt`.
-Fields: `drawing` (`databaseFilename`, `fingerprintGuid`), `dbmodBefore`, `dbmodAfter`, `preview`,
-`committed`, `saved`, `fileLastWriteUtc`, `fileBytes`, `backupPath`, `changes`, `saveSettle`.
+Fields: `dbmodBefore`, `dbmodAfter`, `preview`, `committed`, `saved`, `fileLastWriteUtc`,
+`backupPath`, `changes`, `saveSettle`. Fields that do not apply are left out (`preview` only when
+true, `saveSettle` only after an extra save or stop), and `drawing` (`databaseFilename`,
+`fingerprintGuid`) when it is the `expectedDrawing`.
 
 - `committed` says whether the change is in the open drawing, `saved` whether this call wrote the
   file. Take the save state (`saved: true`, `dbmodAfter: 0`) and the backup location from the
   receipt, not from a separate `DBMOD` query.
 - After a failed save the receipt shows `committed: true`, `saved: false`: the change is in the
   open drawing and not in the file.
-- `changes` is what the write did to the drawing, read back after the commit and not taken from
-  the script: `added`, `modified` and `erased`, each with `count`, `byType` and the first `items`
+- `changes` is what the write did, read back from the drawing and not taken from the script:
+  `added`, `modified` and `erased`, each with `count`, `byType` and the first `items`
   (`type`, `handle`, `name`, `layer`; `more` counts the rest). `containers` counts tables,
   dictionaries, layout blocks and draw order lists apart. `complete: false` comes with a `note`
   on what can be missing. An unexpected type or count is a reason to stop, also after a script
   that reported success. After a failed script `changes` has no list, only `rolledBack`.
 - A preview has `preview: true`, `committed: false` and `rolledBack` in `changes`. On
-  `rolledBack: false` objects stayed behind: stop and tell the user. Handles of new objects in a
-  preview result do not exist afterwards. A preview shows what the script does, not what Civil 3D
-  updates by itself once a change is kept. A clean drawing stays clean after it (`dbmodAfter: 0`),
-  so the real call can keep `requireClean` and `backup`.
-- In Civil 3D each write, and each preview, is one Undo step; a query adds none.
+  `rolledBack: false` objects stayed behind: stop and tell the user. A preview shows what the
+  script does, not what Civil 3D updates by itself once a change is kept. A clean drawing stays
+  clean after it (`dbmodAfter: 0`), so the real call can keep `requireClean` and `backup`.
+- Each write and each preview is one Undo step in Civil 3D; a query adds none.
 - The receipt and a clean state do not prove that the geometry is right. Read the result back
-  with a targeted query: the requested objects, their values and extents. If that is not
-  possible, report the check as missing.
+  with a targeted query: the requested objects, their values and extents. If not possible,
+  report the check as missing.
 - To check the saved file itself rather than the open drawing, run the skill
   `saved_drawing_readback` with the handles from the receipt.
 - Do not automatically repeat a readback method that hung before.
@@ -204,7 +207,7 @@ Fields: `drawing` (`databaseFilename`, `fingerprintGuid`), `dbmodBefore`, `dbmod
 ### Older plugin
 
 `CIVIL3D.PLUGIN_UPDATE_REQUIRED` (`not_started`) means the running plugin predates an input of
-the call; the message names it. Do not silently drop the input. Tell the user. Until the plugin
+the call; the message names it. Tell the user; do not drop the input. Until the plugin
 is updated, replace `requireClean` and `backup` by hand: a read-only query of
 `Application.GetSystemVariable("DBMOD")` before the write, a file copy checked by size before
 the first write, and a `DBMOD` check after the save. Do not write when the file is locked or

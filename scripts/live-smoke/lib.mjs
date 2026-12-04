@@ -396,7 +396,8 @@ export async function runSmoke(deps) {
     const result = await callTool(
       deps.client,
       "civil3d_skills",
-      { action: "status" },
+      // The full form: the run matches its instance by port, process and start time.
+      { action: "status", view: "full" },
       deps.timeouts.callMs
     );
     const status = result.data;
@@ -455,7 +456,7 @@ export async function runSmoke(deps) {
 
   const hasFeature = (name) => (state.instance?.features ?? []).includes(name);
   const status = async () => {
-    const result = await callTool(deps.client, "civil3d_skills", { action: "status" }, deps.timeouts.callMs);
+    const result = await callTool(deps.client, "civil3d_skills", { action: "status", view: "full" }, deps.timeouts.callMs);
     return (result.data?.instances ?? []).find((item) => item.port === deps.port) ?? null;
   };
 

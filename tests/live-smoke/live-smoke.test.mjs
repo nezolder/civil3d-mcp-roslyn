@@ -268,6 +268,10 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
 
   function respond(name, args, wrongToken) {
     if (name === "civil3d_skills") {
+      // The run matches its instance by port and process: fields of the full status only.
+      if (args.action !== "status" || args.view !== "full") {
+        throw new Error(`the smoke must ask for the full status: ${JSON.stringify(args)}`);
+      }
       // As seen live: the first status can come before the plugin's first
       // look at the drawings; after an operation it has looked.
       civil.statusCalls = (civil.statusCalls ?? 0) + 1;

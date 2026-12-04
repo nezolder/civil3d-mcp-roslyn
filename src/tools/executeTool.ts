@@ -34,6 +34,7 @@ import {
 } from "../utils/operationAudit.js";
 import { imageContentBlocks, readResultImages, type ResultImage } from "./resultImages.js";
 import { apiNotesContentBlocks, readApiNotes, type ApiNote } from "./apiNotes.js";
+import { compactReceipt } from "./compactReplies.js";
 
 const log = createLogger("ExecuteTool");
 /** Plugin ability behind requireClean and backup; an older plugin would ignore them. */
@@ -106,6 +107,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
       "The reply has a second text block {\"receipt\": {...}} with DBMOD before/after, preview, committed, saved, the file time, the backup path " +
       "and changes: the objects the write added, modified and erased, counted by type and listed by handle and name, " +
       "read back from the drawing after the commit. So no separate checks are needed around a write. " +
+      "Fields that do not apply are left out; the drawing is named only when it differs from expectedDrawing. " +
       "To open another drawing or bring it to the front, run skill switch_drawing: the switch happens after the call " +
       "and the receipt's drawingSwitch names the drawing active afterwards; never set MdiActiveDocument or open " +
       "drawings from the code.",
@@ -131,7 +133,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
             "Use this instead of Database.SaveAs or Document.SendStringToExecute(\"QSAVE\") in code. " +
             "An unsaved drawing must first be named in Civil 3D. " +
             "If Civil 3D marks the drawing modified again right after the save, the plugin saves again (at most three times); " +
-            "the receipt's saveSettle says how that went."
+            "the receipt's saveSettle says how that went (left out when the first save already left it clean)."
         ),
       requireClean: z
         .boolean()
@@ -246,7 +248,8 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
               ),
               ctx.mcpReq.signal,
               (response) => {
-                receipt = readReceipt(response);
+                const fullReceipt = readReceipt(response);
+                receipt = fullReceipt && compactReceipt(fullReceipt, args.expectedDrawing);
                 images = readResultImages(response);
                 // A catalog recipe already handles what a note would say.
                 apiNotes = args.skill ? [] : readApiNotes(response);

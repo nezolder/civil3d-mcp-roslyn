@@ -19,6 +19,11 @@ const receipt = {
   fileBytes: 123456,
   backupPath: "C:\\Backups\\Target.20261111-103000.dwg",
 };
+/**
+ * The receipt as the assistant gets it: the drawing it asked for and the file
+ * size are left out, everything it acts on stays.
+ */
+const { drawing: _drawing, fileBytes: _fileBytes, ...compactReceipt } = receipt;
 
 /** features=null models a plugin from before the safety switches existed. */
 async function startMockPlugin({ features, reply }) {
@@ -117,7 +122,7 @@ test("a write returns the plugin's receipt in a block of its own and forwards th
     assert.notEqual(result.isError, true);
     assert.equal(result.content.length, 2);
     assert.deepEqual(JSON.parse(result.content[0].text), { created: 3 }, "the result keeps its own block and shape");
-    assert.deepEqual(JSON.parse(result.content[1].text), { receipt });
+    assert.deepEqual(JSON.parse(result.content[1].text), { receipt: compactReceipt });
 
     const [sent] = mockPlugin.scripts();
     assert.equal(sent.params.requireClean, true);
@@ -158,12 +163,13 @@ test("a refused or failed write still reports what the plugin found", async () =
     });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /unsaved changes/);
-    assert.deepEqual(JSON.parse(result.content[1].text), { receipt: refusedReceipt });
+    const { drawing: _d, fileBytes: _f, backupPath: _b, ...shownReceipt } = refusedReceipt;
+    assert.deepEqual(JSON.parse(result.content[1].text), { receipt: shownReceipt });
     assert.equal(result.structuredContent.error.code, "CIVIL3D.DRAWING_NOT_CLEAN");
     assert.equal(result.structuredContent.error.category, "drawing");
     assert.equal(result.structuredContent.error.outcome, "not_started");
     assert.equal(result.structuredContent.error.retryable, false);
-    assert.deepEqual(result.structuredContent.receipt, refusedReceipt);
+    assert.deepEqual(result.structuredContent.receipt, shownReceipt, "both forms carry the same receipt");
   });
 });
 
@@ -190,4 +196,71 @@ test("the safety switches are never sent to a plugin that would ignore them", as
     assert.equal(plain.content.length, 1, "an older plugin sends no receipt and the reply stays as it was");
     assert.equal(mockPlugin.scripts().length, 1);
   });
+});
+
+test("the receipt keeps what is unusual: another drawing, a reused backup, an extra save, a preview", async () => {
+  const otherDrawing = {
+    databaseFilename: "C:\\Projects\\Plans\\Other.dwg",
+    fingerprintGuid: "{99999999-2222-4333-8444-555555555555}",
+  };
+  const replies = [
+    // Same drawing written differently (case, braces): still the requested one.
+    {
+      ...receipt,
+      drawing: { databaseFilename: "c:\\projects\\plans\\TARGET.dwg", fingerprintGuid: "11111111222243338444555555555555" },
+      preview: false,
+      backupReused: false,
+      saveSettle: { clean: true, checks: 1, extraSaves: 0, dbmodAfterFirstSave: 0 },
+    },
+    {
+      ...receipt,
+      drawing: otherDrawing,
+      backupReused: true,
+      saveSettle: { clean: true, checks: 2, extraSaves: 1, dbmodAfterFirstSave: 1 },
+    },
+    {
+      ...receipt,
+      preview: true,
+      committed: false,
+      saved: false,
+      backupPath: null,
+      fileLastWriteUtc: null,
+      saveSettle: { clean: false, checks: 1, extraSaves: 0, dbmodAfterFirstSave: 1, stopped: "activeDrawingChanged" },
+    },
+  ];
+  let next = 0;
+  const mockPlugin = await startMockPlugin({
+    features: ["activeDrawing", "writeSafety"],
+    reply: () => ({ result: null, receipt: replies[next++] }),
+  });
+  await withTools(mockPlugin, async (client) => {
+    const write = async () =>
+      JSON.parse(
+        (await client.callTool({ name: "civil3d_execute", arguments: { code: "return null;", expectedDrawing } }))
+          .content[1].text
+      ).receipt;
+
+    assert.deepEqual(await write(), compactReceipt, "a quiet receipt keeps only what is acted on");
+
+    const unusual = await write();
+    assert.deepEqual(unusual.drawing, otherDrawing, "a drawing other than the requested one is named");
+    assert.equal(unusual.backupReused, true);
+    assert.deepEqual(unusual.saveSettle, replies[1].saveSettle, "an extra save is reported");
+
+    const preview = await write();
+    assert.equal(preview.preview, true);
+    assert.equal(preview.committed, false);
+    assert.equal(Object.hasOwn(preview, "backupPath"), false, "no backup: the field is left out");
+    assert.equal(preview.saveSettle.stopped, "activeDrawingChanged", "a stopped settle step is reported");
+    assert.equal(Object.hasOwn(preview, "drawing"), false);
+  });
+});
+
+test("without expectedDrawing the receipt names the drawing it wrote", async () => {
+  const { compactReceipt: compact } = await import("../../build/tools/compactReplies.js");
+  assert.deepEqual(compact(receipt, undefined).drawing, expectedDrawing);
+  // An unsaved drawing has an empty name on both sides.
+  const unsaved = { databaseFilename: "", fingerprintGuid: expectedDrawing.fingerprintGuid };
+  assert.equal(Object.hasOwn(compact({ ...receipt, drawing: unsaved }, unsaved), "drawing"), false);
+  assert.deepEqual(compact({ ...receipt, drawing: unsaved }, expectedDrawing).drawing, unsaved);
 });

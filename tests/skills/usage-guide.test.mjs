@@ -207,7 +207,8 @@ test("the inputs, receipt, journal and status fields in the guide are the real o
   });
 
   const receipt = pluginFile("ExecutionRecord.cs");
-  for (const field of ["dbmodBefore", "dbmodAfter", "committed", "saved", "fileLastWriteUtc", "fileBytes", "backupPath", "databaseFilename", "fingerprintGuid"]) {
+  // fileBytes stays in the plugin's receipt and is left out of the reply (src/tools/compactReplies.ts).
+  for (const field of ["dbmodBefore", "dbmodAfter", "committed", "saved", "fileLastWriteUtc", "backupPath", "databaseFilename", "fingerprintGuid"]) {
     assert.ok(backticked.has(field) && receipt.includes(`["${field}"]`), `receipt field ${field}`);
   }
   const journal = pluginFile("WriteJournal.cs");

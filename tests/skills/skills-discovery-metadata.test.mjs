@@ -143,7 +143,7 @@ test("pages expose scoped evidence and write flags, with aliases only in get", a
     const inventory = { skills: [], total: 0 };
     let cursor;
     do {
-      const page = await call({ action: "list", limit: 50, ...(cursor ? { cursor } : {}) });
+      const page = await call({ action: "list", view: "full", limit: 50, ...(cursor ? { cursor } : {}) });
       inventory.skills.push(...page.skills);
       inventory.total = page.total;
       cursor = page.nextCursor;
@@ -163,8 +163,11 @@ test("pages expose scoped evidence and write flags, with aliases only in get", a
       assert.ok(recipe.aliases.length >= 2, item.name);
       assert.equal(recipe.requires_write, item.requires_write);
       assert.equal(recipe.validation_summary, item.validation_summary);
+      const card = await call({ action: "get", skillName: item.name, view: "card" });
+      assert.equal(card.validation_summary, item.validation_summary, item.name);
+      assert.equal(card.tested_civil_version, item.tested_civil_version, item.name);
     }
-    const profile = (await call({ action: "search", query: "TIN surface profile", limit: 50 })).results.find((p) => p.name === "create_surface_profile_view");
+    const profile = (await call({ action: "search", query: "TIN surface profile", view: "full", limit: 50 })).results.find((p) => p.name === "create_surface_profile_view");
     assert.equal(profile.requires_write, true);
     assert.match(profile.validation_summary, /offline/i);
     assert.match(profile.validation_summary, /live.*unverified/i);
@@ -173,5 +176,26 @@ test("pages expose scoped evidence and write flags, with aliases only in get", a
     assert.match(targets.validation_summary, /populated.*unverified/i);
     const sections = (await call({ action: "get", skillName: "create_section_views" }));
     assert.match(sections.validation_summary, /reopen.*unverified/i);
+  });
+});
+
+test("list and search pages are compact by default; the evidence is on the card", async () => {
+  await withClient(async (call) => {
+    const compact = await call({ action: "list", limit: 50 });
+    const full = await call({ action: "list", view: "full", limit: 50 });
+    assert.equal(compact.total, full.total);
+    assert.deepEqual(compact.skills.map((item) => item.name), full.skills.map((item) => item.name));
+    for (const item of compact.skills) {
+      const keys = Object.keys(item).filter((key) => key !== "guides");
+      assert.deepEqual(keys, ["name", "category", "description", "requires_write", "run_by_name"], item.name);
+    }
+    assert.ok(JSON.stringify(compact).length < JSON.stringify(full).length / 2, "the compact page is less than half as long");
+
+    const found = await call({ action: "search", query: "surface" });
+    assert.ok(found.results.length > 0);
+    for (const item of found.results) {
+      assert.equal(Object.hasOwn(item, "validation_summary"), false, item.name);
+      assert.equal(typeof item.run_by_name, "boolean", item.name);
+    }
   });
 });

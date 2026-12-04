@@ -88,7 +88,7 @@ async function connect(env) {
 }
 
 async function status(client) {
-  const result = await client.callTool({ name: "civil3d_skills", arguments: { action: "status" } });
+  const result = await client.callTool({ name: "civil3d_skills", arguments: { action: "status", view: "full" } });
   return readToolResult(result).data;
 }
 

@@ -96,7 +96,8 @@ test("a write keeps its order: result, receipt, then the pictures", async () => 
     });
     assert.notEqual(reply.isError, true);
     assert.deepEqual(reply.content.map((block) => block.type), ["text", "text", "image"]);
-    assert.deepEqual(JSON.parse(reply.content[1].text), { receipt });
+    // The requested drawing is not repeated in the receipt.
+    assert.deepEqual(JSON.parse(reply.content[1].text), { receipt: { committed: true, saved: false } });
     assert.deepEqual(reply.content[2], { type: "image", ...png });
   });
 });

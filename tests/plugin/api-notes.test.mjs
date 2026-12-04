@@ -96,7 +96,8 @@ test("a write keeps its order: result, receipt, notes; a failed write has them t
   await withTools(mockPlugin, async (client) => {
     const reply = await client.callTool({ name: "civil3d_execute", arguments: { code: "return 1;", expectedDrawing } });
     assert.notEqual(reply.isError, true);
-    assert.deepEqual(JSON.parse(reply.content[1].text), { receipt });
+    // The requested drawing is not repeated in the receipt.
+    assert.deepEqual(JSON.parse(reply.content[1].text), { receipt: { committed: true, saved: false } });
     assert.deepEqual(JSON.parse(reply.content[2].text), { apiNotes: [expectedNote] });
   });
 

@@ -197,7 +197,9 @@ test("a write that switches drawings needs a plugin that can, and returns the sw
     });
     assert.notEqual(reply.isError, true);
     assert.match(mockPlugin.scripts().at(-1).params.code, /ActivateDrawingAfterCall\(target, openReadOnly\)/);
-    assert.deepEqual(JSON.parse(reply.content[1].text), { receipt });
+    // The drawing that was written is the requested one, so only the switch names a drawing.
+    const { drawing: _drawing, ...shown } = receipt;
+    assert.deepEqual(JSON.parse(reply.content[1].text), { receipt: shown });
   });
 
   mockPlugin = await startMockPlugin({ features: OLD_FEATURES, reply: () => ({ result: { success: true } }) });

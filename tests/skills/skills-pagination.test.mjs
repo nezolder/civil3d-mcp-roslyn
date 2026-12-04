@@ -89,6 +89,20 @@ test("list/search keep compatible fields, deterministic order, and metadata-only
         "category",
         "description",
         "name",
+        "requires_write",
+        "run_by_name",
+      ]);
+    }
+
+    // view "full" keeps the earlier, longer page.
+    const fullList = await callSkills(client, { action: "list", view: "full", limit: 50 });
+    assertPageContract(fullList, "skills");
+    assert.deepEqual(fullList.skills.map((skill) => skill.name), names);
+    for (const skill of fullList.skills) {
+      assert.deepEqual(Object.keys(skill).sort(), [
+        "category",
+        "description",
+        "name",
         "parameters",
         "requires_write",
         "run_by_name",
@@ -105,6 +119,19 @@ test("list/search keep compatible fields, deterministic order, and metadata-only
     });
     assertPageContract(search, "results");
     for (const result of search.results) {
+      assert.deepEqual(Object.keys(result).sort(), [
+        "category", "description", "name", "requires_write", "run_by_name",
+      ]);
+    }
+
+    const fullSearch = await callSkills(client, {
+      action: "search",
+      query: "surface",
+      view: "full",
+      limit: 50,
+    });
+    assertPageContract(fullSearch, "results");
+    for (const result of fullSearch.results) {
       assert.deepEqual(Object.keys(result).sort(), [
         "category", "description", "name", "requires_write", "run_by_name",
         "tested_civil_version", "validation_summary", "workflow_tags",
