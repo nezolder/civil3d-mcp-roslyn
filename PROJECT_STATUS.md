@@ -1,12 +1,24 @@
 # Published development status
 
-Updated: 2026-12-02
+Updated: 2026-12-04
 
 This repository contains the accepted runtime, six focused engineering recipes with scoped evidence, and an explicitly experimental, offline-validated surface-profile recipe. Client data, live-run artifacts, proprietary assemblies and private development history are excluded.
 
 ## Current catalogue
 
 The catalogue contains **54 skills** with **55 C# templates**; **54** of the skills run by name. These numbers, and the ones in the README, are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside the dated sections below describe the state at their date and are not updated.
+
+## Shorter replies from the server (2026-12-04)
+
+- **Why:** every tool reply stays in the assistant's context for the rest of a session. A measurement of two months of assistant logs (4135 calls) found that the replies the server shapes itself (status, write receipt, API lookup, recipe pages) were about a fifth of the reply text, and that a part of them repeated the request or carried fields an assistant does not act on. Most of the remaining text is the output of the assistants' own scripts, which the server does not shape.
+- **status:** compact by default: per instance the `instanceId`, `buildMatchesServer` (`pluginBuild` only when it does not match), `activeDrawingKnown`, `activeDrawing` (`isReadOnly: true` added for a read-only one), `otherOpenDrawings` (the open drawings other than the active one), `operationInProgress`, `queueDepth`, `features`, and `authorized`/`tokenRequired` only when false; the server block keeps version, commit and counts. `view: "full"` returns the earlier reply; the live smoke and the live check scripts ask for it.
+- **Receipt:** passed on without the `drawing` block when it is the call's `expectedDrawing`, without the file size and empty fields, with `preview` and `backupReused` only when true and `saveSettle` only after an extra save or a stop. `committed`, `saved`, `dbmodBefore`, `dbmodAfter`, `fileLastWriteUtc`, `backupPath` and `changes` are unchanged, also on failed and refused writes and in `structuredContent.receipt`. The plugin and its journal are not changed.
+- **api_lookup:** matches grouped under their type (`types: [{assembly, type, members}]`), in the plugin's rank order; `view: "full"` gives the flat list.
+- **list and search:** name, category, description, write scope and `run_by_name`; the parameter card now carries `tested_civil_version` and `validation_summary`; `view: "full"` gives the earlier pages.
+- **Script output:** the guide (`drawing`) and the script rules in the tool description say what a long reply costs and ask to count and summarize first, filter in the script and return only what the task needs. The 40000-character reply limit is unchanged.
+- **Not done:** an automatic table form for lists of records (it would change every list result scripts and recipes return, and how well an assistant reads long, wide tables was not measured), dropping empty fields from script results, a lower reply limit (a cut list costs a second call when the data is needed).
+
+Evidence boundaries: **proven offline:** the compact and full forms, the receipt cases (another drawing, a reused backup, an extra save, a preview, an unsaved drawing) and the grouping are covered by `tests/skills` and `tests/plugin`; the simulated live smoke fails when a run reads the compact status. Sizes measured on the built server: a simulated status with one instance and three open drawings went from 1957 to 1323 characters (the drawing paths and the feature list stay), the 50-recipe list page from 31.6 to 12.8 thousand, a search for "alignment" from 11.0 to 5.5 thousand. **Proven live** at a7da90c with the installed plugin 30d4b55 (`docs/validation/compact-replies-a7da90c-2026-12-04.md`): the full smoke run (40 pass, 2 warnings) with every write through the compact receipt, and `scripts/live-checks/compact-replies.mjs` (status, a preview receipt without the expected drawing, `api_lookup`, list and search, each compact against full; status 1350 against 1896 characters with two open drawings). **Unverified:** the server with a newer plugin, the token saving in real sessions and whether assistants work as well with the shorter replies; a repeat of the log measurement after some weeks of use is the check.
 
 ## The fixed-primitive alignment replacement runs by name (2026-12-02)
 

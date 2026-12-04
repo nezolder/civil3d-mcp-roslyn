@@ -64,7 +64,9 @@ export const SCRIPT_RULES =
   "return a number as text when every digit matters. A result is kept below 40000 characters: a collection " +
   "keeps at most 1000 items, a longer result loses the end of its largest lists, and the reply becomes " +
   "{result, truncated: [{path, returned, total}]} (reason 'size' on a cut made for size), so narrow or page " +
-  "the query for the rest; NaN/Infinity become null and the reply becomes " +
+  "the query for the rest. Such a reply costs about 25000 to 35000 tokens and stays in the conversation: count " +
+  "and summarize first, filter in the script and return only the rows and fields the task needs. " +
+  "NaN/Infinity become null and the reply becomes " +
   "{result, nonFinite: {count, paths}}; depth 8. " +
   "Other namespaces (e.g. Autodesk.Civil.DatabaseServices.Styles, Autodesk.AutoCAD.Colors, System.IO) need a using line or a full name. " +
   "Names that exist twice have a default: DBObject, Entity and ErrorStatus are the AutoCAD types, Surface and Section " +

@@ -429,7 +429,9 @@ test("query and execute send the bound template; invalid sources never reach the
       arguments: { action: "get", skillName: "compare_surface_elevations", view: "card" },
     });
     const card = JSON.parse(cardReply.content[0].text);
-    assert.deepEqual(Object.keys(card), ["name", "description", "requires_write", "run_by_name", "parameters", "next"]);
+    assert.deepEqual(Object.keys(card), [
+      "name", "description", "requires_write", "run_by_name", "tested_civil_version", "validation_summary", "parameters", "next",
+    ]);
     assert.equal(card.run_by_name, true);
     assert.deepEqual(card.parameters.map((parameter) => [parameter.name, parameter.type, parameter.required]), [
       ["surfaceAHandle", "string", true],

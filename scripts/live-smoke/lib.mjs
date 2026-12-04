@@ -396,7 +396,8 @@ export async function runSmoke(deps) {
     const result = await callTool(
       deps.client,
       "civil3d_skills",
-      { action: "status" },
+      // The full form: the run matches its instance by port, process and start time.
+      { action: "status", view: "full" },
       deps.timeouts.callMs
     );
     const status = result.data;
@@ -455,7 +456,7 @@ export async function runSmoke(deps) {
 
   const hasFeature = (name) => (state.instance?.features ?? []).includes(name);
   const status = async () => {
-    const result = await callTool(deps.client, "civil3d_skills", { action: "status" }, deps.timeouts.callMs);
+    const result = await callTool(deps.client, "civil3d_skills", { action: "status", view: "full" }, deps.timeouts.callMs);
     return (result.data?.instances ?? []).find((item) => item.port === deps.port) ?? null;
   };
 
@@ -985,8 +986,10 @@ export async function runSmoke(deps) {
       check(report.activeDrawing?.isReadOnly === true, "the backup was not opened read-only", problems);
       check((result.receipt?.changes?.added?.count ?? 0) === 0 && (result.receipt?.changes?.modified?.count ?? 0) === 0,
         "the switch call changed objects", problems);
-      check(samePath(result.receipt?.drawing?.databaseFilename, state.expectedDrawing.databaseFilename),
-        "the receipt does not name the drawing the call ran in", problems);
+      // The server names the written drawing only when it is not the expectedDrawing.
+      const written = result.receipt?.drawing;
+      check(written === undefined || samePath(written.databaseFilename, state.expectedDrawing.databaseFilename),
+        `the receipt names another drawing than the call ran in (${written?.databaseFilename})`, problems);
       return { databaseFilename: report.activeDrawing?.databaseFilename, fingerprintGuid: report.activeDrawing?.fingerprintGuid };
     });
     if (switched) {

@@ -95,7 +95,7 @@ async function withTools(mockPlugin, run) {
   }
 }
 
-test("a preview is forwarded with its change list size and the receipt comes back whole", async () => {
+test("a preview is forwarded with its change list size and the receipt keeps its change list", async () => {
   const mockPlugin = await startMockPlugin({
     features: ["activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken"],
     reply: () => ({ result: { created: "2F3A" }, receipt: previewReceipt }),
@@ -128,8 +128,9 @@ test("a preview is forwarded with its change list size and the receipt comes bac
     });
     assert.notEqual(result.isError, true);
     assert.deepEqual(JSON.parse(result.content[0].text), { created: "2F3A" });
-    assert.deepEqual(JSON.parse(result.content[1].text), { receipt: previewReceipt },
-      "the receipt, with its change list, is passed on unchanged");
+    const { drawing: _drawing, fileBytes: _fileBytes, backupPath: _backupPath, ...shown } = previewReceipt;
+    assert.deepEqual(JSON.parse(result.content[1].text), { receipt: shown },
+      "the receipt keeps its change list whole; only the requested drawing, the file size and empty fields are left out");
 
     assert.equal(mockPlugin.requests[0].method, "getCivil3DHealth",
       "the plugin is asked whether it knows preview before a preview is sent");

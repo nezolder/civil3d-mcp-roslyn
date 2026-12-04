@@ -52,13 +52,75 @@ test("api_lookup keeps the three-tool schema and forwards only bounded metadata 
       },
     });
     assert.notEqual(result.isError, true);
-    assert.deepEqual(JSON.parse(result.content[0].text), lookupResult);
+    // The members come grouped under their type; the counts are the plugin's.
+    assert.deepEqual(JSON.parse(result.content[0].text), {
+      total: 2,
+      returned: 1,
+      truncated: true,
+      types: [{ assembly: "AeccDbMgd", type: "Autodesk.Civil.DatabaseServices.TinSurface", members: ["AddVertex(Point3d)"] }],
+    });
     assert.deepEqual(calls, [{
       query: "TinSurface AddVertex",
       assembly: "aeccdbmgd",
       namespace: "Autodesk.Civil",
       limit: 7,
     }]);
+
+    // view "full" passes the plugin's own reply on.
+    const full = await client.callTool({
+      name: "civil3d_skills",
+      arguments: { action: "api_lookup", query: "TinSurface AddVertex", view: "full" },
+    });
+    assert.deepEqual(JSON.parse(full.content[0].text), lookupResult);
+  });
+});
+
+test("api_lookup groups members under their type in rank order and passes other shapes on", async () => {
+  const ranked = {
+    total: 5,
+    returned: 5,
+    truncated: false,
+    results: [
+      { assembly: "AeccDbMgd", type: "Autodesk.Civil.DatabaseServices.Alignment", member: null },
+      { assembly: "AeccDbMgd", type: "Autodesk.Civil.DatabaseServices.Alignment", member: "double StartingStation { get; }" },
+      { assembly: "AeccDbMgd", type: "Autodesk.Civil.DatabaseServices.Profile", member: "double ElevationAt(double station)" },
+      { assembly: "AeccDbMgd", type: "Autodesk.Civil.DatabaseServices.Alignment", member: "double EndingStation { get; }" },
+      { assembly: "AeccDbMgd", type: "Autodesk.Civil.DatabaseServices.AlignmentEntity", member: null },
+    ],
+  };
+  let reply = ranked;
+  await withSkillsClient(async () => reply, async (client) => {
+    const call = async () => JSON.parse((await client.callTool({
+      name: "civil3d_skills",
+      arguments: { action: "api_lookup", query: "Alignment Station" },
+    })).content[0].text);
+
+    assert.deepEqual(await call(), {
+      total: 5,
+      returned: 5,
+      truncated: false,
+      types: [
+        {
+          assembly: "AeccDbMgd",
+          type: "Autodesk.Civil.DatabaseServices.Alignment",
+          members: ["double StartingStation { get; }", "double EndingStation { get; }"],
+        },
+        { assembly: "AeccDbMgd", type: "Autodesk.Civil.DatabaseServices.Profile", members: ["double ElevationAt(double station)"] },
+        // A group without members is a match on the type itself.
+        { assembly: "AeccDbMgd", type: "Autodesk.Civil.DatabaseServices.AlignmentEntity" },
+      ],
+    });
+    assert.ok(
+      JSON.stringify(await call()).length < JSON.stringify(ranked).length,
+      "the grouped reply is shorter than the flat one"
+    );
+
+    reply = { total: 0, returned: 0, truncated: false, results: [] };
+    assert.deepEqual(await call(), { total: 0, returned: 0, truncated: false, types: [] });
+
+    // An unexpected shape from another plugin build is not reshaped.
+    reply = { something: "else" };
+    assert.deepEqual(await call(), { something: "else" });
   });
 });
 

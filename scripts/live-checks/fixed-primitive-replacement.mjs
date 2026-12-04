@@ -100,7 +100,7 @@ try {
   await client.connect(transport);
 
   // C1: the instance on this port has the throwaway drawing active.
-  const status = (await call("civil3d_skills", { action: "status" })).data;
+  const status = (await call("civil3d_skills", { action: "status", view: "full" })).data;
   const instance = status.instances?.find((item) => item.port === options.port);
   record("C1 target", Boolean(instance && samePath(instance.activeDrawing?.databaseFilename ?? "", options.drawing)),
     { server: status.server?.commit, plugin: instance?.pluginBuild?.commit, active: instance?.activeDrawing?.databaseFilename });

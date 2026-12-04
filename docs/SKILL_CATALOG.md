@@ -14,20 +14,20 @@ Use a narrow search or category first, then `get` the chosen stable recipe name.
 
 ## Response fields
 
-Existing response fields and pagination fields remain. `search` additionally returns the existing write requirement so that inspection and authoring results are distinguishable before retrieving code.
+Pagination fields remain. `list` and `search` pages are compact by default: `name`, `category`, `description`, `requires_write`, `run_by_name` and `guides`, so that inspection and authoring results are distinguishable before retrieving code. `view: "full"` returns the longer pages with `parameters` (list only), `workflow_tags`, `tested_civil_version` and `validation_summary`; the parameter card carries the evidence fields too.
 
 | Added field | Meaning | Returned by |
 | --- | --- | --- |
 | `aliases` | Specific Hungarian/English task phrases used by the search index. | `get`; omitted from pages to keep discovery compact. |
-| `workflow_tags` | A small set of task roles, such as `drawing_view`, `quantity_read` or `source_state`. | `list`, `search`, `get`. |
-| `tested_civil_version` | Civil version covered by the recorded checks, including offline API compilation. It is not a live certification. | `list`, `search`, `get`. |
-| `validation_summary` | Short scoped evidence and remaining limitations. Read the body for the full evidence. | `list`, `search`, `get`. |
+| `workflow_tags` | A small set of task roles, such as `drawing_view`, `quantity_read` or `source_state`. | `get`; `list` and `search` with `view: "full"`. |
+| `tested_civil_version` | Civil version covered by the recorded checks, including offline API compilation. It is not a live certification. | `get` (also the card); `list` and `search` with `view: "full"`. |
+| `validation_summary` | Short scoped evidence and remaining limitations. Read the body for the full evidence. | `get` (also the card); `list` and `search` with `view: "full"`. |
 | `run_by_name` | Whether the recipe can run by name with bound parameters (see below). | `list`, `search`, `get`. |
 | `guides` | URIs of the MCP skills (`skill://<name>/SKILL.md`, see README) that name this recipe: the order of work and the reading of the answers for its task. Read as a resource, or with `action: "guide"` and `<name>` as `topic`. Present only when a skill names the recipe. | `list`, `search`, `get` (also the card). |
 
 Absent or invalid string evidence fields are `null`, meaning unknown; absent or invalid alias/tag arrays are empty. The loader does not infer live, saved or reopened success from an action name, the version, or a successful run. The read/write flag does not replace drawing guards, authorized scope, backups or independent saved-state checks.
 
-The reviewed catalogue is compiled against Civil 3D 2025 API metadata. Some recipes have only an empty-fixture live check, some have a scoped data-bearing save/readback or reopen, and `create_surface_profile_view` has offline evidence while live creation/save/reopen remain unverified. These distinctions are intentionally visible before loading the full code.
+The reviewed catalogue is compiled against Civil 3D 2025 API metadata. Some recipes have only an empty-fixture live check, some have a scoped data-bearing save/readback or reopen, and `create_surface_profile_view` has offline evidence while live creation/save/reopen remain unverified. These distinctions are intentionally visible on the card, before loading the full code.
 
 This is an additive metadata extension. Consumers that require an exact response-key set must accept the additional fields; existing field values and pagination behavior are retained. The new Node module is used by a newly started MCP server. Existing processes retain their already-loaded module until the client reconnects/restarts that server; the Civil plugin does not need rebuilding or reinstallation for this change.
 
