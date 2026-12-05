@@ -1,12 +1,22 @@
 # Published development status
 
-Updated: 2026-12-04
+Updated: 2026-12-05
 
 This repository contains the accepted runtime, six focused engineering recipes with scoped evidence, and an explicitly experimental, offline-validated surface-profile recipe. Client data, live-run artifacts, proprietary assemblies and private development history are excluded.
 
 ## Current catalogue
 
 The catalogue contains **54 skills** with **55 C# templates**; **54** of the skills run by name. These numbers, and the ones in the README, are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside the dated sections below describe the state at their date and are not updated.
+
+## Prebuilt release package and compile check in CI (2026-12-05)
+
+- **Why:** every computer built the server and the plugin from source (Node.js, npm, the .NET 8 SDK, git and five Autodesk reference files from a Civil 3D installation), and the recipe compile check against the Civil 3D 2025 assemblies ran only where those files were.
+- **Reference files without Civil 3D:** `scripts/fetch-autodesk-references.mjs` takes the five assemblies from Autodesk's public NuGet packages (`AutoCAD.NET` 25.0.1, `.Core` and `.Model` 25.0.0, `Civil3D.NET` 13.7.1175), with the package and file hashes pinned; a different local copy is kept. Their licence agreements allow copies used to develop Civil 3D applications; they are compiled against, never committed or shipped.
+- **CI:** a new `compile` job (Windows) fetches them, builds the plugin, compiles every recipe (`npm run test:skills`), builds the release package, installs it into a scratch folder and keeps it as a workflow artifact for 14 days.
+- **Release package:** `scripts/package-release.mjs` builds `civil3d-mcp-<commit7>.zip`: `server/` (what `install:server` copies), `Civil3dMcpPlugin.bundle/` (`PackageContents.xml` and the plugin build's top-level files), the installer, a readme, the licence and third-party notices, and `release-info.json` (commit, build time, SHA-256 of every file). It refuses Autodesk assemblies, a server built with uncommitted changes and a plugin from another commit. The release workflow builds it on Windows for every change on `main` that reaches the server or the plugin and publishes it as the GitHub Release `build-<yyyymmdd>-<commit7>` with `SHA256SUMS.txt`.
+- **Installer:** `scripts/install.mjs` takes `--release latest|<tag>` or `--package <zip or folder>` (or runs inside an unpacked package). It checks the download against `SHA256SUMS.txt` and every file against `release-info.json` before it changes anything, then installs as before (`server.previous`, plugin backups, printed client settings); `install-info.json` records the package. Building and installing from a checkout is unchanged.
+
+Evidence boundaries: **proven offline:** the reference fetch from NuGet (files identical to the pinned hashes), the plugin build and the compile check of all 55 templates on Linux with those files, the package build, its installation from the ZIP and from an unpacked folder into scratch folders, the refusals (Autodesk file, other commit, dirty build, changed or extra file, wrong download hash) and the choice of the newest `build-` release against a local stand-in for GitHub (`tests/packaging/release-package.test.mjs`). **Unverified:** the Windows CI and release runs until they have run on GitHub; a package-installed plugin loading in Civil 3D and a live smoke run with it; the download through a proxy or a firewall at the office.
 
 ## Shorter replies from the server (2026-12-04)
 

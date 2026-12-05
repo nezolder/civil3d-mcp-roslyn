@@ -1,9 +1,10 @@
 name: CI
 
-# Host-independent checks only: no Civil 3D, no Autodesk assemblies. The
-# plugin core tests use Windows paths, so they need a Windows runner. The
-# recipe compile check (tests/skills, .NET part) needs the Autodesk reference
-# assemblies and stays a local step.
+# Host-independent checks only: no Civil 3D. The plugin core tests use Windows
+# paths, so they need a Windows runner. The compile job builds the plugin and
+# compiles every recipe against Autodesk's public NuGet reference assemblies,
+# then builds the release package the same way the release workflow does and
+# keeps it as a workflow artifact.
 on:
   pull_request:
   workflow_dispatch:
@@ -62,3 +63,39 @@ jobs:
           node scripts/check-codex-install.mjs --codex-js "$env:RUNNER_TEMP\codex\node_modules\@openai\codex\bin\codex.js"
       - name: Codex starts the built server and reads its skills
         run: node scripts/check-codex-server.mjs --codex-js "$env:RUNNER_TEMP\codex\node_modules\@openai\codex\bin\codex.js"
+
+  compile:
+    name: Plugin and recipe compile, release package (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: npm ci --ignore-scripts
+      - name: Autodesk reference assemblies (public NuGet packages, pinned)
+        run: node scripts/fetch-autodesk-references.mjs
+      - name: Build the plugin
+        run: dotnet build plugin/Civil3dMcpPlugin -c Release
+      - name: Compile every recipe against the Civil 3D 2025 assemblies
+        run: npm run test:skills
+      - name: Release package
+        run: node scripts/package-release.mjs
+      - name: Install the package into a scratch folder
+        shell: bash
+        run: |
+          node scripts/install.mjs --server --plugin --package dist/release/civil3d-mcp-*.zip \
+            --target "$RUNNER_TEMP/check/server" --bundle "$RUNNER_TEMP/check/Civil3dMcpPlugin.bundle" --backup "$RUNNER_TEMP/check/backup"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: civil3d-mcp-package
+          path: |
+            dist/release/*.zip
+            dist/release/SHA256SUMS.txt
+          retention-days: 14
+          if-no-files-found: error
