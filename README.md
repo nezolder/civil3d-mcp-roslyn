@@ -346,7 +346,7 @@ dotnet build plugin/Civil3dMcpPlugin -c Release
 npm run install:plugin   # close every Civil 3D first
 ```
 
-Or, without building, from the newest release package: `git pull` (for the newest installer), then `node scripts/install.mjs --server --plugin --release latest`.
+Or, without building, from the newest release package: `git pull` (for the newest installer), then `node scripts/install.mjs --server --plugin --release latest`. [update-from-release.cmd](update-from-release.cmd) in the source folder does both on a double-click (make a desktop shortcut to it): it stops while a Civil 3D runs and shows where an update stopped.
 
 Then start the AI clients and Civil 3D again. The client settings stay as they are.
 
