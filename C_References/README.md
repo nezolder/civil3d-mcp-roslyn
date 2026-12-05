@@ -14,6 +14,16 @@ Copy these from your Civil 3D installation directory (typically `C:\Program File
 | `AecBaseMgd.dll` | AEC Base Managed |
 | `AeccDbMgd.dll` | Civil 3D Database Managed |
 
+## Without Civil 3D (CI, cloud containers)
+
+`node scripts/fetch-autodesk-references.mjs` takes the same five files from Autodesk's public NuGet
+packages (`AutoCAD.NET` 25.0.1, `AutoCAD.NET.Core` 25.0.0, `AutoCAD.NET.Model` 25.0.0,
+`Civil3D.NET` 13.7.1175). The versions and the SHA-256 of every package and file are fixed in the
+script, so a changed download is refused, and a file already here that differs (a copy from an
+installation) is kept. The packages carry Autodesk's ObjectARX and Civil 3D .NET API SDK licence
+agreements, which allow copies used to develop applications for Civil 3D; they are compiled against
+here and never shipped (the release package refuses them).
+
 ## Instructions
 
 1. Navigate to your Civil 3D installation directory

@@ -1,0 +1,111 @@
+name: Release package
+
+# Every change on main that reaches the server or the plugin -> build both on Windows, compile every
+# recipe against Autodesk's public NuGet reference assemblies, build the release package
+# (scripts/package-release.mjs), install it into a scratch folder, and publish it as a GitHub Release
+# named build-<yyyymmdd>-<commit7> with the ZIP file and its SHA256SUMS.txt.
+#
+# A PC then installs it without building: node scripts/install.mjs --server --plugin --release latest
+# (or unpack the ZIP and run node install.mjs --server --plugin). The package never holds Autodesk files.
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - plugin/**
+      - skills/**
+      - mcp-skills/**
+      - deploy/**
+      - docs/USAGE.md
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - scripts/install.mjs
+      - scripts/lib/**
+      - scripts/package-release.mjs
+      - scripts/fetch-autodesk-references.mjs
+      - scripts/write-build-info.mjs
+      - scripts/copy-usage-guide.mjs
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-package
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Already released?
+        id: done
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="${GITHUB_SHA::7}"
+          existing=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq ".[] | select(.tag_name | test(\"^build-[0-9]{8}-${short}\$\")) | .tag_name")
+          if [ -n "$existing" ]; then
+            echo "$existing already holds this commit; nothing to do."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tag=build-$(date -u +%Y%m%d)-${short}" >> "$GITHUB_OUTPUT"
+          echo "short=${short}" >> "$GITHUB_OUTPUT"
+      - run: npm ci --ignore-scripts
+        if: steps.done.outputs.skip != '1'
+      - name: Autodesk reference assemblies (public NuGet packages, pinned)
+        if: steps.done.outputs.skip != '1'
+        run: node scripts/fetch-autodesk-references.mjs
+      - name: Build the plugin
+        if: steps.done.outputs.skip != '1'
+        run: dotnet build plugin/Civil3dMcpPlugin -c Release
+      - name: Compile every recipe against the Civil 3D 2025 assemblies
+        if: steps.done.outputs.skip != '1'
+        run: npm run test:skills
+      - name: MCP smoke test
+        if: steps.done.outputs.skip != '1'
+        run: npm run test:mcp
+      - name: Release package
+        if: steps.done.outputs.skip != '1'
+        run: node scripts/package-release.mjs
+      - name: Install the package into a scratch folder
+        if: steps.done.outputs.skip != '1'
+        shell: bash
+        run: |
+          node scripts/install.mjs --server --plugin --package "dist/release/civil3d-mcp-${{ steps.done.outputs.short }}.zip" \
+            --target "$RUNNER_TEMP/check/server" --bundle "$RUNNER_TEMP/check/Civil3dMcpPlugin.bundle" --backup "$RUNNER_TEMP/check/backup"
+      - name: GitHub Release
+        if: steps.done.outputs.skip != '1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.done.outputs.tag }}
+          SHORT: ${{ steps.done.outputs.short }}
+        run: |
+          cat dist/release/SHA256SUMS.txt
+          notes="Prebuilt MCP server and Civil 3D 2025 plugin from ${GITHUB_SHA}. Every recipe was compiled against the Civil 3D 2025 reference assemblies before packaging.
+
+          Install (Node.js 20 or newer; close the AI clients that use the Civil 3D MCP, and every Civil 3D for the plugin):
+          - with a checkout of this repository: node scripts/install.mjs --server --plugin --release ${TAG}
+          - or unpack the ZIP and run in it: node install.mjs --server --plugin
+
+          The installer checks every file against release-info.json, keeps the previous server and plugin, and prints the client settings. The package contains no Autodesk file."
+          gh release create "$TAG" \
+            "dist/release/civil3d-mcp-${SHORT}.zip" \
+            dist/release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Civil 3D MCP ${SHORT} (server + plugin)" --latest \
+            --notes "$notes"

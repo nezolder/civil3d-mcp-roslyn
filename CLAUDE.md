@@ -36,7 +36,7 @@ assistant --stdio--> Node MCP server (src/) --TCP JSON-RPC--> Civil 3D plugin (p
 | `docs/ENGINEERING_SKILLS.md`, `docs/LIVE_SMOKE.md` | Engineering recipes; one-command live smoke test |
 | `docs/validation/` | Records of live tests, named `<topic>-<commit>-<date>.md` |
 | `tests/` | `errors`, `transport`, `plugin`, `roslyn`, `skills`, `benchmark`, `live-smoke`, `packaging` |
-| `scripts/` | Build helpers, `install.mjs` (server and plugin install), `live-smoke.mjs`, `package-connector.mjs` (connector plugin packaging), `check-codex-install.mjs` (installs the Codex plugin with a real Codex CLI, reads it back and checks its approval rules in real calls), `check-codex-server.mjs` (a real Codex CLI starts the built server, calls it and lists its skills) |
+| `scripts/` | Build helpers, `install.mjs` (server and plugin install, also from a release package), `package-release.mjs` (the prebuilt release ZIP, published by `.github/workflows/release.yml`), `fetch-autodesk-references.mjs` (reference DLLs from NuGet), `live-smoke.mjs`, `package-connector.mjs` (connector plugin packaging), `check-codex-install.mjs` (installs the Codex plugin with a real Codex CLI, reads it back and checks its approval rules in real calls), `check-codex-server.mjs` (a real Codex CLI starts the built server, calls it and lists its skills) |
 | `packaging/claude-plugin/`, `packaging/codex-plugin/` | The connector plugin `nezolder-civil3d-mcp` for Claude and Codex (launcher only, no skills; the launcher lives in `claude-plugin/`). Keep the name and the server name `civil3d_roslyn`; bump `version` in both manifests to release it (`.github/workflows/connector-release.yml`) |
 | `C_References/` | Autodesk reference DLLs, never committed (see its README) |
 | `PROJECT_STATUS.md` | Dated change log with evidence boundaries; update it with each feature |
@@ -59,17 +59,14 @@ npm run test:packaging # connector plugin: files, privacy check, marketplace upd
 **On Linux (cloud containers)** there is no Civil 3D and no Autodesk install:
 
 - .NET: `apt-get install -y dotnet-sdk-8.0`.
-- Reference DLLs from NuGet: download
-  `https://api.nuget.org/v3-flatcontainer/<id>/<version>/<id>.<version>.nupkg` (lower-case id),
-  unzip, take `lib/net8.0/`, and copy into `C_References/` under these names:
-  `autocad.net` 25.0.1 → `acmgd.dll` (from `AcMgd.dll`), `autocad.net.core` 25.0.0 →
-  `accoremgd.dll` (from `AcCoreMgd.dll`), `autocad.net.model` 25.0.0 → `AcDbMgd.dll`,
-  `civil3d.net` 13.7.1175 → `AecBaseMgd.dll`, `AeccDbMgd.dll`.
+- Reference DLLs: `node scripts/fetch-autodesk-references.mjs` takes them from Autodesk's public
+  NuGet packages (versions and hashes pinned in the script) into `C_References/`.
 - Plugin build: `dotnet build plugin/Civil3dMcpPlugin -c Release -p:EnableWindowsTargeting=true`.
 - Everything above passes on Linux. `npm run test:plugin` (plugin core tests) and two tests in
   `tests/benchmark/read-only-live-runner.test.mjs` assume Windows and fail on Linux, on `main`
   too. CI (`.github/workflows/ci.yml`, Windows, regional setting hu-HU) runs them on every pull
-  request; `npm run test:skills` (.NET part) needs the DLLs and is not in CI.
+  request; its `compile` job also fetches the DLLs, builds the plugin, runs `npm run test:skills`
+  and builds the release package.
 - The Autodesk assemblies are mixed-mode and cannot be loaded on Linux: compile, do not run.
 - One code body can be compile-checked alone:
   `dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code <file.cs>`.

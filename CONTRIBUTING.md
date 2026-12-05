@@ -22,9 +22,11 @@ modify a real work project:
 
 - `node --test tests/errors/*.test.mjs tests/skills/*.test.mjs tests/transport/*.test.mjs tests/plugin/*.test.mjs tests/benchmark/benchmark.test.mjs`
 - `npm run test:skills` compiles every recipe against the Civil 3D 2025 reference assemblies
-  (see [C_References/README.md](C_References/README.md)).
+  (see [C_References/README.md](C_References/README.md); without Civil 3D,
+  `node scripts/fetch-autodesk-references.mjs` fetches them). CI runs it on every pull request too.
 - `npm run test:mcp`
 - `npm run test:smoke` (the live smoke runner against a simulated Civil 3D)
-- `npm run test:packaging` (the connector plugin in `packaging/claude-plugin/` and `packaging/codex-plugin/`)
+- `npm run test:packaging` (the connector plugin in `packaging/claude-plugin/` and `packaging/codex-plugin/`,
+  and the release package with its installer)
 - After changing `packaging/codex-plugin/`: `node scripts/package-connector.mjs`, then
   `node scripts/check-codex-install.mjs --codex-js <@openai/codex>/bin/codex.js` (CI runs it too)

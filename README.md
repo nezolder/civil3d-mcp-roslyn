@@ -264,6 +264,21 @@ On a Windows computer the MCP keeps everything in one standard folder per user, 
 
 The Civil 3D plugin goes where Autodesk loads add-ins from: `%APPDATA%\Autodesk\ApplicationPlugins\Civil3dMcpPlugin.bundle`. The source folder (the git clone) is needed only to build and can be anywhere; the standard place is `%USERPROFILE%\source\repos\civil3d-mcp-roslyn`, the default folder of Windows development tools, which OneDrive does not sync. MCP clients never start the server from the source folder.
 
+### Without building: the release package
+
+Every change on `main` that reaches the server or the plugin is built on GitHub (Windows, .NET 8; every recipe is compiled against Autodesk's public Civil 3D 2025 reference packages first) and published as a [GitHub Release](https://github.com/nezolder/civil3d-mcp-roslyn/releases) named `build-<date>-<commit>`: one ZIP file with the server, the plugin bundle and the installer, plus its `SHA256SUMS.txt`. It needs only Node.js 20 or later on the computer; no .NET SDK, no npm and no reference files.
+
+```powershell
+# From any checkout of this repository (only its installer is used):
+node scripts/install.mjs --server --plugin --release latest
+# Or download civil3d-mcp-<commit>.zip from the release page and give it to the installer:
+node scripts/install.mjs --server --plugin --package "$env:USERPROFILE\Downloads\civil3d-mcp-<commit>.zip"
+# Or unpack the ZIP and run the installer inside it:
+node install.mjs --server --plugin
+```
+
+Close the AI clients that use the MCP first, and every Civil 3D for the plugin part. The installer checks the downloaded ZIP against the release's `SHA256SUMS.txt` and every file against the list in the package's `release-info.json` before it changes anything, then installs both parts exactly as `install:server` and `install:plugin` do (previous copies kept, client settings printed). `--release <tag>` installs a given release; either part can be installed alone. The package contains no Autodesk file: the plugin uses the assemblies Civil 3D brings. Then continue with [3. Connect the AI clients](#3-connect-the-ai-clients).
+
 ### 1. Build
 
 Needs Node.js 22 or later, the .NET 8 SDK and git.
@@ -273,7 +288,8 @@ git clone https://github.com/nezolder/civil3d-mcp-roslyn.git "$env:USERPROFILE\s
 cd "$env:USERPROFILE\source\repos\civil3d-mcp-roslyn"
 npm ci
 npm run build
-# Copy the Civil 3D reference DLLs to C_References/ first (see C_References/README.md)
+# Copy the Civil 3D reference DLLs to C_References/ first (see C_References/README.md),
+# or, without Civil 3D: node scripts/fetch-autodesk-references.mjs
 dotnet build plugin/Civil3dMcpPlugin -c Release
 ```
 
@@ -330,6 +346,8 @@ dotnet build plugin/Civil3dMcpPlugin -c Release
 npm run install:plugin   # close every Civil 3D first
 ```
 
+Or, without building, from the newest release package: `git pull` (for the newest installer), then `node scripts/install.mjs --server --plugin --release latest`.
+
 Then start the AI clients and Civil 3D again. The client settings stay as they are.
 
 ### Loading by hand during development
@@ -365,6 +383,8 @@ npm run install:plugin   # or: node scripts/install.mjs --plugin
 - **Plugin:** copies the Release build into `%APPDATA%\Autodesk\ApplicationPlugins\Civil3dMcpPlugin.bundle`, which every Civil 3D loads at start. It refuses while a running Civil 3D holds the installed DLL, first copies the installed bundle to `%LOCALAPPDATA%\Civil3dMcpRoslyn\backup\<date-time>\`, and verifies each copied file by hash. Afterwards it keeps the newest 3 of the backup folders it made and removes the older ones; `--keep-backups <n>` changes the number and `0` keeps all. Folders with other names are never touched. Civil 3D asks once at its next start whether to load the new, unsigned file.
 
 Neither command changes an MCP client's configuration.
+
+**From a release package:** `--release latest|<tag>` (download from GitHub Releases) or `--package <zip or folder>` takes both parts from a package made by [scripts/package-release.mjs](scripts/package-release.mjs) instead of the development folder; inside an unpacked package, `node install.mjs` does the same. The package holds `server/` (what `install:server` copies), `Civil3dMcpPlugin.bundle/` (`PackageContents.xml` and the plugin build's top-level files), the installer, and `release-info.json` with the commit, the build time and the SHA-256 of every other file. A package with a missing, changed or unlisted file is refused before anything is copied. `install-info.json` of the installed server then says `"source": "package"` and names the package. The [release workflow](.github/workflows/release.yml) builds and publishes the package for every change on `main` that reaches the server or the plugin, and the pull request CI builds the same package and keeps it as a workflow artifact for 14 days; `scripts/package-release.mjs` refuses to package an Autodesk assembly, a server built with uncommitted changes, or a plugin built from another commit.
 
 ## Environment Variables
 
