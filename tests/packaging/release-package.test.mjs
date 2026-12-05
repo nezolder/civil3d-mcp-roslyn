@@ -232,3 +232,12 @@ test("--release takes the newest package release and checks its SHA-256", async 
   await assert.rejects(downloadRelease("latest", { api }), (error) => error instanceof InstallError && /not downloaded correctly/.test(error.message));
   await assert.rejects(downloadRelease("build-missing", { api }), (error) => error instanceof InstallError && /HTTP 404/.test(error.message));
 });
+
+test("the double-click updater pulls the installer and installs the newest release", () => {
+  const text = readFileSync(join(repoRoot, "update-from-release.cmd"), "latin1");
+  assert.ok(!/[^\r]\n/.test(text), "a batch file needs Windows line ends");
+  assert.match(text, /cd \/d "%~dp0"/);
+  assert.match(text, /git pull --ff-only/);
+  assert.match(text, /node scripts\\install\.mjs --server --plugin --release latest/);
+  assert.match(text, /acad\.exe/);
+});
