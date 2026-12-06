@@ -1,22 +1,30 @@
 # Contributing
 
-## Development tests against Civil 3D
+## Scope
 
-A development test of this repository (a new recipe, a plugin build, a server change) must never
-modify a real work project:
+- The server has exactly three public tools. New capability goes into recipes
+  (`skills/<category>/<name>.skill.md`), not into a new tool; the recipe format is in
+  [docs/SKILL_CATALOG.md](docs/SKILL_CATALOG.md).
+- A change should answer a problem seen in real work, or a validation that is still missing.
+- The repository is public and is about controlling Civil 3D only. It holds no client or project
+  data, no office-specific standards, style or layer names, and no personal paths, computer names
+  or network shares; office habits are recipe parameters. Repository text is English.
+- Work on a branch and merge to `main` through a pull request with green CI.
 
-- Test on a throwaway copy of a drawing, made for the test. Never open a work-project drawing
-  for writing during a test, and never change its sources: referenced drawings (xrefs), data
-  shortcut files and folders, and GIS or survey source files (for example shapefiles).
-- The copy needs the owner's explicit agreement when it is taken from a work project.
-- Keep an unchanged, time-stamped copy of the test drawing before the first write, and follow
-  the working order in [docs/USAGE.md](docs/USAGE.md): identify the drawing, write with
-  `expectedDrawing`, `requireClean`, `backup` and `saveDrawing`, then read the result back
-  independently.
-- Do not close or restart Civil 3D sessions that someone else is working in.
-- Record what was proven, and on which commit, in `docs/validation/`.
-- The live smoke test ([docs/LIVE_SMOKE.md](docs/LIVE_SMOKE.md)) builds its own test drawing and
-  needs no copy of a work drawing; run it after installing a new plugin and server.
+## Setting up
+
+```bash
+npm ci
+npm run build
+node scripts/fetch-autodesk-references.mjs   # or copy the DLLs from a Civil 3D 2025 installation
+dotnet build plugin/Civil3dMcpPlugin -c Release
+```
+
+Needs Node.js 22 or later and the .NET 8 SDK. The reference assemblies are described in
+[C_References/README.md](C_References/README.md); they are never committed. On Linux add
+`-p:EnableWindowsTargeting=true` to the plugin build: everything compiles there, but the Autodesk
+assemblies cannot be loaded, and `npm run test:plugin` assumes Windows. CI runs on Windows with
+the regional setting hu-HU, so text built from numbers must use `CultureInfo.InvariantCulture`.
 
 ## Checks before a pull request
 
@@ -30,3 +38,58 @@ modify a real work project:
   and the release package with its installer)
 - After changing `packaging/codex-plugin/`: `node scripts/package-connector.mjs`, then
   `node scripts/check-codex-install.mjs --codex-js <@openai/codex>/bin/codex.js` (CI runs it too)
+
+Offline tests and a successful compile are not evidence of how Civil 3D behaves; a change that
+touches live behaviour needs a live test.
+
+## Development tests against Civil 3D
+
+A development test of this repository (a new recipe, a plugin build, a server change) must never
+modify a real work project:
+
+- Test on a throwaway copy of a drawing, made for the test. Never open a work-project drawing
+  for writing during a test, and never change its sources: referenced drawings (xrefs), data
+  shortcut files and folders, and GIS or survey source files (for example shapefiles).
+- The copy needs the owner's explicit agreement when it is taken from a work project.
+- Keep an unchanged, time-stamped copy of the test drawing before the first write, and follow
+  the working order in [docs/USAGE.md](docs/USAGE.md): identify the drawing, write with
+  `expectedDrawing`, `requireClean`, `backup` and `saveDrawing`, then read the result back
+  independently.
+- After a timeout, a fatal error or an unknown outcome, never send the write again automatically;
+  find out what happened first (journal, receipt, a read).
+- Do not close or restart Civil 3D sessions that someone else is working in.
+- Record what was proven, and on which commit, in `docs/validation/`.
+- The live smoke test ([docs/LIVE_SMOKE.md](docs/LIVE_SMOKE.md)) builds its own test drawing and
+  needs no copy of a work drawing; run it after installing a new plugin and server.
+
+## Documentation
+
+- [README.md](README.md) is the short entry page. Reference text belongs in `docs/`
+  ([index](docs/README.md)); the working order for assistants is written only in
+  [docs/USAGE.md](docs/USAGE.md), which the server serves and whose size is limited by a test.
+- With each feature, add a dated entry to [CHANGELOG.md](CHANGELOG.md) that ends with its evidence
+  boundaries (proven offline, proven live, unverified), and update
+  [PROJECT_STATUS.md](PROJECT_STATUS.md) where the current state changed.
+- After adding or removing a recipe, update the counts in `README.md` and `PROJECT_STATUS.md` in
+  their fixed wording and the recipe's row in [docs/RECIPES.md](docs/RECIPES.md);
+  `tests/skills/documented-counts.test.mjs` fails until they match.
+- A live test record is one file, `docs/validation/<topic>-<commit>-<date>.md`, with a row in
+  [docs/validation/README.md](docs/validation/README.md). Carry its result into the recipe's
+  `validation_summary`, keeping proven, reported and unverified apart.
+
+## Releases
+
+- **Server and plugin:** the [release workflow](.github/workflows/release.yml) builds every change
+  on `main` that reaches the server or the plugin and publishes the package as the GitHub Release
+  `build-<date>-<commit>`. Nothing has to be done by hand; a change to documentation alone makes no
+  release.
+- **Connector plugin:** to release a new version of `nezolder-civil3d-mcp`, raise `version` in both
+  manifests (`packaging/claude-plugin/.claude-plugin/plugin.json` and
+  `packaging/codex-plugin/.codex-plugin/plugin.json`, which must agree). The
+  [connector release](.github/workflows/connector-release.yml) workflow then packages it for Claude
+  and Codex, refreshes only this plugin's folders and entries in a shared plugin marketplace
+  repository, and attaches the Claude `.plugin` file and the Codex `.zip` to a GitHub Release. It
+  needs the repository secret `KIADAS_TOKEN`, a token with write access to the contents of that
+  marketplace repository only. `npm run package:connector` builds the same folders locally in
+  `dist/connector/`. Keep the plugin name and the server name `civil3d_roslyn`: the tool names
+  that clients see derive from them.

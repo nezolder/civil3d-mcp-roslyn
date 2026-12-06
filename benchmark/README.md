@@ -1,5 +1,7 @@
 # Benchmark harness (phases 2A, 2A.1, and 2A.2)
 
+A measurement harness for comparing builds of this server (description sizes, compile and cache counts, timings). It is a development aid: using the server does not need it. The phase names below are the development steps in which the parts were added.
+
 This directory defines a host-independent measurement contract for comparing the preserved Civil 3D 2025 baseline with later, single-function phases. Phase 2A.1 adds opt-in request-scoped internal measurements. Phase 2A.2 adds a deliberately small, separately invoked read-only runner for an authorized live acceptance probe. It does not register an MCP tool, add a queue or retry, alter transaction behavior, or change Roslyn cache semantics.
 
 ## Contract and data sources

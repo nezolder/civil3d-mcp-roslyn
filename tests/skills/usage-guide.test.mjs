@@ -230,7 +230,7 @@ test("the result limits and the refused operations in the guide are the plugin's
   const [characters, items, depth, values, digits] =
     ["MaxResultCharacters", "MaxCollectionItems", "MaxDepth", "MaxTotalNodes", "SignificantDigits"].map(constant);
 
-  for (const text of [guideSource, read("README.md")]) {
+  for (const text of [guideSource, read("README.md"), read("docs", "SCRIPTING.md")]) {
     assert.ok(text.includes(`${characters} characters`), "the character limit");
     assert.ok(text.includes(`${digits} significant digits`), "the rounding");
     assert.match(text, new RegExp(`\\b${items} items\\b`), "the item limit");

@@ -70,3 +70,33 @@ test("the documented skill counts equal what the skills folder holds", async () 
     hint("PROJECT_STATUS.md")
   );
 });
+
+test("docs/RECIPES.md has one row for every recipe, with its write scope", () => {
+  const frontmatter = (file, key) =>
+    fs.readFileSync(file, "utf8").match(new RegExp(`^${key}:\\s*(.+)$`, "m"))?.[1].trim();
+  const expected = new Map(
+    skillFiles(SKILLS_DIR).map((file) => [
+      frontmatter(file, "name"),
+      frontmatter(file, "requires_write") === "true" ? "write" : "read",
+    ])
+  );
+
+  const list = fs.readFileSync(path.join(root, "docs", "RECIPES.md"), "utf8");
+  const listed = new Map(
+    [...list.matchAll(/^\| `([a-z0-9_]+)` \| (read|write) \|/gm)].map((row) => [row[1], row[2]])
+  );
+
+  const missing = [...expected.keys()].filter((name) => !listed.has(name));
+  const unknown = [...listed.keys()].filter((name) => !expected.has(name));
+  const wrongScope = [...expected].filter(([name, scope]) => listed.has(name) && listed.get(name) !== scope);
+  assert.deepEqual(
+    { missing, unknown, wrongScope },
+    { missing: [], unknown: [], wrongScope: [] },
+    "docs/RECIPES.md must list exactly the recipes of the skills folder; update its rows"
+  );
+  assert.equal(
+    [...list.matchAll(/^\| `[a-z0-9_]+` \|/gm)].length,
+    expected.size,
+    "docs/RECIPES.md lists a recipe more than once"
+  );
+});

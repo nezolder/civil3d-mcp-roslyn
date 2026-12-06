@@ -31,15 +31,19 @@ assistant --stdio--> Node MCP server (src/) --TCP JSON-RPC--> Civil 3D plugin (p
 | `plugin/Civil3dMcpPlugin/` | C# plugin (net8.0-windows): RPC server, `RoslynExecutor`, `ScriptSandbox`, `DrawingGuard`, `DrawingBackup`, `ChangeList`, `WriteJournal`, `SessionAuth`, `ResultSerializer` |
 | `skills/` | Recipe files by category |
 | `mcp-skills/` | Skills served through the MCP Skills extension: `<name>/SKILL.md`, instructions that point to recipes, no C# (`src/mcpSkills.ts`, `tests/skills/mcp-skills.test.mjs`) |
+| `README.md` | Short entry page for a visitor: what it is, quick start, links. Reference text goes to `docs/`, not here |
 | `docs/USAGE.md` | The working order for assistants, served by the running server (see below) |
-| `docs/SKILL_CATALOG.md` | Recipe metadata, search, run-by-name rules |
+| `docs/INSTALL.md`, `docs/SCRIPTING.md`, `docs/WRITE_SAFETY.md`, `docs/ERRORS.md`, `docs/SECURITY.md` | Reference: install and settings; script globals and results; write inputs, receipt, backup, preview; errors and limits; guard and token (`docs/README.md` is the index) |
+| `docs/RECIPES.md` | Every recipe by category, one row each; tied to `skills/` by a test |
+| `docs/SKILL_CATALOG.md` | Recipe metadata, search, run-by-name rules, task guides, API lookup |
 | `docs/ENGINEERING_SKILLS.md`, `docs/LIVE_SMOKE.md` | Engineering recipes; one-command live smoke test |
-| `docs/validation/` | Records of live tests, named `<topic>-<commit>-<date>.md` |
+| `docs/validation/` | Records of live tests, named `<topic>-<commit>-<date>.md`, indexed in its `README.md` |
 | `tests/` | `errors`, `transport`, `plugin`, `roslyn`, `skills`, `benchmark`, `live-smoke`, `packaging` |
 | `scripts/` | Build helpers, `install.mjs` (server and plugin install, also from a release package), `package-release.mjs` (the prebuilt release ZIP, published by `.github/workflows/release.yml`), `fetch-autodesk-references.mjs` (reference DLLs from NuGet), `live-smoke.mjs`, `package-connector.mjs` (connector plugin packaging), `check-codex-install.mjs` (installs the Codex plugin with a real Codex CLI, reads it back and checks its approval rules in real calls), `check-codex-server.mjs` (a real Codex CLI starts the built server, calls it and lists its skills) |
 | `packaging/claude-plugin/`, `packaging/codex-plugin/` | The connector plugin `nezolder-civil3d-mcp` for Claude and Codex (launcher only, no skills; the launcher lives in `claude-plugin/`). Keep the name and the server name `civil3d_roslyn`; bump `version` in both manifests to release it (`.github/workflows/connector-release.yml`) |
 | `C_References/` | Autodesk reference DLLs, never committed (see its README) |
-| `PROJECT_STATUS.md` | Dated change log with evidence boundaries; update it with each feature |
+| `CHANGELOG.md` | Dated change log with evidence boundaries, newest first; add an entry with each feature |
+| `PROJECT_STATUS.md` | Current state only: what is proven and how far, known limits; update it when that changes |
 
 ## Build and checks
 
@@ -87,7 +91,7 @@ existing recipe of the same category. Easy to miss:
   A one-element tuple is impossible; use pairs.
 - Write `Autodesk.Civil.DatabaseServices.Subassembly` in full (the short name fails once a corridor
   drawing is open), and the full name of any type that exists in both AutoCAD and Civil 3D
-  namespaces other than the defaults listed in README "Script Globals".
+  namespaces other than the defaults listed in `docs/SCRIPTING.md` "Type names".
 - Scripts are synchronous (`await` is refused) and may not return `DBObject`s.
 - A read-only recipe must not create anything, not even temporarily: a rolled-back query can still
   leave the drawing marked modified. `SampleLineGroup.GetSectionSources()` needs write access and
@@ -97,7 +101,8 @@ existing recipe of the same category. Easy to miss:
 - Where Civil 3D keeps an object dynamic (offset alignments following their parent, volume
   surfaces), keep it dynamic rather than baking geometry.
 - After adding or removing a recipe, update the counts in `README.md` and `PROJECT_STATUS.md` in
-  their fixed wording; `tests/skills/documented-counts.test.mjs` fails until they match.
+  their fixed wording and the recipe's row in `docs/RECIPES.md` (name, read or write, the
+  frontmatter description); `tests/skills/documented-counts.test.mjs` fails until they match.
 
 Civil 3D 2025 API lessons are kept in the recipes that hit them (for example section view groups,
 offset alignments, bounded volumes); read the related recipe before writing a new one in the same
@@ -131,8 +136,9 @@ Offline tests and a successful compile are not evidence of Civil 3D behaviour. L
   refuses otherwise). Do not close or restart Civil 3D sessions someone else is working in. Point a
   test client at the test instance with `CIVIL3D_PORT`.
 - Record what was proven, on which commit, in `docs/validation/`, and carry the result into the
-  recipe's `validation_summary` and `PROJECT_STATUS.md`, keeping proven, reported and unverified
-  apart.
+  recipe's `validation_summary`, the `CHANGELOG.md` entry and, where the current state changed,
+  `PROJECT_STATUS.md`, keeping proven, reported and unverified apart. Add the record to
+  `docs/validation/README.md`.
 
 ## Pull requests
 

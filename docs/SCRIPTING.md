@@ -1,0 +1,73 @@
+# Writing scripts: globals, results, pictures, other drawings
+
+What a C# script sent through `civil3d_query` or `civil3d_execute` can use and what comes back.
+The order of work around a call (status, target drawing, write inputs, readback) is in the
+[usage guide](USAGE.md); the write inputs and the receipt are in [WRITE_SAFETY.md](WRITE_SAFETY.md).
+
+Scripts are synchronous: a script that uses `await` is rejected before compiling, because awaiting
+on the Civil 3D main thread can deadlock the application.
+
+## Script globals
+
+Code executed via `civil3d_execute` or `civil3d_query` has access to:
+
+| Global | Type | Description |
+|--------|------|-------------|
+| `Document` | `Document` | Active AutoCAD document (not available when a query reads `drawingFile`) |
+| `CivilDoc` | `CivilDocument` | Active Civil 3D document, or that of the `drawingFile` |
+| `Database` | `Database` | Document database, or the database read from the `drawingFile` |
+| `Transaction` | `Transaction` | Active transaction (on the `drawingFile` database when one is given) |
+| `Editor` | `Editor` | Document editor (not available when a query reads `drawingFile`) |
+| `DrawingFile` | `string` | The saved file a query reads instead of the active drawing; `null` otherwise. See [reading another drawing](#reading-another-drawing-and-switching-drawings) |
+| `ImageFile(path)` | function | Marks a PNG or JPEG file as a picture to return; see [pictures](#pictures) |
+| `NewImagePath(extension)` | function | A fresh file path in the plugin's image folder for a plot or export (`"png"` by default, also `"jpg"` and `"pdf"`) |
+| `ActivateDrawingAfterCall(path, openReadOnly)` | function | Write only: opens or activates a `.dwg` once the call has ended (read-only by default); used by the `switch_drawing` recipe |
+
+## Type names
+
+All Civil 3D namespaces are auto-imported. A few type names exist in two of them and would otherwise be rejected as ambiguous (CS0104); they have a default meaning:
+
+| Bare name | Means | Other type, by full name |
+|-----------|-------|--------------------------|
+| `DBObject`, `Entity` | `Autodesk.AutoCAD.DatabaseServices.*` | `Autodesk.Civil.DatabaseServices.*` |
+| `ErrorStatus` | `Autodesk.AutoCAD.Runtime.ErrorStatus` | `Autodesk.Civil.ErrorStatus` |
+| `Exception` | `System.Exception` | `Autodesk.AutoCAD.Runtime.Exception` |
+| `Surface`, `Section` | `Autodesk.Civil.DatabaseServices.*` | `Autodesk.AutoCAD.DatabaseServices.*` |
+
+A full name, the script's own `using X = …;` alias or a type the script declares still wins. Other duplicated names (for example `Table`) stay ambiguous and need the full name.
+
+## Return values
+
+Return a value to get it back as JSON. Supported: primitives, strings, `Guid`, dates and times (ISO 8601 text), anonymous objects and classes or records declared in the script (public properties and fields, camelCase names), arrays, lists and any other sequence including LINQ queries without `.ToList()`, tuples (as arrays; element names do not exist at run time), `Dictionary<string, …>`, `ObjectId`, `Handle`, `Point2d/3d`, `Vector2d/3d` and `Extents2d/3d` (as `{"min": …, "max": …}`). Enums return as their names (`"Tangent"`; combined flags as `"A, B"`). `DBObject` instances are refused.
+
+Replies are kept small for the assistant that reads them. A `double` is rounded to 10 significant digits, and its whole part is never rounded: `650123.456789012` returns as `650123.4568`, `0.30000000000000004` as `0.3`. That is a tenth of a millimetre on a seven-digit coordinate and far finer than any angle or slope in a drawing; a script that needs every digit returns the number as text. `float` and `decimal` values are returned as they are.
+
+A collection with more than 1000 items keeps its first 1000, and the reply is then wrapped as `{"result": …, "truncated": [{"path": "$.items", "returned": 1000, "total": 5234}]}`; `total` is `null` for a lazy sequence whose length is unknown. A lazy sequence runs the script's own code while the result is read, still inside the transaction and under the same loop checkpoints and timeout; an exception there is reported with its type and path.
+
+The whole result is limited to 40000 characters of JSON, which is roughly 10000 to 16000 tokens. A longer result is shortened instead of refused: the largest list loses items from its end, then the longest text its tail, and only when neither is left a table keyed by name its last entries. Lists also stop taking items once about 10000 values were converted. Each such cut is listed under `truncated` with `"reason": "size"`, for example `{"path": "$.rows", "returned": 412, "total": 900, "reason": "size"}`, or with `returnedCharacters` and `totalCharacters` for a text. Ask for the rest with a narrower script (a name, a station range, `Skip` and `Take`). Depth stays limited to 8.
+
+NaN and Infinity have no JSON form. Each one becomes `null`, and the reply is wrapped as `{"result": …, "nonFinite": {"count": 3, "paths": ["$.rows[4].elevation", …]}}` with the first 20 paths, so one undefined number no longer discards the whole result. `truncated` and `nonFinite` appear side by side when both apply; a result with neither keeps its plain shape.
+
+## Pictures
+
+A script can hand a picture to the assistant: it writes a PNG or JPEG file, for example by plotting to a raster device, and returns `ImageFile(path)` anywhere in its result. The plugin reads the file and sends it next to the JSON result; the MCP server passes it on as an image block after the text. In the JSON the picture is replaced by a reference in the order of the image blocks, `{"image": 1, "mimeType": "image/png", "bytes": 48213, "width": 1600, "height": 1280}`.
+
+One result carries at most 4 pictures, 2 MB each and 4 MB together; more, a file of another type or a missing file fails the call with a message instead of dropping the picture silently. `NewImagePath()` gives a path in `%LOCALAPPDATA%\Civil3dMcpRoslyn\images`; the plugin removes files older than a day from that folder when it hands out a new path, because a script cannot delete files. The `plot_view_image` recipe uses both. Whether a client shows image blocks of a tool result to its model depends on the client. An older plugin does not know `ImageFile`, so such a script fails there at compilation; the plugin lists `images` among its `features` in the `status` action.
+
+## Reading another drawing and switching drawings
+
+`civil3d_query` takes an optional `drawingFile`: the full path of a saved `.dwg` or `.dwt`. The plugin reads that file into a database of its own (`ReadDwgFile`, shared read access), points `Database`, `Transaction` and `CivilDoc` at it, runs the code or read recipe, and closes the file again before it answers; nothing is ever written back and the file is not locked while the script runs. `Document` and `Editor` are not available then (they throw), and `Application` and `HostApplicationServices.WorkingDatabase` still mean the active drawing. The reply carries a second text block `{"drawingFile": {...}}` with the path, fingerprint, file time and size, the time the read took, and `openInThisCivil`: a drawing open in Civil 3D may hold unsaved changes that the file does not. A file Civil 3D cannot read ends with `CIVIL3D.DRAWING_FILE_UNREADABLE` (`not_started`). Civil 3D still needs an open drawing to run the call, and `expectedDrawing`, when given, still guards that active drawing.
+
+To open another drawing or bring it to the front, the `switch_drawing` recipe runs through `civil3d_execute` (so it asks for approval). Its script only calls `ActivateDrawingAfterCall(path, openReadOnly)`; the plugin carries the switch out after the call's command has ended, from the application's idle event, while the call still holds the operation lock. A drawing that is not open is opened read-only unless `openReadOnly` is false; a file another program holds is not opened for writing. Drawings are never closed. The receipt's `drawingSwitch` block says what happened: `done`, `opened`, `alreadyActive`, `skipped` (`"notIdle"` when Civil 3D did not become idle within 60 s; the switch is then dropped, never carried out later), `error`, and `activeDrawing` with the path, fingerprint and read-only state of the drawing active afterwards. A preview does not switch (`skipped: "preview"`). A switch made inside a script itself takes effect only after the command and leaves the call bound to the drawing it started on, which is why scripts must not do it.
+
+The `status` action lists the other drawings open in each instance next to the active one (`otherOpenDrawings`; `isReadOnly: true` marks a read-only drawing), and with `view: "full"` every open drawing (`openDrawings`, with `isActive` and `isReadOnly`). The plugin reports the three abilities as the features `drawingFile`, `drawingSwitch` and `openDrawings`; the server refuses `drawingFile` and a script that calls `ActivateDrawingAfterCall` with `CIVIL3D.PLUGIN_UPDATE_REQUIRED` when the plugin lacks them.
+
+## Compile a single C# code body offline
+
+The skill test runner can check an individual UTF-8 `.cs` code body against locally supplied Civil 3D 2025 assemblies:
+
+```powershell
+dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code (Resolve-Path ./probe.cs).Path
+```
+
+The file contains a script body as it would be sent to `civil3d_query` or `civil3d_execute`. It is compiled the way the plugin compiles it: as a script with the same imports, the default names for `Surface`, `Section`, `Entity` and the others, the globals `Document`, `CivilDoc`, `Database`, `Transaction` and `Editor`, and the picture helpers; the body may start with its own `using` lines and declare classes or records. The plugin's `await` rule and script guard are applied too. This checks diagnostics only; it does not execute the code or connect to Civil 3D. Success is exit code `0` together with the line `Civil 3D single C# code-body compilation passed: <file>`; `1` means compile errors, an `await` or a guard refusal, and `2` invalid arguments, a missing input file or missing Autodesk references. Calling the runner without arguments checks every skill template and its input tests instead, not your file. A successful compile is not live behavior evidence.
