@@ -1,5 +1,7 @@
 # Recipe discovery and validation metadata
 
+The recipes themselves are listed in [RECIPES.md](RECIPES.md). This page describes how `civil3d_skills` finds and returns them, how a recipe runs by name, the task guides served next to them, and the API lookup.
+
 `civil3d_skills` keeps the same `list`, `search`, `get` and `api_lookup` actions and the same three-tool public interface. Catalogue `list`, `search` and `get` never execute a template or connect to a drawing; the separate `api_lookup` action still reads metadata through the connected Civil host, and the `status` action reads only the health replies of the running instances to report versions and active drawings. The C# recipe bodies, stable names, categories, parameters and write requirements remain unchanged.
 
 ## Find the required operation
@@ -23,7 +25,7 @@ Pagination fields remain. `list` and `search` pages are compact by default: `nam
 | `tested_civil_version` | Civil version covered by the recorded checks, including offline API compilation. It is not a live certification. | `get` (also the card); `list` and `search` with `view: "full"`. |
 | `validation_summary` | Short scoped evidence and remaining limitations. Read the body for the full evidence. | `get` (also the card); `list` and `search` with `view: "full"`. |
 | `run_by_name` | Whether the recipe can run by name with bound parameters (see below). | `list`, `search`, `get`. |
-| `guides` | URIs of the MCP skills (`skill://<name>/SKILL.md`, see README) that name this recipe: the order of work and the reading of the answers for its task. Read as a resource, or with `action: "guide"` and `<name>` as `topic`. Present only when a skill names the recipe. | `list`, `search`, `get` (also the card). |
+| `guides` | URIs of the MCP skills (`skill://<name>/SKILL.md`, see [task guides](#task-guides-mcp-skills-extension)) that name this recipe: the order of work and the reading of the answers for its task. Read as a resource, or with `action: "guide"` and `<name>` as `topic`. Present only when a skill names the recipe. | `list`, `search`, `get` (also the card). |
 
 Absent or invalid string evidence fields are `null`, meaning unknown; absent or invalid alias/tag arrays are empty. The loader does not infer live, saved or reopened success from an action name, the version, or a successful run. The read/write flag does not replace drawing guards, authorized scope, backups or independent saved-state checks.
 
@@ -53,3 +55,15 @@ validation_summary: "Offline compilation checked. Live creation, save and reopen
 ```
 
 Arrays are limited to eight nonempty strings of at most 100 characters. Version strings are limited to 40 characters and summaries to 280. Unicode control characters (category `Cc`), incorrect types or invalid JSON are treated as unknown/empty instead of creating a validation claim or dropping an otherwise valid legacy recipe. Keep authored aliases and summaries shorter than these limits and preserve the detailed evidence in the recipe body.
+
+## Task guides (MCP Skills extension)
+
+Besides the recipes, the server ships a few skills in the sense of the MCP Skills extension (`io.modelcontextprotocol/skills`): short instructions that tell an assistant which recipes answer which kind of question, and in what order. A client that supports the extension shows their names and descriptions without any call and loads the text when the task needs it; other clients see them as MCP resources (`skill://<name>/SKILL.md`), and the `civil3d_skills` catalogue works as before for every client. Since the clients tried so far (Claude Code 2.1.332, Codex CLI 0.172.0) do not show the skills by themselves, a recipe that a skill names carries that skill's URI in `guides` in `list`, `search` and `get` replies, and the tool description says to read it before the first call of that task. For a client that cannot read MCP resources, `civil3d_skills` with `action: "guide"` and the skill's name as `topic` returns the same text.
+
+They live in `mcp-skills/<name>/SKILL.md` (frontmatter `name` equal to the folder name, and `description`) and are installed with the server, so they always match its recipes; a test fails when a skill names a recipe that is not in the catalogue. A skill holds no C#: code stays in the recipes. Shipped now: `civil3d-corridor-reading`, `civil3d-cross-sections`, `civil3d-surfaces` and `civil3d-alignments-profiles`.
+
+The server uses the MCP TypeScript SDK v2 (`@modelcontextprotocol/server`) and answers both a client of the 2025 protocol and one that asks for revision 2026-07-28 from the same process.
+
+## API lookup
+
+`civil3d_skills` with `action: "api_lookup"` is a bounded, read-only search of public type and member names and signatures in the allowlisted Civil 3D host assemblies that are already loaded. It does not load assemblies, run C# code, or access the active drawing. Supply a query and optionally an assembly, namespace prefix, and result limit. Matches come grouped under their type (`types: [{assembly, type, members}]`, a type without `members` is a match on the type itself; `view: "full"` gives the flat list). The best match comes first: the type named exactly by a query word, then a member named exactly so, then types that start with the word, before the remaining matches in alphabetical order. Besides the core assemblies the search reads the pressure-pipe and data-shortcut assemblies when Civil 3D has loaded them.

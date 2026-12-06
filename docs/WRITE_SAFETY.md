@@ -1,0 +1,91 @@
+# Writes: safety inputs, receipt, backup copies, preview, journal
+
+What `civil3d_execute` does around a write. When to use each input, and what to do with the receipt
+and the journal after an error, is in the [usage guide](USAGE.md) (topics `writing` and `errors`).
+
+## Committing and saving
+
+Committing the `civil3d_execute` transaction changes the open drawing but does not by itself write the DWG file to disk. A write must name its target as `expectedDrawing` (full `Database.Filename` and `FingerprintGuid`); the plugin checks that identity immediately before Civil API access. `saveDrawing: true` also saves the completed change. How the target is identified and in which order a write is sent is in the [usage guide](USAGE.md). The plugin saves only after the script transaction and document lock are closed; scripts must not call `Database.SaveAs` or queue `QSAVE` themselves. The save request uses a separate 10-minute default timeout and is never retried automatically. A drawing that is open read-only is refused with `CIVIL3D.DRAWING_READ_ONLY` (`outcome: "not_started"`) before the script runs, instead of committing the change in memory and failing only at the save.
+
+## Safety inputs
+
+`civil3d_execute` can do the checks around a write itself, so the assistant does not need separate calls for them.
+
+| Input | Effect |
+|-------|--------|
+| `requireClean: true` | Runs only when the drawing has no unsaved changes (`DBMOD` is 0). Otherwise nothing runs: `CIVIL3D.DRAWING_NOT_CLEAN`, `outcome: "not_started"`. |
+| `backup: true` | Copies the saved DWG file to a time-stamped copy before the script runs, for example `Plan.20261111-103000.dwg`. The copy is verified by size, and an existing file is never overwritten. If it cannot be made, nothing runs (`CIVIL3D.BACKUP_FAILED`); an unnamed drawing is refused with `CIVIL3D.SAVE_PATH_REQUIRED`. Because the copy shows the last saved state, `backup` also asks for a clean drawing unless `requireClean: false` is set explicitly. |
+| `backupDirectory` | Absolute folder for that copy. Default: `CIVIL3D_MCP_BACKUP_DIR` of the Civil 3D process, else `%LOCALAPPDATA%\Civil3dMcpRoslyn\backups`. The plugin thins its own copies, see [backup copies](#backup-copies-reuse-and-thinning). |
+| `description` | One line about the change. It is shown on the Civil 3D command line as `[Civil 3D MCP] …` before the script runs, and kept in the journal. |
+| `preview: true` | Runs the script with write access and then abandons its transaction: nothing is committed, saved or backed up, and an `idempotencyKey` is not used up. The other inputs stay as the real call will have them, and their checks (target drawing, clean state, a file that can be saved) still run, so a preview also shows that the real call would be refused. The receipt lists what the script would change. Needs a plugin with the feature `preview`; the server never sends a preview to an older plugin, which would commit it. |
+| `changeItems` | How many objects the receipt's change list names in each group, 0 to 100, default 10. With 0 only the counts by type remain. |
+
+A plugin from before these inputs would ignore them silently. The server therefore asks the plugin for its feature list first and refuses with `CIVIL3D.PLUGIN_UPDATE_REQUIRED` (`not_started`) when `requireClean`, `backup` or `backupDirectory` cannot be honoured.
+
+## Receipt
+
+Every write that reached the drawing returns a **receipt** next to its result. The result stays alone in the first text block; the receipt is a second text block:
+
+```json
+{"receipt": {
+  "dbmodBefore": 0, "dbmodAfter": 1, "committed": true, "saved": true,
+  "fileLastWriteUtc": "2026-11-11T09:30:00.0000000+00:00",
+  "backupPath": "C:\\Users\\me\\AppData\\Local\\Civil3dMcpRoslyn\\backups\\Plan.20261111-103000.dwg",
+  "changes": {
+    "added": {"count": 3, "byType": {"Polyline": 2, "Alignment": 1},
+      "items": [{"type": "Alignment", "handle": "2F3A", "name": "Axis-1", "layer": "C-ROAD"}, …]},
+    "modified": {"count": 1, "byType": {"Profile": 1}, "items": [{"type": "Profile", "handle": "1C02", "name": "FG"}]},
+    "erased": {"count": 0},
+    "containers": {"BlockTableRecord": 1, "DBDictionary": 2},
+    "complete": true}}}
+```
+
+`committed` says whether the change is in the open drawing, `saved` whether this call wrote the file, and `fileLastWriteUtc` describes the file on disk after the call. A refused or failed write carries the same block (and `structuredContent.receipt`), so a failed save is visibly a committed, unsaved change. Queries have no receipt.
+
+The server passes the receipt on in a compact form, because every reply stays in the assistant's context for the rest of a session: fields without a value are left out (no `backupPath` without a copy), `preview` and `backupReused` appear only when true, `saveSettle` only when the drawing needed an extra save or the step stopped, and the file size is dropped. The `drawing` block (`databaseFilename`, `fingerprintGuid`) appears only when the written drawing is not the call's `expectedDrawing`, which the plugin has already checked before the script ran. The write journal on the Civil 3D computer keeps the plugin's full record.
+
+## Backup copies: reuse and thinning
+
+The plugin keeps a list of the backup copies it made itself (`backup-index.jsonl`) and uses it for two things, so that repeated `backup: true` writes do not fill a folder with full copies:
+
+- **Reuse.** When the drawing file still has the size and the exact time it had at its newest copy in that folder, and that copy is still as it was written, no new copy is made. The receipt names the existing one with `"backupReused": true`.
+- **Thinning.** After a new copy, the older copies of the same drawing in the same folder are thinned. What stays: every copy of the last 3 days (today included), of each older day its first copy, without a time limit, and in any case the newest 3. A drawing that is written every day so keeps one copy a day as its history. The receipt then carries `"backupThinning": {"kept": 4, "removedCount": 2, "removedBytes": 34706922, "removed": ["…", "…"]}` (at most 10 paths are named); without a removal the block is left out. The plugin's default folder also has a size limit of 5000 MB over all drawings; over it the oldest copies go first, never the one just made.
+
+Only a file from the plugin's own list is ever removed, wherever it is, and only while it still has the size and time it was written with and a name the plugin gives (`<drawing>.<stamp>.<extension>`). A copy somebody edited, replaced or made by hand is left alone, also when it has such a name. A copy that cannot be removed stays. Copies made before the list existed are not on it and are never removed. An earlier `backupPath` from an older receipt can therefore be gone later; the newest receipt says what exists.
+
+The rule is set per computer with `CIVIL3D_MCP_BACKUP_THINNING` (`all`, `own`, `off`), `CIVIL3D_MCP_BACKUP_KEEP_LATEST`, `CIVIL3D_MCP_BACKUP_KEEP_ALL_DAYS`, `CIVIL3D_MCP_BACKUP_KEEP_DAILY_DAYS` and `CIVIL3D_MCP_BACKUP_MAX_MB` in the Civil 3D process (see [environment](INSTALL.md#environment-variables)). The list and the thinning are best effort: when the list cannot be read or written, the copy is still made and the write goes on. The plugin lists `backupThinning` among its `features`.
+
+## What a write changed
+
+`changes` is the plugin's own account of what the write did to the drawing. It does not come from the script: a script that reports success and a script that reports nothing get the same list.
+
+- **`added`** is every object that exists after the write and did not before. The plugin notes the drawing's next free handle before the script runs and looks at every handle given out since. This also finds objects Civil 3D creates by itself, for example the parts of a new surface.
+- **`modified`** and **`erased`** come from two sources: the objects the script opened for write in its transaction whose modified or erased flag is set, and the drawing's own notifications, which arrive when an object is closed. For a committed write the second source also shows what Civil 3D updated by itself during the commit, such as dependent objects.
+- Each group has `count`, `byType` (the .NET type name a script would use, most frequent first) and the first `items` with `type`, `handle`, `name` and `layer`; `more` counts the ones not listed.
+- **`containers`** counts symbol tables, dictionaries, layout blocks and draw order lists apart. They change whenever something is put into them and would otherwise hide the objects the write was about.
+- For a committed write the list is made after the commit, by reading the drawing again in a separate short transaction, so it shows what is in the drawing and not what the script intended.
+- **`complete`** is false, with a `note`, when the list can miss something: a preview (see below), more than 2,000,000 new handles, more than 200,000 touched objects, or the notifications switched off with `CIVIL3D_MCP_CHANGE_EVENTS=0`.
+- When the list cannot be made, `changes` is `{"available": false, "reason": "…"}`. The write itself is never failed or changed by the list.
+- After a script or a commit that failed there is no list either, but the plugin checks that nothing the script added is left in the drawing: `{"available": false, "reason": "…", "rolledBack": true}`; with `rolledBack: false`, `leftBehind` counts what stayed and `leftTypes` gives its types.
+
+The list tells which objects were touched, not whether their geometry is right; reading the result back with a query stays necessary.
+
+## Preview
+
+With `preview: true` the receipt has `preview: true`, `committed: false`, `saved: false`, and `changes` describes what the script would add, modify and erase. After the transaction is abandoned the plugin checks that no added object is still in the drawing and no erased object is still erased, and reports it as `rolledBack`; with `rolledBack: false`, `leftAfterPreview` counts what stayed behind and `leftTypes` gives its types.
+
+A preview has limits that follow from how it works:
+
+- It shows what the script itself does. What Civil 3D would update when the change is kept (dependent objects, rebuilds on commit) is not in the list, so `complete` is always false.
+- Handles of new objects in the script's result do not exist afterwards, and handle numbers are used up: the real call gives other handles.
+- Only the drawing is taken back. A file the script wrote, a system variable it set or a command it queued stays.
+- AutoCAD marks the drawing as modified (`DBMOD`) as soon as a script touches it, also when nothing is kept. When the drawing was clean before the preview and the check found nothing left behind, the plugin takes the mark off again, so the real call can still ask for `requireClean` or `backup`; `dbmodAfter` shows the outcome. The same is done after a script that failed before its commit. A drawing that already had unsaved changes, a preview with `rolledBack: false` and a failed commit keep the mark.
+- It is one Undo step in Civil 3D, like a write, and runs under the same command.
+
+## Journal
+
+The plugin appends one line per write request to a local **journal**, `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl` (override with `CIVIL3D_MCP_JOURNAL_DIR` in the Civil 3D process): time, Civil 3D session, drawing, description, SHA-256 and size of the code, success or error code, preview, committed, saved, backup path (and whether it was reused, and how many older copies were removed), `DBMOD` before and after, the number of objects added, modified and erased, duration and plugin commit. It never contains the code, the result or an object name. A journal that cannot be written does not change the outcome of the write.
+
+## Idempotency key
+
+`civil3d_execute` accepts an optional opaque `idempotencyKey` (1–128 ASCII letters, digits, `.`, `_`, `:`, `-`). In one plugin session it binds the key to the UTF-8 C# SHA-256, normalized `expectedDrawing` identity, and `saveDrawing` choice. A duplicate is rejected as in-progress, conflicting, or already committed; committed entries retain no result and callers must reconcile with a read-only query. A save failure occurs after the in-memory write commit, so its key is kept as completed to prevent an accidental duplicate modification. The session keeps at most 256 completed keys, evicting the oldest deterministically. This adds neither persistence nor automatic retry or exactly-once semantics.

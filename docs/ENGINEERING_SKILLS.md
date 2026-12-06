@@ -1,5 +1,7 @@
 # Reusable engineering recipes
 
+This page describes six of the recipes in detail; the whole catalogue is listed in [RECIPES.md](RECIPES.md).
+
 Six focused recipes reuse the existing dynamic C# execution path. Retrieve them with `civil3d_skills`, bind the explicit inputs, then use `civil3d_query` for reads or `civil3d_execute` for approved writes. The public interface remains exactly three tools; the Civil plugin is unchanged.
 
 The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags, and the short version/validation fields returned before loading code. A version or keyword match does not expand the scoped evidence below.
