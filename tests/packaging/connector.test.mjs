@@ -9,6 +9,10 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import {
   ANTIGRAVITY_MANIFEST_FIELDS,
+  ANTIGRAVITY_SERVER_NAME,
+  ANTIGRAVITY_TOOL_PREFIX_MAX,
+  TOOL_NAMES,
+  antigravityToolPrefix,
   ANTIGRAVITY_TIMEOUT_SEC,
   CODEX_APPROVALS,
   CODEX_TIMEOUTS,
@@ -93,6 +97,7 @@ function sourceCopy(t, platform) {
   return dir;
 }
 
+const AG_SERVER = ANTIGRAVITY_SERVER_NAME;
 const ANTIGRAVITY_MCP = join(PACKAGING_DIR, "antigravity-plugin", "mcp_config.json");
 const ANTIGRAVITY_MANIFEST = join(PACKAGING_DIR, "antigravity-plugin", "plugin.json");
 
@@ -132,8 +137,8 @@ test("the check refuses an Antigravity plugin.json with a field Antigravity does
 
 test("the Antigravity mcp_config.json starts the launcher through ${PLUGIN_ROOT}, with its own time limit and nothing else", () => {
   const mcp = JSON.parse(readFileSync(ANTIGRAVITY_MCP, "utf8"));
-  assert.deepEqual(Object.keys(mcp.mcpServers), [SERVER_NAME]);
-  const server = mcp.mcpServers[SERVER_NAME];
+  assert.deepEqual(Object.keys(mcp.mcpServers), [AG_SERVER]);
+  const server = mcp.mcpServers[AG_SERVER];
   assert.deepEqual(Object.keys(server).sort(), ["args", "command", "env", "timeoutSeconds"]);
   assert.deepEqual(server.args, [`\${PLUGIN_ROOT}/${LAUNCHER}`]);
   assert.equal(server.timeoutSeconds, ANTIGRAVITY_TIMEOUT_SEC);
@@ -146,8 +151,8 @@ test("the Antigravity mcp_config.json starts the launcher through ${PLUGIN_ROOT}
 test("the check refuses Codex fields, a missing time limit or another launch in the Antigravity mcp_config.json", (t) => {
   const dir = sourceCopy(t, "antigravity");
   const mcp = JSON.parse(readFileSync(ANTIGRAVITY_MCP, "utf8"));
-  const server = mcp.mcpServers[SERVER_NAME];
-  const write = (changed) => writeJson(join(dir, "mcp_config.json"), { mcpServers: { [SERVER_NAME]: changed } });
+  const server = mcp.mcpServers[AG_SERVER];
+  const write = (changed) => writeJson(join(dir, "mcp_config.json"), { mcpServers: { [AG_SERVER]: changed } });
   write({ ...server, cwd: ".", tool_timeout_sec: 660 });
   assert.throws(() => checkPluginSource("antigravity", dir), /may only have command, args, env, timeoutSeconds, also has cwd, tool_timeout_sec/);
   const { timeoutSeconds: _, ...withoutTimeout } = server;
@@ -160,6 +165,19 @@ test("the check refuses Codex fields, a missing time limit or another launch in 
   assert.throws(() => checkPluginSource("antigravity", dir), /plugin files are/);
 });
 
+test("the Antigravity server key keeps every tool name well under Antigravity's 64-character limit", (t) => {
+  assert.equal(AG_SERVER, "roslyn");
+  const prefix = antigravityToolPrefix();
+  assert.equal(prefix, "mcp_nezolder-civil3d-mcp_roslyn_");
+  assert.ok(prefix.length <= ANTIGRAVITY_TOOL_PREFIX_MAX);
+  for (const tool of TOOL_NAMES) assert.ok((prefix + tool).length <= 64, tool);
+  // The key the validator warned about (prefix of 40 characters) is refused.
+  const dir = sourceCopy(t, "antigravity");
+  const mcp = JSON.parse(readFileSync(ANTIGRAVITY_MCP, "utf8"));
+  writeJson(join(dir, "mcp_config.json"), { mcpServers: { [SERVER_NAME]: mcp.mcpServers[AG_SERVER] } });
+  assert.throws(() => checkPluginSource("antigravity", dir), /must define exactly the server roslyn[\s\S]*prefix mcp_nezolder-civil3d-mcp_civil3d_roslyn_ has 40 characters/);
+});
+
 test("the check refuses an Antigravity plugin whose version, description or env differs", (t) => {
   const manifest = JSON.parse(readFileSync(ANTIGRAVITY_MANIFEST, "utf8"));
   const versionDir = sourceCopy(t, "antigravity");
@@ -170,7 +188,7 @@ test("the check refuses an Antigravity plugin whose version, description or env 
   assert.throws(() => checkConnector({ antigravity: descriptionDir }), /descriptions differ between the claude and antigravity/);
   const envDir = sourceCopy(t, "antigravity");
   const mcp = JSON.parse(readFileSync(ANTIGRAVITY_MCP, "utf8"));
-  mcp.mcpServers[SERVER_NAME].env.LOG_LEVEL = "debug";
+  mcp.mcpServers[AG_SERVER].env.LOG_LEVEL = "debug";
   writeJson(join(envDir, "mcp_config.json"), mcp);
   assert.throws(() => checkConnector({ antigravity: envDir }), /antigravity mcp_config\.json differ in command or env/);
 });
@@ -403,7 +421,7 @@ test("the Claude launch line answers an MCP handshake with the three tools", asy
 function antigravityLaunch(t) {
   const root = join(tempDir(t), "plugin root with space");
   buildPlugin("antigravity", root, { state: STATE });
-  const server = JSON.parse(readFileSync(join(root, "mcp_config.json"), "utf8")).mcpServers[SERVER_NAME];
+  const server = JSON.parse(readFileSync(join(root, "mcp_config.json"), "utf8")).mcpServers[AG_SERVER];
   return { root, args: server.args.map((arg) => arg.replaceAll("${PLUGIN_ROOT}", root)) };
 }
 

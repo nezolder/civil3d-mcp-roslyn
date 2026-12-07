@@ -10,6 +10,22 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-07 · Antigravity server key shortened (connector 1.4.1)
+
+- **Why:** `agy plugin validate --strict` on the released 1.4.0 Antigravity plugin stopped on one
+  warning: Antigravity names the tools `mcp_<plugin>_<server>_<tool>` and loads none longer than 64
+  characters; with the server key `civil3d_roslyn` the prefix is 40 characters, leaving 24.
+- **Change:** the server key in the Antigravity `mcp_config.json` is `roslyn` (prefix
+  `mcp_nezolder-civil3d-mcp_roslyn_`, 32 characters). `scripts/package-connector.mjs` keeps a server
+  key per platform and refuses an Antigravity prefix over 32 characters. Claude and Codex keep
+  `civil3d_roslyn`; their plugins change only in version.
+
+Evidence boundaries: **reported:** on 1.4.0, the validation passed with no error and this one
+warning (plus a note that there is no logo); `${PLUGIN_ROOT}` and `timeoutSeconds` passed.
+**Proven offline:** the packaging tests. **Unverified:** that `--strict` passes with the 32-character
+prefix (the exact threshold of the warning is not documented), and an install and start in
+Antigravity.
+
 ## 2026-12-07 · Connector plugin for Antigravity (1.4.0)
 
 - **Why:** Antigravity users asked for the same connector plugin that Claude and Codex have.

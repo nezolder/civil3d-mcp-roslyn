@@ -93,5 +93,6 @@ modify a real work project:
   GitHub Release. It
   needs the repository secret `KIADAS_TOKEN`, a token with write access to the contents of that
   marketplace repository only. `npm run package:connector` builds the same folders locally in
-  `dist/connector/`. Keep the plugin name and the server name `civil3d_roslyn`: the tool names
+  `dist/connector/`. Keep the plugin name and the server name `civil3d_roslyn` (`roslyn` in the
+  Antigravity plugin, where the longer name leaves too little room for tool names): the tool names
   that clients see derive from them.
