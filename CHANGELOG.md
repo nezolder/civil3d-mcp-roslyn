@@ -10,6 +10,31 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-07 · Connector plugin for Antigravity (1.4.0)
+
+- **Why:** Antigravity users asked for the same connector plugin that Claude and Codex have.
+- **Source:** `packaging/antigravity-plugin/`: `plugin.json` with only the top-level fields of
+  Antigravity's plugin manifest (no `mcpServers` or `interface`), `mcp_config.json` and a README; the
+  build adds the shared launcher. The server is started as
+  `${PLUGIN_ROOT}/start-civil3d-mcp.mjs`: Antigravity's plugin documentation replaces
+  `${PLUGIN_ROOT}` in `args` with the installed plugin folder, so the launch does not depend on the
+  working folder and the launcher stays one file for all three clients. `timeoutSeconds` 660 lifts
+  Antigravity's 180-second limit for a tool call, so a write that saves the drawing is not cut off.
+- **Packaging and release:** `scripts/package-connector.mjs` checks the third platform (manifest
+  fields, server fields limited to `command`, `args`, `env`, `timeoutSeconds`, and the same version,
+  description, command and env as the Claude plugin), builds
+  `dist/connector/antigravity/nezolder-civil3d-mcp/` with `csomag.json`, and with `--marketplace`
+  replaces `plugins/antigravity/nezolder-civil3d-mcp/` in the marketplace clone without a
+  marketplace file for Antigravity. The connector release attaches an Antigravity `.zip`. Version
+  1.4.0 for all three platforms; the Claude and Codex plugins are otherwise unchanged.
+
+Evidence boundaries: **proven offline:** the packaging tests, including an MCP handshake through
+the Antigravity launch line with `${PLUGIN_ROOT}` replaced by a plugin folder whose path contains a
+space, started from another working folder. **Unverified:** Antigravity itself: `agy plugin
+validate --strict`, `agy plugin install` and a start of the server from the installed plugin; the
+manifest fields and the `${PLUGIN_ROOT}` replacement follow Antigravity's documentation as read on
+2026-12-07.
+
 ## 2026-12-06 · Documentation reordered
 
 - The README is a short entry page. Its reference sections moved, with their text, to `docs/`:

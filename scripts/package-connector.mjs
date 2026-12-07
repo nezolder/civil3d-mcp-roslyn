@@ -1,18 +1,20 @@
 #!/usr/bin/env node
-// Packages the connector plugin nezolder-civil3d-mcp for Claude (packaging/claude-plugin) and Codex
-// (packaging/codex-plugin) and, optionally, refreshes both in a clone of a shared plugin marketplace.
+// Packages the connector plugin nezolder-civil3d-mcp for Claude (packaging/claude-plugin), Codex
+// (packaging/codex-plugin) and Antigravity (packaging/antigravity-plugin) and, optionally, refreshes all three
+// in a clone of a shared plugin marketplace.
 //
-//   node scripts/package-connector.mjs                      # check and build dist/connector/{claude,codex}/<name>/
+//   node scripts/package-connector.mjs                      # check and build dist/connector/{claude,codex,antigravity}/<name>/
 //   node scripts/package-connector.mjs --release            # same, but refuses uncommitted changes
 //   node scripts/package-connector.mjs --marketplace <dir>  # also refresh the plugin in that clone
 //   node scripts/package-connector.mjs --print-version      # print the plugin version and exit
 //
-// With --marketplace only these change in the clone: the folders plugins/claude/<name>/ and
-// plugins/codex/<name>/ are replaced, and this plugin's entry in .claude-plugin/marketplace.json and in
-// .agents/plugins/marketplace.json is replaced (or added last). Other plugins, their entries, the
-// marketplaces' names and every other file stay as they are; the script fails if anything else changed.
+// With --marketplace only these change in the clone: the folders plugins/<platform>/<name>/ are replaced,
+// and this plugin's entry in .claude-plugin/marketplace.json and in .agents/plugins/marketplace.json is
+// replaced (or added last). Antigravity has no marketplace file there: only its folder changes. Other
+// plugins, their entries, the marketplaces' names and every other file stay as they are; the script fails
+// if anything else changed.
 //
-// Both platforms ship the same launcher (packaging/claude-plugin/start-civil3d-mcp.mjs) and the same
+// All platforms ship the same launcher (packaging/claude-plugin/start-civil3d-mcp.mjs) and the same
 // version. Every package carries csomag.json (the name the shared marketplace uses for its receipts):
 // source repository and commit, whether the worktree had uncommitted changes, and the SHA-256 of each file.
 
@@ -35,17 +37,26 @@ export const CODEX_TIMEOUTS = { tool_timeout_sec: 660, startup_timeout_sec: 30 }
 // act outside the rolled-back transaction, civil3d_execute writes, and tools added later inherit the rule),
 // except the catalog and status tool civil3d_skills. Without them Codex decides from the tool annotations.
 export const CODEX_APPROVALS = { default: "prompt", tools: { civil3d_skills: "approve" } };
+// Antigravity's limit for this server (timeoutSeconds replaces both its 300 s start and 180 s tool-call
+// limits), for the same reason as Codex's tool_timeout_sec.
+export const ANTIGRAVITY_TIMEOUT_SEC = 660;
+// The top-level fields of Antigravity's plugin manifest (its schema refuses any other) and of one stdio
+// server in its mcp_config.json that this plugin may use.
+export const ANTIGRAVITY_MANIFEST_FIELDS = ["$schema", "name", "displayName", "description", "version", "disabled", "logo",
+  "suggestedPrompts", "skills", "author", "homepage", "repository", "license", "keywords", "extensions"];
+export const ANTIGRAVITY_SERVER_FIELDS = ["command", "args", "env", "timeoutSeconds"];
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const PACKAGING_DIR = join(repoRoot, "packaging");
 export const LAUNCHER_SOURCE = join(PACKAGING_DIR, "claude-plugin", LAUNCHER);
 
-// Per platform: source folder, manifest, the files in the source folder, the files of the built
-// plugin, how .mcp.json must start the launcher, and the marketplace file and entry.
+// Per platform: source folder, manifest, MCP server file, the files in the source folder, how the MCP
+// server file must start the launcher, and the marketplace file and entry (null: no marketplace file).
 export const PLATFORMS = {
   claude: {
     source: "claude-plugin",
     manifest: ".claude-plugin/plugin.json",
+    mcpFile: ".mcp.json",
     sourceFiles: [".claude-plugin/plugin.json", ".mcp.json", "README.md", LAUNCHER],
     launch: (server) => JSON.stringify(server.args) === JSON.stringify([`\${CLAUDE_PLUGIN_ROOT}/${LAUNCHER}`]),
     launchRule: `args [\${CLAUDE_PLUGIN_ROOT}/${LAUNCHER}]`,
@@ -60,6 +71,7 @@ export const PLATFORMS = {
   codex: {
     source: "codex-plugin",
     manifest: ".codex-plugin/plugin.json",
+    mcpFile: ".mcp.json",
     sourceFiles: [".codex-plugin/plugin.json", ".mcp.json", "README.md"],
     // Codex has no plugin-root variable for MCP servers; "cwd": "." is resolved to the plugin folder.
     launch: (server) => JSON.stringify(server.args) === JSON.stringify([LAUNCHER]) && server.cwd === ".",
@@ -71,6 +83,17 @@ export const PLATFORMS = {
       policy: { installation: "AVAILABLE", authentication: "ON_INSTALL" },
       category: manifest.interface?.category ?? "Productivity",
     }),
+  },
+  antigravity: {
+    source: "antigravity-plugin",
+    manifest: "plugin.json",
+    mcpFile: "mcp_config.json",
+    sourceFiles: ["plugin.json", "mcp_config.json", "README.md"],
+    // Antigravity replaces ${PLUGIN_ROOT} in args with the installed plugin folder.
+    launch: (server) => JSON.stringify(server.args) === JSON.stringify([`\${PLUGIN_ROOT}/${LAUNCHER}`]),
+    launchRule: `args [\${PLUGIN_ROOT}/${LAUNCHER}]`,
+    marketplace: null,
+    entry: null,
   },
 };
 
@@ -133,15 +156,25 @@ export function checkPluginSource(platform, dir = join(PACKAGING_DIR, PLATFORMS[
     problems.push(`${platform}: plugin files are [${files.join(", ")}], expected [${expected.join(", ")}]`);
   }
   const manifest = readJson(join(dir, spec.manifest), problems, `${platform} ${spec.manifest}`);
-  const mcp = readJson(join(dir, ".mcp.json"), problems, `${platform} .mcp.json`);
+  const mcp = readJson(join(dir, spec.mcpFile), problems, `${platform} ${spec.mcpFile}`);
   if (manifest.name !== PLUGIN_NAME) problems.push(`${platform}: manifest name must be ${PLUGIN_NAME}, is ${manifest.name}`);
   if (!/^\d+\.\d+\.\d+$/.test(manifest.version ?? "")) problems.push(`${platform}: manifest version must be x.y.z, is ${manifest.version}`);
   if (typeof manifest.description !== "string" || manifest.description.trim() === "") problems.push(`${platform}: manifest needs a description`);
   if (platform === "codex" && manifest.mcpServers !== "./.mcp.json") problems.push(`codex: manifest mcpServers must be "./.mcp.json"`);
+  if (platform === "antigravity") {
+    const unknown = Object.keys(manifest).filter((key) => !ANTIGRAVITY_MANIFEST_FIELDS.includes(key));
+    if (unknown.length) problems.push(`antigravity: plugin.json fields Antigravity does not know: ${unknown.join(", ")}`);
+    if (typeof manifest.displayName !== "string" || manifest.displayName.trim() === "") problems.push("antigravity: plugin.json needs a displayName");
+  }
   const servers = Object.keys(mcp.mcpServers ?? {});
-  if (JSON.stringify(servers) !== JSON.stringify([SERVER_NAME])) problems.push(`${platform}: .mcp.json must define exactly the server ${SERVER_NAME}, has [${servers.join(", ")}]`);
+  if (JSON.stringify(servers) !== JSON.stringify([SERVER_NAME])) problems.push(`${platform}: ${spec.mcpFile} must define exactly the server ${SERVER_NAME}, has [${servers.join(", ")}]`);
   const server = mcp.mcpServers?.[SERVER_NAME] ?? {};
-  if (!spec.launch(server)) problems.push(`${platform}: .mcp.json must start the launcher with ${spec.launchRule}`);
+  if (!spec.launch(server)) problems.push(`${platform}: ${spec.mcpFile} must start the launcher with ${spec.launchRule}`);
+  if (platform === "antigravity") {
+    const unknown = Object.keys(server).filter((key) => !ANTIGRAVITY_SERVER_FIELDS.includes(key));
+    if (unknown.length) problems.push(`antigravity: mcp_config.json ${SERVER_NAME} may only have ${ANTIGRAVITY_SERVER_FIELDS.join(", ")}, also has ${unknown.join(", ")}`);
+    if (server.timeoutSeconds !== ANTIGRAVITY_TIMEOUT_SEC) problems.push(`antigravity: mcp_config.json ${SERVER_NAME}.timeoutSeconds must be ${ANTIGRAVITY_TIMEOUT_SEC}, is ${server.timeoutSeconds}`);
+  }
   if (platform === "codex") {
     for (const [key, value] of Object.entries(CODEX_TIMEOUTS)) {
       if (server[key] !== value) problems.push(`codex: .mcp.json ${SERVER_NAME}.${key} must be ${value}, is ${server[key]}`);
@@ -161,19 +194,24 @@ export function checkPluginSource(platform, dir = join(PACKAGING_DIR, PLATFORMS[
   return { manifest, mcp };
 }
 
-// Checks both platforms and that they agree; returns the version and the manifests.
+// Checks every platform and that they agree with the Claude plugin; returns the version and the manifests.
+// dirs: optional source folder per platform, for tests.
 export function checkConnector(dirs = {}) {
-  const claude = checkPluginSource("claude", dirs.claude);
-  const codex = checkPluginSource("codex", dirs.codex);
+  const checked = Object.fromEntries(Object.keys(PLATFORMS).map((platform) => [platform, checkPluginSource(platform, dirs[platform])]));
+  const { claude } = checked;
+  const strip = (server) => JSON.stringify({ command: server.command, env: server.env });
   const problems = [];
-  if (claude.manifest.version !== codex.manifest.version) problems.push(`versions differ: claude ${claude.manifest.version}, codex ${codex.manifest.version}`);
-  if (claude.manifest.description !== codex.manifest.description) problems.push("descriptions differ between the claude and codex manifests");
-  const strip = (server) => ({ command: server.command, env: server.env });
-  if (JSON.stringify(strip(claude.mcp.mcpServers[SERVER_NAME])) !== JSON.stringify(strip(codex.mcp.mcpServers[SERVER_NAME]))) {
-    problems.push("the claude and codex .mcp.json differ in command or env");
+  for (const [platform, { manifest, mcp }] of Object.entries(checked)) {
+    if (platform === "claude") continue;
+    if (manifest.version !== claude.manifest.version) problems.push(`versions differ: claude ${claude.manifest.version}, ${platform} ${manifest.version}`);
+    if (manifest.description !== claude.manifest.description) problems.push(`descriptions differ between the claude and ${platform} manifests`);
+    if (strip(mcp.mcpServers[SERVER_NAME]) !== strip(claude.mcp.mcpServers[SERVER_NAME])) {
+      problems.push(`the claude ${PLATFORMS.claude.mcpFile} and the ${platform} ${PLATFORMS[platform].mcpFile} differ in command or env`);
+    }
   }
   if (problems.length) throw new Error("The plugin source is not ready:\n  " + problems.join("\n  "));
-  return { version: claude.manifest.version, manifests: { claude: claude.manifest, codex: codex.manifest } };
+  const manifests = Object.fromEntries(Object.entries(checked).map(([platform, { manifest }]) => [platform, manifest]));
+  return { version: claude.manifest.version, manifests };
 }
 
 function git(args, cwd) {
@@ -219,7 +257,7 @@ export function buildPlugin(platform, out, { source, launcher = LAUNCHER_SOURCE,
   return { manifest, receipt };
 }
 
-// Builds both platforms into out/<platform>/<name>/.
+// Builds every platform into out/<platform>/<name>/.
 export function buildConnector(out, { state = sourceState() } = {}) {
   const { version } = checkConnector();
   const built = {};
@@ -236,12 +274,15 @@ function upsert(entries, entry) {
 }
 
 // Refreshes this plugin in a clone of the shared marketplace repository; returns the changed paths.
-// pluginDirs: { claude: <built plugin folder>, codex: <built plugin folder> }.
+// pluginDirs and manifests: one built plugin folder and one manifest per platform.
 export function updateMarketplace(target, pluginDirs, manifests) {
   if (!existsSync(join(target, ".git"))) throw new Error(`Not a clone of the marketplace repository (no .git): ${target}`);
   const platforms = Object.keys(PLATFORMS);
+  const missing = platforms.filter((platform) => !pluginDirs[platform] || !manifests[platform]);
+  if (missing.length) throw new Error(`No built plugin for ${missing.join(", ")}`);
+  const listed = platforms.filter((platform) => PLATFORMS[platform].marketplace);
   const markets = {};
-  for (const platform of platforms) {
+  for (const platform of listed) {
     const path = join(target, PLATFORMS[platform].marketplace);
     if (!existsSync(path)) throw new Error(`No ${PLATFORMS[platform].marketplace} in ${target}; the marketplace must exist first.`);
     markets[platform] = JSON.parse(readFileSync(path, "utf8"));
@@ -252,6 +293,7 @@ export function updateMarketplace(target, pluginDirs, manifests) {
     rmSync(own, { recursive: true, force: true });
     mkdirSync(dirname(own), { recursive: true });
     cpSync(pluginDirs[platform], own, { recursive: true });
+    if (!PLATFORMS[platform].marketplace) continue;
     const market = markets[platform];
     market.plugins = upsert(market.plugins, PLATFORMS[platform].entry(manifests[platform]));
     writeFileSync(join(target, PLATFORMS[platform].marketplace), JSON.stringify(market, null, 2) + "\n", "utf8");
@@ -260,7 +302,7 @@ export function updateMarketplace(target, pluginDirs, manifests) {
   const changed = git(["status", "--porcelain", "--untracked-files=all"], target)
     .split("\n").filter(Boolean).map((line) => line.slice(3).replace(/^"|"$/g, ""));
   const owned = (path) => platforms.some((platform) =>
-    path === PLATFORMS[platform].marketplace || path.startsWith(`plugins/${platform}/${PLUGIN_NAME}/`));
+    (PLATFORMS[platform].marketplace && path === PLATFORMS[platform].marketplace) || path.startsWith(`plugins/${platform}/${PLUGIN_NAME}/`));
   const foreign = changed.filter((path) => !owned(path));
   if (foreign.length) throw new Error("The marketplace update touched paths it does not own:\n  " + foreign.join("\n  "));
   return changed;
