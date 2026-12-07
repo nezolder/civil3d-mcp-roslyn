@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "civil3d_roslyn": {
+    "roslyn": {
       "command": "C:\\Program Files\\nodejs\\node.exe",
       "args": [
         "${PLUGIN_ROOT}/start-civil3d-mcp.mjs"

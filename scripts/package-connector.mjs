@@ -45,6 +45,16 @@ export const ANTIGRAVITY_TIMEOUT_SEC = 660;
 export const ANTIGRAVITY_MANIFEST_FIELDS = ["$schema", "name", "displayName", "description", "version", "disabled", "logo",
   "suggestedPrompts", "skills", "author", "homepage", "repository", "license", "keywords", "extensions"];
 export const ANTIGRAVITY_SERVER_FIELDS = ["command", "args", "env", "timeoutSeconds"];
+// Antigravity names a plugin's tools mcp_<plugin>_<server>_<tool> and loads none longer than 64
+// characters; `agy plugin validate --strict` fails on a prefix that leaves less than about 32 (it warned
+// at 40 characters, leaving 24). So the Antigravity server key is short; its tool names differ from the
+// other clients' anyway.
+export const ANTIGRAVITY_SERVER_NAME = "roslyn";
+export const ANTIGRAVITY_TOOL_PREFIX_MAX = 32;
+export const TOOL_NAMES = ["civil3d_query", "civil3d_execute", "civil3d_skills"];
+export function antigravityToolPrefix(server = ANTIGRAVITY_SERVER_NAME) {
+  return `mcp_${PLUGIN_NAME}_${server}_`;
+}
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const PACKAGING_DIR = join(repoRoot, "packaging");
@@ -57,6 +67,7 @@ export const PLATFORMS = {
     source: "claude-plugin",
     manifest: ".claude-plugin/plugin.json",
     mcpFile: ".mcp.json",
+    server: SERVER_NAME,
     sourceFiles: [".claude-plugin/plugin.json", ".mcp.json", "README.md", LAUNCHER],
     launch: (server) => JSON.stringify(server.args) === JSON.stringify([`\${CLAUDE_PLUGIN_ROOT}/${LAUNCHER}`]),
     launchRule: `args [\${CLAUDE_PLUGIN_ROOT}/${LAUNCHER}]`,
@@ -72,6 +83,7 @@ export const PLATFORMS = {
     source: "codex-plugin",
     manifest: ".codex-plugin/plugin.json",
     mcpFile: ".mcp.json",
+    server: SERVER_NAME,
     sourceFiles: [".codex-plugin/plugin.json", ".mcp.json", "README.md"],
     // Codex has no plugin-root variable for MCP servers; "cwd": "." is resolved to the plugin folder.
     launch: (server) => JSON.stringify(server.args) === JSON.stringify([LAUNCHER]) && server.cwd === ".",
@@ -88,6 +100,7 @@ export const PLATFORMS = {
     source: "antigravity-plugin",
     manifest: "plugin.json",
     mcpFile: "mcp_config.json",
+    server: ANTIGRAVITY_SERVER_NAME,
     sourceFiles: ["plugin.json", "mcp_config.json", "README.md"],
     // Antigravity replaces ${PLUGIN_ROOT} in args with the installed plugin folder.
     launch: (server) => JSON.stringify(server.args) === JSON.stringify([`\${PLUGIN_ROOT}/${LAUNCHER}`]),
@@ -167,13 +180,15 @@ export function checkPluginSource(platform, dir = join(PACKAGING_DIR, PLATFORMS[
     if (typeof manifest.displayName !== "string" || manifest.displayName.trim() === "") problems.push("antigravity: plugin.json needs a displayName");
   }
   const servers = Object.keys(mcp.mcpServers ?? {});
-  if (JSON.stringify(servers) !== JSON.stringify([SERVER_NAME])) problems.push(`${platform}: ${spec.mcpFile} must define exactly the server ${SERVER_NAME}, has [${servers.join(", ")}]`);
-  const server = mcp.mcpServers?.[SERVER_NAME] ?? {};
+  if (JSON.stringify(servers) !== JSON.stringify([spec.server])) problems.push(`${platform}: ${spec.mcpFile} must define exactly the server ${spec.server}, has [${servers.join(", ")}]`);
+  const server = mcp.mcpServers?.[spec.server] ?? {};
   if (!spec.launch(server)) problems.push(`${platform}: ${spec.mcpFile} must start the launcher with ${spec.launchRule}`);
   if (platform === "antigravity") {
     const unknown = Object.keys(server).filter((key) => !ANTIGRAVITY_SERVER_FIELDS.includes(key));
-    if (unknown.length) problems.push(`antigravity: mcp_config.json ${SERVER_NAME} may only have ${ANTIGRAVITY_SERVER_FIELDS.join(", ")}, also has ${unknown.join(", ")}`);
-    if (server.timeoutSeconds !== ANTIGRAVITY_TIMEOUT_SEC) problems.push(`antigravity: mcp_config.json ${SERVER_NAME}.timeoutSeconds must be ${ANTIGRAVITY_TIMEOUT_SEC}, is ${server.timeoutSeconds}`);
+    if (unknown.length) problems.push(`antigravity: mcp_config.json ${spec.server} may only have ${ANTIGRAVITY_SERVER_FIELDS.join(", ")}, also has ${unknown.join(", ")}`);
+    if (server.timeoutSeconds !== ANTIGRAVITY_TIMEOUT_SEC) problems.push(`antigravity: mcp_config.json ${spec.server}.timeoutSeconds must be ${ANTIGRAVITY_TIMEOUT_SEC}, is ${server.timeoutSeconds}`);
+    const prefix = antigravityToolPrefix(servers[0] ?? "");
+    if (prefix.length > ANTIGRAVITY_TOOL_PREFIX_MAX) problems.push(`antigravity: the tool name prefix ${prefix} has ${prefix.length} characters, at most ${ANTIGRAVITY_TOOL_PREFIX_MAX}`);
   }
   if (platform === "codex") {
     for (const [key, value] of Object.entries(CODEX_TIMEOUTS)) {
@@ -205,7 +220,7 @@ export function checkConnector(dirs = {}) {
     if (platform === "claude") continue;
     if (manifest.version !== claude.manifest.version) problems.push(`versions differ: claude ${claude.manifest.version}, ${platform} ${manifest.version}`);
     if (manifest.description !== claude.manifest.description) problems.push(`descriptions differ between the claude and ${platform} manifests`);
-    if (strip(mcp.mcpServers[SERVER_NAME]) !== strip(claude.mcp.mcpServers[SERVER_NAME])) {
+    if (strip(mcp.mcpServers[PLATFORMS[platform].server]) !== strip(claude.mcp.mcpServers[SERVER_NAME])) {
       problems.push(`the claude ${PLATFORMS.claude.mcpFile} and the ${platform} ${PLATFORMS[platform].mcpFile} differ in command or env`);
     }
   }

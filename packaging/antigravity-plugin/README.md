@@ -3,9 +3,13 @@
 The Antigravity variant of the [Claude connector plugin](https://github.com/nezolder/civil3d-mcp-roslyn/tree/main/packaging/claude-plugin): it starts the
 Civil 3D Roslyn MCP server installed on this PC
 ([nezolder/civil3d-mcp-roslyn](https://github.com/nezolder/civil3d-mcp-roslyn)) as the MCP server
-`civil3d_roslyn`, with the tools `civil3d_query`, `civil3d_execute` and `civil3d_skills`. It
-contains no skills. Antigravity names a plugin's servers `<plugin>_<server>`, so the server shows
-as `nezolder-civil3d-mcp_civil3d_roslyn`.
+`roslyn`, with the tools `civil3d_query`, `civil3d_execute` and `civil3d_skills`. It contains no
+skills. Antigravity names a plugin's servers `<plugin>_<server>`, so the server shows as
+`nezolder-civil3d-mcp_roslyn`, and the tools as `mcp_nezolder-civil3d-mcp_roslyn_<tool>`.
+
+The server key is shorter than the other clients' `civil3d_roslyn` on purpose: Antigravity loads no
+tool whose full name is longer than 64 characters, and `agy plugin validate --strict` fails when the
+prefix leaves too little room (with `civil3d_roslyn` it is 40 characters).
 
 ## Install
 
@@ -38,6 +42,6 @@ is started from `C:\Program Files\nodejs\node.exe`.
 - Time limit: `timeoutSeconds` 660 lets Antigravity wait for a write that saves the drawing (the
   server's save limit is 10 minutes, plus a margin). Without it Antigravity stops a tool call after
   180 seconds. The same value also applies to the start of the server.
-- Plugin servers carry the plugin name, so a hand-written `civil3d_roslyn` in Antigravity's own
+- Plugin servers carry the plugin name, so a hand-written server in Antigravity's own
   `mcp_config.json` is a second server next to the plugin's; remove it when the plugin is installed.
 - Civil 3D 2025 must have the MCP plugin loaded (`C3DMCPSTATUS`).
