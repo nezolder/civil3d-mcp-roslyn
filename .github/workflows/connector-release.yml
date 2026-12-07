@@ -1,11 +1,13 @@
 name: Connector release
 
-# A new version of the connector plugin on main (the version in packaging/claude-plugin/.claude-plugin/plugin.json
-# and packaging/codex-plugin/.codex-plugin/plugin.json, which must agree)
-# -> package it for Claude and Codex, refresh both in the shared plugin marketplace repository, publish a GitHub Release.
+# A new version of the connector plugin on main (the version in packaging/claude-plugin/.claude-plugin/plugin.json,
+# packaging/codex-plugin/.codex-plugin/plugin.json and packaging/antigravity-plugin/plugin.json, which must agree)
+# -> package it for Claude, Codex and Antigravity, refresh all three in the shared plugin marketplace repository,
+# publish a GitHub Release.
 #
-# In the marketplace only plugins/claude/nezolder-civil3d-mcp/, plugins/codex/nezolder-civil3d-mcp/ and this plugin's
-# entries in .claude-plugin/marketplace.json and .agents/plugins/marketplace.json change; the script refuses any other change.
+# In the marketplace only plugins/{claude,codex,antigravity}/nezolder-civil3d-mcp/ and this plugin's entries in
+# .claude-plugin/marketplace.json and .agents/plugins/marketplace.json change (Antigravity has no marketplace file);
+# the script refuses any other change.
 # The tag nezolder-civil3d-mcp-v<version> marks a version as released, so a version is never released twice.
 #
 # Needs the repository secret KIADAS_TOKEN: a fine-grained token for the marketplace repository only,
@@ -16,6 +18,7 @@ on:
     paths:
       - packaging/claude-plugin/.claude-plugin/plugin.json
       - packaging/codex-plugin/.codex-plugin/plugin.json
+      - packaging/antigravity-plugin/plugin.json
   workflow_dispatch:
 
 permissions:
@@ -109,8 +112,9 @@ jobs:
         run: |
           (cd "dist/connector/claude/$PLUGIN" && zip -X -r -q "../../$PLUGIN-$VERSION.plugin" .)
           (cd "dist/connector/codex/$PLUGIN" && zip -X -r -q "../../$PLUGIN-codex-$VERSION.zip" .)
+          (cd "dist/connector/antigravity/$PLUGIN" && zip -X -r -q "../../$PLUGIN-antigravity-$VERSION.zip" .)
           cd dist/connector
-          sha256sum "$PLUGIN-$VERSION.plugin" "$PLUGIN-codex-$VERSION.zip" > SHA256SUMS.txt
+          sha256sum "$PLUGIN-$VERSION.plugin" "$PLUGIN-codex-$VERSION.zip" "$PLUGIN-antigravity-$VERSION.zip" > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: GitHub Release
         if: steps.tag.outputs.done != '1'
@@ -122,6 +126,7 @@ jobs:
           gh release create "$TAG" \
             "dist/connector/$PLUGIN-$VERSION.plugin" \
             "dist/connector/$PLUGIN-codex-$VERSION.zip" \
+            "dist/connector/$PLUGIN-antigravity-$VERSION.zip" \
             dist/connector/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "$PLUGIN $VERSION (connector plugin)" --latest=false \
-            --notes "Connector plugin for Claude (.plugin) and Codex (.zip), built automatically from ${GITHUB_SHA::7}. It starts the MCP server installed on the PC (npm run install:server); it does not contain the server or the Civil 3D plugin."
+            --notes "Connector plugin for Claude (.plugin), Codex and Antigravity (.zip), built automatically from ${GITHUB_SHA::7}. It starts the MCP server installed on the PC (npm run install:server); it does not contain the server or the Civil 3D plugin."

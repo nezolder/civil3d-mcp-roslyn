@@ -19,7 +19,7 @@ tests are in [docs/validation/](docs/validation/README.md).
   it on the main thread in a transaction.
 - **Distribution:** a prebuilt [release package](docs/INSTALL.md#install-from-the-release-package)
   for every change on `main` that reaches the server or the plugin, and a connector plugin for
-  Claude and Codex. No Autodesk file is distributed.
+  Claude, Codex and Antigravity. No Autodesk file is distributed.
 - **Checks:** every pull request runs the Node and plugin tests on Windows under hu-HU, builds the
   plugin, compiles every recipe against Autodesk's public Civil 3D 2025 reference assemblies and
   builds the release package.
@@ -60,7 +60,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Catalogue: search, parameter card, run by name, API lookup | Offline tests; live named runs of read and write recipes, the card and the lookup ranking | How often assistants pick a recipe instead of writing their own code |
 | Working order and task guides handed over by the server | Offline over a real stdio connection; Claude Code 2.1.332 read the matching guide for task questions; Codex CLI 0.172.0 lists and reads them with a stand-in model | The Claude desktop app; Codex with its real model; use in real work |
 | Release package and installer | CI on Windows; live: a release downloaded, checked and installed on a test PC, the plugin loaded and the smoke run passed 41 of 42 cases with one known warning | The installed server inside the smoke run; a download through a proxy or firewall |
-| Connector plugin for Claude and Codex | Offline packaging tests; a real Codex CLI installs it, reads its settings back and obeys its approval rules against stand-ins | The limits during a long write in Codex; the Codex desktop app |
+| Connector plugin for Claude, Codex and Antigravity | Offline packaging tests; a real Codex CLI installs it, reads its settings back and obeys its approval rules against stand-ins; the Antigravity launch line answers a handshake with `${PLUGIN_ROOT}` replaced as Antigravity's documentation describes | The limits during a long write in Codex; the Codex desktop app; Antigravity itself (`agy plugin validate`, install, start) |
 | Benchmark recorder and read-only runner | Offline, and one live query scenario (five cold and five warm runs) | Other scenarios; total workflow or token savings |
 
 ### Recipes

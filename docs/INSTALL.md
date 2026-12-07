@@ -69,9 +69,11 @@ args = ['C:\Users\<user>\AppData\Local\Civil3dMcpRoslyn\server\build\index.js']
 
 ### Connector plugin (optional)
 
-The Claude app, Claude Code and Codex can use the connector plugin `nezolder-civil3d-mcp` instead of a hand-written setting. It contains only a launcher that starts the server installed at the standard place, so it is the same on every computer, and it contains no skills. Its two variants are described in [packaging/claude-plugin/](../packaging/claude-plugin/README.md) and [packaging/codex-plugin/](../packaging/codex-plugin/README.md); the `.plugin` file (Claude) and the `.zip` (Codex) are attached to the releases named `nezolder-civil3d-mcp-v<version>`.
+The Claude app, Claude Code, Codex and Antigravity can use the connector plugin `nezolder-civil3d-mcp` instead of a hand-written setting. It contains only a launcher that starts the server installed at the standard place, so it is the same on every computer, and it contains no skills. Its three variants are described in [packaging/claude-plugin/](../packaging/claude-plugin/README.md), [packaging/codex-plugin/](../packaging/codex-plugin/README.md) and [packaging/antigravity-plugin/](../packaging/antigravity-plugin/README.md); the `.plugin` file (Claude) and the `.zip` files (Codex, Antigravity) are attached to the releases named `nezolder-civil3d-mcp-v<version>`.
 
 The Codex variant also sets Codex's own limits for the server (`tool_timeout_sec` 660, `startup_timeout_sec` 30) and its approval rules (every tool asks before it runs, except `civil3d_skills`). In Codex, a hand-written `[mcp_servers.civil3d_roslyn]` takes precedence over the plugin's server of the same name; remove it when the plugin is installed.
+
+The Antigravity variant is installed from its folder with `agy plugin install` and sets Antigravity's time limit for the server (`timeoutSeconds` 660; Antigravity's own limit for a tool call is 180 seconds).
 
 ## Update
 

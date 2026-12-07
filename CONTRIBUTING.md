@@ -34,8 +34,8 @@ the regional setting hu-HU, so text built from numbers must use `CultureInfo.Inv
   `node scripts/fetch-autodesk-references.mjs` fetches them). CI runs it on every pull request too.
 - `npm run test:mcp`
 - `npm run test:smoke` (the live smoke runner against a simulated Civil 3D)
-- `npm run test:packaging` (the connector plugin in `packaging/claude-plugin/` and `packaging/codex-plugin/`,
-  and the release package with its installer)
+- `npm run test:packaging` (the connector plugin in `packaging/claude-plugin/`, `packaging/codex-plugin/`
+  and `packaging/antigravity-plugin/`, and the release package with its installer)
 - After changing `packaging/codex-plugin/`: `node scripts/package-connector.mjs`, then
   `node scripts/check-codex-install.mjs --codex-js <@openai/codex>/bin/codex.js` (CI runs it too)
 
@@ -84,11 +84,13 @@ modify a real work project:
   `build-<date>-<commit>`. Nothing has to be done by hand; a change to documentation alone makes no
   release.
 - **Connector plugin:** to release a new version of `nezolder-civil3d-mcp`, raise `version` in both
-  manifests (`packaging/claude-plugin/.claude-plugin/plugin.json` and
-  `packaging/codex-plugin/.codex-plugin/plugin.json`, which must agree). The
-  [connector release](.github/workflows/connector-release.yml) workflow then packages it for Claude
-  and Codex, refreshes only this plugin's folders and entries in a shared plugin marketplace
-  repository, and attaches the Claude `.plugin` file and the Codex `.zip` to a GitHub Release. It
+  manifests (`packaging/claude-plugin/.claude-plugin/plugin.json`,
+  `packaging/codex-plugin/.codex-plugin/plugin.json` and `packaging/antigravity-plugin/plugin.json`,
+  which must agree). The [connector release](.github/workflows/connector-release.yml) workflow then
+  packages it for Claude, Codex and Antigravity, refreshes only this plugin's folders and entries in
+  a shared plugin marketplace repository (Antigravity has no marketplace file there, only its
+  folder), and attaches the Claude `.plugin` file and the Codex and Antigravity `.zip` files to a
+  GitHub Release. It
   needs the repository secret `KIADAS_TOKEN`, a token with write access to the contents of that
   marketplace repository only. `npm run package:connector` builds the same folders locally in
   `dist/connector/`. Keep the plugin name and the server name `civil3d_roslyn`: the tool names
