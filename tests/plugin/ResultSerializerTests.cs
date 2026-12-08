@@ -748,6 +748,12 @@ internal static class ResultSerializerTests
         && (int)varied["moreColumns"]! == 100 && ((JsonObject)varied["summary"]!).Count == ResultFiles.MaxSummaryColumns,
         "columns past the summary are counted, not summarised");
 
+      // A key with a dot and the same nested path stay two columns.
+      var dotted = ResultFiles.SaveTable("dotted",
+        new[] { new Dictionary<string, object> { ["a.b"] = 1, ["a"] = new Dictionary<string, object> { ["b"] = 2 } } }, toFile: true, now);
+      AssertJson(ResultSerializer.Serialize(dotted)!["summary"],
+        "{\"[a.b]\":{\"count\":1,\"empty\":0,\"min\":1,\"max\":1},\"a.b\":{\"count\":1,\"empty\":0,\"min\":2,\"max\":2}}");
+
       // A deep row is written as it is and shown as its JSON text, so the table can still be returned.
       var deep = ResultFiles.SaveTable("deep", new[] { new { a = new { b = new { c = new { d = new { e = new { f = 1 } } } } } } },
         toFile: true, now);

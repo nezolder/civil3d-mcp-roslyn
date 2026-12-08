@@ -358,7 +358,7 @@ internal static class ResultFiles
     {
       if (row is JsonObject properties && properties.Count > 0)
       {
-        foreach (var property in properties) Flatten(property.Value, property.Key, 1);
+        foreach (var property in properties) Flatten(property.Value, Segment(property.Key), 1);
       }
       else
       {
@@ -370,11 +370,17 @@ internal static class ResultFiles
     {
       if (node is JsonObject properties && properties.Count > 0 && depth < FlattenDepth)
       {
-        foreach (var property in properties) Flatten(property.Value, name + "." + property.Key, depth + 1);
+        foreach (var property in properties) Flatten(property.Value, name + "." + Segment(property.Key), depth + 1);
         return;
       }
       Stats(name)?.Add(node);
     }
+
+    /// <summary>
+    /// A key that holds a dot itself is bracketed, so that a dictionary key
+    /// "a.b" and the nested path a → b stay two columns.
+    /// </summary>
+    private static string Segment(string key) => key.Contains('.') ? "[" + key + "]" : key;
 
     private ColumnStats? Stats(string name)
     {
