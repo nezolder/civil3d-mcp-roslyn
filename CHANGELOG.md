@@ -34,10 +34,13 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 Evidence boundaries: **proven offline:** serializer and dispatcher tests (the reply part of a cut
 result equals the reply without a file, the file holds every item, a failed write is reported, a
 table file has one line per row with the summary, the inline fallback, pruning by age and size), the
-server tests for the switch and the feature check, and the compile of every recipe. A live check
-script, `scripts/live-checks/result-files.mjs` (R1-R8, queries only), is ready for the smoke drawing. **Unverified:**
-a run in Civil 3D (pending a live test on a throwaway copy), whether assistants call `SaveTable`
-unprompted, and any saving in tokens: no number is claimed until a before and after measurement.
+server tests for the switch and the feature check, and the compile of every recipe. **Proven live**
+at 93d2f0c on the smoke drawing (live smoke 41 passed, 1 known warning; `scripts/live-checks/result-files.mjs`
+R1-R8 passed: a 5000-row table file with a 980-character reply, found by one text search; a
+3000-item result whole in its file; no change to the drawing; the switch off writes nothing):
+[record](docs/validation/result-files-93d2f0c-2026-12-08.md). **Unverified:** work-sized tables
+from Civil objects, pruning in a live folder, whether assistants call `SaveTable` unprompted, and
+any saving in tokens: no number is claimed until a before and after measurement.
 
 ## 2026-12-07 · Antigravity server key shortened (connector 1.4.1)
 
