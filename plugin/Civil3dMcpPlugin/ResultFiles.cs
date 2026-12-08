@@ -269,7 +269,10 @@ internal static class ResultFiles
           stoppedBy = "rows";
           break;
         }
-        var node = ResultSerializer.ConvertRow(row, $"$[{count}]", report);
+        // Counted per row and added only once the row is kept, so a row
+        // refused by the byte limit leaves no trace in the summary.
+        var rowReport = new RowConversionReport();
+        var node = ResultSerializer.ConvertRow(row, $"$[{count}]", rowReport);
         if (writer != null)
         {
           var line = node?.ToJsonString(FileJson) ?? "null";
@@ -283,6 +286,7 @@ internal static class ResultFiles
           writer.Write('\n');
           bytes += lineBytes;
         }
+        report.Add(rowReport, ResultSerializer.MaxNonFinitePaths);
         columns.Add(node);
         if (sample.Count < SampleRows) sample.Add(ForReply(node));
         if (items != null && itemsCutBy == null)

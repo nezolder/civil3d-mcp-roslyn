@@ -17,6 +17,18 @@ internal sealed class RowConversionReport
   public int Truncations { get; set; }
   public int NonFiniteCount { get; set; }
   public List<string> NonFinitePaths { get; } = new();
+
+  /// <summary>Adds one accepted row's counts; paths stay within the listed maximum.</summary>
+  public void Add(RowConversionReport row, int maxPaths)
+  {
+    Truncations += row.Truncations;
+    NonFiniteCount += row.NonFiniteCount;
+    foreach (var path in row.NonFinitePaths)
+    {
+      if (NonFinitePaths.Count >= maxPaths) break;
+      NonFinitePaths.Add(path);
+    }
+  }
 }
 
 /// <summary>

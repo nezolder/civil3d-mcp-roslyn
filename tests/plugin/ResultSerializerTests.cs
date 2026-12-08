@@ -809,6 +809,18 @@ internal static class ResultSerializerTests
         Assert(exception.Message.Contains("$[1]", StringComparison.Ordinal), $"the row is named: {exception.Message}");
       }
       Assert(Directory.EnumerateFiles(folder).Count() == before, "the unfinished file is removed");
+
+      // The row refused by the byte limit leaves no NaN or cut list in the summary.
+      var mega = new string('x', 1024 * 1024);
+      var full = ResultFiles.SaveTable("full",
+        Enumerable.Range(0, 200).Select(i => new { t = mega, v = i < 99 ? 1.0 : double.NaN }), toFile: true, DateTime.Now);
+      var fullReply = ResultSerializer.Serialize(full)!;
+      var fullBody = (fullReply["result"] ?? fullReply).AsObject();
+      Assert(fullBody["rows"]!.GetValue<int>() == 99 && fullBody["stopped"]?["reason"]?.GetValue<string>() == "bytes",
+        $"the byte limit stops the table: {fullBody["rows"]} {fullBody["stopped"]?.ToJsonString()}");
+      Assert(fullBody["nonFinite"] == null && fullBody["rowsWithCutLists"] == null,
+        $"the refused row is not counted: {fullBody["nonFinite"]?.ToJsonString()}");
+      File.Delete(full["file"]!.ToString()!);
       return 0;
     });
   }
