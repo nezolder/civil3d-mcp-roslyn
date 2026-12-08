@@ -31,6 +31,8 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\PluginRuntime.cs" Link="PluginRuntime.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\PluginEntry.cs" Link="PluginEntry.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ResultSerializer.cs" Link="ResultSerializer.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\ResultFiles.cs" Link="ResultFiles.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptCancellation.cs" Link="ScriptCancellation.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptCache.cs" Link="ScriptCache.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptImage.cs" Link="ScriptImage.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptContext.cs" Link="ScriptContext.cs" />

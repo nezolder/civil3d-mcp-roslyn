@@ -16,6 +16,7 @@ date, and a newer record replaces its conclusions where the code changed.
 
 | Date | Record | Tested commit |
 | --- | --- | --- |
+| 2026-12-08 | [Long tables and results in a file: live check (93d2f0c, 2026-12-08)](result-files-93d2f0c-2026-12-08.md) | `93d2f0c` |
 | 2026-12-05 | [Prebuilt release package: install and live smoke (fac04e7, 2026-12-05)](release-package-fac04e7-2026-12-05.md) | `fac04e7` |
 | 2026-12-04 | [Compact server replies: live check (a7da90c, 2026-12-04)](compact-replies-a7da90c-2026-12-04.md) | `a7da90c` |
 | 2026-12-02 | [Fixed-primitive alignment replacement run by name: live check (27dfca4, 2026-12-02)](fixed-primitive-run-by-name-27dfca4-2026-12-02.md) | `27dfca4` |

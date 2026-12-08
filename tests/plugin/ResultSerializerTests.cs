@@ -28,6 +28,12 @@ internal static class ResultSerializerTests
       ("an image file becomes a numbered reference and its bytes go to the image list", ImageFiles),
       ("image limits and unreadable or foreign files are refused with a reason", ImageLimits),
       ("the plugin's image folder hands out new paths and forgets old files", ImageFolder),
+      ("with result files a result that fits keeps exactly its reply shape", ResultFileNotNeeded),
+      ("with result files a cut result keeps its reply and the file holds all of it", ResultFileHoldsEverything),
+      ("a result file that cannot be written leaves the cut reply and says why", ResultFileWriteFailure),
+      ("SaveTable writes one line per row and returns columns sample and summary", SaveTableToFile),
+      ("SaveTable without result files writes nothing and returns the rows inline", SaveTableInline),
+      ("the result folder forgets old files and keeps its size limit", ResultFolderPruning),
     };
 
     foreach (var (name, run) in tests)
@@ -557,6 +563,328 @@ internal static class ResultSerializerTests
         "serialization failure must use the structured error code");
       return exception;
     }
+  }
+
+  private static T WithResultFolder<T>(Func<string, T> run)
+  {
+    var folder = Path.Combine(Path.GetTempPath(), "civil3d-mcp-result-test-" + Guid.NewGuid().ToString("N"));
+    var previous = Environment.GetEnvironmentVariable(ResultFiles.DirectoryEnvironmentVariable);
+    Environment.SetEnvironmentVariable(ResultFiles.DirectoryEnvironmentVariable, folder);
+    try
+    {
+      return run(folder);
+    }
+    finally
+    {
+      Environment.SetEnvironmentVariable(ResultFiles.DirectoryEnvironmentVariable, previous);
+      if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+      else if (File.Exists(folder)) File.Delete(folder);
+    }
+  }
+
+  private static void ResultFileNotNeeded()
+  {
+    WithResultFolder(folder =>
+    {
+      var values = new object?[]
+      {
+        null,
+        42,
+        new { name = "EG", min = double.NaN, rows = Enumerable.Range(0, 200).Select(i => new { i, s = i * 1.5 }).ToList() },
+        Enumerable.Range(0, ResultSerializer.MaxCollectionItems).ToList(),
+      };
+      foreach (var value in values)
+      {
+        Assert(JsonNode.DeepEquals(ResultSerializer.Serialize(value), ResultSerializer.Serialize(value, null, resultFiles: true)),
+          "a result that fits the reply must look the same with result files");
+      }
+      Assert(!Directory.Exists(folder) || !Directory.EnumerateFiles(folder).Any(), "no file is written for a result that fits");
+      return 0;
+    });
+  }
+
+  private static void ResultFileHoldsEverything()
+  {
+    WithResultFolder(folder =>
+    {
+      // Cut for size: the reply is the same as without a file.
+      var rows = Enumerable.Range(0, 900)
+        .Select(index => new { station = index * 20.0, name = $"mintavonal {index} út" })
+        .ToList();
+      var plain = ResultSerializer.Serialize(new { drawing = "test", rows })!.AsObject();
+      var withFile = ResultSerializer.Serialize(new { drawing = "test", rows }, null, resultFiles: true)!.AsObject();
+      Assert(JsonNode.DeepEquals(plain["result"], withFile["result"])
+        && JsonNode.DeepEquals(plain["truncated"], withFile["truncated"]),
+        "the reply part must match the reply without a file");
+      var fullResult = withFile["fullResult"]!.AsObject();
+      var file = fullResult["file"]!.GetValue<string>();
+      Assert(Path.GetDirectoryName(file) == folder && file.EndsWith(".json", StringComparison.Ordinal),
+        $"the file belongs in the result folder: {file}");
+      var text = File.ReadAllText(file);
+      var fromFile = JsonNode.Parse(text)!;
+      Assert(fromFile["rows"]!.AsArray().Count == 900
+        && fromFile["rows"]![899]!["name"]!.GetValue<string>() == "mintavonal 899 út",
+        "the file must hold every row");
+      Assert(text.Contains("\"name\":\"mintavonal 512 út\"", StringComparison.Ordinal),
+        "accented letters stay readable and a row sits on one line");
+      Assert(text.Split('\n').Length > 900, "a long list is written one item per line");
+      Assert(fullResult["characters"]!.GetValue<int>() == fromFile.ToJsonString().Length,
+        "characters counts the whole result");
+
+      // Past the item limit: the file keeps every item, the reply 1000.
+      var many = Enumerable.Range(0, 3000).ToList();
+      var cut = ResultSerializer.Serialize(new { values = many }, null, resultFiles: true)!.AsObject();
+      AssertJson(cut["truncated"], "[{\"path\":\"$.values\",\"returned\":1000,\"total\":3000}]");
+      Assert(cut["result"]!["values"]!.AsArray().Count == 1000, "the reply keeps the item limit");
+      var manyFromFile = JsonNode.Parse(File.ReadAllText(cut["fullResult"]!["file"]!.GetValue<string>()))!;
+      Assert(manyFromFile["values"]!.AsArray().Count == 3000
+        && manyFromFile["values"]![2999]!.GetValue<int>() == 2999, "the file keeps every item");
+
+      // nonFinite stays next to the new key.
+      var bad = ResultSerializer.Serialize(new { bad = double.NaN, values = many }, null, resultFiles: true)!.AsObject();
+      AssertJson(bad["nonFinite"], "{\"count\":1,\"paths\":[\"$.bad\"]}");
+      Assert(bad["fullResult"]?["file"] != null, "a cut result with a NaN still names its file");
+
+      // Long texts repeated many times: the file stops at its text budget instead of filling memory.
+      var longText = new string('x', 100_000);
+      var texts = ResultSerializer.Serialize(Enumerable.Repeat(longText, 30_000), null, resultFiles: true)!.AsObject();
+      var textCut = texts["fullResult"]!["truncated"]![0]!.AsObject();
+      Assert(textCut["reason"]!.GetValue<string>() == "size"
+        && textCut["returned"]!.GetValue<int>() == ResultSerializer.MaxFileTextCharacters / longText.Length,
+        $"the text budget stops the list: {textCut.ToJsonString()}");
+      Assert(texts["result"]!.ToJsonString().Length <= ResultSerializer.MaxResultCharacters, "the reply still fits");
+
+      // Many cuts in the file itself: only the first are listed in the reply.
+      var manyCuts = Enumerable.Range(0, 60).ToDictionary(i => "k" + i, i => (object)Enumerable.Range(0, 1).Select(n => (long)n));
+      var bigFirst = new { a = Enumerable.Repeat(1, ResultSerializer.MaxFileCollectionItems).ToList(),
+        b = Enumerable.Repeat(1, ResultSerializer.MaxFileCollectionItems).ToList(), c = manyCuts };
+      var cutsReply = ResultSerializer.Serialize(bigFirst, null, resultFiles: true)!.AsObject();
+      Assert(cutsReply["fullResult"]!["truncated"]!.AsArray().Count == ResultSerializer.MaxListedFileCuts
+        && cutsReply["fullResult"]!["truncatedCount"]!.GetValue<int>() > ResultSerializer.MaxListedFileCuts,
+        $"file cuts are listed up to the limit and counted: {cutsReply["fullResult"]!.ToJsonString()[..Math.Min(300, cutsReply["fullResult"]!.ToJsonString().Length)]}");
+
+      // A wide table keyed by name, each entry cut by the file: shortening it
+      // for the reply removes its cut entries in one pass, not one per name.
+      var wideCuts = Enumerable.Range(0, ResultSerializer.MaxFileCollectionItems - 10)
+        .ToDictionary(i => "k" + i, i => (object)Enumerable.Range(0, 1).Select(n => (long)n));
+      var wide = new { a = Enumerable.Repeat(1, ResultSerializer.MaxFileCollectionItems).ToList(),
+        b = Enumerable.Repeat(1, ResultSerializer.MaxFileCollectionItems).ToList(), c = wideCuts };
+      var clock = System.Diagnostics.Stopwatch.StartNew();
+      var wideReply = ResultSerializer.Serialize(wide, null, resultFiles: true)!.AsObject();
+      clock.Stop();
+      Assert(clock.Elapsed < TimeSpan.FromSeconds(30), $"a wide cut object is shortened quickly: {clock.Elapsed}");
+      Assert(wideReply["result"]!.ToJsonString().Length <= ResultSerializer.MaxResultCharacters,
+        "the wide reply still fits");
+      var wideKept = wideReply["result"]!["c"]!.AsObject().Count;
+      var wideEntries = wideReply["truncated"]!.AsArray()
+        .Select(entry => entry!["path"]!.GetValue<string>()).ToList();
+      Assert(wideEntries.Contains("$.c") && wideEntries.Count(entry => entry.StartsWith("$.c.", StringComparison.Ordinal)) <= wideKept,
+        $"cut entries remain only for the kept names ({wideKept}): {wideEntries.Count}");
+
+      // A wide table keyed by name with medium texts: the reply keeps its
+      // first 1000 entries, like a list, before any text is shortened.
+      var wideTexts = Enumerable.Range(0, ResultSerializer.MaxFileCollectionItems)
+        .ToDictionary(i => "k" + i, i => (object)new string('x', 201));
+      clock.Restart();
+      var wideTextReply = ResultSerializer.Serialize(wideTexts, null, resultFiles: true)!.AsObject();
+      clock.Stop();
+      Assert(clock.Elapsed < TimeSpan.FromSeconds(30), $"a wide table of texts is shortened quickly: {clock.Elapsed}");
+      Assert(wideTextReply["fullResult"]?["file"] != null
+        && wideTextReply["result"]!.ToJsonString().Length <= ResultSerializer.MaxResultCharacters,
+        "the wide table of texts names its file and its reply fits");
+      var wideTextCut = wideTextReply["truncated"]!.AsArray()[0]!.AsObject();
+      Assert(wideTextCut["path"]!.GetValue<string>() == "$"
+        && wideTextCut["total"]!.GetValue<int>() == ResultSerializer.MaxFileCollectionItems,
+        $"the cut of the table is listed with its total: {wideTextCut.ToJsonString()}");
+
+      // Past the file's own limit: the file says what even it lacks.
+      var huge = Enumerable.Range(0, ResultSerializer.MaxFileCollectionItems + 5).Select(i => (long)i);
+      var hugeCut = ResultSerializer.Serialize(huge, null, resultFiles: true)!.AsObject();
+      AssertJson(hugeCut["fullResult"]!["truncated"],
+        $"[{{\"path\":\"$\",\"returned\":{ResultSerializer.MaxFileCollectionItems},\"total\":null}}]");
+      return 0;
+    });
+  }
+
+  private static void ResultFileWriteFailure()
+  {
+    WithResultFolder(folder =>
+    {
+      // A file where the folder should be: the folder cannot be created.
+      File.WriteAllText(folder, "x");
+      var many = Enumerable.Range(0, 3000).ToList();
+      var cut = ResultSerializer.Serialize(new { values = many }, null, resultFiles: true)!.AsObject();
+      Assert(cut["result"]!["values"]!.AsArray().Count == 1000, "the reply is still cut as usual");
+      var error = cut["fullResult"]!["error"]!.GetValue<string>();
+      Assert(error.StartsWith("The full result could not be written", StringComparison.Ordinal),
+        $"the reply says that the file is missing: {error}");
+      Assert(cut["fullResult"]!["file"] == null, "no file is named");
+      return 0;
+    });
+  }
+
+  private static void SaveTableToFile()
+  {
+    WithResultFolder(folder =>
+    {
+      var now = new DateTime(2026, 12, 8, 17, 5, 12);
+      var rows = Enumerable.Range(0, 120).Select(index => new
+      {
+        name = index % 3 == 0 ? "Fő utca" : index % 3 == 1 ? "Kert" : "",
+        station = index * 10.0,
+        location = new Point3d(650000 + index, 250000, index == 7 ? double.NaN : 101.5),
+        kind = SampleEnum.Two,
+        isCurve = index % 4 == 0,
+        note = (string?)null,
+      });
+      var table = ResultFiles.SaveTable("Mintavonalak (KSZ) ", rows, toFile: true, now);
+      var file = (string)table["file"]!;
+      Assert(Path.GetDirectoryName(file) == folder
+        && Path.GetFileName(file).StartsWith("20261208-170512-Mintavonalak__KSZ-", StringComparison.Ordinal)
+        && file.EndsWith(".jsonl", StringComparison.Ordinal),
+        $"dated file with a cleaned name: {file}");
+      var lines = File.ReadAllLines(file);
+      Assert(lines.Length == 120 && (int)table["rows"]! == 120, "one line per row");
+      AssertJson(JsonNode.Parse(lines[7]),
+        "{\"name\":\"Kert\",\"station\":70,\"location\":{\"x\":650007,\"y\":250000,\"z\":null},\"kind\":\"Two\",\"isCurve\":false,\"note\":null}");
+      Assert(lines[0].Contains("Fő utca", StringComparison.Ordinal), "accented text stays readable");
+
+      // The return value is a normal script result.
+      var reply = ResultSerializer.Serialize(new { table })!.AsObject();
+      var summary = reply["table"]!["summary"]!;
+      AssertJson(reply["table"]!["columns"],
+        "[\"name\",\"station\",\"location.x\",\"location.y\",\"location.z\",\"kind\",\"isCurve\",\"note\"]");
+      Assert(reply["table"]!["sample"]!.AsArray().Count == ResultFiles.SampleRows, "five sample rows");
+      AssertJson(summary["name"], "{\"count\":80,\"empty\":40,\"distinct\":2}");
+      AssertJson(summary["station"], "{\"count\":120,\"empty\":0,\"min\":0,\"max\":1190}");
+      AssertJson(summary["location.z"], "{\"count\":119,\"empty\":1,\"min\":101.5,\"max\":101.5}");
+      AssertJson(summary["isCurve"], "{\"count\":120,\"empty\":0,\"trues\":30}");
+      AssertJson(summary["note"], "{\"count\":0,\"empty\":120}");
+      AssertJson(reply["table"]!["nonFinite"], "{\"count\":1,\"paths\":[\"$[7].location.z\"]}");
+      Assert(reply["table"]!["items"] == null, "rows are not repeated in the reply");
+
+      // Plain values make one column called value.
+      var plain = ResultFiles.SaveTable("", new[] { 3, 1, 2 }, toFile: true, now);
+      AssertJson(ResultSerializer.Serialize(plain)!["summary"], "{\"value\":{\"count\":3,\"empty\":0,\"min\":1,\"max\":3}}");
+      Assert(Path.GetFileName((string)plain["file"]!).Contains("-table-", StringComparison.Ordinal), "an empty name becomes table");
+
+      // A row of very long texts stops at the row's text budget instead of filling memory.
+      var bigText = new string('y', 1_000_000);
+      var wide = ResultFiles.SaveTable("wide", new[] { new { texts = Enumerable.Repeat(bigText, 1000) } }, toFile: true, now);
+      var wideRow = JsonNode.Parse(File.ReadAllLines((string)wide["file"]!)[0])!;
+      Assert(wideRow["texts"]!.AsArray().Count == ResultSerializer.MaxRowTextCharacters / bigText.Length
+        && (int)wide["rowsWithCutLists"]! == 1, "a row's lists stop at its text budget and the cut is counted");
+
+      // Rows that keep bringing new column names: only the summarised columns keep statistics.
+      var varied = ResultFiles.SaveTable("varied",
+        Enumerable.Range(0, 300).Select(i => new Dictionary<string, object> { ["c" + i] = i }), toFile: true, now);
+      Assert(((JsonArray)varied["columns"]!).Count == ResultFiles.MaxSummaryColumns
+        && (int)varied["moreColumns"]! == 100 && ((JsonObject)varied["summary"]!).Count == ResultFiles.MaxSummaryColumns,
+        "columns past the summary are counted, not summarised");
+
+      // A key with a dot and the same nested path stay two columns.
+      var dotted = ResultFiles.SaveTable("dotted",
+        new[] { new Dictionary<string, object> { ["a.b"] = 1, ["a"] = new Dictionary<string, object> { ["b"] = 2 } } }, toFile: true, now);
+      AssertJson(ResultSerializer.Serialize(dotted)!["summary"],
+        "{\"[a.b]\":{\"count\":1,\"empty\":0,\"min\":1,\"max\":1},\"a.b\":{\"count\":1,\"empty\":0,\"min\":2,\"max\":2}}");
+
+      // A deep row is written as it is and shown as its JSON text, so the table can still be returned.
+      var deep = ResultFiles.SaveTable("deep", new[] { new { a = new { b = new { c = new { d = new { e = new { f = 1 } } } } } } },
+        toFile: true, now);
+      var deepReply = ResultSerializer.Serialize(new { wrapper = new { table = deep } })!;
+      Assert(deepReply["wrapper"]!["table"]!["sample"]![0]!.GetValue<string>() == "{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":{\"f\":1}}}}}}",
+        "a sample row deeper than the reply allows is shown as text");
+      Assert(File.ReadAllLines((string)deep["file"]!)[0].StartsWith("{\"a\":{\"b\"", StringComparison.Ordinal),
+        "the file keeps the row as an object");
+
+      // A row that cannot be returned fails the call and leaves no half file.
+      var before = Directory.EnumerateFiles(folder).Count();
+      try
+      {
+        ResultFiles.SaveTable("bad", new object[] { 1, new object() }, toFile: true, now);
+        throw new InvalidOperationException("an unsupported row was accepted");
+      }
+      catch (JsonRpcDispatchException exception)
+      {
+        Assert(exception.Message.Contains("$[1]", StringComparison.Ordinal), $"the row is named: {exception.Message}");
+      }
+      Assert(Directory.EnumerateFiles(folder).Count() == before, "the unfinished file is removed");
+
+      // The row refused by the byte limit leaves no NaN or cut list in the summary.
+      var mega = new string('x', 1024 * 1024);
+      var full = ResultFiles.SaveTable("full",
+        Enumerable.Range(0, 200).Select(i => new { t = mega, v = i < 99 ? 1.0 : double.NaN }), toFile: true, DateTime.Now);
+      var fullReply = ResultSerializer.Serialize(full)!;
+      var fullBody = (fullReply["result"] ?? fullReply).AsObject();
+      Assert(fullBody["rows"]!.GetValue<int>() == 99 && fullBody["stopped"]?["reason"]?.GetValue<string>() == "bytes",
+        $"the byte limit stops the table: {fullBody["rows"]} {fullBody["stopped"]?.ToJsonString()}");
+      Assert(fullBody["nonFinite"] == null && fullBody["rowsWithCutLists"] == null,
+        $"the refused row is not counted: {fullBody["nonFinite"]?.ToJsonString()}");
+      File.Delete(full["file"]!.ToString()!);
+      return 0;
+    });
+  }
+
+  private static void SaveTableInline()
+  {
+    WithResultFolder(folder =>
+    {
+      var table = ResultFiles.SaveTable("rows", Enumerable.Range(0, 1500).Select(i => new { i }), toFile: false, DateTime.Now);
+      var reply = ResultSerializer.Serialize(table)!.AsObject();
+      Assert(reply["file"] == null && reply["rows"]!.GetValue<int>() == 1500, "nothing is written, the count is whole");
+      Assert(reply["items"]!.AsArray().Count == ResultSerializer.MaxCollectionItems && reply["sample"] == null,
+        "the first 1000 rows come back inline");
+      AssertJson(reply["summary"], "{\"i\":{\"count\":1500,\"empty\":0,\"min\":0,\"max\":1499}}");
+      Assert(reply["itemsCut"]?["reason"]?.GetValue<string>() == "items"
+        && reply["itemsCut"]!["returned"]!.GetValue<int>() == ResultSerializer.MaxCollectionItems,
+        $"the inline cut is named: {reply["itemsCut"]?.ToJsonString()}");
+
+      // Long rows: only about one reply's worth is kept, and the rest is said.
+      var longRows = ResultFiles.SaveTable("texts",
+        Enumerable.Range(0, 1000).Select(i => new { t = i.ToString(System.Globalization.CultureInfo.InvariantCulture) + new string('x', 100_000) }),
+        toFile: false, DateTime.Now);
+      var longReply = ResultSerializer.Serialize(longRows)!.AsObject();
+      // The one long row is longer than a reply, so the reply is wrapped and its text cut.
+      var longBody = longReply["result"]!.AsObject();
+      var longItems = longRows["items"] as JsonArray;
+      Assert(longItems != null && longItems.Count == 1 && longBody["rows"]!.GetValue<int>() == 1000,
+        $"only the first long row is kept inline: {longItems?.Count}");
+      AssertJson(longBody["itemsCut"], "{\"returned\":1,\"reason\":\"size\"}");
+      AssertJson(longBody["summary"], "{\"t\":{\"count\":1000,\"empty\":0,\"distinct\":1000}}");
+      Assert(!Directory.Exists(folder), "the result folder is not even created");
+      return 0;
+    });
+  }
+
+  private static void ResultFolderPruning()
+  {
+    WithResultFolder(folder =>
+    {
+      Directory.CreateDirectory(folder);
+      var now = new DateTime(2026, 12, 8, 12, 0, 0);
+      var old = Path.Combine(folder, "old.jsonl");
+      var recent = Path.Combine(folder, "recent.json");
+      var foreign = Path.Combine(folder, "keep.csv");
+      foreach (var path in new[] { old, recent, foreign }) File.WriteAllText(path, "x");
+      File.SetLastWriteTime(old, now - ResultFiles.KeepFor - TimeSpan.FromMinutes(1));
+      File.SetLastWriteTime(recent, now - TimeSpan.FromHours(5));
+      File.SetLastWriteTime(foreign, now - TimeSpan.FromDays(30));
+      ResultFiles.NewPath("x", ".json", now);
+      Assert(!File.Exists(old) && File.Exists(recent) && File.Exists(foreign),
+        "only the plugin's own old result files are removed");
+
+      // Over the size limit: oldest first, until it fits.
+      var big = new byte[ResultFiles.MaxFolderBytes / 2 + 1];
+      var first = Path.Combine(folder, "a.jsonl");
+      var second = Path.Combine(folder, "b.jsonl");
+      File.WriteAllBytes(first, big);
+      File.WriteAllBytes(second, big);
+      File.SetLastWriteTime(first, now - TimeSpan.FromHours(3));
+      File.SetLastWriteTime(second, now - TimeSpan.FromHours(2));
+      ResultFiles.Prune(folder, now);
+      Assert(!File.Exists(first) && File.Exists(second) && File.Exists(foreign), "the oldest files go first, until the folder fits");
+      return 0;
+    });
   }
 
   private static void AssertJson(JsonNode? actual, string expectedJson)

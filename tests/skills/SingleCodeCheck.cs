@@ -48,6 +48,7 @@ internal static class SingleCodeCheck
     Editor Editor = null;
     object ImageFile(string path) => path;
     string NewImagePath(string extension = "png") => extension;
+    System.Collections.Generic.Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows) => null;
     string DrawingFile = null;
     string ActivateDrawingAfterCall(string path, bool openReadOnly = true) => path;
     """;
@@ -77,6 +78,7 @@ internal static class SingleCodeCheck
         0, "passed"),
       ("default names", "Surface s = null; Section x = null; Entity e = null; Exception ex = null;\nreturn s == null;", 0, "passed"),
       ("picture helpers", "return ImageFile(NewImagePath());", 0, "passed"),
+      ("table helper", "var t = SaveTable(\"rows\", new[] { new { a = 1 } });\nreturn new { rows = t[\"rows\"] };", 0, "passed"),
       ("top-level using var", "using var tr = Database.TransactionManager.StartTransaction();\nreturn 1;", 1, "error"),
       ("await", "await System.Threading.Tasks.Task.Delay(1);\nreturn 1;", 1, "MCP0001"),
       ("script guard", "System.IO.File.Delete(\"x\");\nreturn 1;", 1, "script guard"),

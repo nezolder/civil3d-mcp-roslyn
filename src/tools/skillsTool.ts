@@ -10,6 +10,7 @@ import { Civil3dMcpError, createStructuredToolErrorResult } from "../errors/stru
 import { instanceIdSchema } from "./instanceSelection.js";
 import { describeParameters, isRunnableByName, omitCodeTemplate } from "./skillBinding.js";
 import { compactStatus, groupApiLookup } from "./compactReplies.js";
+import { resultFilesEnabled } from "./resultFiles.js";
 import { GUIDE_POINTER, GUIDE_TOPICS, GUIDE_UNAVAILABLE_TEXT, type GuideTopic, usageGuideText } from "../usageGuide.js";
 
 const log = createLogger("SkillsTool");
@@ -484,6 +485,7 @@ function buildStatus(instances: InstanceStatus[], skillsDirectory: string) {
       runByNameCount: skills.filter((skill) =>
         isRunnableByName(skill.content, skill.metadata.parameters)
       ).length,
+      resultFiles: resultFilesEnabled(),
     },
     instances,
     warnings,

@@ -34,6 +34,12 @@ import {
 } from "../utils/operationAudit.js";
 import { imageContentBlocks, readResultImages, type ResultImage } from "./resultImages.js";
 import { apiNotesContentBlocks, readApiNotes, type ApiNote } from "./apiNotes.js";
+import {
+  RESULT_FILES_FEATURE,
+  RESULT_FILES_RULE,
+  resultFilesEnabled,
+  usesSaveTable,
+} from "./resultFiles.js";
 
 const log = createLogger("QueryTool");
 /** Plugin ability behind drawingFile; an older plugin would read the active drawing instead. */
@@ -45,6 +51,14 @@ function readDrawingFile(response: Record<string, unknown>): Record<string, unkn
   return typeof file === "object" && file !== null && !Array.isArray(file)
     ? (file as Record<string, unknown>)
     : undefined;
+}
+
+function requiredQueryFeatures(readsDrawingFile: boolean, code: string): string[] | undefined {
+  const features = [
+    ...(readsDrawingFile ? [DRAWING_FILE_FEATURE] : []),
+    ...(usesSaveTable(code) ? [RESULT_FILES_FEATURE] : []),
+  ];
+  return features.length > 0 ? features : undefined;
 }
 
 function drawingFileBlocks(file: Record<string, unknown> | undefined): Array<{ type: "text"; text: string }> {
@@ -75,6 +89,11 @@ export const SCRIPT_RULES =
   "A block {apiNotes: [...]} after the result warns about API members the script uses that crashed or misled earlier work; " +
   "read it before trusting the result or sending the call again.";
 
+/** The script rules as this server states them: with the result-file rule when files are on. */
+export function scriptRules(resultFiles = resultFilesEnabled()): string {
+  return resultFiles ? `${SCRIPT_RULES} ${RESULT_FILES_RULE}` : SCRIPT_RULES;
+}
+
 /**
  * The working order is docs/USAGE.md. A tool description is the one text every
  * client passes to the assistant, so each script tool names the first step and
@@ -93,6 +112,7 @@ const QUERY_GUIDE_POINTER =
  * Use this for listing objects, getting properties, analyzing data, etc.
  */
 export function registerQueryTool(server: McpServer, options: ScriptSourceOptions = {}) {
+  const resultFiles = resultFilesEnabled();
   server.registerTool(
     "civil3d_query",
     {
@@ -108,7 +128,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
       "With drawingFile the call reads a saved DWG without opening it: Database, Transaction and CivilDoc point at " +
       "that file as saved on disk, Document and Editor are not available, and a block {\"drawingFile\": {...}} " +
       "after the result names the file as read. " +
-      SCRIPT_RULES,
+      scriptRules(resultFiles),
     inputSchema: {
       code: z.string().optional().describe(
         "C# code to query data. Has access to Document, CivilDoc, Database, Transaction, Editor. " +
@@ -175,6 +195,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
                 expectedDrawing: args.expectedDrawing,
                 drawingFile: args.drawingFile,
                 timeoutSeconds: args.timeoutSeconds,
+                ...(resultFiles ? { resultFiles: true } : {}),
               },
               benchmarkTrace,
               commandWaitMs(COMMAND_TIMEOUT_MS, args.timeoutSeconds),
@@ -190,7 +211,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
             expectedDrawing: args.expectedDrawing,
             instanceId: args.instanceId,
             signal: ctx.mcpReq.signal,
-            requiredFeatures: args.drawingFile !== undefined ? [DRAWING_FILE_FEATURE] : undefined,
+            requiredFeatures: requiredQueryFeatures(args.drawingFile !== undefined, code),
           }
         );
         const result = benchmarkTrace
