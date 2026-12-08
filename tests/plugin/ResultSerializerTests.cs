@@ -807,6 +807,22 @@ internal static class ResultSerializerTests
       Assert(reply["items"]!.AsArray().Count == ResultSerializer.MaxCollectionItems && reply["sample"] == null,
         "the first 1000 rows come back inline");
       AssertJson(reply["summary"], "{\"i\":{\"count\":1500,\"empty\":0,\"min\":0,\"max\":1499}}");
+      Assert(reply["itemsCut"]?["reason"]?.GetValue<string>() == "items"
+        && reply["itemsCut"]!["returned"]!.GetValue<int>() == ResultSerializer.MaxCollectionItems,
+        $"the inline cut is named: {reply["itemsCut"]?.ToJsonString()}");
+
+      // Long rows: only about one reply's worth is kept, and the rest is said.
+      var longRows = ResultFiles.SaveTable("texts",
+        Enumerable.Range(0, 1000).Select(i => new { t = i.ToString(System.Globalization.CultureInfo.InvariantCulture) + new string('x', 100_000) }),
+        toFile: false, DateTime.Now);
+      var longReply = ResultSerializer.Serialize(longRows)!.AsObject();
+      // The one long row is longer than a reply, so the reply is wrapped and its text cut.
+      var longBody = longReply["result"]!.AsObject();
+      var longItems = longRows["items"] as JsonArray;
+      Assert(longItems != null && longItems.Count == 1 && longBody["rows"]!.GetValue<int>() == 1000,
+        $"only the first long row is kept inline: {longItems?.Count}");
+      AssertJson(longBody["itemsCut"], "{\"returned\":1,\"reason\":\"size\"}");
+      AssertJson(longBody["summary"], "{\"t\":{\"count\":1000,\"empty\":0,\"distinct\":1000}}");
       Assert(!Directory.Exists(folder), "the result folder is not even created");
       return 0;
     });

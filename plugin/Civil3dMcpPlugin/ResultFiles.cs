@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -40,6 +41,12 @@ internal static class ResultFiles
 
   /// <summary>Different texts counted per column; past this the count says "at least".</summary>
   internal const int MaxDistinctTexts = 1000;
+
+  /// <summary>Characters of inline rows (<c>items</c>) kept without result files: one reply's worth.</summary>
+  internal const int MaxInlineCharacters = ResultSerializer.MaxResultCharacters;
+
+  /// <summary>A text longer than this is counted for <c>distinct</c> by its hash, not kept whole.</summary>
+  internal const int MaxKeptDistinctText = 256;
 
   /// <summary>A node whose JSON is longer than this is spread over several lines of a result file.</summary>
   internal const int LineCharacters = 1000;
@@ -224,9 +231,11 @@ internal static class ResultFiles
   /// numbers, names and shapes) and written as one line of JSON (JSON Lines).
   /// The return value holds the file, the row count, the columns, the first
   /// rows and a per-column summary. With <paramref name="toFile"/> false (the
-  /// client cannot read local files) nothing is written and the first
-  /// <see cref="ResultSerializer.MaxCollectionItems"/> rows come back inline
-  /// under <c>items</c> instead.
+  /// client cannot read local files) nothing is written and the first rows
+  /// come back inline under <c>items</c> instead: at most
+  /// <see cref="ResultSerializer.MaxCollectionItems"/> of them and about
+  /// <see cref="MaxInlineCharacters"/> characters, with <c>itemsCut</c> saying
+  /// how many came back and why when rows were left out.
   /// </summary>
   internal static Dictionary<string, object?> SaveTable(string name, IEnumerable rows, bool toFile, DateTime now)
   {
@@ -235,6 +244,8 @@ internal static class ResultFiles
     var columns = new TableColumns();
     var sample = new JsonArray();
     var items = toFile ? null : new JsonArray();
+    long itemCharacters = 0;
+    string? itemsCutBy = null;
     var count = 0;
     long bytes = 0;
     string? stoppedBy = null;
@@ -274,7 +285,20 @@ internal static class ResultFiles
         }
         columns.Add(node);
         if (sample.Count < SampleRows) sample.Add(ForReply(node));
-        if (items != null && items.Count < ResultSerializer.MaxCollectionItems) items.Add(ForReply(node));
+        if (items != null && itemsCutBy == null)
+        {
+          // Rows past what one reply can carry are not kept: a thousand long
+          // rows would otherwise all sit in Civil 3D's memory first.
+          var shown = ForReply(node);
+          var size = shown?.ToJsonString().Length ?? 4;
+          if (items.Count == ResultSerializer.MaxCollectionItems) itemsCutBy = "items";
+          else if (items.Count > 0 && itemCharacters + size > MaxInlineCharacters) itemsCutBy = "size";
+          else
+          {
+            items.Add(shown);
+            itemCharacters += size + 1;
+          }
+        }
         count++;
       }
       writer?.Dispose();
@@ -306,6 +330,10 @@ internal static class ResultFiles
     if (items != null)
     {
       result["items"] = items;
+      if (itemsCutBy != null)
+      {
+        result["itemsCut"] = new JsonObject { ["returned"] = items.Count, ["reason"] = itemsCutBy };
+      }
     }
     else
     {
@@ -435,8 +463,13 @@ internal static class ResultFiles
           case JsonValueKind.String:
             var text = value.GetValue<string>();
             if (text.Length == 0) return;
-            if (_texts.Count < MaxDistinctTexts) _texts.Add(text);
-            else if (!_texts.Contains(text)) _moreTexts = true;
+            // Long texts are told apart by a hash, so a thousand distinct
+            // long texts per column are not all held in memory.
+            var key = text.Length <= MaxKeptDistinctText
+              ? "=" + text
+              : "#" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+            if (_texts.Count < MaxDistinctTexts) _texts.Add(key);
+            else if (!_texts.Contains(key)) _moreTexts = true;
             break;
           case JsonValueKind.Number:
             var number = double.Parse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture);

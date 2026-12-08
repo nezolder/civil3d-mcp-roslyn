@@ -109,8 +109,9 @@ before and writes nothing.
 travels in the reply. That helps a client that can read files there (Claude Code, Codex and other
 local agents); a chat client that cannot is better served without them. The MCP server setting
 `CIVIL3D_MCP_RESULT_FILES=off` ([environment variables](INSTALL.md#environment-variables)) turns
-both off for that client: nothing is written, `SaveTable` returns `file: null` with the first 1000
-rows under `items` instead of `sample`, and a long result is cut as before. The setting is per MCP
+both off for that client: nothing is written, `SaveTable` returns `file: null` with the first rows
+under `items` instead of `sample` (at most 1000 rows and about 40000 characters; `itemsCut` then gives
+how many came back and why), and a long result is cut as before. The setting is per MCP
 server, so each client chooses for itself. `status` shows `resultFiles: false` when it is off, and
 the tool description states the `SaveTable` rule only when it is on.
 
