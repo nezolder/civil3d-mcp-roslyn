@@ -842,9 +842,22 @@ internal static class ResultSerializer
           }
           case JsonObject properties:
           {
+            // A table keyed by name gets the same limits as a list: in the
+            // file it may hold 100 000 entries, which the size fitter below
+            // would otherwise shorten one entry at a time.
             var copy = new JsonObject();
             foreach (var property in properties)
             {
+              if (copy.Count == MaxCollectionItems)
+              {
+                truncations.Add(Cut(path, copy.Count, properties.Count, size: false));
+                break;
+              }
+              if (nodes >= MaxTotalNodes)
+              {
+                truncations.Add(Cut(path, copy.Count, properties.Count, size: true));
+                break;
+              }
               copy[property.Key] = Copy(property.Value, $"{path}.{property.Key}");
             }
             return copy;

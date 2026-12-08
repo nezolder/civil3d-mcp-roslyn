@@ -681,6 +681,22 @@ internal static class ResultSerializerTests
       Assert(wideEntries.Contains("$.c") && wideEntries.Count(entry => entry.StartsWith("$.c.", StringComparison.Ordinal)) <= wideKept,
         $"cut entries remain only for the kept names ({wideKept}): {wideEntries.Count}");
 
+      // A wide table keyed by name with medium texts: the reply keeps its
+      // first 1000 entries, like a list, before any text is shortened.
+      var wideTexts = Enumerable.Range(0, ResultSerializer.MaxFileCollectionItems)
+        .ToDictionary(i => "k" + i, i => (object)new string('x', 201));
+      clock.Restart();
+      var wideTextReply = ResultSerializer.Serialize(wideTexts, null, resultFiles: true)!.AsObject();
+      clock.Stop();
+      Assert(clock.Elapsed < TimeSpan.FromSeconds(30), $"a wide table of texts is shortened quickly: {clock.Elapsed}");
+      Assert(wideTextReply["fullResult"]?["file"] != null
+        && wideTextReply["result"]!.ToJsonString().Length <= ResultSerializer.MaxResultCharacters,
+        "the wide table of texts names its file and its reply fits");
+      var wideTextCut = wideTextReply["truncated"]!.AsArray()[0]!.AsObject();
+      Assert(wideTextCut["path"]!.GetValue<string>() == "$"
+        && wideTextCut["total"]!.GetValue<int>() == ResultSerializer.MaxFileCollectionItems,
+        $"the cut of the table is listed with its total: {wideTextCut.ToJsonString()}");
+
       // Past the file's own limit: the file says what even it lacks.
       var huge = Enumerable.Range(0, ResultSerializer.MaxFileCollectionItems + 5).Select(i => (long)i);
       var hugeCut = ResultSerializer.Serialize(huge, null, resultFiles: true)!.AsObject();
