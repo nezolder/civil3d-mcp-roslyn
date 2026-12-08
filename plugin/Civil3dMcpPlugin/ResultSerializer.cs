@@ -94,7 +94,17 @@ internal static class ResultSerializer
 
     public static SerializationLimits File { get; } =
       new(MaxFileCollectionItems, MaxFileTotalNodes, 2 * MaxFileTotalNodes, MaxFileTextCharacters);
+
+    /// <summary>One row of SaveTable: the reply's limits, and a text budget so that one row cannot build gigabytes.</summary>
+    public static SerializationLimits Row { get; } =
+      new(MaxCollectionItems, MaxTotalNodes, MaxTotalNodesHard, MaxRowTextCharacters);
   }
+
+  /// <summary>Characters of text one SaveTable row may hold; lists in the row stop past it.</summary>
+  internal const int MaxRowTextCharacters = 10_000_000;
+
+  /// <summary>Cuts of the file itself listed in the reply; the rest are only counted.</summary>
+  internal const int MaxListedFileCuts = 20;
 
   public static JsonNode? Serialize(object? value) => Serialize(value, null);
 
@@ -188,9 +198,14 @@ internal static class ResultSerializer
       };
       if (state.Truncations.Count > 0)
       {
-        // Even the file misses these: it holds at most the file limits.
+        // Even the file misses these: it holds at most the file limits. Only
+        // the first are listed, so that many small cuts cannot fill the reply.
         fullResult["truncated"] = new JsonArray(
-          state.Truncations.Select(entry => entry.DeepClone()).ToArray());
+          state.Truncations.Take(MaxListedFileCuts).Select(entry => entry.DeepClone()).ToArray());
+        if (state.Truncations.Count > MaxListedFileCuts)
+        {
+          fullResult["truncatedCount"] = state.Truncations.Count;
+        }
       }
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
@@ -214,7 +229,7 @@ internal static class ResultSerializer
   {
     try
     {
-      var state = new SerializationState(images: null, SerializationLimits.Reply);
+      var state = new SerializationState(images: null, SerializationLimits.Row);
       var node = state.Convert(row, depth: 1, path);
       report.Truncations += state.Truncations.Count;
       report.NonFiniteCount += state.NonFiniteCount;

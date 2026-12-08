@@ -654,6 +654,15 @@ internal static class ResultSerializerTests
         $"the text budget stops the list: {textCut.ToJsonString()}");
       Assert(texts["result"]!.ToJsonString().Length <= ResultSerializer.MaxResultCharacters, "the reply still fits");
 
+      // Many cuts in the file itself: only the first are listed in the reply.
+      var manyCuts = Enumerable.Range(0, 60).ToDictionary(i => "k" + i, i => (object)Enumerable.Range(0, 1).Select(n => (long)n));
+      var bigFirst = new { a = Enumerable.Repeat(1, ResultSerializer.MaxFileCollectionItems).ToList(),
+        b = Enumerable.Repeat(1, ResultSerializer.MaxFileCollectionItems).ToList(), c = manyCuts };
+      var cutsReply = ResultSerializer.Serialize(bigFirst, null, resultFiles: true)!.AsObject();
+      Assert(cutsReply["fullResult"]!["truncated"]!.AsArray().Count == ResultSerializer.MaxListedFileCuts
+        && cutsReply["fullResult"]!["truncatedCount"]!.GetValue<int>() > ResultSerializer.MaxListedFileCuts,
+        $"file cuts are listed up to the limit and counted: {cutsReply["fullResult"]!.ToJsonString()[..Math.Min(300, cutsReply["fullResult"]!.ToJsonString().Length)]}");
+
       // Past the file's own limit: the file says what even it lacks.
       var huge = Enumerable.Range(0, ResultSerializer.MaxFileCollectionItems + 5).Select(i => (long)i);
       var hugeCut = ResultSerializer.Serialize(huge, null, resultFiles: true)!.AsObject();
@@ -724,6 +733,13 @@ internal static class ResultSerializerTests
       var plain = ResultFiles.SaveTable("", new[] { 3, 1, 2 }, toFile: true, now);
       AssertJson(ResultSerializer.Serialize(plain)!["summary"], "{\"value\":{\"count\":3,\"empty\":0,\"min\":1,\"max\":3}}");
       Assert(Path.GetFileName((string)plain["file"]!).Contains("-table-", StringComparison.Ordinal), "an empty name becomes table");
+
+      // A row of very long texts stops at the row's text budget instead of filling memory.
+      var bigText = new string('y', 1_000_000);
+      var wide = ResultFiles.SaveTable("wide", new[] { new { texts = Enumerable.Repeat(bigText, 1000) } }, toFile: true, now);
+      var wideRow = JsonNode.Parse(File.ReadAllLines((string)wide["file"]!)[0])!;
+      Assert(wideRow["texts"]!.AsArray().Count == ResultSerializer.MaxRowTextCharacters / bigText.Length
+        && (int)wide["rowsWithCutLists"]! == 1, "a row's lists stop at its text budget and the cut is counted");
 
       // A deep row is written as it is and shown as its JSON text, so the table can still be returned.
       var deep = ResultFiles.SaveTable("deep", new[] { new { a = new { b = new { c = new { d = new { e = new { f = 1 } } } } } } },

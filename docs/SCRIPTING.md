@@ -88,7 +88,7 @@ columns (`location.x`), three levels deep; the file keeps the row as it was. A r
 than four levels deep is shown in `sample` as its JSON text, so that the table still fits the
 result's depth limit. `nonFinite` counts
 NaN and Infinity values with the first 20 paths, and `rowsWithCutLists` counts lists inside rows
-that were cut to 1000 items. A table stops at 1 000 000 rows or 100 MB, and `stopped` then says
+that were cut (1000 items, or 10 million characters of text in one row). A table stops at 1 000 000 rows or 100 MB, and `stopped` then says
 which limit it reached. Up to 200 columns are summarised; `moreColumns` says how many more there are.
 The assistant reads or searches the lines it needs from the file (each row is one line), so a
 question about one object does not bring every row into the conversation.
@@ -99,7 +99,8 @@ the reply adds `fullResult`: `{"result": ..., "truncated": [...], "fullResult": 
 "characters": 182344}}`. The `result` and `truncated` parts are cut by the same rules as without a file. The
 file holds every item up to 100 000 per list, about 200 000 values and 20 million characters of text
 in all; past those
-`fullResult.truncated` says what even the file lacks. Small parts of the file stay on one line, and
+`fullResult.truncated` says what even the file lacks (the first 20 cuts, with `truncatedCount` when
+there are more). Small parts of the file stay on one line, and
 a list longer than 1000 characters has one item per line. A file that cannot be written leaves
 `fullResult: {"error": ...}` and the cut reply. A result that fits the reply looks exactly as
 before and writes nothing.
