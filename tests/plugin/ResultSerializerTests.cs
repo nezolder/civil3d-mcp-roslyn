@@ -741,6 +741,13 @@ internal static class ResultSerializerTests
       Assert(wideRow["texts"]!.AsArray().Count == ResultSerializer.MaxRowTextCharacters / bigText.Length
         && (int)wide["rowsWithCutLists"]! == 1, "a row's lists stop at its text budget and the cut is counted");
 
+      // Rows that keep bringing new column names: only the summarised columns keep statistics.
+      var varied = ResultFiles.SaveTable("varied",
+        Enumerable.Range(0, 300).Select(i => new Dictionary<string, object> { ["c" + i] = i }), toFile: true, now);
+      Assert(((JsonArray)varied["columns"]!).Count == ResultFiles.MaxSummaryColumns
+        && (int)varied["moreColumns"]! == 100 && ((JsonObject)varied["summary"]!).Count == ResultFiles.MaxSummaryColumns,
+        "columns past the summary are counted, not summarised");
+
       // A deep row is written as it is and shown as its JSON text, so the table can still be returned.
       var deep = ResultFiles.SaveTable("deep", new[] { new { a = new { b = new { c = new { d = new { e = new { f = 1 } } } } } } },
         toFile: true, now);

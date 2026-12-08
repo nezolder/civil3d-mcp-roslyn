@@ -347,8 +347,12 @@ internal static class ResultFiles
   {
     private readonly Dictionary<string, ColumnStats> _byName = new(StringComparer.Ordinal);
     private readonly List<string> _order = new();
+    // Columns past the summarised ones are only counted, up to a bound, so a
+    // table whose rows keep bringing new names cannot fill memory.
+    private readonly HashSet<string> _more = new(StringComparer.Ordinal);
+    private const int MaxCountedMoreColumns = 10_000;
 
-    public int Count => _order.Count;
+    public int Count => _order.Count + _more.Count;
 
     public void Add(JsonNode? row)
     {
@@ -358,7 +362,7 @@ internal static class ResultFiles
       }
       else
       {
-        Stats("value").Add(row);
+        Stats("value")?.Add(row);
       }
     }
 
@@ -369,17 +373,20 @@ internal static class ResultFiles
         foreach (var property in properties) Flatten(property.Value, name + "." + property.Key, depth + 1);
         return;
       }
-      Stats(name).Add(node);
+      Stats(name)?.Add(node);
     }
 
-    private ColumnStats Stats(string name)
+    private ColumnStats? Stats(string name)
     {
-      if (!_byName.TryGetValue(name, out var stats))
+      if (_byName.TryGetValue(name, out var stats)) return stats;
+      if (_order.Count >= MaxSummaryColumns)
       {
-        stats = new ColumnStats();
-        _byName[name] = stats;
-        _order.Add(name);
+        if (_more.Count < MaxCountedMoreColumns) _more.Add(name);
+        return null;
       }
+      stats = new ColumnStats();
+      _byName[name] = stats;
+      _order.Add(name);
       return stats;
     }
 
