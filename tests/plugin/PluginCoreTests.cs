@@ -3281,7 +3281,7 @@ internal static class PluginCoreTests
       new[]
       {
         "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings",
+        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles",
       }) == true,
       "health lists what this plugin build can do");
 
