@@ -790,6 +790,8 @@ internal static class ResultSerializer
     public static JsonNode? Apply(JsonNode? full, List<JsonNode> fileTruncations, List<JsonNode> truncations)
     {
       var nodes = 0;
+      // Looked up once per list below, so indexed by path once here.
+      var fileCuts = IndexFileCuts(fileTruncations);
       return Copy(full, "$");
 
       JsonNode? Copy(JsonNode? node, string path)
@@ -801,7 +803,7 @@ internal static class ResultSerializer
           {
             var copy = new JsonArray();
             // A list the file already cut keeps the total it was read with.
-            var cutByFile = TryFileCut(fileTruncations, path, out var fileTotal);
+            var cutByFile = fileCuts.TryGetValue(path, out var fileTotal);
             int? total = cutByFile ? fileTotal : array.Count;
             foreach (var item in array)
             {
@@ -845,15 +847,16 @@ internal static class ResultSerializer
       return entry;
     }
 
-    /// <summary>Whether the file read already cut the list at this path, and the total it recorded.</summary>
-    private static bool TryFileCut(List<JsonNode> fileTruncations, string path, out int? total)
+    /// <summary>The lists the file read already cut, by path, with the total it recorded (null when unknown).</summary>
+    private static Dictionary<string, int?> IndexFileCuts(List<JsonNode> fileTruncations)
     {
-      total = null;
-      var entry = fileTruncations.OfType<JsonObject>().FirstOrDefault(cut =>
-        cut["path"] is JsonValue value && value.TryGetValue<string>(out var cutPath) && cutPath == path);
-      if (entry is null) return false;
-      if (entry["total"] is JsonValue totalValue && totalValue.TryGetValue<int>(out var known)) total = known;
-      return true;
+      var cuts = new Dictionary<string, int?>(StringComparer.Ordinal);
+      foreach (var entry in fileTruncations.OfType<JsonObject>())
+      {
+        if (entry["path"] is not JsonValue pathValue || !pathValue.TryGetValue<string>(out var path)) continue;
+        cuts[path] = entry["total"] is JsonValue totalValue && totalValue.TryGetValue<int>(out var known) ? known : null;
+      }
+      return cuts;
     }
   }
 
