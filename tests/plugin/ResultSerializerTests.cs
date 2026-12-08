@@ -663,6 +663,24 @@ internal static class ResultSerializerTests
         && cutsReply["fullResult"]!["truncatedCount"]!.GetValue<int>() > ResultSerializer.MaxListedFileCuts,
         $"file cuts are listed up to the limit and counted: {cutsReply["fullResult"]!.ToJsonString()[..Math.Min(300, cutsReply["fullResult"]!.ToJsonString().Length)]}");
 
+      // A wide table keyed by name, each entry cut by the file: shortening it
+      // for the reply removes its cut entries in one pass, not one per name.
+      var wideCuts = Enumerable.Range(0, ResultSerializer.MaxFileCollectionItems - 10)
+        .ToDictionary(i => "k" + i, i => (object)Enumerable.Range(0, 1).Select(n => (long)n));
+      var wide = new { a = Enumerable.Repeat(1, ResultSerializer.MaxFileCollectionItems).ToList(),
+        b = Enumerable.Repeat(1, ResultSerializer.MaxFileCollectionItems).ToList(), c = wideCuts };
+      var clock = System.Diagnostics.Stopwatch.StartNew();
+      var wideReply = ResultSerializer.Serialize(wide, null, resultFiles: true)!.AsObject();
+      clock.Stop();
+      Assert(clock.Elapsed < TimeSpan.FromSeconds(30), $"a wide cut object is shortened quickly: {clock.Elapsed}");
+      Assert(wideReply["result"]!.ToJsonString().Length <= ResultSerializer.MaxResultCharacters,
+        "the wide reply still fits");
+      var wideKept = wideReply["result"]!["c"]!.AsObject().Count;
+      var wideEntries = wideReply["truncated"]!.AsArray()
+        .Select(entry => entry!["path"]!.GetValue<string>()).ToList();
+      Assert(wideEntries.Contains("$.c") && wideEntries.Count(entry => entry.StartsWith("$.c.", StringComparison.Ordinal)) <= wideKept,
+        $"cut entries remain only for the kept names ({wideKept}): {wideEntries.Count}");
+
       // Past the file's own limit: the file says what even it lacks.
       var huge = Enumerable.Range(0, ResultSerializer.MaxFileCollectionItems + 5).Select(i => (long)i);
       var hugeCut = ResultSerializer.Serialize(huge, null, resultFiles: true)!.AsObject();

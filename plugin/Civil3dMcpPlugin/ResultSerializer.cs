@@ -1014,12 +1014,34 @@ internal static class ResultSerializer
         keep--;
         removed += names[keep].Length + 4 + (properties[names[keep]]?.ToJsonString().Length ?? 4);
       }
-      foreach (var name in names.Skip(keep))
-      {
-        properties.Remove(name);
-        truncations.RemoveAll(entry => IsAtOrBelow(PathOf(entry), $"{path}.{name}"));
-      }
+      // A file-backed result can hold 100 000 properties: removing them one by
+      // one, each with a pass over the cut list, would freeze Civil 3D. So the
+      // kept properties are put back in one go and the cut list is read once.
+      var removedNames = new HashSet<string>(names.Skip(keep), StringComparer.Ordinal);
+      var kept = properties.Take(keep).ToList();
+      properties.Clear();
+      foreach (var property in kept) properties.Add(property.Key, property.Value);
+      var prefix = path + ".";
+      truncations.RemoveAll(entry =>
+        PathOf(entry) is { } entryPath
+        && entryPath.StartsWith(prefix, StringComparison.Ordinal)
+        && IsUnderName(entryPath[prefix.Length..], removedNames));
       RecordCut(truncations, path, keep, names.Count, "returned", "total");
+    }
+
+    /// <summary>
+    /// Whether <paramref name="rest"/> (a path after its object's own path and
+    /// dot) is one of <paramref name="names"/> or lies under one. A name may
+    /// itself hold dots or brackets, so every place where a name could end is tried.
+    /// </summary>
+    private static bool IsUnderName(string rest, HashSet<string> names)
+    {
+      if (names.Contains(rest)) return true;
+      for (var position = 0; position < rest.Length; position++)
+      {
+        if ((rest[position] == '.' || rest[position] == '[') && names.Contains(rest[..position])) return true;
+      }
+      return false;
     }
 
     private static JsonNode CutText(Candidate target, int excess, List<JsonNode> truncations)
@@ -1070,12 +1092,6 @@ internal static class ResultSerializer
           && position >= keep;
       });
     }
-
-    private static bool IsAtOrBelow(string? entryPath, string path)
-      => entryPath is not null
-        && (entryPath == path
-          || entryPath.StartsWith(path + ".", StringComparison.Ordinal)
-          || entryPath.StartsWith(path + "[", StringComparison.Ordinal));
 
     private static string? PathOf(JsonNode entry)
       => entry is JsonObject fields && fields["path"] is JsonValue value && value.TryGetValue<string>(out var path)
