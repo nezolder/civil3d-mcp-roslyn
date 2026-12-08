@@ -84,7 +84,9 @@ point shapes; NaN and Infinity become `null`) and writes it as one line of JSON 
 `sample` holds the first 5 rows. `summary` has, per column, `count` (rows with a value), `empty`
 (missing, `null` or empty text), `min` and `max` of the numbers, `distinct` texts (`distinctAtLeast`
 past 1000) and `trues` of a yes/no column. A nested object such as a point is summarised as dotted
-columns (`location.x`), three levels deep; the file keeps the row as it was. `nonFinite` counts
+columns (`location.x`), three levels deep; the file keeps the row as it was. A row nested more
+than four levels deep is shown in `sample` as its JSON text, so that the table still fits the
+result's depth limit. `nonFinite` counts
 NaN and Infinity values with the first 20 paths, and `rowsWithCutLists` counts lists inside rows
 that were cut to 1000 items. A table stops at 1 000 000 rows or 100 MB, and `stopped` then says
 which limit it reached. Up to 200 columns are summarised; `moreColumns` says how many more there are.
@@ -95,7 +97,8 @@ question about one object does not bring every row into the conversation.
 40000 characters), the plugin also writes the whole result to a `.json` file in the same folder and
 the reply adds `fullResult`: `{"result": ..., "truncated": [...], "fullResult": {"file": "...",
 "characters": 182344}}`. The `result` and `truncated` parts are cut by the same rules as without a file. The
-file holds every item up to 100 000 per list and about 200 000 values in all; past those
+file holds every item up to 100 000 per list, about 200 000 values and 20 million characters of text
+in all; past those
 `fullResult.truncated` says what even the file lacks. Small parts of the file stay on one line, and
 a list longer than 1000 characters has one item per line. A file that cannot be written leaves
 `fullResult: {"error": ...}` and the cut reply. A result that fits the reply looks exactly as

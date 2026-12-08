@@ -77,13 +77,23 @@ internal static class ResultSerializer
   internal const int MaxFileCollectionItems = 100 * MaxCollectionItems;
   internal const int MaxFileTotalNodes = 20 * MaxTotalNodes;
 
-  internal readonly record struct SerializationLimits(int CollectionItems, int TotalNodes, int TotalNodesHard)
+  /// <summary>
+  /// Characters of text a result read for a file may hold in all. Values are
+  /// counted, not their source, so a few long texts repeated many times
+  /// cannot build a result of gigabytes; lists stop here like at the value
+  /// limit, with <c>"reason": "size"</c>.
+  /// </summary>
+  internal const int MaxFileTextCharacters = 20_000_000;
+
+  internal readonly record struct SerializationLimits(
+    int CollectionItems, int TotalNodes, int TotalNodesHard, long TextCharacters)
   {
+    /// <summary>The reply's own limits; its text is bounded by the item limit and the size budget.</summary>
     public static SerializationLimits Reply { get; } =
-      new(MaxCollectionItems, MaxTotalNodes, MaxTotalNodesHard);
+      new(MaxCollectionItems, MaxTotalNodes, MaxTotalNodesHard, long.MaxValue);
 
     public static SerializationLimits File { get; } =
-      new(MaxFileCollectionItems, MaxFileTotalNodes, 2 * MaxFileTotalNodes);
+      new(MaxFileCollectionItems, MaxFileTotalNodes, 2 * MaxFileTotalNodes, MaxFileTextCharacters);
   }
 
   public static JsonNode? Serialize(object? value) => Serialize(value, null);
@@ -260,6 +270,7 @@ internal static class ResultSerializer
     private readonly SerializationLimits _limits;
     private long _imageBytes;
     private int _totalNodes;
+    private long _textCharacters;
 
     public SerializationState(List<ScriptImagePayload>? images, SerializationLimits limits)
     {
@@ -286,8 +297,8 @@ internal static class ResultSerializer
         JsonDocument document => ConvertJsonElement(document.RootElement, depth, path),
         JsonElement element => ConvertJsonElement(element, depth, path),
         bool boolean => JsonValue.Create(boolean),
-        string text => JsonValue.Create(text),
-        char character => JsonValue.Create(character.ToString()),
+        string text => CreateText(text),
+        char character => CreateText(character.ToString()),
         byte number => JsonValue.Create(number),
         sbyte number => JsonValue.Create(number),
         short number => JsonValue.Create(number),
@@ -443,8 +454,8 @@ internal static class ResultSerializer
         return ConvertJsonElement(element, depth, path);
       }
       if (value.TryGetValue<bool>(out var boolean)) return JsonValue.Create(boolean)!;
-      if (value.TryGetValue<string>(out var text)) return JsonValue.Create(text)!;
-      if (value.TryGetValue<char>(out var character)) return JsonValue.Create(character.ToString())!;
+      if (value.TryGetValue<string>(out var text)) return CreateText(text);
+      if (value.TryGetValue<char>(out var character)) return CreateText(character.ToString());
       if (value.TryGetValue<byte>(out var byteValue)) return JsonValue.Create(byteValue)!;
       if (value.TryGetValue<sbyte>(out var sbyteValue)) return JsonValue.Create(sbyteValue)!;
       if (value.TryGetValue<short>(out var shortValue)) return JsonValue.Create(shortValue)!;
@@ -475,7 +486,7 @@ internal static class ResultSerializer
         case JsonValueKind.False:
           return JsonValue.Create(false)!;
         case JsonValueKind.String:
-          return JsonValue.Create(element.GetString())!;
+          return element.GetString() is { } elementText ? CreateText(elementText) : JsonValue.Create((string?)null)!;
         case JsonValueKind.Number:
           return JsonNode.Parse(element.GetRawText())!;
         case JsonValueKind.Object:
@@ -565,7 +576,7 @@ internal static class ResultSerializer
             });
             break;
           }
-          if (_totalNodes >= _limits.TotalNodes)
+          if (_totalNodes >= _limits.TotalNodes || _textCharacters >= _limits.TextCharacters)
           {
             // The result as a whole is full: this list, and every list around
             // it, ends here. Items already started are completed.
@@ -738,6 +749,12 @@ internal static class ResultSerializer
           $"Result collection exceeded the maximum of {_limits.CollectionItems} items."
         );
       }
+    }
+
+    private JsonNode CreateText(string text)
+    {
+      _textCharacters += text.Length;
+      return JsonValue.Create(text)!;
     }
 
     private void ConsumeNode()

@@ -645,6 +645,15 @@ internal static class ResultSerializerTests
       AssertJson(bad["nonFinite"], "{\"count\":1,\"paths\":[\"$.bad\"]}");
       Assert(bad["fullResult"]?["file"] != null, "a cut result with a NaN still names its file");
 
+      // Long texts repeated many times: the file stops at its text budget instead of filling memory.
+      var longText = new string('x', 100_000);
+      var texts = ResultSerializer.Serialize(Enumerable.Repeat(longText, 30_000), null, resultFiles: true)!.AsObject();
+      var textCut = texts["fullResult"]!["truncated"]![0]!.AsObject();
+      Assert(textCut["reason"]!.GetValue<string>() == "size"
+        && textCut["returned"]!.GetValue<int>() == ResultSerializer.MaxFileTextCharacters / longText.Length,
+        $"the text budget stops the list: {textCut.ToJsonString()}");
+      Assert(texts["result"]!.ToJsonString().Length <= ResultSerializer.MaxResultCharacters, "the reply still fits");
+
       // Past the file's own limit: the file says what even it lacks.
       var huge = Enumerable.Range(0, ResultSerializer.MaxFileCollectionItems + 5).Select(i => (long)i);
       var hugeCut = ResultSerializer.Serialize(huge, null, resultFiles: true)!.AsObject();
@@ -715,6 +724,15 @@ internal static class ResultSerializerTests
       var plain = ResultFiles.SaveTable("", new[] { 3, 1, 2 }, toFile: true, now);
       AssertJson(ResultSerializer.Serialize(plain)!["summary"], "{\"value\":{\"count\":3,\"empty\":0,\"min\":1,\"max\":3}}");
       Assert(Path.GetFileName((string)plain["file"]!).Contains("-table-", StringComparison.Ordinal), "an empty name becomes table");
+
+      // A deep row is written as it is and shown as its JSON text, so the table can still be returned.
+      var deep = ResultFiles.SaveTable("deep", new[] { new { a = new { b = new { c = new { d = new { e = new { f = 1 } } } } } } },
+        toFile: true, now);
+      var deepReply = ResultSerializer.Serialize(new { wrapper = new { table = deep } })!;
+      Assert(deepReply["wrapper"]!["table"]!["sample"]![0]!.GetValue<string>() == "{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":{\"f\":1}}}}}}",
+        "a sample row deeper than the reply allows is shown as text");
+      Assert(File.ReadAllLines((string)deep["file"]!)[0].StartsWith("{\"a\":{\"b\"", StringComparison.Ordinal),
+        "the file keeps the row as an object");
 
       // A row that cannot be returned fails the call and leaves no half file.
       var before = Directory.EnumerateFiles(folder).Count();

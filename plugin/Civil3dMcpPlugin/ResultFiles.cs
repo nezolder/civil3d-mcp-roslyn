@@ -273,8 +273,8 @@ internal static class ResultFiles
           bytes += lineBytes;
         }
         columns.Add(node);
-        if (sample.Count < SampleRows) sample.Add(node?.DeepClone());
-        if (items != null && items.Count < ResultSerializer.MaxCollectionItems) items.Add(node);
+        if (sample.Count < SampleRows) sample.Add(ForReply(node));
+        if (items != null && items.Count < ResultSerializer.MaxCollectionItems) items.Add(ForReply(node));
         count++;
       }
       writer?.Dispose();
@@ -323,6 +323,24 @@ internal static class ResultFiles
     }
     return result;
   }
+
+  /// <summary>
+  /// Levels of nesting a row may keep when it is shown in the reply. The
+  /// reply puts it two levels down (table, sample) and a script may wrap the
+  /// table twice more before the result's depth limit; a deeper row is shown
+  /// as its JSON text, so a table that was written is never refused for it.
+  /// </summary>
+  internal const int MaxReplyRowDepth = 4;
+
+  private static JsonNode? ForReply(JsonNode? row)
+    => Depth(row) > MaxReplyRowDepth ? JsonValue.Create(row!.ToJsonString(FileJson)) : row?.DeepClone();
+
+  private static int Depth(JsonNode? node) => node switch
+  {
+    JsonObject properties => 1 + properties.Select(property => Depth(property.Value)).DefaultIfEmpty(0).Max(),
+    JsonArray array => 1 + array.Select(Depth).DefaultIfEmpty(0).Max(),
+    _ => 0,
+  };
 
   /// <summary>Column names in order of first appearance, and what each holds.</summary>
   private sealed class TableColumns
