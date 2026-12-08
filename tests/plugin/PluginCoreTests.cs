@@ -91,6 +91,7 @@ internal static class PluginCoreTests
       ("serialized gate wait contributes to commandContextWaitMs", GateWaitMeasurementAsync),
       ("execute results use bounded serialization and structured failures", ExecuteResultSerializationAsync),
       ("an image file returned by a script travels next to the result", ScriptImageReplyAsync),
+      ("result files are written only when the server asks for them", ResultFilesReplyAsync),
       ("idempotency completes only after a successful committed write", IdempotencyFirstSuccessAndCompletedDuplicateAsync),
       ("idempotency rejects an in-progress duplicate before Civil execution", IdempotencyInProgressDuplicateAsync),
       ("idempotency rejects conflicting bindings before Civil execution", IdempotencyConflictAsync),
@@ -112,7 +113,7 @@ internal static class PluginCoreTests
       CancellationAndErrorCleanupAsync, GateWaitMeasurementAsync, ExecuteResultSerializationAsync,
       IdempotencyFirstSuccessAndCompletedDuplicateAsync, IdempotencyInProgressDuplicateAsync,
       IdempotencyConflictAsync, IdempotencyFailureReleasesKeyAsync, IdempotencyCapacityEvictionAsync,
-      IdempotencyInvalidKeyAsync, ScriptImageReplyAsync,
+      IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync,
     };
 
     // Optional: run only the cases whose name contains this text. Useful on a
@@ -481,6 +482,48 @@ internal static class PluginCoreTests
       "private identity must use one read transaction");
     Assert(CurrentDatabase.TransactionManager.CommittedCount == 0,
       "private identity must not commit a transaction");
+  }
+
+  private static async Task ResultFilesReplyAsync()
+  {
+    ResetEnvironment();
+    var folder = Path.Combine(Path.GetTempPath(), "civil3d-mcp-result-test-" + Guid.NewGuid().ToString("N"));
+    var previous = Environment.GetEnvironmentVariable(ResultFiles.DirectoryEnvironmentVariable);
+    Environment.SetEnvironmentVariable(ResultFiles.DirectoryEnvironmentVariable, folder);
+    try
+    {
+      RoslynExecutor.Handler = (_, context) => Task.FromResult<object?>(new
+      {
+        Table = context.SaveTable("rows", Enumerable.Range(0, 60).Select(index => new { index })),
+        Values = Enumerable.Range(0, 3000).ToList(),
+      });
+
+      // Without the server's request: today's reply, and no file at all.
+      var inline = JsonNode.Parse(await SendAsync(CreateRequest("result-inline", readOnly: true)))!.AsObject();
+      Assert(inline["result"]?["fullResult"] == null
+        && inline["result"]?["result"]?["table"]?["file"] == null
+        && inline["result"]?["result"]?["table"]?["items"]?.AsArray().Count == 60
+        && inline["result"]?["truncated"]?[0]?["path"]?.GetValue<string>() == "$.values",
+        $"without result files the rows come back inline: {inline.ToJsonString()[..Math.Min(400, inline.ToJsonString().Length)]}");
+      Assert(!Directory.Exists(folder), "nothing is written without the server's request");
+
+      var withFiles = JsonNode.Parse(
+        await SendAsync(CreateRequest("result-files", readOnly: true, resultFiles: true)))!.AsObject();
+      var result = withFiles["result"]!.AsObject();
+      var tableFile = result["result"]?["table"]?["file"]?.GetValue<string>();
+      var fullFile = result["fullResult"]?["file"]?.GetValue<string>();
+      Assert(tableFile != null && File.ReadAllLines(tableFile).Length == 60, "the table goes to its file");
+      Assert(fullFile != null && JsonNode.Parse(File.ReadAllText(fullFile))!["values"]!.AsArray().Count == 3000,
+        "the cut result is written whole");
+      Assert(result["result"]?["values"]?.AsArray().Count == ResultSerializer.MaxCollectionItems,
+        "the reply keeps its limit");
+    }
+    finally
+    {
+      RoslynExecutor.Handler = (_, _) => Task.FromResult<object?>("ok");
+      Environment.SetEnvironmentVariable(ResultFiles.DirectoryEnvironmentVariable, previous);
+      if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+    }
   }
 
   private static async Task ScriptImageReplyAsync()
@@ -4298,13 +4341,18 @@ internal static class PluginCoreTests
     bool includeExpectedDrawing = false,
     JsonNode? expectedDrawing = null,
     string code = "return-value",
-    bool saveDrawing = false)
+    bool saveDrawing = false,
+    bool resultFiles = false)
   {
     var parameters = new JsonObject
     {
       ["code"] = code,
       ["readOnly"] = readOnly,
     };
+    if (resultFiles)
+    {
+      parameters["resultFiles"] = true;
+    }
     if (includeExpectedDrawing)
     {
       parameters["expectedDrawing"] = expectedDrawing?.DeepClone();

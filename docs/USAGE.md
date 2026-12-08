@@ -56,8 +56,8 @@ Details: `civil3d_skills` with `action: "guide"` and a `topic`:
 
 - `civil3d_skills` with `action: "status"` gives, for each running instance, `activeDrawing` with
   `databaseFilename` (full path) and `fingerprintGuid`, `buildMatchesServer` (`pluginBuild` when
-  it does not match), `operationInProgress` and `queueDepth`. It uses the plugin's health reply
-  and runs no command in Civil 3D, so it does not disturb an instance somebody else is working in.
+  it does not match), `operationInProgress` and `queueDepth`. It runs no command in Civil 3D, so
+  it does not disturb an instance somebody else is working in.
 - `activeDrawing` also carries `dbmod` (0 means no unsaved change, so `requireClean` will pass) and
   `activeCommand` (the command or prompt holding the command line, `null` when none). Both are as
   of `observedAtUtc`, not live, and `null` when the plugin does not report them (older build).
@@ -105,8 +105,8 @@ Details: `civil3d_skills` with `action: "guide"` and a `topic`:
   then wrapped as `{result, truncated: [{path, returned, total}]}`, with `reason: "size"` on a
   cut made for size. NaN and Infinity come back as `null` with
   `{result, nonFinite: {count, paths}}`. Say so when you report such a result; a capped list was
-  not fully checked. Ask for the rest with a narrower query: a name, a station range, or
-  `Skip` and `Take`.
+  not fully checked. When the reply names `fullResult.file`, read the rest there (topic
+  `csharp`); otherwise ask with a narrower query: a name, a station range, `Skip` and `Take`.
 - Numbers are rounded to 10 significant digits; the whole part is never rounded. Return a
   number as text when every digit matters.
 - Do not create temporary objects in a query. The rollback removes them, but Civil 3D can
@@ -314,6 +314,11 @@ are imported. Keep it synchronous: a script that uses `await` is rejected.
 - Limits: 1000 items per collection, depth 8, 40000 characters and about 10000 values in total.
   Past them lists are cut and reported under `truncated`. Do not work around them; summarize or
   page instead.
+- More than 50 rows: `return SaveTable("name", rows);` writes them to a JSON Lines file on the
+  Civil 3D computer, one row per line, and returns `{file, rows, columns, sample, summary}`
+  (count, empty, min, max, distinct per column). Search or read only the lines you need from
+  `file`. A result cut for size names a file with all of it: `fullResult: {file, characters}`.
+  With `resultFiles: false` in `status`, or if you cannot read local files, filter in the script.
 - Refused before the script runs (`CIVIL3D.SANDBOX_VIOLATION`): starting processes, deleting
   files or folders, HTTP and sockets, loading assemblies, native calls, the registry, ending the
   process. The check reads what the compiler resolved, so a comment or a similar name is not
@@ -341,9 +346,8 @@ are imported. Keep it synchronous: a script that uses `await` is rejected.
 - A compile error (`CIVIL3D.COMPILATION_ERROR`) is reported before anything runs, for a write
   as well. Fix it from the diagnostics and send again.
 - A development checkout of this repository can compile a code body without Civil 3D:
-  `dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code <file.cs>`
-  (exit code 0 compiled, 1 compile errors, 2 bad arguments or missing Autodesk references). It
-  compiles the body as the plugin does (own `using` lines, declared classes, the default names)
+  `dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code <file.cs>`.
+  It compiles the body as the plugin does (own `using` lines, declared classes, the default names)
   and applies the `await` rule and the script guard. Success is exit code 0 together with the
   line `... compilation passed: <file>`; without `--code` the command checks the catalog skills,
   not your code. It needs the Autodesk reference assemblies and is not part of an installed
@@ -372,11 +376,6 @@ Reported from field use, not covered by this repository's tests; treat them as w
   Find them again from the new state; an equal index or XY position is not identity.
 - Cloning objects from another database and moving the clones to another layer in the same
   transaction has failed with `eNoDatabase`. Use separate calls and read back in between.
-- `Assembly.AddSubassembly` does not re-attach an existing subassembly. After copying, check the
-  new object, its attachment point and the rebuilt result separately.
-- Find a subassembly parameter by `KeyName`, not by `DisplayName`, which follows the language of
-  the installation. Check `ValueType` and that the parameter is an `AppliedSubassemblyParam<T>` of
-  that type before setting `Value`.
 - The COM and the .NET interfaces do not expose the same properties as writable; through COM, for
   example, a baseline region's start and end stations and computed point coordinates were
   read-only. Check with `api_lookup` that the setter exists before planning a write around it.
@@ -455,3 +454,9 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
 - After a profile was swapped and the corridor rebuilt, target mappings have come back empty
   (64 at once), and 3D polylines are not taken as targets by themselves. After such a change
   run `corridor_target_audit` and compare the targets with the state before.
+- Reported from field use: `Assembly.AddSubassembly` does not re-attach an existing
+  subassembly. After copying, check the new object, its attachment point and the rebuilt result
+  separately.
+- Find a subassembly parameter by `KeyName`, not by `DisplayName`, which follows the language of
+  the installation. Check `ValueType` and that the parameter is an `AppliedSubassemblyParam<T>` of
+  that type before setting `Value`.

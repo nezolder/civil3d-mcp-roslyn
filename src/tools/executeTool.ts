@@ -35,6 +35,7 @@ import {
 import { imageContentBlocks, readResultImages, type ResultImage } from "./resultImages.js";
 import { apiNotesContentBlocks, readApiNotes, type ApiNote } from "./apiNotes.js";
 import { compactReceipt } from "./compactReplies.js";
+import { RESULT_FILES_FEATURE, resultFilesEnabled, usesSaveTable } from "./resultFiles.js";
 
 const log = createLogger("ExecuteTool");
 /** Plugin ability behind requireClean and backup; an older plugin would ignore them. */
@@ -89,6 +90,7 @@ const EXECUTE_GUIDE_POINTER =
  * Return a value to send it back as JSON to the AI.
  */
 export function registerExecuteTool(server: McpServer, options: ScriptSourceOptions = {}) {
+  const resultFiles = resultFilesEnabled();
   server.registerTool(
     "civil3d_execute",
     {
@@ -218,6 +220,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         ...(args.preview === true ? [PREVIEW_FEATURE] : []),
         ...(args.changeItems !== undefined ? [CHANGE_LIST_FEATURE] : []),
         ...(code.includes("ActivateDrawingAfterCall") ? [DRAWING_SWITCH_FEATURE] : []),
+        ...(usesSaveTable(code) ? [RESULT_FILES_FEATURE] : []),
       ];
       let receipt: Record<string, unknown> | undefined;
       let images: ResultImage[] = [];
@@ -240,6 +243,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
                 backupDirectory: args.backupDirectory,
                 preview: args.preview,
                 changeItems: args.changeItems,
+                ...(resultFiles ? { resultFiles: true } : {}),
               },
               benchmarkTrace,
               commandWaitMs(

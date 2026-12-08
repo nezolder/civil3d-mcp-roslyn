@@ -79,6 +79,25 @@ public class ScriptContext
   public string NewImagePath(string extension = "png") => ScriptImages.NewPath(extension, DateTime.Now);
 
   /// <summary>
+  /// Whether this call may write result files: the MCP server asks for it
+  /// when its client can read files on this computer (resultFiles input).
+  /// </summary>
+  internal bool ResultFilesEnabled { get; init; }
+
+  /// <summary>
+  /// Writes a long list to a JSON Lines file in the plugin's result folder,
+  /// one row per line converted like a result, and returns a short summary
+  /// to put in the result instead of the rows:
+  /// <c>{file, rows, columns, sample (first 5 rows), summary (per column: count, empty, min, max, distinct)}</c>.
+  /// <c>return SaveTable("points", rows);</c> The assistant reads or searches
+  /// the file for details. Files there are removed after three days. When the
+  /// client cannot read local files nothing is written: <c>file</c> is null
+  /// and the first 1000 rows come back under <c>items</c>.
+  /// </summary>
+  public Dictionary<string, object?> SaveTable(string name, System.Collections.IEnumerable rows)
+    => ResultFiles.SaveTable(name, rows, ResultFilesEnabled, DateTime.Now);
+
+  /// <summary>
   /// Asks Civil 3D to open or bring to the front the drawing at this full .dwg
   /// path once this write call has ended: the call's own changes go to the
   /// drawing it started on, and the receipt's drawingSwitch says which drawing

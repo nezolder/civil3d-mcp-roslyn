@@ -11,6 +11,14 @@ using Autodesk.AutoCAD.Geometry;
 
 namespace Civil3DMcpPlugin;
 
+/// <summary>Counts what <see cref="ResultSerializer.ConvertRow"/> cut or replaced across the rows of a table.</summary>
+internal sealed class RowConversionReport
+{
+  public int Truncations { get; set; }
+  public int NonFiniteCount { get; set; }
+  public List<string> NonFinitePaths { get; } = new();
+}
+
 /// <summary>
 /// Converts the raw Roslyn return value to a small, bounded JSON-safe DTO.
 /// Only explicitly supported Autodesk value types and ordinary JSON shapes are allowed.
@@ -61,6 +69,23 @@ internal static class ResultSerializer
   /// <summary>A text is never cut below this many characters.</summary>
   internal const int MinKeptTextCharacters = 200;
 
+  /// <summary>
+  /// Limits of a result that is also written to a file: a hundred times the
+  /// reply's, still bounded so that one call cannot fill Civil 3D's memory.
+  /// A larger table goes through <c>SaveTable</c>, which writes row by row.
+  /// </summary>
+  internal const int MaxFileCollectionItems = 100 * MaxCollectionItems;
+  internal const int MaxFileTotalNodes = 20 * MaxTotalNodes;
+
+  internal readonly record struct SerializationLimits(int CollectionItems, int TotalNodes, int TotalNodesHard)
+  {
+    public static SerializationLimits Reply { get; } =
+      new(MaxCollectionItems, MaxTotalNodes, MaxTotalNodesHard);
+
+    public static SerializationLimits File { get; } =
+      new(MaxFileCollectionItems, MaxFileTotalNodes, 2 * MaxFileTotalNodes);
+  }
+
   public static JsonNode? Serialize(object? value) => Serialize(value, null);
 
   /// <summary>
@@ -68,30 +93,21 @@ internal static class ResultSerializer
   /// <c>ImageFile(path)</c> are read into <paramref name="images"/> and leave
   /// only a small reference in the JSON. Without a list to put them in, a
   /// result that holds an image is refused.
+  /// With <paramref name="resultFiles"/> a result that the reply cannot hold
+  /// whole is also written in full to a file in the plugin's result folder,
+  /// and the reply names it under <c>fullResult</c>; see
+  /// <see cref="SerializeWithResultFile"/>.
   /// </summary>
-  internal static JsonNode? Serialize(object? value, List<ScriptImagePayload>? images)
+  internal static JsonNode? Serialize(
+    object? value, List<ScriptImagePayload>? images, bool resultFiles = false)
   {
     try
     {
-      var state = new SerializationState(images);
+      if (resultFiles) return SerializeWithResultFile(value, images, DateTime.Now);
+      var state = new SerializationState(images, SerializationLimits.Reply);
       var result = state.Convert(value, depth: 0, path: "$");
       result = ResultSizeBudget.Fit(result, state.Truncations);
-      if (state.Truncations.Count == 0 && state.NonFiniteCount == 0) return result;
-      var wrapped = new JsonObject { ["result"] = result };
-      if (state.Truncations.Count > 0)
-      {
-        wrapped["truncated"] = new JsonArray(state.Truncations.ToArray());
-      }
-      if (state.NonFiniteCount > 0)
-      {
-        wrapped["nonFinite"] = new JsonObject
-        {
-          ["count"] = state.NonFiniteCount,
-          ["paths"] = new JsonArray(
-            state.NonFinitePaths.Select(path => (JsonNode?)JsonValue.Create(path)).ToArray()),
-        };
-      }
-      return wrapped;
+      return Wrap(result, state.Truncations, state, fullResult: null);
     }
     catch (Exception ex) when (ex is JsonRpcDispatchException or OperationCanceledException)
     {
@@ -103,6 +119,112 @@ internal static class ResultSerializer
       throw SerializationError(
         $"Result type '{GetTypeName(value)}' could not be serialized safely."
       );
+    }
+  }
+
+  private static JsonNode? Wrap(
+    JsonNode? result, List<JsonNode> truncations, SerializationState state, JsonObject? fullResult)
+  {
+    if (truncations.Count == 0 && state.NonFiniteCount == 0 && fullResult is null) return result;
+    var wrapped = new JsonObject { ["result"] = result };
+    if (truncations.Count > 0)
+    {
+      wrapped["truncated"] = new JsonArray(truncations.ToArray());
+    }
+    if (state.NonFiniteCount > 0)
+    {
+      wrapped["nonFinite"] = new JsonObject
+      {
+        ["count"] = state.NonFiniteCount,
+        ["paths"] = new JsonArray(
+          state.NonFinitePaths.Select(path => (JsonNode?)JsonValue.Create(path)).ToArray()),
+      };
+    }
+    if (fullResult is not null) wrapped["fullResult"] = fullResult;
+    return wrapped;
+  }
+
+  /// <summary>
+  /// The result is read once, with the larger limits of a file. When it fits
+  /// the reply (no list over <see cref="MaxCollectionItems"/> items and at
+  /// most <see cref="MaxResultCharacters"/> characters) it is returned as it
+  /// is, so a result that was never cut looks exactly as before. Otherwise the
+  /// whole result goes to a file, and the reply carries the result cut by
+  /// the same rules as without a file, with its <c>truncated</c> list, plus
+  /// <c>fullResult: {file, characters}</c>. A file that cannot be written
+  /// leaves <c>fullResult: {error}</c> and the shortened reply.
+  /// </summary>
+  private static JsonNode? SerializeWithResultFile(
+    object? value, List<ScriptImagePayload>? images, DateTime now)
+  {
+    var state = new SerializationState(images, SerializationLimits.File);
+    var full = state.Convert(value, depth: 0, path: "$");
+    var fullText = full?.ToJsonString() ?? "null";
+    if (state.Truncations.Count == 0
+      && fullText.Length <= MaxResultCharacters
+      && !ReplyLimits.HasLongList(full))
+    {
+      return Wrap(full, state.Truncations, state, fullResult: null);
+    }
+
+    JsonObject fullResult;
+    try
+    {
+      var file = ResultFiles.WriteFullResult(full, now);
+      fullResult = new JsonObject
+      {
+        ["file"] = file,
+        ["characters"] = fullText.Length,
+      };
+      if (state.Truncations.Count > 0)
+      {
+        // Even the file misses these: it holds at most the file limits.
+        fullResult["truncated"] = new JsonArray(
+          state.Truncations.Select(entry => entry.DeepClone()).ToArray());
+      }
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+      or NotSupportedException or System.Security.SecurityException)
+    {
+      fullResult = new JsonObject { ["error"] = $"The full result could not be written: {ex.Message}" };
+    }
+
+    var truncations = new List<JsonNode>();
+    var reply = ReplyLimits.Apply(full, state.Truncations, truncations);
+    reply = ResultSizeBudget.Fit(reply, truncations);
+    return Wrap(reply, truncations, state, fullResult);
+  }
+
+  /// <summary>
+  /// One row of <c>SaveTable</c>, converted like a result with the reply's
+  /// limits. Cuts inside the row and NaN or Infinity values are counted into
+  /// <paramref name="report"/>; paths start with <paramref name="path"/>.
+  /// </summary>
+  internal static JsonNode? ConvertRow(object? row, string path, RowConversionReport report)
+  {
+    try
+    {
+      var state = new SerializationState(images: null, SerializationLimits.Reply);
+      var node = state.Convert(row, depth: 1, path);
+      report.Truncations += state.Truncations.Count;
+      report.NonFiniteCount += state.NonFiniteCount;
+      foreach (var nonFinitePath in state.NonFinitePaths)
+      {
+        if (report.NonFinitePaths.Count < MaxNonFinitePaths) report.NonFinitePaths.Add(nonFinitePath);
+      }
+      return node;
+    }
+    catch (OperationCanceledException)
+    {
+      throw;
+    }
+    catch (JsonRpcDispatchException ex)
+    {
+      throw SerializationError($"SaveTable row {path}: {ex.Message}");
+    }
+    catch
+    {
+      throw SerializationError($"SaveTable row {path} of type '{GetTypeName(row)}' could not be serialized safely.");
     }
   }
 
@@ -135,10 +257,15 @@ internal static class ResultSerializer
   {
     private readonly HashSet<object> _activeReferences = new(ReferenceEqualityComparer.Instance);
     private readonly List<ScriptImagePayload>? _images;
+    private readonly SerializationLimits _limits;
     private long _imageBytes;
     private int _totalNodes;
 
-    public SerializationState(List<ScriptImagePayload>? images = null) => _images = images;
+    public SerializationState(List<ScriptImagePayload>? images, SerializationLimits limits)
+    {
+      _images = images;
+      _limits = limits;
+    }
 
     /// <summary>One entry per list that was cut to <see cref="MaxCollectionItems"/>.</summary>
     public List<JsonNode> Truncations { get; } = new();
@@ -428,17 +555,17 @@ internal static class ResultSerializer
           }
           if (!hasItem) break;
 
-          if (result.Count == MaxCollectionItems)
+          if (result.Count == _limits.CollectionItems)
           {
             Truncations.Add(new JsonObject
             {
               ["path"] = path,
-              ["returned"] = MaxCollectionItems,
+              ["returned"] = _limits.CollectionItems,
               ["total"] = total,
             });
             break;
           }
-          if (_totalNodes >= MaxTotalNodes)
+          if (_totalNodes >= _limits.TotalNodes)
           {
             // The result as a whole is full: this list, and every list around
             // it, ends here. Items already started are completed.
@@ -603,12 +730,12 @@ internal static class ResultSerializer
       }
     }
 
-    private static void EnsureCollectionSize(int count)
+    private void EnsureCollectionSize(int count)
     {
-      if (count > MaxCollectionItems)
+      if (count > _limits.CollectionItems)
       {
         throw SerializationError(
-          $"Result collection exceeded the maximum of {MaxCollectionItems} items."
+          $"Result collection exceeded the maximum of {_limits.CollectionItems} items."
         );
       }
     }
@@ -616,12 +743,100 @@ internal static class ResultSerializer
     private void ConsumeNode()
     {
       _totalNodes++;
-      if (_totalNodes > MaxTotalNodesHard)
+      if (_totalNodes > _limits.TotalNodesHard)
       {
         throw SerializationError(
-          $"Result exceeded the maximum object graph size of {MaxTotalNodesHard} nodes."
+          $"Result exceeded the maximum object graph size of {_limits.TotalNodesHard} nodes."
         );
       }
+    }
+  }
+
+  /// <summary>
+  /// Applies the reply's item and value limits to a result that was read with
+  /// the larger limits of a file, the way <see cref="SerializationState"/>
+  /// applies them while reading: in document order, a list keeps at most
+  /// <see cref="MaxCollectionItems"/> items, and once about
+  /// <see cref="MaxTotalNodes"/> values were taken lists stop with
+  /// <c>"reason": "size"</c>. The full result is left untouched.
+  /// </summary>
+  private static class ReplyLimits
+  {
+    public static bool HasLongList(JsonNode? node) => node switch
+    {
+      JsonArray array => array.Count > MaxCollectionItems || array.Any(HasLongList),
+      JsonObject properties => properties.Count > MaxCollectionItems
+        || properties.Any(property => HasLongList(property.Value)),
+      _ => false,
+    };
+
+    public static JsonNode? Apply(JsonNode? full, List<JsonNode> fileTruncations, List<JsonNode> truncations)
+    {
+      var nodes = 0;
+      return Copy(full, "$");
+
+      JsonNode? Copy(JsonNode? node, string path)
+      {
+        nodes++;
+        switch (node)
+        {
+          case JsonArray array:
+          {
+            var copy = new JsonArray();
+            // A list the file already cut keeps the total it was read with.
+            var cutByFile = TryFileCut(fileTruncations, path, out var fileTotal);
+            int? total = cutByFile ? fileTotal : array.Count;
+            foreach (var item in array)
+            {
+              if (copy.Count == MaxCollectionItems)
+              {
+                truncations.Add(Cut(path, copy.Count, total, size: false));
+                break;
+              }
+              if (nodes >= MaxTotalNodes)
+              {
+                truncations.Add(Cut(path, copy.Count, total, size: true));
+                break;
+              }
+              copy.Add(Copy(item, $"{path}[{copy.Count}]"));
+            }
+            if (cutByFile && copy.Count == array.Count)
+            {
+              truncations.Add(Cut(path, copy.Count, total, size: false));
+            }
+            return copy;
+          }
+          case JsonObject properties:
+          {
+            var copy = new JsonObject();
+            foreach (var property in properties)
+            {
+              copy[property.Key] = Copy(property.Value, $"{path}.{property.Key}");
+            }
+            return copy;
+          }
+          default:
+            return node?.DeepClone();
+        }
+      }
+    }
+
+    private static JsonObject Cut(string path, int returned, int? total, bool size)
+    {
+      var entry = new JsonObject { ["path"] = path, ["returned"] = returned, ["total"] = total };
+      if (size) entry["reason"] = "size";
+      return entry;
+    }
+
+    /// <summary>Whether the file read already cut the list at this path, and the total it recorded.</summary>
+    private static bool TryFileCut(List<JsonNode> fileTruncations, string path, out int? total)
+    {
+      total = null;
+      var entry = fileTruncations.OfType<JsonObject>().FirstOrDefault(cut =>
+        cut["path"] is JsonValue value && value.TryGetValue<string>(out var cutPath) && cutPath == path);
+      if (entry is null) return false;
+      if (entry["total"] is JsonValue totalValue && totalValue.TryGetValue<int>(out var known)) total = known;
+      return true;
     }
   }
 

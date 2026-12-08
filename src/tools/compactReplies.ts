@@ -21,6 +21,7 @@ interface FullStatus {
     dirty: boolean | null;
     skillCount: number;
     runByNameCount: number;
+    resultFiles?: boolean;
     [key: string]: unknown;
   };
   instances: InstanceStatus[];
@@ -43,6 +44,8 @@ export function compactStatus(status: FullStatus): Record<string, unknown> {
       ...(server.dirty === true ? { dirty: true } : {}),
       skillCount: server.skillCount,
       runByNameCount: server.runByNameCount,
+      // Said only when off: then SaveTable answers inline and nothing is written.
+      ...(server.resultFiles === false ? { resultFiles: false } : {}),
     },
     instances: status.instances.map(compactInstance),
     warnings: status.warnings,

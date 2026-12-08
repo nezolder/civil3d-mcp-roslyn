@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import net from "node:net";
+import test from "node:test";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { McpServer } from "@modelcontextprotocol/server";
+import { resultFilesEnabled, usesSaveTable, RESULT_FILES_RULE } from "../../build/tools/resultFiles.js";
+import { compactStatus } from "../../build/tools/compactReplies.js";
+
+const expectedDrawing = {
+  databaseFilename: "C:\\Projects\\Plans\\Target.dwg",
+  fingerprintGuid: "{11111111-2222-4333-8444-555555555555}",
+};
+
+async function startMockPlugin(features, requests) {
+  const server = net.createServer((socket) => {
+    let buffered = Buffer.alloc(0);
+    socket.on("data", (chunk) => {
+      buffered = Buffer.concat([buffered, chunk]);
+      let delimiter;
+      while ((delimiter = buffered.indexOf(0x0a)) >= 0) {
+        const request = JSON.parse(buffered.subarray(0, delimiter).toString("utf8"));
+        buffered = buffered.subarray(delimiter + 1);
+        if (request.method !== "getCivil3DHealth") requests.push(request);
+        const body =
+          request.method === "getCivil3DHealth"
+            ? { result: { connected: true, features } }
+            : { result: { result: "ok", receipt: { committed: true } } };
+        socket.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, ...body }) + "\n");
+      }
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  return {
+    port: server.address().port,
+    close: () => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
+  };
+}
+
+async function withTools({ features, resultFiles }, run) {
+  const requests = [];
+  const mockPlugin = await startMockPlugin(features, requests);
+  const names = ["CIVIL3D_HOST", "CIVIL3D_PORT", "CIVIL3D_CONNECT_TIMEOUT", "LOG_LEVEL", "CIVIL3D_MCP_RESULT_FILES"];
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  process.env.CIVIL3D_HOST = "127.0.0.1";
+  process.env.CIVIL3D_PORT = String(mockPlugin.port);
+  process.env.CIVIL3D_CONNECT_TIMEOUT = "1000";
+  process.env.LOG_LEVEL = "error";
+  if (resultFiles === undefined) delete process.env.CIVIL3D_MCP_RESULT_FILES;
+  else process.env.CIVIL3D_MCP_RESULT_FILES = resultFiles;
+
+  const { registerExecuteTool } = await import("../../build/tools/executeTool.js");
+  const { registerQueryTool } = await import("../../build/tools/queryTool.js");
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = new McpServer({ name: "result-files-test", version: "1.0.0" });
+  registerExecuteTool(server);
+  registerQueryTool(server);
+  const client = new Client({ name: "result-files-client", version: "1.0.0" });
+  try {
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    await run(client, requests);
+  } finally {
+    await client.close();
+    await server.close();
+    await mockPlugin.close();
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+const executeArguments = (code) => ({
+  code,
+  expectedDrawing,
+  description: "test write",
+});
+
+test("result files are on unless the setting says off", () => {
+  assert.equal(resultFilesEnabled({}), true);
+  for (const value of ["on", "1", "true", "", " yes "]) assert.equal(resultFilesEnabled({ CIVIL3D_MCP_RESULT_FILES: value }), true);
+  for (const value of ["off", "OFF", " 0 ", "false", "no"]) {
+    assert.equal(resultFilesEnabled({ CIVIL3D_MCP_RESULT_FILES: value }), false, value);
+  }
+  assert.equal(usesSaveTable('return SaveTable("rows", rows);'), true);
+  assert.equal(usesSaveTable("return SaveTable (\"rows\", rows);"), true);
+  assert.equal(usesSaveTable("var mySaveTables = 1; return mySaveTables;"), false);
+});
+
+test("with result files on, both tools ask the plugin for them and state the rule", async () => {
+  await withTools({ features: ["activeDrawing", "writeSafety", "resultFiles"] }, async (client, requests) => {
+    const { tools } = await client.listTools();
+    const query = tools.find((tool) => tool.name === "civil3d_query");
+    assert.ok(query.description.includes(RESULT_FILES_RULE.trim()), "the query description states the rule");
+
+    await client.callTool({ name: "civil3d_query", arguments: { code: 'return SaveTable("rows", new[] { 1 });' } });
+    await client.callTool({ name: "civil3d_execute", arguments: executeArguments("return 1;") });
+    const sent = requests.filter((request) => request.method === "executeCode");
+    assert.equal(sent.length, 2);
+    for (const request of sent) assert.equal(request.params.resultFiles, true);
+  });
+});
+
+test("with result files off, nothing asks for them and the rule is not stated", async () => {
+  await withTools({ features: ["activeDrawing", "writeSafety", "resultFiles"], resultFiles: "off" }, async (client, requests) => {
+    const { tools } = await client.listTools();
+    for (const tool of tools) assert.ok(!tool.description.includes("SaveTable"), `${tool.name} does not mention SaveTable`);
+
+    await client.callTool({ name: "civil3d_query", arguments: { code: "return 1;" } });
+    await client.callTool({ name: "civil3d_execute", arguments: executeArguments("return 1;") });
+    const sent = requests.filter((request) => request.method === "executeCode");
+    assert.equal(sent.length, 2);
+    for (const request of sent) assert.equal("resultFiles" in request.params, false);
+  });
+});
+
+test("a script that calls SaveTable is not sent to a plugin without it", async () => {
+  await withTools({ features: ["activeDrawing", "writeSafety"] }, async (client, requests) => {
+    for (const [name, args] of [
+      ["civil3d_query", { code: 'return SaveTable("rows", new[] { 1 });' }],
+      ["civil3d_execute", executeArguments('return SaveTable("rows", new[] { 1 });')],
+    ]) {
+      const reply = await client.callTool({ name, arguments: args });
+      assert.equal(reply.isError, true, name);
+      assert.equal(reply.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED", name);
+      assert.equal(reply.structuredContent.error.outcome, "not_started", name);
+    }
+    assert.equal(requests.filter((request) => request.method === "executeCode").length, 0);
+
+    // Without SaveTable an older plugin still runs the call (it ignores the flag).
+    const plain = await client.callTool({ name: "civil3d_query", arguments: { code: "return 1;" } });
+    assert.notEqual(plain.isError, true);
+  });
+});
+
+test("status names the setting only when it is off", () => {
+  const status = (resultFiles) => ({
+    server: { version: "1", commit: "abc", dirty: false, skillCount: 1, runByNameCount: 1, resultFiles },
+    instances: [],
+    warnings: [],
+    guide: "g",
+  });
+  assert.equal("resultFiles" in compactStatus(status(true)).server, false);
+  assert.equal(compactStatus(status(false)).server.resultFiles, false);
+});

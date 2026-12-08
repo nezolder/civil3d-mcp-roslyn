@@ -10,6 +10,35 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-08 · Long tables and long results go to a file, the reply gets a summary
+
+- **Why:** the 2026-12-04 log review found that most reply characters are the assistant's own
+  listings of many medium-sized lists, not the rare reply that reaches the 40000-character limit;
+  and a result cut at that limit lost its end, so the assistant had to ask again.
+- **`SaveTable(name, rows)`:** a new script helper writes each row, converted like a result, as one
+  line of a JSON Lines file in `%LOCALAPPDATA%\Civil3dMcpRoslyn\results` and returns
+  `{file, rows, columns, sample, summary}` with count, empty, min, max and distinct per column. The
+  usage guide (`csharp`) and the tool description ask for it above 50 rows; the threshold is a
+  starting value until a measurement sets it.
+- **Full result in a file:** a result that would be cut (a list over 1000 items or over 40000
+  characters) is also written whole to a `.json` file there, and the reply adds
+  `fullResult: {file, characters}`. The reply part is cut by the same rules as before and keeps
+  `truncated` and `nonFinite`; a result that fits is unchanged and writes nothing. The file keeps up to 100 000 items per list.
+- **Switch and housekeeping:** the MCP server setting `CIVIL3D_MCP_RESULT_FILES=off` turns both off
+  for a client that cannot read files on the Civil 3D computer (`SaveTable` then returns its rows
+  inline, a long result is only cut); `status` says `resultFiles: false`. The plugin removes its
+  own result files after three days and keeps the folder under 300 MB. The plugin reports the
+  ability as the feature `resultFiles`; the server sends no `SaveTable` script to a plugin without
+  it. No recipe output changes. Details: [docs/SCRIPTING.md](docs/SCRIPTING.md#long-tables-and-result-files).
+
+Evidence boundaries: **proven offline:** serializer and dispatcher tests (the reply part of a cut
+result equals the reply without a file, the file holds every item, a failed write is reported, a
+table file has one line per row with the summary, the inline fallback, pruning by age and size), the
+server tests for the switch and the feature check, and the compile of every recipe. A live check
+script, `scripts/live-checks/result-files.mjs` (R1-R8, queries only), is ready for the smoke drawing. **Unverified:**
+a run in Civil 3D (pending a live test on a throwaway copy), whether assistants call `SaveTable`
+unprompted, and any saving in tokens: no number is claimed until a before and after measurement.
+
 ## 2026-12-07 · Antigravity server key shortened (connector 1.4.1)
 
 - **Why:** `agy plugin validate --strict` on the released 1.4.0 Antigravity plugin stopped on one

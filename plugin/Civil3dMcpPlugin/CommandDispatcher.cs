@@ -62,6 +62,8 @@ public static class CommandDispatcher
     var drawingFile = DrawingPaths.ParseDrawingFile(parameters, readOnly);
     var expectedDrawing = DrawingGuard.Parse(parameters, required: !readOnly);
     var timeLimit = ReadScriptTimeLimit(parameters);
+    // Asked for by an MCP server whose client can read files on this computer.
+    var resultFiles = PluginRuntime.GetOptionalBool(parameters, "resultFiles") ?? false;
     ReadWriteSafetyOptions(parameters, readOnly, saveDrawing, record);
     // Keep the plugin debug output free of caller-provided description text.
     System.Diagnostics.Debug.WriteLine($"[C3D-MCP] {(readOnly ? "QUERY" : "EXECUTE")}");
@@ -77,10 +79,16 @@ public static class CommandDispatcher
         using var side = SideDrawing.Open(drawingFile);
         var info = side.Info with { OpenInThisCivil = ActiveDrawingTracker.IsOpen(drawingFile) };
         if (record != null) record.DrawingFile = info;
-        var sideContext = new ScriptContext(doc, side.CivilDocument, side.Database, side.Transaction, drawingFile, null);
+        var sideContext = new ScriptContext(doc, side.CivilDocument, side.Database, side.Transaction, drawingFile, null)
+        {
+          ResultFilesEnabled = resultFiles,
+        };
         return RunScript(sideContext);
       }
-      return RunScript(new ScriptContext(doc, civilDoc, db, tr, null, drawingSwitch));
+      return RunScript(new ScriptContext(doc, civilDoc, db, tr, null, drawingSwitch)
+      {
+        ResultFilesEnabled = resultFiles,
+      });
     }, write: !readOnly, expectedDrawing, benchmarkMeasurement, saveDrawing, progress, cancellationToken, record);
 
     if (drawingSwitch?.Request is { } request)
@@ -103,7 +111,7 @@ public static class CommandDispatcher
       progress?.SetStage(OperationStage.SerializingResult);
       // A lazy result runs caller code while it is serialized; keep it stoppable.
       return RoslynExecutor.RunWithScriptCancellation(
-        () => ResultSerializer.Serialize(rawResult, record?.Images), cancellationToken, timeLimit);
+        () => ResultSerializer.Serialize(rawResult, record?.Images, resultFiles), cancellationToken, timeLimit);
     }
   }
 
@@ -332,7 +340,7 @@ public static class CommandDispatcher
   internal static readonly string[] Features =
   {
     "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings",
+    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles",
   };
 
   /// <summary>

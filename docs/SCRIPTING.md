@@ -1,4 +1,4 @@
-# Writing scripts: globals, results, pictures, other drawings
+# Writing scripts: globals, results, long tables, pictures, other drawings
 
 What a C# script sent through `civil3d_query` or `civil3d_execute` can use and what comes back.
 The order of work around a call (status, target drawing, write inputs, readback) is in the
@@ -21,6 +21,7 @@ Code executed via `civil3d_execute` or `civil3d_query` has access to:
 | `DrawingFile` | `string` | The saved file a query reads instead of the active drawing; `null` otherwise. See [reading another drawing](#reading-another-drawing-and-switching-drawings) |
 | `ImageFile(path)` | function | Marks a PNG or JPEG file as a picture to return; see [pictures](#pictures) |
 | `NewImagePath(extension)` | function | A fresh file path in the plugin's image folder for a plot or export (`"png"` by default, also `"jpg"` and `"pdf"`) |
+| `SaveTable(name, rows)` | function | Writes a long list to a JSON Lines file in the plugin's result folder and returns a summary to return instead of the rows; see [long tables and result files](#long-tables-and-result-files) |
 | `ActivateDrawingAfterCall(path, openReadOnly)` | function | Write only: opens or activates a `.dwg` once the call has ended (read-only by default); used by the `switch_drawing` recipe |
 
 ## Type names
@@ -47,6 +48,74 @@ A collection with more than 1000 items keeps its first 1000, and the reply is th
 The whole result is limited to 40000 characters of JSON, which is roughly 10000 to 16000 tokens. A longer result is shortened instead of refused: the largest list loses items from its end, then the longest text its tail, and only when neither is left a table keyed by name its last entries. Lists also stop taking items once about 10000 values were converted. Each such cut is listed under `truncated` with `"reason": "size"`, for example `{"path": "$.rows", "returned": 412, "total": 900, "reason": "size"}`, or with `returnedCharacters` and `totalCharacters` for a text. Ask for the rest with a narrower script (a name, a station range, `Skip` and `Take`). Depth stays limited to 8.
 
 NaN and Infinity have no JSON form. Each one becomes `null`, and the reply is wrapped as `{"result": …, "nonFinite": {"count": 3, "paths": ["$.rows[4].elevation", …]}}` with the first 20 paths, so one undefined number no longer discards the whole result. `truncated` and `nonFinite` appear side by side when both apply; a result with neither keeps its plain shape.
+
+## Long tables and result files
+
+Most of what a reply costs is long lists: every row stays in the assistant's conversation even when
+the task needed one of them. A script can instead write a long list to a file and return a summary:
+
+```csharp
+var rows = new List<object>();
+foreach (ObjectId id in CivilDoc.GetAlignmentIds())
+{
+    var alignment = (Alignment)Transaction.GetObject(id, OpenMode.ForRead);
+    rows.Add(new { alignment.Name, alignment.StartingStation, alignment.EndingStation, alignment.Length });
+}
+return SaveTable("alignments", rows);
+```
+
+`SaveTable(name, rows)` converts each row like a result (same rounding, enum names, `ObjectId` and
+point shapes; NaN and Infinity become `null`) and writes it as one line of JSON to
+`%LOCALAPPDATA%\Civil3dMcpRoslyn\results\<date>-<time>-<name>-<id>.jsonl`. It returns:
+
+```json
+{
+  "file": "C:\\Users\\...\\results\\20261208-170512-alignments-1a2b3c4d.jsonl",
+  "rows": 214,
+  "columns": ["name", "startingStation", "endingStation", "length"],
+  "sample": [{"name": "A-1", "startingStation": 0, "endingStation": 812.4, "length": 812.4}],
+  "summary": {
+    "name": {"count": 214, "empty": 0, "distinct": 214},
+    "length": {"count": 214, "empty": 0, "min": 12.5, "max": 3410.2}
+  }
+}
+```
+
+`sample` holds the first 5 rows. `summary` has, per column, `count` (rows with a value), `empty`
+(missing, `null` or empty text), `min` and `max` of the numbers, `distinct` texts (`distinctAtLeast`
+past 1000) and `trues` of a yes/no column. A nested object such as a point is summarised as dotted
+columns (`location.x`), three levels deep; the file keeps the row as it was. `nonFinite` counts
+NaN and Infinity values with the first 20 paths, and `rowsWithCutLists` counts lists inside rows
+that were cut to 1000 items. A table stops at 1 000 000 rows or 100 MB, and `stopped` then says
+which limit it reached. Up to 200 columns are summarised; `moreColumns` says how many more there are.
+The assistant reads or searches the lines it needs from the file (each row is one line), so a
+question about one object does not bring every row into the conversation.
+
+**A result too long for the reply.** When a result would be cut (a list over 1000 items or more than
+40000 characters), the plugin also writes the whole result to a `.json` file in the same folder and
+the reply adds `fullResult`: `{"result": ..., "truncated": [...], "fullResult": {"file": "...",
+"characters": 182344}}`. The `result` and `truncated` parts are cut by the same rules as without a file. The
+file holds every item up to 100 000 per list and about 200 000 values in all; past those
+`fullResult.truncated` says what even the file lacks. Small parts of the file stay on one line, and
+a list longer than 1000 characters has one item per line. A file that cannot be written leaves
+`fullResult: {"error": ...}` and the cut reply. A result that fits the reply looks exactly as
+before and writes nothing.
+
+**Where it works, and the switch.** The files are on the Civil 3D computer and only their path
+travels in the reply. That helps a client that can read files there (Claude Code, Codex and other
+local agents); a chat client that cannot is better served without them. The MCP server setting
+`CIVIL3D_MCP_RESULT_FILES=off` ([environment variables](INSTALL.md#environment-variables)) turns
+both off for that client: nothing is written, `SaveTable` returns `file: null` with the first 1000
+rows under `items` instead of `sample`, and a long result is cut as before. The setting is per MCP
+server, so each client chooses for itself. `status` shows `resultFiles: false` when it is off, and
+the tool description states the `SaveTable` rule only when it is on.
+
+**Housekeeping.** Like the image folder, the result folder is the plugin's scratch space: when a new
+file is made, files of its own (`.json`, `.jsonl`) older than three days are removed, and the oldest
+go first while the folder holds more than 300 MB. Other files there are not touched.
+`CIVIL3D_MCP_RESULT_DIR` moves the folder. An older plugin knows neither: `SaveTable` fails there at
+compilation (the server refuses it first with `CIVIL3D.PLUGIN_UPDATE_REQUIRED`, since the plugin
+lists `resultFiles` among its `features`), and a long result is cut without a file.
 
 ## Pictures
 
