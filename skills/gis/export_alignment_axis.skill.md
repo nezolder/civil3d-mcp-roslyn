@@ -132,7 +132,10 @@ foreach (var station in stations)
     if (kept.Count == 0 || station - kept[kept.Count - 1] > 1e-6) kept.Add(station);
 if (kept[kept.Count - 1] < to - 1e-9) kept[kept.Count - 1] = to;
 
+// Coordinates to 0.1 mm; stations exactly, so that a reader never gets a station past the
+// alignment's end through rounding.
 var number = new Func<double, string>(value => value.ToString("0.####", invariant));
+var stationText = new Func<double, string>(value => value.ToString("R", invariant));
 var quote = new Func<string, string>(text =>
 {
     var builder = new StringBuilder("\"");
@@ -161,16 +164,16 @@ json.Append("  \"crs\": { \"epsg\": ").Append(epsg > 0 ? epsg.ToString(invariant
     .Append(", \"drawingCode\": ").Append(drawingCode.Length > 0 ? quote(drawingCode) : "null").Append(" },\n");
 json.Append("  \"units\": ").Append(quote(units.Equals("Meters", StringComparison.OrdinalIgnoreCase) ? "m" : units)).Append(",\n");
 json.Append("  \"step\": ").Append(number(step)).Append(",\n");
-json.Append("  \"startStation\": ").Append(number(from)).Append(",\n");
-json.Append("  \"endStation\": ").Append(number(to)).Append(",\n");
+json.Append("  \"startStation\": ").Append(stationText(from)).Append(",\n");
+json.Append("  \"endStation\": ").Append(stationText(to)).Append(",\n");
 json.Append("  \"stationEquations\": [");
 var equationCount = 0;
 foreach (StationEquation equation in alignment.StationEquations)
 {
     json.Append(equationCount++ == 0 ? "\n    " : ",\n    ");
-    json.Append("{ \"rawStation\": ").Append(number(equation.RawStationBack))
-        .Append(", \"stationBack\": ").Append(number(equation.StationBack))
-        .Append(", \"stationAhead\": ").Append(number(equation.StationAhead))
+    json.Append("{ \"rawStation\": ").Append(stationText(equation.RawStationBack))
+        .Append(", \"stationBack\": ").Append(stationText(equation.StationBack))
+        .Append(", \"stationAhead\": ").Append(stationText(equation.StationAhead))
         .Append(", \"increasing\": ").Append(equation.EquationType == StationEquationType.Increasing ? "true" : "false").Append(" }");
 }
 json.Append(equationCount > 0 ? "\n  ],\n" : "],\n");
@@ -181,7 +184,7 @@ for (var index = 0; index < kept.Count; index++)
     double x = 0, y = 0;
     alignment.PointLocation(kept[index], 0, ref x, ref y);
     minX = Math.Min(minX, x); minY = Math.Min(minY, y); maxX = Math.Max(maxX, x); maxY = Math.Max(maxY, y);
-    json.Append(index == 0 ? "\n    [" : ",\n    [").Append(number(kept[index])).Append(", ")
+    json.Append(index == 0 ? "\n    [" : ",\n    [").Append(stationText(kept[index])).Append(", ")
         .Append(number(x)).Append(", ").Append(number(y)).Append(']');
 }
 json.Append("\n  ]\n}\n");
