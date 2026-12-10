@@ -32,6 +32,7 @@ var civilReferencePaths = new[]
   "acmgd.dll",
   "AecBaseMgd.dll",
   "AeccDbMgd.dll",
+  "AecPropDataMgd.dll",
 }.Select(name => Path.Combine(civilReferenceDirectory, name)).ToArray();
 
 var missingCivilReferences = civilReferencePaths.Where(path => !File.Exists(path)).ToArray();

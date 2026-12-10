@@ -136,6 +136,19 @@ Folder `skills/geometry/`.
 | --- | --- | --- |
 | `create_polyline` | write | Create a 2D or 3D polyline from a list of vertices |
 
+## GIS exchange
+
+Folder `skills/gis/`. The Civil 3D side of the exchange with a separate GIS tool, through files:
+the axis goes out as a JSON file; images with world files and GeoJSON files in the drawing's
+coordinate system come back in. Downloading, clipping and coordinate transformation are not part of
+this repository.
+
+| Recipe | Access | What it does |
+| --- | --- | --- |
+| `draw_geojson_features` | write | Draws the features of a GeoJSON file in the drawing's coordinate system as polylines and points on layers named from a template, with every feature's attributes in a property set, the source's attribution on the layers, and a guard against drawing the same file twice |
+| `export_alignment_axis` | read | Writes an alignment's centreline as a JSON axis file (raw station, x, y samples, station equations, the drawing's coordinate system) for a separate GIS tool to buffer, clip and report along; changes nothing in the drawing |
+| `insert_georeferenced_images` | write | Attaches images that have world files (.pgw, .jgw, .tfw, .wld) to model space at their real coordinates, on a given layer, with the source's attribution in the layer description and optionally as text; skips images already attached |
+
 ## Reports across several objects
 
 Folder `skills/workflows/`.

@@ -402,7 +402,7 @@ test("known Civil 3D 2025 skill regressions stay corrected", async () => {
 
 test("phase 3A.1 read-only inventory skills stay discoverable and bounded", async () => {
   await withSkillsClient(async (client) => {
-    const inventory = await callSkills(client, { action: "list", limit: 50 });
+    const inventory = await listEverySkill(client);
     const recipeFileCount = fs.readdirSync(new URL("../../skills/", import.meta.url), { recursive: true })
       .filter(path => path.endsWith(".skill.md")).length;
     assert.equal(inventory.total, recipeFileCount);
