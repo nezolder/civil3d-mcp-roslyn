@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["georeferált kép beillesztése világfájllal", "ortofotó alátét beillesztése a rajzba", "insert georeferenced raster images with world files", "attach image tiles as an underlay at their coordinates"]
 workflow_tags: ["gis_exchange", "underlay"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Not yet run in Civil 3D."
+validation_summary: "Live (Civil 3D 2025): PNG and 30-degree rotated JPEG with world files, checkOnly, write with save; corners match the world files to 0.1 mm, relative paths, draw order, attribution. Preview blocks where Raster Design is loaded."
 parameters:
   - name: imagePath
     type: string

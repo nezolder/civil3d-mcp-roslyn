@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["GeoJSON berajzolása attribútumokkal", "térinformatikai vektor rajzba rajzolása property settel", "draw GeoJSON features with property set attributes", "import clipped GIS features as polylines and points"]
 workflow_tags: ["gis_exchange", "modeling"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Not yet run in Civil 3D."
+validation_summary: "Live (Civil 3D 2025): polygon with hole, two-part line, points with Z; preview, write with save, property set values and types read back from the saved file; repeat refused. Properties palette display unverified."
 parameters:
   - name: geojsonPath
     type: string
@@ -526,10 +526,12 @@ return new {
 ```
 
 ## Usage Notes
-- Run through `civil3d_execute` with the usual write inputs. Run `preview: true` first: it reads the file, checks the system, the layers and the property set, and counts what would be drawn without keeping anything.
+- Run through `civil3d_execute` with the usual write inputs. Run `preview: true` first: it reads the file, checks the system, the layers and the property set, and counts what would be drawn without keeping anything (proven live: the preview left nothing).
+- A feature without geometry is counted in `skippedNoGeometry`; a GeometryCollection or any other type not listed here is counted in `unsupported` and not drawn.
 - The file must already be in the drawing's coordinate system. The recipe does not transform. Give `epsg` so that a file naming another system is refused. A file whose coordinates all look like longitude and latitude is refused.
 - Points become AutoCAD POINT entities, or `pointBlock` references; their Z is kept. Lines become polylines, and every polygon ring becomes a closed polyline at elevation 0. A multi-part feature gives one object per part, all with the same attributes. `GIS_PART` says `point`, `line`, `ring` or `hole N`.
 - Attributes go into one property set definition. `GIS_SOURCE` holds the file name and `GIS_FEATURE` the feature's position in the file. Each attribute becomes a property of its own type: whole numbers become Integer, other numbers Real, true/false TrueFalse, everything else Text. Characters that are not allowed in names become `_`. An existing definition gets the missing properties added; a value that does not fit an existing property's type stays empty and is counted.
-- The values show in the Properties palette (Extended Data tab) and can be read with `PropertyDataServices`.
+- The values are read with `PropertyDataServices` (proven from a saved file). Where they show in the Properties palette has not been checked yet.
+- Attributes are not written as Map 3D Object Data: that API has no public package to compile against. It does work inside the same transaction, so a one-off script can add Object Data where an export needs it.
 - Before drawing, the recipe checks the target layers for objects that already carry this file's `GIS_SOURCE` in this definition, and refuses when there are any. Set `allowRepeat` only on purpose.
 - The attribution is added to the description of every target layer; with `mtext` it is also written under the lower left corner of the drawn features.
