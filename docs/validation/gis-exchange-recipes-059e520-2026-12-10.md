@@ -39,6 +39,7 @@ property sets.
 | I1 image preview | Blocked: Raster Design asked "Erasing Image ... detach the image?" when the preview took the attached images back, and Civil 3D waited until the question was answered at the PC. Two one-image probes showed the same with the image definition loaded before or after it was added to the dictionary, and with or without `AssociateRasterDef`. |
 | I2 check only | With `checkOnly` the recipe read both world files, loaded both images outside the drawing and returned the planned corners; nothing changed (`DBMOD` 0, empty change list), no question. |
 | I3 image write | Saved with a backup, no question. Read from the saved file: paths stored as `.\_gis_cache\test\...` and resolved to the files, sizes 200 x 100 and 100 x 100, both images at the bottom of the draw order, the attribution in the layer description and as MText. The corners equal the ones computed from the world files by hand, including the rotated image (to 0.1 mm). A plotted picture showed both images the right way up and the polygons on top. |
+| P1 Properties palette | On the test pipe line the tester saw both: the property set `GIS_PROBA` with all its values on the Extended Data tab (Property Sets), and the Object Data table `GIS_PROBA_OD` as its own group on the main tab. |
 | O1 Object Data | A table and a record made through `HostMapApplicationServices.Application.ActiveProject.ODTables` inside the MCP transaction were read back in the same call; a preview took both back completely (no table, no `IRD` application afterwards). One record was then kept on a test polyline for comparison. |
 
 ## Decisions taken from this run
@@ -52,8 +53,6 @@ property sets.
 
 ## Not covered
 
-- Whether the property set values and the Object Data record show in the Properties palette
-  (asked of the tester; not yet answered at the time of writing).
 - Export of these objects with `MAPEXPORT` (property sets are not exported directly according to
   Autodesk forum reports; not tested).
 - `pointBlock`, `fields`, `allowRepeat` with a real repeat, large files, TIFF and BMP images,

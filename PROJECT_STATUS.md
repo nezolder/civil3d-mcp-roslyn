@@ -78,7 +78,7 @@ recipe to recipe and is stated in each recipe file. In short:
 | Corridors and assemblies | The read recipes on the smoke test corridor, rebuild, extra stations at sample lines and the section check on a copy of a real project | Composer subassemblies, several regions, populated targets and offset baselines; the section check's findings on real faults |
 | Drawing and files | Drawing info, the saved-file readback, pictures and PDF plots, switching drawings | See the table above |
 | Data shortcuts and references | The shortcut folder audit on a copy of a real project | `data_reference_audit` on data-bearing references (local and empty objects only) |
-| GIS exchange | Axis file out, georeferenced images and GeoJSON with property sets in, on a throwaway drawing with the code sent inline ([record](docs/validation/gis-exchange-recipes-059e520-2026-12-10.md)) | Run by name; how property sets show in the Properties palette; TIFF, BMP and `.wld` files; `pointBlock` |
+| GIS exchange | Axis file out, georeferenced images and GeoJSON with property sets in, on a throwaway drawing with the code sent inline ([record](docs/validation/gis-exchange-recipes-059e520-2026-12-10.md)) | Run by name; TIFF, BMP and `.wld` files; `pointBlock` |
 | Pipe networks, points, plain geometry | COGO points, polylines and a TIN surface written by name and read back | `pipe_network_qc` returned an empty result: the test drawing had no pipe network |
 
 ## Known limits
