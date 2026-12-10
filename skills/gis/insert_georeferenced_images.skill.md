@@ -52,6 +52,10 @@ parameters:
     type: int
     required: false
     description: Stops before attaching when more images than this would be attached, 1 to 1000 (default 100)
+  - name: checkOnly
+    type: bool
+    required: false
+    description: Checks every image and world file and returns where each image would go, without changing the drawing; use it instead of preview (default false)
 ---
 
 ## Code Template
@@ -68,6 +72,7 @@ var sendToBack = true;
 var skipExisting = true;
 var relativePaths = true;
 var maxImages = 100;
+var checkOnly = false;
 
 var invariant = System.Globalization.CultureInfo.InvariantCulture;
 if (string.IsNullOrWhiteSpace(imagePath) || !System.IO.Path.IsPathRooted(imagePath) || imagePath.Any(char.IsControl))
@@ -182,8 +187,10 @@ if (skipExisting)
 if (files.Count > maxImages)
     return new { success = false, error = files.Count + " images would be attached, more than maxImages " + maxImages + "; nothing was attached." };
 
-// Every world file is read before anything changes: six numbers A, D, B, E, C, F.
+// Every world file is read, and every image loaded once outside the drawing, before
+// anything changes: a file that cannot be used stops the call with nothing changed.
 var world = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase);
+var pixels = new Dictionary<string, (double width, double height)>(StringComparer.OrdinalIgnoreCase);
 foreach (var file in files)
 {
     var worldFile = worldFileOf(file);
@@ -195,10 +202,74 @@ foreach (var file in files)
     if (values[0] * -values[3] - values[2] * -values[1] <= 0)
         return new { success = false, error = System.IO.Path.GetFileName(worldFile) + " describes a mirrored or flat image, which cannot be placed; nothing was attached." };
     world[file] = values;
+
+    var probe = new RasterImageDef();
+    try
+    {
+        probe.SourceFileName = file;
+        probe.Load();
+        if (!probe.IsLoaded || probe.Size.X < 1 || probe.Size.Y < 1)
+            return new { success = false, error = System.IO.Path.GetFileName(file) + " could not be loaded as an image; nothing was attached." };
+        pixels[file] = (probe.Size.X, probe.Size.Y);
+    }
+    catch (Autodesk.AutoCAD.Runtime.Exception exception)
+    {
+        return new { success = false, error = System.IO.Path.GetFileName(file) + " could not be loaded as an image (" + exception.ErrorStatus + "); nothing was attached." };
+    }
+    finally { probe.Dispose(); }
+}
+
+// The world file gives the centre of the upper left pixel (C, F), the pixel size along a
+// row (A, D) and down a column (B, E). The image is placed by its lower left corner and two
+// vectors along its width and height, so a rotated world file also fits.
+var placement = new Func<string, (Point3d lowerLeft, Vector3d alongWidth, Vector3d alongHeight)>(file =>
+{
+    var values = world[file];
+    double a = values[0], d = values[1], b = values[2], e = values[3], c = values[4], f = values[5];
+    var (width, height) = pixels[file];
+    return (new Point3d(c - 0.5 * a + (height - 0.5) * b, f - 0.5 * d + (height - 0.5) * e, 0),
+        new Vector3d(a * width, d * width, 0), new Vector3d(-b * height, -e * height, 0));
+});
+double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+var describe = new Func<string, Dictionary<string, object>>(file =>
+{
+    var (lowerLeft, alongWidth, alongHeight) = placement(file);
+    foreach (var corner in new[] { lowerLeft, lowerLeft + alongWidth, lowerLeft + alongHeight, lowerLeft + alongWidth + alongHeight })
+    {
+        minX = Math.Min(minX, corner.X); minY = Math.Min(minY, corner.Y);
+        maxX = Math.Max(maxX, corner.X); maxY = Math.Max(maxY, corner.Y);
+    }
+    var values = world[file];
+    return new Dictionary<string, object>
+    {
+        ["file"] = System.IO.Path.GetFileName(file),
+        ["pixels"] = new[] { (int)pixels[file].width, (int)pixels[file].height },
+        ["pixelSize"] = Math.Sqrt(values[0] * values[0] + values[1] * values[1]),
+        ["rotated"] = Math.Abs(values[2]) > 1e-12 || Math.Abs(values[1]) > 1e-12,
+        ["lowerLeft"] = new[] { lowerLeft.X, lowerLeft.Y },
+    };
+});
+
+var layerTable = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForRead);
+if (checkOnly)
+{
+    var plan = files.Select(describe).ToList();
+    return new {
+        success = true,
+        checkOnly = true,
+        wouldAttach = plan.Count,
+        skippedAlreadyAttached = skipped,
+        layer,
+        layerExists = layerTable.Has(layer),
+        attribution = attributionText.Length > 0 ? attributionText : null,
+        attributionFrom,
+        extents = plan.Count > 0 ? new { minX, minY, maxX, maxY } : null,
+        images = plan,
+        warnings
+    };
 }
 
 // The layer.
-var layerTable = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForRead);
 var layerCreated = false;
 string descriptionBefore = null;
 ObjectId layerId;
@@ -224,22 +295,15 @@ if (attributionText.Length > 0 && (target == "layerdescription" || target == "bo
     }
 }
 
-// Each image: the world file gives the centre of the upper left pixel (C, F), the pixel
-// size along a row (A, D) and down a column (B, E). The image is placed by its lower left
-// corner and two vectors along its width and height, so a rotated world file also fits.
+// Each image. From here on a failure must throw: that takes back everything this call did.
 var dictionaryId = RasterImageDef.GetImageDictionary(Database);
 if (dictionaryId.IsNull) dictionaryId = RasterImageDef.CreateImageDictionary(Database);
 var dictionary = (DBDictionary)Transaction.GetObject(dictionaryId, OpenMode.ForWrite);
 modelSpace.UpgradeOpen();
 var newIds = new ObjectIdCollection();
-var inserted = new List<object>();
-double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+var inserted = new List<Dictionary<string, object>>();
 foreach (var file in files)
 {
-    var values = world[file];
-    double a = values[0], d = values[1], b = values[2], e = values[3], c = values[4], f = values[5];
-
-    // From here on a failure must throw: that takes back everything this call did.
     var definition = new RasterImageDef();
     var relative = relativePaths && drawingFolder != null
         && file.StartsWith(drawingFolder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
@@ -250,15 +314,12 @@ foreach (var file in files)
     var definitionId = dictionary.SetAt(name, definition);
     Transaction.AddNewlyCreatedDBObject(definition, true);
     definition.Load();
-    var width = definition.Size.X;
-    var height = definition.Size.Y;
-    if (!definition.IsLoaded || width < 1 || height < 1)
-        throw new InvalidOperationException(System.IO.Path.GetFileName(file) + " could not be loaded as an image; nothing was attached.");
+    if (!definition.IsLoaded)
+        throw new InvalidOperationException(System.IO.Path.GetFileName(file) + " could not be loaded from the stored path " + definition.SourceFileName + "; nothing was attached.");
 
-    var lowerLeft = new Point3d(c - 0.5 * a + (height - 0.5) * b, f - 0.5 * d + (height - 0.5) * e, 0);
-    var alongWidth = new Vector3d(a * width, d * width, 0);
-    var alongHeight = new Vector3d(-b * height, -e * height, 0);
+    var (lowerLeft, alongWidth, alongHeight) = placement(file);
     var raster = new RasterImage();
+    raster.SetDatabaseDefaults(Database);
     raster.ImageDefId = definitionId;
     raster.Orientation = new CoordinateSystem3d(lowerLeft, alongWidth, alongHeight);
     raster.ShowImage = true;
@@ -267,29 +328,22 @@ foreach (var file in files)
     raster.SetLayerId(layerId, true);
     modelSpace.AppendEntity(raster);
     Transaction.AddNewlyCreatedDBObject(raster, true);
+    RasterImage.EnableReactors(true);
     raster.AssociateRasterDef(definition);
     newIds.Add(raster.ObjectId);
 
-    foreach (var corner in new[] { lowerLeft, lowerLeft + alongWidth, lowerLeft + alongHeight, lowerLeft + alongWidth + alongHeight })
-    {
-        minX = Math.Min(minX, corner.X); minY = Math.Min(minY, corner.Y);
-        maxX = Math.Max(maxX, corner.X); maxY = Math.Max(maxY, corner.Y);
-    }
-    inserted.Add(new {
-        file = System.IO.Path.GetFileName(file),
-        handle = raster.Handle.ToString(),
-        name,
-        storedPath = definition.SourceFileName,
-        pixels = new[] { (int)width, (int)height },
-        pixelSize = Math.Sqrt(a * a + d * d),
-        rotated = Math.Abs(b) > 1e-12 || Math.Abs(d) > 1e-12
-    });
+    var row = describe(file);
+    row["handle"] = raster.Handle.ToString();
+    row["name"] = name;
+    row["storedPath"] = definition.SourceFileName;
+    inserted.Add(row);
 }
 
 string textHandle = null;
 if (newIds.Count > 0 && attributionText.Length > 0 && (target == "mtext" || target == "both"))
 {
     var text = new MText();
+    text.SetDatabaseDefaults(Database);
     text.Contents = attributionText.Replace("\\", "\\\\").Replace("{", "\\{").Replace("}", "\\}");
     text.TextHeight = textHeight;
     text.Attachment = AttachmentPoint.BottomLeft;
@@ -323,7 +377,8 @@ return new {
 ```
 
 ## Usage Notes
-- Run through `civil3d_execute` with the usual write inputs. `preview: true` shows how many images would be attached without keeping anything.
+- Run through `civil3d_execute` with the usual write inputs (backup, save). Check first with `checkOnly: true`, not with `preview`: where AutoCAD Raster Design is loaded, taking back an attached image (a preview, a failed call, an undo) brings up its "Erasing Image" question, and Civil 3D waits until someone at the computer answers it. Its Image Detach option "Never Detach" turns the question off.
+- Every image is loaded once before the drawing changes, so an unreadable file stops the call with nothing changed.
 - Every image needs a world file in the drawing's coordinate system: `.pgw`/`.pngw`, `.jgw`/`.jpgw`, `.tfw`/`.tifw`, `.bpw`/`.bmpw` or `.wld` next to it with the same name. AutoCAD does not read GeoTIFF tags, so a GeoTIFF without a world file is left out of a folder and refused as a single file.
 - The world file gives the centre of the upper left pixel. The image is placed by its outer corner, so its edges line up with the pixel edges. A rotated world file is placed rotated; a mirrored one stops the call.
 - `relativePaths` stores `.\...` paths for images in the drawing's folder or below it, such as a `_gis_cache` folder next to the drawing. Images elsewhere keep their full path.

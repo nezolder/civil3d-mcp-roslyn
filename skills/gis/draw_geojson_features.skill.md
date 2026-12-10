@@ -166,9 +166,16 @@ foreach (var feature in featureArray.EnumerateArray())
     var index = featureIndex++;
     if (feature.ValueKind != System.Text.Json.JsonValueKind.Object || !feature.TryGetProperty("geometry", out var geometry)
         || geometry.ValueKind != System.Text.Json.JsonValueKind.Object || !geometry.TryGetProperty("type", out var typeElement)
-        || !geometry.TryGetProperty("coordinates", out var coordinates))
+        || typeElement.ValueKind != System.Text.Json.JsonValueKind.String)
     { skippedNoGeometry++; continue; }
     var type = typeElement.GetString() ?? "";
+    // A GeometryCollection has "geometries" instead of "coordinates": it is reported as not drawn.
+    if (!geometry.TryGetProperty("coordinates", out var coordinates))
+    {
+        if (type == "GeometryCollection") unsupported[type] = unsupported.TryGetValue(type, out var collections) ? collections + 1 : 1;
+        else skippedNoGeometry++;
+        continue;
+    }
     var parts = new List<(string kind, List<Point3d> points)>();
     var polygon = new Action<System.Text.Json.JsonElement>(rings =>
     {
@@ -261,9 +268,19 @@ var text = new Func<System.Text.Json.JsonElement, string>(value => value.ValueKi
     System.Text.Json.JsonValueKind.Null => "",
     _ => value.GetRawText(),
 });
+var layerValueMissing = 0;
 var layerOf = new Func<Dictionary<string, System.Text.Json.JsonElement>, string>(values =>
-    System.Text.RegularExpressions.Regex.Replace(layer, "\\{([^{}]+)\\}", match =>
-        values.TryGetValue(match.Groups[1].Value, out var value) ? text(value) : ""));
+{
+    var missing = false;
+    var name = System.Text.RegularExpressions.Regex.Replace(layer, "\\{([^{}]+)\\}", match =>
+    {
+        var found = values.TryGetValue(match.Groups[1].Value, out var value) ? text(value) : "";
+        if (found.Length == 0) missing = true;
+        return found;
+    });
+    if (missing) layerValueMissing++;
+    return name;
+});
 var layerNames = new Dictionary<int, string>();
 foreach (var item in features)
 {
@@ -272,6 +289,8 @@ foreach (var item in features)
     if (name.Length > 255) name = name.Substring(0, 255);
     layerNames[item.index] = name;
 }
+if (layerValueMissing > 0)
+    warnings.Add("Features with no value for a field of the layer template: " + layerValueMissing + "; that part of their layer name is empty.");
 var distinctLayers = layerNames.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 if (distinctLayers.Count > maxLayers)
     return new { success = false, error = "The layer template gives " + distinctLayers.Count + " layers, more than maxLayers " + maxLayers + "; nothing was drawn." };
