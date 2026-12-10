@@ -10,6 +10,33 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-10 · GIS file exchange: axis out, images and GeoJSON in
+
+- **Why:** downloading map services, clipping national datasets and transforming coordinates
+  precisely needs GDAL and PROJ (about 130 MB of native libraries), which is too heavy for every
+  user of this server and risky inside the Civil 3D process. That work goes to a separate GIS tool.
+  This repository only gets the Civil 3D side of the exchange, as three recipes that need no new
+  library. The two sides exchange files.
+- **`export_alignment_axis`** (read): writes an alignment's centreline as a JSON axis file
+  (`civil3d-mcp-axis/1`). It holds raw station, x, y samples at every geometry point and every `step`,
+  the station equations, and the drawing's coordinate-system code. The EPSG code is written only
+  when the caller gives it. Default place: `_gis_cache/axis/` beside the drawing. The call replaces
+  only an earlier axis file.
+- **`insert_georeferenced_images`** (write): attaches images with world files at their coordinates.
+  It handles rotated world files, stores paths relative to the drawing, skips images already
+  attached, sends the new images to the back, and writes the source's attribution into the layer
+  description and optionally as MText.
+- **`draw_geojson_features`** (write): draws GeoJSON features as polylines, polygon rings and points
+  (or blocks) on layers named from a template. Each feature's attributes go into a property set,
+  one typed property per attribute, plus `GIS_SOURCE`, `GIS_FEATURE` and `GIS_PART`. It refuses a
+  file that names another EPSG code or looks like longitude/latitude, and refuses to draw the same
+  file twice on the same layers.
+- `AecPropDataMgd.dll` (Civil3D.NET 13.7.1175, pinned) joins the reference DLLs of the recipe compile
+  check; the plugin does not reference it.
+
+Evidence boundaries: **proven offline:** compile of every recipe against the Civil 3D 2025 reference
+assemblies, the skill catalogue and documentation tests. **Not yet proven live.**
+
 ## 2026-12-08 · Long tables and long results go to a file, the reply gets a summary
 
 - **Why:** the 2026-12-04 log review found that most reply characters are the assistant's own

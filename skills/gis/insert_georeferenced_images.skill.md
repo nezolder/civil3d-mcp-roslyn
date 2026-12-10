@@ -182,6 +182,21 @@ if (skipExisting)
 if (files.Count > maxImages)
     return new { success = false, error = files.Count + " images would be attached, more than maxImages " + maxImages + "; nothing was attached." };
 
+// Every world file is read before anything changes: six numbers A, D, B, E, C, F.
+var world = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase);
+foreach (var file in files)
+{
+    var worldFile = worldFileOf(file);
+    var lines = System.IO.File.ReadAllLines(worldFile).Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
+    var values = new double[6];
+    if (lines.Length < 6 || Enumerable.Range(0, 6).Any(index =>
+        !double.TryParse(lines[index], System.Globalization.NumberStyles.Float, invariant, out values[index]) || !double.IsFinite(values[index])))
+        return new { success = false, error = System.IO.Path.GetFileName(worldFile) + " is not a world file of six numbers; nothing was attached." };
+    if (values[0] * -values[3] - values[2] * -values[1] <= 0)
+        return new { success = false, error = System.IO.Path.GetFileName(worldFile) + " describes a mirrored or flat image, which cannot be placed; nothing was attached." };
+    world[file] = values;
+}
+
 // The layer.
 var layerTable = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForRead);
 var layerCreated = false;
@@ -221,31 +236,24 @@ var inserted = new List<object>();
 double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
 foreach (var file in files)
 {
-    var worldFile = worldFileOf(file);
-    var lines = System.IO.File.ReadAllLines(worldFile).Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
-    var values = new double[6];
-    if (lines.Length < 6 || Enumerable.Range(0, 6).Any(index =>
-        !double.TryParse(lines[index], System.Globalization.NumberStyles.Float, invariant, out values[index]) || !double.IsFinite(values[index])))
-        return new { success = false, error = System.IO.Path.GetFileName(worldFile) + " is not a world file of six numbers; nothing was attached." };
+    var values = world[file];
     double a = values[0], d = values[1], b = values[2], e = values[3], c = values[4], f = values[5];
-    if (a * -e - b * -d <= 0)
-        return new { success = false, error = System.IO.Path.GetFileName(worldFile) + " describes a mirrored or flat image, which cannot be placed; nothing was attached." };
 
+    // From here on a failure must throw: that takes back everything this call did.
     var definition = new RasterImageDef();
     var relative = relativePaths && drawingFolder != null
         && file.StartsWith(drawingFolder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
     definition.SourceFileName = relative ? "." + file.Substring(drawingFolder.TrimEnd('\\').Length) : file;
-    definition.Load();
-    var width = definition.Size.X;
-    var height = definition.Size.Y;
-    if (width < 1 || height < 1)
-        return new { success = false, error = System.IO.Path.GetFileName(file) + " could not be read as an image; nothing was attached." };
-
     var key = System.IO.Path.GetFileNameWithoutExtension(file);
     var name = key;
     for (var number = 2; dictionary.Contains(name); number++) name = key + "_" + number.ToString(invariant);
     var definitionId = dictionary.SetAt(name, definition);
     Transaction.AddNewlyCreatedDBObject(definition, true);
+    definition.Load();
+    var width = definition.Size.X;
+    var height = definition.Size.Y;
+    if (!definition.IsLoaded || width < 1 || height < 1)
+        throw new InvalidOperationException(System.IO.Path.GetFileName(file) + " could not be loaded as an image; nothing was attached.");
 
     var lowerLeft = new Point3d(c - 0.5 * a + (height - 0.5) * b, f - 0.5 * d + (height - 0.5) * e, 0);
     var alongWidth = new Vector3d(a * width, d * width, 0);

@@ -309,6 +309,7 @@ if (definitionName.Length > 64) definitionName = definitionName.Substring(0, 64)
 var definitionId = ObjectId.Null;
 var definitionCreated = false;
 var propertiesAdded = new List<string>();
+var propertyTypes = new Dictionary<string, Autodesk.Aec.PropertyData.DataType>(StringComparer.OrdinalIgnoreCase);
 var dictionary = new Autodesk.Aec.PropertyData.DatabaseServices.DictionaryPropertySetDefinitions(Database);
 if (attributes)
 {
@@ -370,6 +371,8 @@ if (attributes)
         definition.Definitions.Add(property);
         propertiesAdded.Add(name);
     }
+    foreach (Autodesk.Aec.PropertyData.DatabaseServices.PropertyDefinition property in definition.Definitions)
+        propertyTypes[property.Name] = property.DataType;
 }
 
 // The layers.
@@ -446,8 +449,7 @@ foreach (var item in features)
         {
             if (pair.Value.ValueKind == System.Text.Json.JsonValueKind.Null) continue;
             var id = set.PropertyNameToId(propertyName[pair.Key]);
-            var definition = (Autodesk.Aec.PropertyData.DatabaseServices.PropertySetDefinition)Transaction.GetObject(definitionId, OpenMode.ForRead);
-            var type = definition.Definitions[definition.Definitions.IndexOf(propertyName[pair.Key])].DataType;
+            var type = propertyTypes[propertyName[pair.Key]];
             var value = pair.Value;
             if (type == Autodesk.Aec.PropertyData.DataType.Integer && value.ValueKind == System.Text.Json.JsonValueKind.Number && value.TryGetInt32(out var whole))
                 set.SetAt(id, whole);
