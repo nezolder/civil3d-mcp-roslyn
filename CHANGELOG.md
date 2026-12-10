@@ -50,10 +50,8 @@ drawing, code sent inline because the installed release predates the recipes;
 [record](docs/validation/gis-exchange-recipes-059e520-2026-12-10.md)): the axis file against
 `PointLocation`, the refusal to overwrite another file; images with a plain and a rotated world file
 placed to 0.1 mm and read back from the saved file; GeoJSON drawn, saved and its property set values
-read back, the repeat refused; Object Data written and taken back inside an MCP transaction.
-the property set values and an Object Data record both seen in the Properties palette.
-**Unverified:** `MAPEXPORT` of the result, the
-recipes run by name, TIFF/BMP and `.wld` files, `pointBlock`.
+read back, the repeat refused; Object Data written and taken back inside an MCP transaction; the property set values and an Object Data record both seen in the
+Properties palette. **Unverified:** `MAPEXPORT` of the result, the recipes run by name, TIFF/BMP and `.wld` files, `pointBlock`.
 
 ## 2026-12-08 · Long tables and long results go to a file, the reply gets a summary
 
