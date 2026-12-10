@@ -16,6 +16,7 @@ date, and a newer record replaces its conclusions where the code changed.
 
 | Date | Record | Tested commit |
 | --- | --- | --- |
+| 2026-12-10 | [GIS exchange recipes: live check (059e520, 2026-12-10)](gis-exchange-recipes-059e520-2026-12-10.md) | `059e520` |
 | 2026-12-08 | [Long tables and results in a file: live check (93d2f0c, 2026-12-08)](result-files-93d2f0c-2026-12-08.md) | `93d2f0c` |
 | 2026-12-05 | [Prebuilt release package: install and live smoke (fac04e7, 2026-12-05)](release-package-fac04e7-2026-12-05.md) | `fac04e7` |
 | 2026-12-04 | [Compact server replies: live check (a7da90c, 2026-12-04)](compact-replies-a7da90c-2026-12-04.md) | `a7da90c` |

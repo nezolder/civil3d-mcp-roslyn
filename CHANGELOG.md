@@ -10,6 +10,49 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-10 · GIS file exchange: axis out, images and GeoJSON in
+
+- **Why:** downloading map services, clipping national datasets and transforming coordinates
+  precisely needs GDAL and PROJ (about 130 MB of native libraries), which is too heavy for every
+  user of this server and risky inside the Civil 3D process. That work goes to a separate GIS tool.
+  This repository only gets the Civil 3D side of the exchange, as three recipes that need no new
+  library. The two sides exchange files.
+- **`export_alignment_axis`** (read): writes an alignment's centreline as a JSON axis file
+  (`civil3d-mcp-axis/1`). It holds raw station, x, y samples at every geometry point and every `step`,
+  the station equations, and the drawing's coordinate-system code. The EPSG code is written only
+  when the caller gives it. Default place: `_gis_cache/axis/` beside the drawing. The call replaces
+  only an earlier axis file.
+- **`insert_georeferenced_images`** (write): attaches images with world files at their coordinates.
+  It handles rotated world files, stores paths relative to the drawing, skips images already
+  attached, sends the new images to the back, and writes the source's attribution into the layer
+  description and optionally as MText.
+- **`draw_geojson_features`** (write): draws GeoJSON features as polylines, polygon rings and points
+  (or blocks) on layers named from a template. Each feature's attributes go into a property set,
+  one typed property per attribute, plus `GIS_SOURCE`, `GIS_FEATURE` and `GIS_PART`. It refuses a
+  file that names another EPSG code or looks like longitude/latitude, and refuses to draw the same
+  file twice on the same layers.
+- `AecPropDataMgd.dll` (Civil3D.NET 13.7.1175, pinned) joins the reference DLLs of the recipe compile
+  check; the plugin does not reference it.
+
+- After the live run: `insert_georeferenced_images` loads every image before the drawing changes
+  and has `checkOnly`, which returns the planned placement and changes nothing. Its preview is not
+  usable where AutoCAD Raster Design is loaded: taking back an attached image brings up Raster
+  Design's "Erasing Image" question, and Civil 3D waits for an answer at the computer.
+  `export_alignment_axis` writes stations in full, so the last one is never past the alignment's
+  end. `draw_geojson_features` reports a GeometryCollection as unsupported and warns when a layer
+  template field has no value.
+- A plugin tool test used a 25 ms connection limit and lost a request on a busy CI runner; it now
+  uses 1000 ms like the other tests.
+
+Evidence boundaries: **proven offline:** compile of every recipe against the Civil 3D 2025 reference
+assemblies, the skill catalogue and documentation tests. **Proven live** (Civil 3D 2025, throwaway
+drawing, code sent inline because the installed release predates the recipes;
+[record](docs/validation/gis-exchange-recipes-059e520-2026-12-10.md)): the axis file against
+`PointLocation`, the refusal to overwrite another file; images with a plain and a rotated world file
+placed to 0.1 mm and read back from the saved file; GeoJSON drawn, saved and its property set values
+read back, the repeat refused; Object Data written and taken back inside an MCP transaction; the property set values and an Object Data record both seen in the
+Properties palette. **Unverified:** `MAPEXPORT` of the result, the recipes run by name, TIFF/BMP and `.wld` files, `pointBlock`.
+
 ## 2026-12-08 · Long tables and long results go to a file, the reply gets a summary
 
 - **Why:** the 2026-12-04 log review found that most reply characters are the assistant's own

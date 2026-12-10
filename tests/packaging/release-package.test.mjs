@@ -76,13 +76,13 @@ test("the reference fetcher accepts only the pinned packages and keeps a differe
   // A copy from a Civil 3D installation is never overwritten.
   for (const entry of PACKAGES) for (const file of entry.files) writeFileSync(join(out, file.to), "from the installation");
   const report = await fetchReferences({ out, source });
-  assert.equal(report.length, 5);
+  assert.equal(report.length, PACKAGES.flatMap((entry) => entry.files).length);
   assert.ok(report.every((line) => /kept \(a different copy is already there\)/.test(line)), report.join("\n"));
   assert.equal(readFileSync(join(out, "AeccDbMgd.dll"), "utf8"), "from the installation");
 });
 
 test("Autodesk assemblies are recognised by name", () => {
-  for (const name of ["AcDbMgd.dll", "accoremgd.dll", "acmgd.dll", "AecBaseMgd.dll", "AeccDbMgd.dll", "x/AcDbMgdBrep.dll", "AeccRoadwayMgd.dll"]) {
+  for (const name of ["AcDbMgd.dll", "accoremgd.dll", "acmgd.dll", "AecBaseMgd.dll", "AeccDbMgd.dll", "AecPropDataMgd.dll", "x/AcDbMgdBrep.dll", "AeccRoadwayMgd.dll"]) {
     assert.equal(isAutodeskAssembly(name), true, name);
   }
   for (const name of ["Civil3dMcpPlugin.dll", "Microsoft.CodeAnalysis.dll", "server/build/index.js", "acorn.js"]) {

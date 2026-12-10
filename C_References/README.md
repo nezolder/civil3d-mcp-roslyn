@@ -13,10 +13,11 @@ Copy these from your Civil 3D installation directory (typically `C:\Program File
 | `acmgd.dll` | AutoCAD Managed |
 | `AecBaseMgd.dll` | AEC Base Managed |
 | `AeccDbMgd.dll` | Civil 3D Database Managed |
+| `AecPropDataMgd.dll` | AEC property sets (compile check of the recipes only; the plugin does not reference it) |
 
 ## Without Civil 3D (CI, cloud containers)
 
-`node scripts/fetch-autodesk-references.mjs` takes the same five files from Autodesk's public NuGet
+`node scripts/fetch-autodesk-references.mjs` takes the same six files from Autodesk's public NuGet
 packages (`AutoCAD.NET` 25.0.1, `AutoCAD.NET.Core` 25.0.0, `AutoCAD.NET.Model` 25.0.0,
 `Civil3D.NET` 13.7.1175). The versions and the SHA-256 of every package and file are fixed in the
 script, so a changed download is refused, and a file already here that differs (a copy from an

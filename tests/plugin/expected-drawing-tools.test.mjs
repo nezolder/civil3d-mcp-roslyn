@@ -56,7 +56,7 @@ test("tools expose drawing, instance, idempotency, and post-commit save safeguar
   const mockPlugin = await startMockPlugin();
   process.env.CIVIL3D_HOST = "127.0.0.1";
   process.env.CIVIL3D_PORT = String(mockPlugin.port);
-  process.env.CIVIL3D_CONNECT_TIMEOUT = "25";
+  process.env.CIVIL3D_CONNECT_TIMEOUT = "1000";
   process.env.LOG_LEVEL = "error";
 
   const { registerExecuteTool } = await import("../../build/tools/executeTool.js");

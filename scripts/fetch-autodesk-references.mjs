@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Fills C_References/ with the five Autodesk reference assemblies the plugin
-// and the recipe compile check are built against, taken from Autodesk's own
+// Fills C_References/ with the Autodesk reference assemblies the plugin and
+// the recipe compile check are built against (AecPropDataMgd, for property
+// sets, only by the compile check), taken from Autodesk's own
 // public NuGet packages. For machines without Civil 3D: CI and cloud
 // containers. A computer with Civil 3D can copy the files from its
 // installation instead (C_References/README.md).
@@ -51,6 +52,7 @@ export const PACKAGES = [
     files: [
       { from: "lib/net8.0/AecBaseMgd.dll", to: "AecBaseMgd.dll", sha256: "20e957f21b184dfade976c6a085a518549124f80f55a03374058c370ef06d241" },
       { from: "lib/net8.0/AeccDbMgd.dll", to: "AeccDbMgd.dll", sha256: "4d64148d3bd842256da12758f4bea8d0183dcff36a1666d845597bb0e84f69c2" },
+      { from: "lib/net8.0/AecPropDataMgd.dll", to: "AecPropDataMgd.dll", sha256: "244d0bf518dda8b81c4b69ec1691f67b9fa91b152d756bccb3d747b174bd86b1" },
     ],
   },
 ];

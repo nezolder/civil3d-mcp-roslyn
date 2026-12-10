@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-12-06
+Updated: 2026-12-10
 
 What this repository contains today and how far each part is proven. The dated history, with the
 evidence boundaries of every change, is in [CHANGELOG.md](CHANGELOG.md); the records of the live
@@ -26,7 +26,7 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Current catalogue
 
-The catalogue contains **54 skills** with **55 C# templates**; **54** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **57 skills** with **58 C# templates**; **57** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.
@@ -66,7 +66,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 
 ### Recipes
 
-All 55 templates compile against the Civil 3D 2025 assemblies in CI. Live evidence differs from
+All 58 templates compile against the Civil 3D 2025 assemblies in CI. Live evidence differs from
 recipe to recipe and is stated in each recipe file. In short:
 
 | Group | Live evidence so far | Open |
@@ -78,6 +78,7 @@ recipe to recipe and is stated in each recipe file. In short:
 | Corridors and assemblies | The read recipes on the smoke test corridor, rebuild, extra stations at sample lines and the section check on a copy of a real project | Composer subassemblies, several regions, populated targets and offset baselines; the section check's findings on real faults |
 | Drawing and files | Drawing info, the saved-file readback, pictures and PDF plots, switching drawings | See the table above |
 | Data shortcuts and references | The shortcut folder audit on a copy of a real project | `data_reference_audit` on data-bearing references (local and empty objects only) |
+| GIS exchange | Axis file out, georeferenced images and GeoJSON with property sets in, on a throwaway drawing with the code sent inline ([record](docs/validation/gis-exchange-recipes-059e520-2026-12-10.md)) | Run by name; TIFF, BMP and `.wld` files; `pointBlock` |
 | Pipe networks, points, plain geometry | COGO points, polylines and a TIN surface written by name and read back | `pipe_network_qc` returned an empty result: the test drawing had no pipe network |
 
 ## Known limits
@@ -96,6 +97,9 @@ recipe to recipe and is stated in each recipe file. In short:
 - Some things the Civil 3D 2025 .NET API does not offer: code set labels in the bands of section
   views made through the API, the plot style spacing of a section view group, extra corridor
   stations on offset baselines, and a call to synchronise data shortcuts.
+- Where AutoCAD Raster Design is loaded, taking back an attached image (a preview, a failed write)
+  brings up its "Erasing Image" question, and Civil 3D waits until someone answers it. The image
+  recipe has `checkOnly` for that reason.
 - After a timeout, a lost connection or any unknown outcome the server never sends a write again
   by itself, and neither should a caller before reading what happened.
 
