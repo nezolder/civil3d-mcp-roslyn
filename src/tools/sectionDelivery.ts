@@ -1,0 +1,68 @@
+/** A serializer limit can fall inside an otherwise complete station. Keep
+ * the original truncation report, full-result file and measured scan totals.
+ * Only named recipe shapes opt in. Never rewrite a caller's C# result.
+ */
+export function deliverSections(skill: string | undefined, reply: unknown): unknown {
+  if (!skill || !record(reply) || !Array.isArray(reply.truncated) || !reply.truncated.length || !record(reply.result))
+    return reply;
+  const result = reply.result;
+  const cuts = reply.truncated.map((entry) => record(entry) && typeof entry.path === "string" ? entry.path : "$");
+  const cut = (field: string) => cuts.some((path) =>
+    path === "$" || path === "$." + field || path.startsWith("$." + field + "[") || path.startsWith("$." + field + "."));
+
+  // If the serializer cut an item, withhold that item and the following ones
+  // so every visible row is complete and the page is a consecutive prefix.
+  function whole(field: string, rows: unknown[]): unknown[] {
+    let keep = rows.length;
+    for (const path of cuts) {
+      if (path === "$") return [];
+      const start = "$." + field + "[";
+      if (!path.startsWith(start)) continue;
+      const index = Number.parseInt(path.slice(start.length), 10);
+      if (!Number.isInteger(index) || index < 0) return [];
+      keep = Math.min(keep, index);
+    }
+    return rows.slice(0, keep);
+  }
+
+  switch (skill.toLowerCase()) {
+    case "corridor_applied_section":
+      if (!cut("subassemblies")) break;
+      return { ...reply, result: {
+        ...result, geometryComplete: false, itemsListed: 0, subassemblies: [],
+        hint: "Section geometry exceeded the reply limit. Narrow codeFilter or inspect a complete fullResult.",
+      } };
+    case "corridor_points_by_code": {
+      if (!cut("rows") && !cut("columns")) break;
+      const rows = !cut("columns") && Array.isArray(result.rows) ? whole("rows", result.rows) : [];
+      const items = rows.reduce<number>((total, row) => {
+        if (Array.isArray(row)) return total + count(row[5]) + count(row[6]);
+        return record(row) ? total + count(row.points) + count(row.shapes) : total;
+      }, 0);
+      return { ...reply, result: {
+        ...result, rows, itemsListed: items, rowsDelivered: rows.length, rowsComplete: false,
+        nextStationOffset: null, retryStationOffset: result.stationOffset ?? 0,
+        hint: "Scan totals include withheld rows. Repeat this page with fewer stations or codes, or inspect a complete fullResult.",
+      } };
+    }
+    case "add_sample_line_stations_to_corridor": {
+      if (!cut("stationPlan") && !cut("sampleLineHandlesByRow")) break;
+      const plan = Array.isArray(result.stationPlan) ? whole("stationPlan", result.stationPlan) : [];
+      const handles = Array.isArray(result.sampleLineHandlesByRow) ? whole("sampleLineHandlesByRow", result.sampleLineHandlesByRow) : [];
+      const keep = Math.min(plan.length, handles.length);
+      return { ...reply, result: {
+        ...result, stationPlan: plan.slice(0, keep), sampleLineHandlesByRow: handles.slice(0, keep),
+        stationPlanComplete: false, nextPlanOffset: null,
+        hint: "Verification page cut. Use planOnly with preview and a smaller planLimit, without saving. Do not repeat the write.",
+      } };
+    }
+  }
+  return reply;
+}
+
+function record(item: unknown): item is Record<string, unknown> {
+  return typeof item === "object" && item !== null && !Array.isArray(item);
+}
+function count(item: unknown): number {
+  return Array.isArray(item) ? item.length : 0;
+}

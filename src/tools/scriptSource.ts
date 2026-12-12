@@ -64,6 +64,11 @@ export function resolveScript(
   }
 }
 
+/** Text-only callers, including offline measurements, need no feature metadata. */
+export function resolveScriptCode(...args: Parameters<typeof resolveScript>): string {
+  return resolveScript(...args).code;
+}
+
 function invalidInput(message: string): Civil3dMcpError {
   return new Civil3dMcpError("CIVIL3D.INVALID_INPUT", message, "validation", "node", "not_started");
 }

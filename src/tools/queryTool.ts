@@ -1,4 +1,5 @@
 import { toolHelp } from "./toolHelp.js";
+import { deliverSections } from "./sectionDelivery.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
@@ -187,7 +188,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
           content: [
             {
               type: "text" as const,
-              text: JSON.stringify(result) ?? "null",
+              text: JSON.stringify(deliverSections(args.skill, result)) ?? "null",
             },
             ...drawingFileBlocks(drawingFile),
             ...apiNotesContentBlocks(apiNotes),

@@ -10,6 +10,22 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Preserve section boundaries and offer compact point tables
+
+The applied-section and point-code reads accept a baseline GUID, retain every containing
+region at a boundary and report the applied assembly separately. A crossing link has no
+single outward grade. The point-code read pages whole requests (50 by default), with
+named rows, a table or code coverage. Named reads with a serializer cut withhold the
+incomplete geometry, preserving the original truncation report. A cut verification plan
+keeps sample handles aligned with its rows. Free C# replies pass through unchanged.
+
+**Offline** — Synthetic 21-section fixture, JSON characters measured before transport and
+tokens estimated with `gpt-tokenizer` 3.4.0, `o200k_base`. Rows used 13,648 characters
+(4,232 tokens), table 4,752 (2,017) and summary 850 (226). The summary omits geometry.
+The host-free recipe suite verified codes, sides, shapes, ambiguous boundaries, error
+isolation and station limits. Server tests included cuts within an item.
+**Unverified** — These measurements on actual project drawings and live Civil geometry.
+
 ## 2026-12-12 · Check sample crossings in the corridor drawing
 
 `add_sample_line_stations_to_corridor` returns the source group and drawing identity separately

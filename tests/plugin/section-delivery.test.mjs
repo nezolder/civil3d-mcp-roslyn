@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { deliverSections } from "../../build/tools/sectionDelivery.js";
+
+const page = (result, ...paths) => ({
+  result,
+  truncated: paths.map((path) => ({ path, reason: "size", returned: 1, total: 3 })),
+  fullResult: { file: "full.json" },
+});
+
+test("a transport cut removes a partial station and preserves scan totals, cut paths and the full file", () => {
+  for (const table of [false, true]) {
+    const row = (key) => table ? [key, null, [], "1", 8, ["left", "right"], ["area"]] : {
+      stationKey: key, points: ["left", "right"], shapes: ["area"],
+    };
+    const reply = page({ rows: [row("90"), row("95"), row("100")], itemsListed: 9, stationsRead: 3,
+      stationOffset: 4, nextStationOffset: 7 }, table ? "$.rows[1][5][1][0]" : "$.rows[1].points", "$.rows[2]");
+    const visible = deliverSections("CORRIDOR_POINTS_BY_CODE", reply);
+    assert.deepEqual(visible.result.rows, [row("90")]);
+    assert.equal(visible.result.itemsListed, 3);
+    assert.equal(visible.result.stationsRead, 3);
+    assert.equal(visible.result.rowsComplete, false);
+    assert.equal(visible.result.nextStationOffset, null);
+    assert.equal(visible.result.retryStationOffset, 4);
+    assert.deepEqual(visible.fullResult, reply.fullResult);
+    assert.deepEqual(visible.truncated, reply.truncated);
+    assert.equal(reply.result.rows.length, 3);
+  }
+});
+
+test("a short table retains complete rows only with usable columns", () => {
+  const rows = [{ points: [1, 2] }];
+  const view = (path) => deliverSections("corridor_points_by_code", page({ rows }, path)).result;
+  assert.deepEqual(view("$.rows").rows, rows);
+  assert.deepEqual(view("$.columns.points").rows, []);
+  assert.deepEqual(view("$").rows, []);
+});
+
+test("one section is withheld as a unit and a plan keeps its twin lists aligned", () => {
+  const cut = page({ geometryComplete: true, subassemblies: [{ links: [1] }], itemsListed: 2 }, "$.subassemblies[0].links");
+  const result = deliverSections("corridor_applied_section", cut).result;
+  assert.deepEqual(result.subassemblies, []);
+  assert.equal(result.geometryComplete, false);
+  assert.equal(result.itemsListed, 0);
+  const plan = page({ stationPlan: ["a", "b"], sampleLineHandlesByRow: [["1"], ["2"]], stationsAdded: 2 },
+    "$.sampleLineHandlesByRow[1]");
+  const write = deliverSections("add_sample_line_stations_to_corridor", plan).result;
+  assert.deepEqual(write.stationPlan, ["a"]);
+  assert.deepEqual(write.sampleLineHandlesByRow, [["1"]]);
+  assert.equal(write.stationsAdded, 2);
+  assert.equal(write.stationPlanComplete, false);
+  assert.match(write.hint, /planOnly/);
+});
+
+test("free scripts, uncut pages, unrelated recipes and independent fields keep their replies", () => {
+  const fields = page({ rows: ["a"] }, "$.other");
+  const raw = page({ rows: ["a"] }, "$.rows[0]");
+  const normal = { rows: ["a"] };
+  assert.equal(deliverSections(undefined, raw), raw);
+  assert.equal(deliverSections("custom_recipe", raw), raw);
+  assert.equal(deliverSections("corridor_points_by_code", normal), normal);
+  assert.equal(deliverSections("corridor_points_by_code", fields), fields);
+});

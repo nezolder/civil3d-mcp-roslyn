@@ -6,12 +6,16 @@ requires_write: false
 aliases: ["korridor keresztszelvény pontjai linkjei egy szelvényben", "applied corridor section at a station points links shapes", "beépített szerelvény adott szelvényben", "corridor section geometry by code at station", "megépült keresztszelvény alakzatokkal", "built cross section at one chainage"]
 workflow_tags: ["geometry_query", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025, generated smoke drawing): station 50 read, crown elevation equal to the design profile, -2 % lanes, shape area; off-station reply names neighbours; DBMOD unchanged. Composer subassemblies unverified."
+validation_summary: "Earlier live 2025 generated corridor at station 50 with crown, slopes, areas and neighbour report. GUID selection, shared boundaries, exact keys, DREF path and whole-section limits tested offline. Live retest pending."
 parameters:
   - name: corridorHandle
     type: string
     required: true
     description: Hex handle of one corridor
+  - name: baselineGuid
+    type: string
+    required: false
+    description: Optional baseline GUID for exact selection, particularly when names repeat (default "")
   - name: baselineName
     type: string
     required: false
@@ -35,7 +39,7 @@ parameters:
   - name: maxItems
     type: int
     required: false
-    description: Maximum points plus links plus shapes listed, 1 to 2000 (default 400)
+    description: Whole section limit on matching points, links and shapes. Increase or narrow codeFilter if exceeded, 1 to 2000 (default 400)
 ---
 
 ## Code Template
@@ -43,6 +47,7 @@ parameters:
 ```csharp
 var corridorHandle = "CORRIDOR_HANDLE";
 var baselineName = "";
+var baselineGuid = "";
 var station = double.NaN;
 var stationSnapTolerance = 0.02;
 var codeFilter = new string[] { };
@@ -61,61 +66,82 @@ if (long.TryParse((corridorHandle ?? "").Trim(), System.Globalization.NumberStyl
     corridor = Transaction.GetObject(corridorId, OpenMode.ForRead) as Corridor;
 if (corridor == null) return new { success = false, error = "corridorHandle does not resolve to a corridor in this drawing." };
 
-var baselineNames = new List<string>();
-Baseline baseline = null;
-foreach (Baseline candidate in corridor.Baselines)
-{
-    baselineNames.Add(candidate.Name);
-    if (string.IsNullOrWhiteSpace(baselineName) || string.Equals(candidate.Name, baselineName.Trim(), StringComparison.OrdinalIgnoreCase))
-        baseline ??= candidate;
-}
-if (string.IsNullOrWhiteSpace(baselineName) && baselineNames.Count > 1)
-    return new { success = false, error = "The corridor has several baselines; give baselineName.", baselines = baselineNames };
-if (baseline == null) return new { success = false, error = "No baseline with that name.", baselines = baselineNames };
-
-// GetAppliedAssemblyAtStation needs an exact station of the built corridor.
-var built = baseline.SortedStations();
-if (built.Length == 0) return new { success = false, error = "The baseline has no built stations; rebuild the corridor first.", corridorOutOfDate = corridor.IsOutOfDate };
-var nearest = built.OrderBy(s => Math.Abs(s - station)).First();
-if (Math.Abs(nearest - station) > stationSnapTolerance)
-{
-    var index = Array.BinarySearch(built, station);
-    if (index < 0) index = ~index;
+var guid = Guid.Empty;
+var byGuid = !string.IsNullOrWhiteSpace(baselineGuid);
+if (byGuid && (!Guid.TryParse(baselineGuid, out guid) || guid == Guid.Empty))
+    return new { success = false, error = "baselineGuid must be a non-empty GUID." };
+var choices = corridor.Baselines.Cast<Baseline>().Select(b => new { baseline = b, name = b.Name, id = b.BaselineGuid }).ToList();
+var matching = choices.Where(b => (!byGuid || b.id == guid)
+    && (string.IsNullOrWhiteSpace(baselineName) || string.Equals(b.name, baselineName.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
+if (matching.Count != 1)
     return new
     {
-        success = false,
-        error = "No built corridor station within stationSnapTolerance; the corridor has no section there.",
-        stationBefore = index > 0 ? Math.Round(built[index - 1], 4) : (double?)null,
-        stationAfter = index < built.Length ? Math.Round(built[index], 4) : (double?)null,
-        hint = "Read one of these stations, or add the station to the region and rebuild."
+        success = false, error = matching.Count == 0 ? "No matching baseline." : "Several baselines match. Select one by baselineGuid.",
+        baselines = choices.Select(b => b.name).ToList(),
+        baselineChoices = choices.Select(b => new { b.name, baselineGuid = b.id }).ToList()
     };
-}
-
-string regionName = null;
-string regionAssembly = null;
-foreach (BaselineRegion region in baseline.BaselineRegions)
+var baseline = matching[0].baseline;
+Civil3DMcpPlugin.BuiltStationIndex built;
+try
 {
-    if (nearest < region.StartStation - 1e-6 || nearest > region.EndStation + 1e-6) continue;
-    regionName = region.Name;
-    try { regionAssembly = (Transaction.GetObject(region.AssemblyId, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Assembly)?.Name; }
-    catch (System.Exception) { regionAssembly = null; }
-    break;
+    built = Road.Stations(corridor.IsReferenceObject
+        ? baseline.BaselineRegions.Cast<BaselineRegion>().SelectMany(r => r.AppliedAssemblies.Stations())
+        : baseline.SortedStations());
 }
+catch (System.Exception ex) when (ex is not OperationCanceledException)
+{
+    return new { success = false, error = "Cannot read the built stations.", readError = ex.Message, baselineGuid = baseline.BaselineGuid };
+}
+if (built.Count == 0) return new { success = false, error = "The baseline has no built stations.", corridorOutOfDate = corridor.IsOutOfDate };
 
+var match = built.Locate(station, stationSnapTolerance);
+if (!match.Built.HasValue)
+    return new
+    {
+        success = false, status = match.Status, requestedStationKey = Road.StationKey(station),
+        error = match.Status == "ambiguous" ? "Two built stations are equally near." : "No built station within stationSnapTolerance.",
+        stationBefore = match.Before, stationAfter = match.After,
+        beforeKey = match.Before.HasValue ? Road.StationKey(match.Before.Value) : null,
+        afterKey = match.After.HasValue ? Road.StationKey(match.After.Value) : null,
+        hint = "Select an exact neighbour or review the build and frequency settings."
+    };
+var nearest = match.Built.Value;
+var regions = baseline.BaselineRegions.Cast<BaselineRegion>()
+    .Where(r => nearest >= r.StartStation && nearest <= r.EndStation)
+    .Select(r => new { name = r.Name, regionGuid = r.RegionGUID }).ToList();
+var regionName = regions.Count == 1 ? regions[0].name : null;
 AppliedAssembly applied;
 try { applied = baseline.GetAppliedAssemblyAtStation(nearest); }
-catch (System.ArgumentException) { applied = null; }
-if (applied == null) return new { success = false, error = "No assembly is applied at this station (Station not processed).", station = Math.Round(nearest, 4), region = regionName };
+catch (System.ArgumentException ex) when (ex is not ArgumentOutOfRangeException) { applied = null; }
+catch (System.Exception ex) when (ex is not OperationCanceledException)
+{
+    return new { success = false, error = "Failed to read the applied assembly.", readError = ex.Message, stationKey = Road.StationKey(nearest), regions };
+}
+if (applied == null) return new { success = false, error = "No assembly is applied at this station (Station not processed).",
+    station = Math.Round(nearest, 4), stationKey = Road.StationKey(nearest), region = regionName, regions };
+
+string assemblyHandle = null, assemblyName = null;
+try
+{
+    var appliedId = applied.AssemblyId;
+    if (!appliedId.IsNull)
+    {
+        assemblyHandle = appliedId.Handle.ToString();
+        assemblyName = (Transaction.GetObject(appliedId, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Assembly)?.Name;
+    }
+}
+catch (System.Exception ex) when (ex is not OperationCanceledException) { assemblyName = null; }
 
 // Civil 3D answers "Cannot get adjusted elevation" at many stations (seen live); it is optional.
 double? adjustedElevation = null;
 try { adjustedElevation = Math.Round(applied.AdjustedElevation, 4); }
-catch (System.Exception) { adjustedElevation = null; }
+catch (System.Exception ex) when (ex is not OperationCanceledException) { adjustedElevation = null; }
 
 List<string> Codes(CorridorCodeCollection codes)
 {
     var list = new List<string>();
-    for (var i = 0; i < codes.Count; i++) list.Add(codes[i]);
+    for (var i = 0; i < codes.Count; i++)
+        if (!string.IsNullOrWhiteSpace(codes[i])) list.Add(codes[i]);
     return list;
 }
 bool Wanted(List<string> codes)
@@ -124,18 +150,20 @@ bool Wanted(List<string> codes)
     return codeFilter.Length == 0 || codes.Any(c => codeFilter.Any(f => string.Equals(f, c, StringComparison.OrdinalIgnoreCase)));
 }
 
-var listed = 0;
-var cut = false;
+var matchedItems = 0;
+var incompleteLinks = 0;
+var invalidPoints = 0;
+var invalidShapes = 0;
 var codeCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 void Count(List<string> codes) { foreach (var c in codes) codeCounts[c] = codeCounts.TryGetValue(c, out var n) ? n + 1 : 1; }
-bool Room() { if (listed < maxItems) { listed++; return true; } cut = true; return false; }
+bool Room() => ++matchedItems <= maxItems;
 
 var subassemblies = new List<object>();
 foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
 {
     string subName = null;
     try { subName = (Transaction.GetObject(sub.SubassemblyId, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Subassembly)?.Name; }
-    catch (System.Exception) { subName = null; }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { subName = null; }
 
     var points = new List<object>();
     foreach (CalculatedPoint point in sub.Points)
@@ -144,14 +172,17 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
         Count(codes);
         if (!Wanted(codes) || !Room()) continue;
         var soe = point.StationOffsetElevationToBaseline;
+        var xyz = point.XYZ;
+        if (!double.IsFinite(soe.Y) || !double.IsFinite(soe.Z)
+            || !double.IsFinite(xyz.Z) || !double.IsFinite(xyz.X) || !double.IsFinite(xyz.Y)) { invalidPoints++; continue; }
         points.Add(new
         {
             codes,
             offset = Math.Round(soe.Y, 4),
-            elevation = Math.Round(point.XYZ.Z, 4),
+            elevation = Math.Round(xyz.Z, 4),
             elevationToBaseline = Math.Round(soe.Z, 4),
-            x = Math.Round(point.XYZ.X, 4),
-            y = Math.Round(point.XYZ.Y, 4)
+            x = Math.Round(xyz.X, 4),
+            y = Math.Round(xyz.Y, 4)
         });
     }
 
@@ -164,7 +195,9 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
         var pts = new List<Point3d>();
         var absolute = new List<double>();
         foreach (CalculatedPoint p in link.CalculatedPoints) { pts.Add(p.StationOffsetElevationToBaseline); absolute.Add(p.XYZ.Z); }
-        if (pts.Count < 2 || !Room()) continue;
+        if (pts.Count < 2 || pts.Any(p => !double.IsFinite(p.Y) || !double.IsFinite(p.Z)) || absolute.Any(z => !double.IsFinite(z)))
+        { incompleteLinks++; continue; }
+        if (!Room()) continue;
         double length = 0;
         for (var i = 1; i < pts.Count; i++)
             length += Math.Sqrt(Math.Pow(pts[i].Y - pts[i - 1].Y, 2) + Math.Pow(pts[i].Z - pts[i - 1].Z, 2));
@@ -173,6 +206,8 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
         var inner = firstIsInner ? pts[0] : pts[pts.Count - 1];
         var outer = firstIsInner ? pts[pts.Count - 1] : pts[0];
         var run = Math.Abs(outer.Y - inner.Y);
+        var oneSide = !pts.Any(p => p.Y < 0) || !pts.Any(p => p.Y > 0);
+        var rise = firstIsInner ? absolute.Last() - absolute.First() : absolute.First() - absolute.Last();
         links.Add(new
         {
             codes,
@@ -182,7 +217,7 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
             endElevation = Math.Round(absolute[absolute.Count - 1], 4),
             pointCount = pts.Count,
             length = Math.Round(length, 4),
-            slopeOutwardPercent = run > 1e-9 ? Math.Round((outer.Z - inner.Z) / run * 100, 3) : (double?)null
+            slopeOutwardPercent = oneSide && run > 1e-9 ? Math.Round(rise / run * 100, 3) : (double?)null
         });
     }
 
@@ -192,7 +227,9 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
         var codes = Codes(shape.CorridorCodes);
         Count(codes);
         if (!Wanted(codes) || !Room()) continue;
-        shapes.Add(new { codes, area = Math.Round(shape.Area, 4) });
+        var area = shape.Area;
+        if (!double.IsFinite(area)) { invalidShapes++; continue; }
+        shapes.Add(new { codes, area = Math.Round(area, 4) });
     }
 
     var origin = sub.OriginStationOffsetElevationToBaseline;
@@ -208,20 +245,34 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
     });
 }
 
+// Never present a fragment of a section as the complete geometry.
+var cut = matchedItems > maxItems;
+var geometryComplete = !cut && incompleteLinks + invalidPoints + invalidShapes == 0;
+if (!geometryComplete) subassemblies.Clear();
 return new
 {
     success = true,
     corridor = corridor.Name,
     corridorOutOfDate = corridor.IsOutOfDate,
     baseline = baseline.Name,
+    baselineGuid = baseline.BaselineGuid,
     requestedStation = station,
+    requestedStationKey = Road.StationKey(station),
+    stationKey = Road.StationKey(nearest),
+    stationDelta = nearest - station,
     station = Math.Round(nearest, 4),
-    snapped = Math.Abs(nearest - station) > 1e-9,
+    snapped = match.Status == "snapped",
     region = regionName,
-    assembly = regionAssembly,
+    regions,
+    assembly = assemblyName,
+    assemblyHandle,
     adjustedElevation,
     codeFilter,
-    itemsListed = listed,
+    itemsMatched = matchedItems,
+    itemsListed = geometryComplete ? matchedItems : 0,
+    geometryComplete,
+    incompleteLinks, invalidPoints, invalidShapes,
+    hint = cut ? "Narrow codeFilter or increase maxItems to include the whole section." : null,
     itemLimitReached = cut,
     codesAtStation = codeCounts.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value),
     subassemblies
@@ -231,6 +282,8 @@ return new
 ## Usage Notes
 
 - Read-only: it reads the corridor as last built and changes nothing. With `corridorOutOfDate` true the section is not a fresh build (after a profile change the points can already sit at the new profile's elevation); ask the user to rebuild first.
+- Use `baselineGuid` to resolve same-name baselines. At shared boundaries, `regions` lists all closed intervals and `region` is null. The assembly comes from the actual applied assembly and can be unknown. A link crossing the baseline has no unique outward direction.
+- The raw `stationKey` preserves precision. Equal-distance candidates remain unresolved. When `itemLimitReached` is true the geometry is withheld as a unit. Check for transport `truncated` as well. Limit by code and repeat if present.
 - The section is read at a built corridor station. A station within `stationSnapTolerance` of one is read there (`snapped: true`); otherwise the reply names the built stations before and after. `add_sample_line_stations_to_corridor` adds a station to the regions.
 - `offset` is measured from the baseline: negative is left. `elevation`, `startElevation` and `endElevation` are drawing elevations (from the point's XYZ); `elevationToBaseline` and `originElevationToBaseline` are relative to the baseline's profile point at that station. `x` and `y` of a point are drawing coordinates. A link's `slopeOutwardPercent` runs from its end nearer the baseline to the end farther out, so a negative value falls away from the baseline; a vertical link has none.
 - `adjustedElevation` is `null` where Civil 3D cannot give it ("Cannot get adjusted elevation", seen live on a plain corridor along a design profile).

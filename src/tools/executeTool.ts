@@ -1,4 +1,5 @@
 import { toolHelp } from "./toolHelp.js";
+import { deliverSections } from "./sectionDelivery.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
@@ -243,7 +244,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
           content: [
             {
               type: "text" as const,
-              text: JSON.stringify(result) ?? "null",
+              text: JSON.stringify(deliverSections(args.skill, result)) ?? "null",
             },
             ...(receipt
               ? [{ type: "text" as const, text: JSON.stringify({ receipt }) }]

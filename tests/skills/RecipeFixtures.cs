@@ -172,5 +172,6 @@ internal static partial class Cases
     DependencyGuard(recipes);
     SectionChecks(recipes);
     CrossingPlans(recipes);
+    SectionPages(recipes);
   }
 }

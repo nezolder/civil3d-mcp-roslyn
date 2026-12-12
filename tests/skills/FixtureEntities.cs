@@ -22,7 +22,10 @@ public class Alignment : Entity
     offset = y;
   }
 }
-public class Profile : Entity { }
+public class Profile : Entity
+{
+  public double ElevationAt(double station) => 90;
+}
 public class FeatureLine : Entity { }
 public class Surface : Entity
 {
