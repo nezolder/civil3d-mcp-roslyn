@@ -103,6 +103,7 @@ Folder `skills/corridors/`.
 | `corridor_section_check` | read | Check the built corridor sections of one corridor at its own or at sample line stations for repeated link codes on one side, overlapping links, missing shape codes and too short links, reported by station, side, offset and code |
 | `corridor_summary` | read | Summarize corridors, baselines, regions, surfaces, targets, and rebuild state with bounded details |
 | `corridor_target_audit` | read | Audit target mappings for one corridor handle with optional baseline and region name filters |
+| `corridor_offset_check` | read | Check width or offset targets against built cross-sections, the applied attachment point, subassembly side and an optional edge code |
 | `corridor_transition_audit` | read | Inspect configured corridor transitions on a baseline, including raw ranges, parameter and side, candidate overlaps, sampling gaps and nearby built section keys |
 | `rebuild_corridors` | write | Rebuild corridors of the drawing - those that are out of date, or the listed ones - and optionally out-of-date surfaces, and report for each whether it was out of date before and after |
 | `road_context` | read | Map a corridor station range to baseline sources, regions, assemblies, target assignments, offset bases, surfaces and other drawing uses of the same assembly |

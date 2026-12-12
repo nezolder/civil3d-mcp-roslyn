@@ -26,6 +26,7 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 | Everything at one station: subassemblies, links with slope, shapes | `corridor_applied_section` | `civil3d_query` |
 | Regions, their station ranges, frequency, gaps and overlaps | `corridor_region_inventory` | `civil3d_query` |
 | Which targets a region uses and whether they are set | `corridor_target_audit` | `civil3d_query` |
+| Offset target coverage, side and edge agreement | `corridor_offset_check` | `civil3d_query` |
 | Configured transitions, possible overlaps and control stations | `corridor_transition_audit` | `civil3d_query` |
 | Assemblies, subassemblies and their input parameters | `assembly_inventory` | `civil3d_query` |
 | Faults in the built sections (repeated codes, overlapping or very short links) | `corridor_section_check` | `civil3d_query` |
@@ -39,11 +40,8 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
   same drawing, preserve region GUIDs and target keys. An unchanged mapping can still reach
   changed geometry. Check `shared` for direct assembly uses beyond the page.
 
-- When `corridorOutOfDate` is true the numbers are not a fresh build, and point elevations may
-  already follow a changed profile (seen live). Judge from that mark, not from the elevations;
-  rebuild only on the user's request, because a rebuild changes the drawing.
-- A corridor has sections only at its built stations. A station between two of them is reported as
-  not built, with the built stations before and after; do not interpolate without saying so.
+- `corridorOutOfDate` can be true even when elevations match the edited profile.
+  Rebuild only with authorization. Label interpolation between built stations.
 - Offsets are measured from the baseline, negative to the left.
 - Choose project point codes for the intended strip. `road_section` measures outward
   grade on both sides. A negative slope falls outwards. Give references per side
@@ -54,14 +52,18 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 - In `corridor_target_audit` the limits affect detail pages only. Use `status`, the full counts
   and warnings. For a warning outside the page, pass its zero-based `mappingIndex` as
   `targetOffset` and `objectIndex` as `targetObjectOffset` under the same filters. An unassigned
-  optional target can be intentional. Check the built section to see the effect.
+  optional target can be intentional. For an Offset slot, pass `regionGuid`,
+  `regionSlot` and an edge code to `corridor_offset_check`. Side is relative
+  to the attachment. Intersections are candidates. Check what actually built.
 - Point codes differ by drawing. Use `corridor_points_by_code` with `view: "summary"` and
   no filter to discover them, then `view: "table"` to get whole sections. Watch `truncated`,
   station coverage and code counts separately.
 - For later inspection of the same observations, `road_section` and
   `corridor_points_by_code` accept `view: "archive"`. Check `archive.complete` and
   `nextStationOffset`. Filter the stored page using `civil3d_skills` action `result`
-  with `archive.resultRef`. Remeasure after edits.
+  with `archive.resultRef`. For two `road_section` reads before and after an edit
+  use the later reference and the earlier one in `slice.compareTo`. Include
+  neighbouring controls. Check `snapshot.comparison` and the assignment keys.
 
 ## Writes
 

@@ -10,6 +10,21 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Sample the coverage of an offset target
+
+`corridor_offset_check` relates a specific region's Offset slot to the
+applied attachment offset and an optional edge code. It intersects station
+normals with indexed line and circular geometry. Summaries distinguish
+gaps, opposite-side intersections, multiple candidates, changes of assembly
+and unknowns. Search retains both concepts in Hungarian target compounds.
+
+**Offline** — Compiled against Civil 3D 2025 metadata. Tested 2000 generated
+circular arcs, 10000 indexed crossings and complete recipe cases with 2D and
+3D polylines, feature lines, compound alignments, shared boundaries, shifted
+origins and stale targets.
+**Unverified** — Native path extraction, applied offsets and how individual
+subassemblies use configured targets. The check makes no selection claim.
+
 ## 2026-12-12 · Respect target selection property availability
 
 The target audit and road context read the multiple-target choice only with

@@ -52,6 +52,7 @@ test("a catalogue query using DrawingFile requires the feature even for an activ
   for (const { name } of using) {
     const params = {
       change_impact: { sourceHandles: ["AC"] },
+      corridor_offset_check: { corridorHandle: "AC", regionGuid: "12345678-2222-3333-4444-123456789012", regionSlot: 0 },
       profile_design_check: { profileHandle: "AC" },
       road_samples: { alignmentHandle: "AC" },
     }[name] ?? { corridorHandle: "AC" };

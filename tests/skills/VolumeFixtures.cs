@@ -12,21 +12,41 @@ public readonly record struct Point2d(double X, double Y)
 public sealed class Point3dCollection(Point3d[] points) : List<Point3d>(points);
 public sealed class Polyline(params Point3d[] points) : DbObject
 {
+  public Point3d Normal { get; set; } = new(0, 0, 1);
+  public double[] Bulges { get; set; } = Array.Empty<double>();
   public bool Closed { get; set; } = true;
   public int NumberOfVertices => points.Length;
   public Point2d GetPoint2dAt(int i) => new(points[i].X, points[i].Y);
   public Point3d GetPoint3dAt(int i) => points[i];
-  public double GetBulgeAt(int i) => 0;
+  public double GetBulgeAt(int i) => i < Bulges.Length ? Bulges[i] : 0;
   public Point3d GetPointAtParameter(double value) => throw new NotSupportedException();
+}
+public enum Poly2dType { SimplePoly, FitCurvePoly }
+public enum Poly3dType { SimplePoly, QuadSplinePoly }
+public sealed class Vertex2d(Point3d point, double bulge) : DbObject
+{
+  public Point3d Position => point;
+  public double Bulge => bulge;
+}
+public sealed class Polyline2d : DbObject
+{
+  public Poly2dType PolyType { get; set; }
+  public bool Closed { get; set; }
+  public Point3d Normal { get; set; } = new(0, 0, 1);
+  public List<ObjectId> Vertices { get; } = new();
+  public IEnumerator<ObjectId> GetEnumerator() => Vertices.GetEnumerator();
+  public Point3d VertexPosition(Vertex2d v) => v.Position;
 }
 public sealed class Polyline3d : DbObject
 {
-  public bool Closed => true;
-  public IEnumerator<ObjectId> GetEnumerator() => Enumerable.Empty<ObjectId>().GetEnumerator();
+  public Poly3dType PolyType { get; set; }
+  public bool Closed { get; set; } = true;
+  public List<ObjectId> Vertices { get; } = new();
+  public IEnumerator<ObjectId> GetEnumerator() => Vertices.GetEnumerator();
 }
 public sealed class PolylineVertex3d : DbObject
 {
-  public Point3d Position => throw new NotSupportedException();
+  public Point3d Position { get; set; }
 }
 public sealed record SurfaceVolumeInfo(double Cut, double Fill, double Net);
 public sealed class TinVolumeSurface : Autodesk.Civil.DatabaseServices.TinSurface

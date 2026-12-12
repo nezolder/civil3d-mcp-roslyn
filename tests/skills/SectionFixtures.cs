@@ -41,7 +41,7 @@ public sealed class CalculatedShape(double area, params string[] codes)
 public sealed class AppliedSubassembly
 {
   public ObjectId SubassemblyId { get; set; }
-  public Point3d OriginStationOffsetElevationToBaseline => new();
+  public Point3d OriginStationOffsetElevationToBaseline { get; set; }
   public List<CalculatedPoint> Points { get; } = new();
   public List<CalculatedLink> Links { get; } = new();
   public List<CalculatedShape> Shapes { get; } = new();

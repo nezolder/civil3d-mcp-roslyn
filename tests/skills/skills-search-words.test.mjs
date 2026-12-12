@@ -80,6 +80,8 @@ test("search without a normalized word does not return the whole catalog", async
 test("plural queries, inflected engineering terms and read/write intent guide the ranking", async () => {
   for (const [query, expected] of [
     ["corridor targets", "corridor_target_audit"],
+    ["Hol van a szélességcél a rossz oldalon?", "corridor_offset_check"],
+    ["offset target coverage along the region", "corridor_offset_check"],
     ["STATION / OFFSET?", "station_offset"],
     ["Mutasd a nyomterv célhozzárendeléseit!", "corridor_target_audit"],
     ["Mennyi a pályaszint a 0+250 szelvényben?", "profile_elevation_at_station"],

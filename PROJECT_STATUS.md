@@ -28,7 +28,7 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Current catalogue
 
-The catalogue contains **63 skills** with **64 C# templates**; **63** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **64 skills** with **65 C# templates**; **64** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.
@@ -69,6 +69,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | `civil3d_skills` result pages | Offline tests of both host doubles and MCP routing, projections, expiry and changed files | Live plugin session, client delivery and actual drawing provenance |
 | Measurement archives | Offline tests of the three recipe bodies, retained misses, compact tables and file limits | Host performance and retained rows on project drawings |
 | Target selection | Offline, including throwing getters, same-side changes, GUID filters and counts beyond the displayed page | Reading multiple offset and elevation targets in Civil 3D |
+| `corridor_offset_check` | Offline, including 2000 circular controls, 10000 indexed line crossings, measured edges, same-side interpretation and missing geometry | Native paths, subassembly identity and application in a populated drawing |
 | Before and after section comparisons | Offline paired reads of 101 two-sided stations, isolated corrections, changed controls, stale, moved and pending observations, file identity, paging and simulated R18 | Native comparison of active measurements and fresh geometry after a rebuild |
 | Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Simulated MCP replies, real recipe binding and deliberately wrong values | R10–R17, D2–D4, W0a and W6a in Windows Civil 3D 2025 |
 | `road_samples` | Offline inversion of 300 station equation sequences, interval grids, projection and elevation coverage in synthetic alignments | Native equation fields, ambiguous XY projection, station and grade conventions in project data |

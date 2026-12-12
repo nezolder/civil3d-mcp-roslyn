@@ -10,6 +10,9 @@ function normalize(text: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim()
     .replace(/\bhossz szelveny/g, "hosszszelveny")
     .replace(/\bkereszt szelveny/g, "keresztszelveny")
+    // Keep both concepts in compounds like "szélességcél". Splitting
+    // before stem matching avoids treating it as any mention of width.
+    .replace(/\b(szelesseg|eltolas|magassag|szint|felulet)(?:i? )?cel[a-z]*\b/g, "$1 target")
     .replace(/\bx y\b/g, "xy");
 }
 
@@ -21,7 +24,9 @@ const families: [RegExp, string][] = [
   [/^(nyomvonal|tengely)/, "alignment"],
   [/^(hosszszelveny|profil)/, "profile"],
   [/^(mintakeresztszelveny|szerelveny)/, "assembly"],
-  [/^alszerelveny/, "subassembly"],
+  [/^(alszerelveny|alkotoelem)/, "subassembly"],
+  [/^oldal(?:on|i|an|anak|at|ra|rol|nal|hoz|akat)?$/, "side"],
+  [/^(rossz|hibas|wrong)$/, "wrong"],
   [/^keresztszelveny/, "section"],
   [/^mintavonal/, "sampleline"],
   [/^(szelveny|chainage)/, "station"],
@@ -36,7 +41,7 @@ const families: [RegExp, string][] = [
   [/^sugar(a|u|ak|at|$)|^ivsugar|^radii$/, "radius"],
   [/^hasznal/, "usage"],
   [/^szelesseg/, "width"],
-  [/^(magassag|height)/, "elevation"],
+  [/^(magassag|height)|^szint$/, "elevation"],
   [/^felulet/, "surface"],
   [/^terfogatfelulet/, "volumesurface"],
   [/^terfogat/, "volume"],

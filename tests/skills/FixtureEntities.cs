@@ -36,6 +36,10 @@ public class Alignment : Entity
   public ObjectId ParentAlignmentId { get; set; }
   public double Origin { get; init; }
   public Alignment Entities => this;
+  public int Count => Components.Count;
+  public List<AlignmentEntity> Components { get; } = new();
+  public double Length { get; set; } = 200;
+  public AlignmentEntity GetEntityByOrder(int index) => Components[index];
   public string GetStationStringWithEquations(double raw) => "display-" + raw.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
   public AlignmentEntity EntityAtStation(double raw) => new AlignmentArc();
   public void StationOffset(double x, double y, ref double station, ref double offset)
@@ -66,9 +70,15 @@ public record ProfilePVI(double RawStation, double Elevation, ProfileEntityType 
   ProfileEntity? VerticalCurve = null);
 public class AlignmentEntity
 {
+  public List<AlignmentSubEntity> Parts { get; } = new();
+  public int SubEntityCount => Parts.Count;
+  public AlignmentSubEntity this[int index] => Parts[index];
   public string EntityType => "Arc";
   public int EntityId => 4;
 }
+public record AlignmentSubEntity(Point2d StartPoint, Point2d EndPoint);
+public record AlignmentSubEntityLine(Point2d A, Point2d B) : AlignmentSubEntity(A, B);
+public record AlignmentSubEntityArc(Point2d A, Point2d B, Point2d CenterPoint, bool Clockwise) : AlignmentSubEntity(A, B);
 public class AlignmentArc : AlignmentEntity
 {
   public double Radius => 320;
@@ -85,7 +95,15 @@ public class ProfileParabolaSymmetric : ProfileEntity
   public double PVIElevation => 90.5;
   public double K { get; set; } = 22;
 }
-public class FeatureLine : Entity { }
+public class FeatureLine : Entity
+{
+  public double Length2D { get; set; }
+  public int CurvesCount { get; set; }
+  public Point3dCollection Points { get; } = new(Array.Empty<Point3d>());
+  public List<double> Bulges { get; } = new();
+  public Point3dCollection GetPoints(Autodesk.Civil.FeatureLinePointType type) => Points;
+  public double GetBulge(int index) => Bulges[index];
+}
 public class Surface : Entity
 {
   public bool IsOutOfDate { get; set; }
@@ -122,8 +140,8 @@ public sealed class Subassembly : Entity
   public sealed record Generator(string MacroOrClassName, string ProjectOrAssemblyName, string GeometryGenerateMode);
   public Generator? GeometryGenerator => null;
   public bool IsFromSubassemblyComposer => false;
-  public bool HasSide => false;
-  public string Side => "Both";
+  public bool HasSide { get; set; }
+  public string Side { get; set; } = "Both";
   public ObjectId SubassemblyHookTo => ObjectId.Null;
   public int PointIndexHookTo => 0;
   public Point2d OffsetToAssembly => new(0, 0);

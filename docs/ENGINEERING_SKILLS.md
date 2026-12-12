@@ -24,6 +24,7 @@ The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags,
 | Compare elevations at specified XY locations | `compare_surface_elevations` | Two TIN handles, at most 2000 explicit points and a tolerance. Reports signed B−A statistics, coverage and missing/error counts. |
 | Inspect data-reference state | `data_reference_audit` | One category or all seven declared categories. Reports reference problems and unknown/unscanned counts separately from capped detail rows. |
 | Inspect corridor target assignments | `corridor_target_audit` | One corridor handle with optional baseline and region GUIDs or names. Inspect ordered targets and the [selection rule](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-1D60B4B8-622F-4889-98A4-4B5EE82B1658) where applicable. |
+| Check offset coverage at built stations | `corridor_offset_check` | Use a region GUID and its local Offset slot. Compare signed crossings with the attachment point and a coded edge. A crossing is only a candidate. |
 
 ## Routine use
 
@@ -59,6 +60,23 @@ these columns from `civil3d_skills` with the returned `archive.resultRef`.
 
 The [results guide](USAGE.md#reading-a-snapshot-without-another-drawing-call)
 explains page offsets, expiry and provenance. After an edit, measure again.
+
+## Check an offset target
+
+Start with `road_context`. Use the baseline and region GUIDs in
+`corridor_target_audit`. For an Offset slot, pass its `regionGuid`,
+`regionSlot` and `parameterLogicalName` as `expectedLogicalName` to
+`corridor_offset_check`. Choose an actual edge code from
+`corridor_applied_section`. Read the result before proposing a correction.
+
+For example, consider a right-hand lane attached at offset +3. A target
+crossing at +1 is to the left of that attachment, even though both points
+are right of the alignment. Review `oppositeOnly`, the subassembly Side,
+the same-side flag where available, and the order of assigned objects.
+Autodesk documents a possible fallback to the first target. An empty
+optional slot, two crossings or a disagreement with a chosen edge are
+reasons to inspect the design. None establishes a modelling error by itself.
+Check the applied assembly, transitions and rebuild state as well.
 
 ## Verify a lane change with neighbouring controls
 

@@ -176,8 +176,10 @@ internal static partial class Cases
       .Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path)).ToArray();
     var recipes = new Recipes(root, references);
     StationMath();
+    OffsetMath();
     Volumes(recipes);
     Targets(recipes);
+    CheckOffsetTargets(recipes);
     Inventory(recipes);
     DependencyGuard(recipes);
     SectionChecks(recipes);

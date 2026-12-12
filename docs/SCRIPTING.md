@@ -30,6 +30,17 @@ Code executed via `civil3d_execute` or `civil3d_query` has access to:
 `QueryInput<T>(index)` is reserved for the plugin's [named query cache](SKILL_CATALOG.md#repeated-reads-with-different-inputs).
 Write recipe parameters as ordinary declarations. Free C# receives no argument array.
 
+### Offset targets
+
+Use `Road.OffsetPath()` to collect a target's plan geometry once. Add line
+segments with `Line(x0,y0,x1,y1)`, circular arcs with
+`Arc(x0,y0,x1,y1,centerX,centerY,clockwise)` or signed world-XY bulges with
+`Bulge(x0,y0,x1,y1,bulge)`. The first call to
+`Intersect(axisX,axisY,rightX,rightY)` builds a range index. Supply a
+direction vector pointing toward **positive offset**. Inspect the signed
+`Offsets` and the separate `Overlap` flag. For the subassembly side, subtract
+its applied attachment offset. See the `corridor_offset_check` recipe.
+
 ### Built stations
 
 Build one index per baseline. For data-referenced corridors the 2025 API documents
