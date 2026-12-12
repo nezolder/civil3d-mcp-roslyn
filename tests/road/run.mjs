@@ -170,6 +170,23 @@ async function inspect(host) {
   const { first, last, side, count } = summary.deviations[0];
   assert.deepEqual({ first, last, side, count }, { first: "570", last: "590", side: "right", count: 3 });
 
+  // An alternative brief explicitly *requires* the flatter section.
+  // Supply its reference independently of the transition inventory.
+  const design = { ...section, slopeSpans: [
+    ["right", 560, 570, -2.5, -0.8, "Linear"],
+    ["right", 570, 590, -0.8, -0.8, "Linear"],
+    ["right", 590, 600, -0.8, -2.5, "Linear"],
+  ] };
+  const intentional = await query("intentional", "road_section", design);
+  assert.equal(intentional.runCount, 0);
+  assert.equal(intentional.statistics[1].schedule.compared, 101);
+  assert.equal(intentional.statistics[1].schedule.coverage, "complete");
+  const unplanned = await query("unexpected-repair", "road_section", design, "after");
+  assert.equal(unplanned.runCount, 1);
+  assert.equal(unplanned.deviations[0].count, 3);
+  assert.ok(Math.abs(unplanned.deviations[0].deltaPoints + 1.7) < 1e-10);
+  assert.equal(host.trace.at(-1).hits, 1);
+
   const expanded = await query("detail", "road_section", { ...section, view: "detail", limit: 150 });
   assert.ok(expanded.truncated.length && expanded.fullResult.resultRef);
   assert.equal(expanded.result.rowsComplete, false);

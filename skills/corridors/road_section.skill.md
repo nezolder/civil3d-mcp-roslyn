@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["út keresztesés oldalesés mérése sávonként", "jobb oldali sáv hibás esése hol változik", "burkolatszél koronapont lejtés és sávszélesség", "road section lane cross slope and width", "crossfall outliers along the corridor", "measure superelevation from built pavement points"]
 workflow_tags: ["geometry_query", "audit", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline only. Civil 3D 2025 metadata compilation and synthetic sections including asymmetric grades, duplicate codes, region changes, unbuilt samples and broken links. Native geometry and design reads unverified."
+validation_summary: "Offline only. Civil 3D 2025 compilation and synthetic sections with asymmetric and varying slopes, duplicate codes, region changes, unbuilt samples and broken links. Native geometry and design reads unverified."
 parameters:
   - name: corridorHandle
     type: string
@@ -68,6 +68,10 @@ parameters:
     type: double
     required: false
     description: Optional reference slope in percent, negative falling outwards. Omit for measurement only.
+  - name: slopeSpans
+    type: array
+    required: false
+    description: Optional left or right reference by closed raw interval, outward percent. Curve is Linear, BayTaper, CubicIn, CubicOut, ParabolicIn, ParabolicOut or ReverseParabolic. Outside spans use the side constant if given.
   - name: tolerancePoints
     type: double
     required: false
@@ -108,6 +112,7 @@ var stationSnapTolerance = 0.02;
 var side = "both";
 var leftTargetPercent = double.NaN;
 var rightTargetPercent = double.NaN;
+var slopeSpans = new (string side, double start, double end, double fromPercent, double toPercent, string curve)[] { };
 var tolerancePoints = double.NaN;
 var view = "exceptions";
 var stationOffset = 0;
@@ -130,10 +135,15 @@ if (side != "both" && side != "left" && side != "right") return new { success = 
 if (innerCode.Length == 0 || outerCode.Length == 0 || string.Equals(innerCode, outerCode, comparison))
     return new { success = false, error = "Choose two distinct project point codes from corridor_points_by_code." };
 if (allowChord && linkCode.Length > 0) return new { success = false, error = "A specified link code requires a direct segment." };
+Civil3DMcpPlugin.SlopeSchedule schedule;
+try { schedule = Road.Slopes(slopeSpans); }
+catch (System.ArgumentException ex) { return new { success = false, error = ex.Message }; }
+var varying = slopeSpans.Length > 0;
 if (double.IsInfinity(leftTargetPercent) || double.IsInfinity(rightTargetPercent) || double.IsInfinity(tolerancePoints)
-    || tolerancePoints < 0 || ((double.IsFinite(leftTargetPercent) || double.IsFinite(rightTargetPercent)) && !double.IsFinite(tolerancePoints)))
+    || tolerancePoints < 0 || ((varying || double.IsFinite(leftTargetPercent) || double.IsFinite(rightTargetPercent)) && !double.IsFinite(tolerancePoints)))
     return new { success = false, error = "Use finite slopes and specify a nonnegative tolerancePoints for comparison." };
-if ((side == "left" && double.IsFinite(rightTargetPercent)) || (side == "right" && double.IsFinite(leftTargetPercent)))
+if ((side == "left" && (double.IsFinite(rightTargetPercent) || schedule.Count("right") > 0))
+    || (side == "right" && (double.IsFinite(leftTargetPercent) || schedule.Count("left") > 0)))
     return new { success = false, error = "The target must be on the selected side." };
 if (!double.IsFinite(stationSnapTolerance) || stationSnapTolerance < 0 || stations.Any(s => !double.IsFinite(s))
     || double.IsInfinity(startStation) || double.IsInfinity(endStation) || startStation > endStation
@@ -287,7 +297,7 @@ double? Target(string which)
     var t = which == "left" ? leftTargetPercent : rightTargetPercent;
     return double.IsFinite(t) ? t : null;
 }
-var measured = new List<(string side, string key, double width, double slope, bool chord, bool outside)>();
+var measured = new List<(string side, string key, double width, double slope, bool chord, bool compared, bool outside)>();
 var runs = new List<(string side, string first, string last, string sub, Guid? region, int count,
     int index, string worst, double slope, double delta, bool direct)>();
 var previous = new Dictionary<string, int>();
@@ -312,7 +322,8 @@ object ArchiveHeader()
         Scalar(stationSnapTolerance), Scalar(leftTargetPercent), Scalar(rightTargetPercent), Scalar(tolerancePoints),
         Scalar(startStation), Scalar(endStation), stationOffset.ToString(culture), maxStations.ToString(culture),
         stations.Length > 0 ? "explicit" : "range" };
-    var scopeKey = Road.ComparisonKey(stations.Length > 0 ? definition.Concat(requests.Select(Scalar)) : definition);
+    var fields = stations.Length > 0 ? definition.Concat(requests.Select(Scalar)) : definition;
+    var scopeKey = Road.ComparisonKey(varying ? fields.Append("slope-spans-v1").Concat(schedule.Definition()) : fields);
     return new { format = "road-section-v1", scopeKey, corridorHandle = handle, baselineGuid = baseline.BaselineGuid,
         units, innerCode, outerCode, side, corridorOutOfDate, referenceStale, requests = requests.Length,
         startIndex = start, endExclusive = end };
@@ -416,12 +427,14 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
     foreach (var which in selectedSides)
     {
         var m = geometry.Measure(which, allowChord);
-        var target = Target(which);
+        var target = schedule.At(which, raw) ?? Target(which);
         var delta = m.SlopePercent - target;
         var outside = delta.HasValue && Math.Abs(delta.Value) > tolerancePoints + 1e-10;
         if (m.SlopePercent.HasValue)
         {
-            measured.Add((which, key, m.Width.Value, m.SlopePercent.Value, m.Direct == false, outside));
+            measured.Add((which, key, m.Width.Value, m.SlopePercent.Value, m.Direct == false, delta.HasValue, outside));
+            if (!target.HasValue && schedule.Count(which) > 0)
+                Issue("noReference", new { status = "noReference", stationKey = key, side = which });
             if (outside)
                 RecordRun(which, index, regionId, m.SubassemblyHandle, m.Direct.Value, key, m.SlopePercent.Value, delta.Value);
         }
@@ -445,7 +458,9 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
             sides.Add(new { side = which, status, subassembly = m.SubassemblyHandle, direct = m.Direct,
                 innerOffset = m.Inner?.Offset, innerElevation = m.Inner?.Z, outerOffset = m.Outer?.Offset, outerElevation = m.Outer?.Z,
                 width = m.Width, slopePercent = m.SlopePercent, targetPercent = target, deltaPoints = delta });
-        else sides.Add(new object[] { which, status, m.SubassemblyHandle, m.Direct, m.Width, m.SlopePercent, delta });
+        else sides.Add(varying
+            ? new object[] { which, status, m.SubassemblyHandle, m.Direct, m.Width, m.SlopePercent, delta, target }
+            : new object[] { which, status, m.SubassemblyHandle, m.Direct, m.Width, m.SlopePercent, delta });
     }
     if (withRows)
     {
@@ -460,10 +475,15 @@ object Summary(string which)
 {
     var hits = measured.Where(p => p.side == which).ToList();
     var target = Target(which);
+    var count = schedule.Count(which);
+    var compared = hits.Count(h => h.compared);
     var min = hits.OrderBy(h => h.slope).FirstOrDefault();
     var max = hits.OrderByDescending(h => h.slope).FirstOrDefault();
     return new { side = which, targetPercent = target, measurements = hits.Count, chords = hits.Count(h => h.chord),
-        outside = target.HasValue ? hits.Count(h => h.outside) : (int?)null,
+        schedule = count > 0 ? new { spans = count, compared, withoutTarget = hits.Count - compared,
+            coverage = compared == 0 ? "unknown" :
+                compared < end - start - duplicateRequests || requests.Length > end - start ? "partial" : "complete" } : null,
+        outside = compared > 0 ? hits.Count(h => h.outside) : (int?)null,
         minWidth = hits.Select(h => (double?)h.width).Min(), maxWidth = hits.Select(h => (double?)h.width).Max(),
         minSlope = hits.Count > 0 ? new { stationKey = min.key, percent = min.slope } : null,
         maxSlope = hits.Count > 0 ? new { stationKey = max.key, percent = max.slope } : null };
@@ -492,7 +512,8 @@ return new
         worstKey = r.worst, slopePercent = r.slope, deltaPoints = r.delta }).ToList(),
     issues,
     columns = view == "table" ? new { rows = new[] { "stationKey", "requestedKey", "regionGuids", "assemblyHandle", "sides" },
-        sides = new[] { "side", "status", "subassembly", "direct", "width", "slopePercent", "deltaPoints" } } : null,
+        sides = varying ? new[] { "side", "status", "subassembly", "direct", "width", "slopePercent", "deltaPoints", "targetPercent" }
+            : new[] { "side", "status", "subassembly", "direct", "width", "slopePercent", "deltaPoints" } } : null,
     rows
 };
 ```
@@ -504,7 +525,9 @@ return new
 - `view: "archive"` adds a table of both successful and unavailable observations, one per ordered request and selected side within the `maxStations` page. Duplicate requests are marked and never counted as new measurements. `limit` only shortens the inline issues and runs. Check `archive.complete`, then use `civil3d_skills` action `result` with `archive.resultRef`. Filter on `side`, `stationKey`, `status` (for example `outside`) or `subassembly`. Only measured rows have a slope.
 - Select point codes with `corridor_points_by_code` or `corridor_applied_section`. Confirm that they represent the intended strip. Each measurement uses two points from a single applied subassembly occurrence. Negative offsets are left. A point on the axis can be the inner point on either side.
 - The default needs one unique outward pair joined by a direct segment. A specified link code filters eligible segments. Coincident copies of the same point in one occurrence are counted once. Endpoint matching uses 1e-8 drawing units. Width must exceed 1e-9. With `allowChord`, the result can describe an average across breaks. Review `direct` and the chord count.
-- Slope is 100 times outer minus inner drawing elevation divided by the positive horizontal offset difference. Negative means falling outwards. A target is a constant for this call and side. Delta in percentage points is measured minus target. A comparison uses a 1e-10 point numeric allowance. Varying design, transitions, targets and overrides can explain differences. A deviation is evidence to inspect.
+- Slope is 100 times outer minus inner drawing elevation divided by the positive horizontal offset difference. Negative means falling outwards. Delta in percentage points is measured minus target. A comparison uses a 1e-10 point numeric allowance. A deviation is evidence to inspect.
+- Supply an independent reference using side constants or `slopeSpans`, for example `[["right",560,590,-2.5,-0.8,"Linear"]]`. Evaluate at the built raw station. Spans take precedence over a side constant. Shared endpoints must agree, and spans on one side cannot overlap. Put a flat span between transitions to hold its grade. Uncovered measurements without a constant stay unclassified. Read `statistics[].schedule.coverage` separately from geometry coverage. `outside` is null without any comparison. The table adds a target column when spans are present.
+- Civil transition parameters can use different units, sign conventions, or an entirely different quantity. Confirm the intended outward percentage and the interpolation type. Never infer the required design from an observed transition alone.
 - Without targets only measurements, issues and extrema are reported. Grouped deviations require consecutive built station indices, the same region, side, subassembly and measurement method. Unavailable places, ties and shared boundaries break runs. No interpolation. Duplicate snapped requests contribute once.
 - `detail` adds exact request keys, coordinates in the section plane, the display station, horizontal entity and profile information on alignment-based baselines. Symmetric parabola PVI elevation is the tangent intersection. Profile elevation is evaluated on the profile. `gradeRaw` is the native Profile.GradeAt output. Display stations can repeat. The recipe never reads applied parameter overrides or recalculates superelevation.
 - Check station coverage, unknown regions, read errors, missing design context, reference and rebuild state before design use. Coverage counts measured sides on the requested page. Pending geometry needs independent confirmation. Page inputs must be unchanged. For detail and table views the smaller of limit and maxStations caps a page. For exceptions, narrow the window or raise limit if issues or runs are incomplete.

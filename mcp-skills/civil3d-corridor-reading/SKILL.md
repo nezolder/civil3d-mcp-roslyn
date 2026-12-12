@@ -9,29 +9,29 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 
 ## Finding the right objects
 
-1. `civil3d_skills` with `action: "status"` names the drawing; pass its `databaseFilename` and
-   `fingerprintGuid` as `expectedDrawing` in every later call.
+1. `civil3d_skills` with `action: "status"` identifies the drawing. Use its `databaseFilename`
+   and `fingerprintGuid` as `expectedDrawing` for calls on that active drawing.
 2. `civil3d_query` with `skill: "corridor_summary"` lists the corridors with their handles,
    baselines, regions and whether each is out of date. For a known handle, use it directly.
 3. For unfamiliar inputs, use `civil3d_skills` with `action: "get"` and `view: "card"`.
 
 ## Which recipe
 
-| Question | Recipe | Tool |
-| --- | --- | --- |
-| What controls a road section and where else a change could matter | `road_context` | `civil3d_query` |
-| What depends on a profile, assembly, target or surface and what to rebuild first | `change_impact` | `civil3d_query` |
-| Measured crossfall, width and grouped deviations on either side | `road_section` | `civil3d_query` |
-| Offset and elevation of points with given codes at many stations (edges, crown, daylight, ditch) | `corridor_points_by_code` | `civil3d_query` |
-| Everything at one station: subassemblies, links with slope, shapes | `corridor_applied_section` | `civil3d_query` |
-| Regions, their station ranges, frequency, gaps and overlaps | `corridor_region_inventory` | `civil3d_query` |
-| Which targets a region uses and whether they are set | `corridor_target_audit` | `civil3d_query` |
-| Offset target coverage, side and edge agreement | `corridor_offset_check` | `civil3d_query` |
-| Configured transitions, possible overlaps and control stations | `corridor_transition_audit` | `civil3d_query` |
-| Assemblies, subassemblies and their input parameters | `assembly_inventory` | `civil3d_query` |
-| Faults in the built sections (repeated codes, overlapping or very short links) | `corridor_section_check` | `civil3d_query` |
-| A corridor is out of date | `rebuild_corridors` | `civil3d_execute` |
-| Corridor sections exactly at the sample lines | `add_sample_line_stations_to_corridor` | `civil3d_execute` |
+Use `civil3d_query` for these reads.
+
+| Question | Recipe |
+| --- | --- |
+| What controls this section, and where else is its assembly used? | `road_context` |
+| Which objects depend on a source, and in what order? | `change_impact` |
+| Where does crossfall differ from the design? | `road_section` |
+| Offsets and elevations of coded points | `corridor_points_by_code` |
+| Subassemblies, links and shapes at one station | `corridor_applied_section` |
+| Region ranges, frequency, gaps and overlaps | `corridor_region_inventory` |
+| Target assignments by region | `corridor_target_audit` |
+| Offset target coverage, side and edge agreement | `corridor_offset_check` |
+| Transitions, overlaps and control stations | `corridor_transition_audit` |
+| Assembly structure and input parameters | `assembly_inventory` |
+| Repeated codes, overlapping or short links | `corridor_section_check` |
 
 ## Reading the answers
 
@@ -45,7 +45,9 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 - Offsets are measured from the baseline, negative to the left.
 - Choose project point codes for the intended strip. `road_section` measures outward
   grade on both sides. A negative slope falls outwards. Give references per side
-  with `tolerancePoints` only for intervals where those values apply. Use the worst
+  with `tolerancePoints` only for intervals where those values apply. For varying
+  crossfall, `slopeSpans` override side constants on closed raw intervals. Check
+  `statistics[].schedule.coverage` for reference gaps. Use the worst
   raw key in a deviation to retrieve one detail row. Review regional and target
   changes before attributing a cause. Check configuration with `corridor_transition_audit`.
   Overlapping transitions can be intentional. Confirm priority in the drawing.
@@ -71,7 +73,8 @@ Check `change_impact` from the proposed source handles before changing shared ob
 Its order covers known local links only. Review cycles, static profiles, references and
 other stale inputs. Recheck each stage before rebuilding a consumer.
 
-`rebuild_corridors` and `add_sample_line_stations_to_corridor` change the drawing. Follow the
+Use `civil3d_execute` to rebuild with `rebuild_corridors` or to add sample crossings with
+`add_sample_line_stations_to_corridor`. Both change the drawing. Follow the
 server's guide (`civil3d_skills` `action: "guide"`, topic `writing`): run with `preview: true`
 first where appropriate, allow time for large corridors and reconcile any timeout. After
 adding sample crossings, pass the nonempty `stationPlan` to `corridor_section_check` on

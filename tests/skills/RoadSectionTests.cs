@@ -99,6 +99,27 @@ internal static partial class Cases
       && (string?)result["deviations"]?[0]?["worstKey"] == "30"
       && Math.Abs((double)result["deviations"]![0]!["deltaPoints"]! - 6) < 1e-9,
       "right-side extrema use measured minus reference in percentage points");
+    input["view"] = "table";
+    input["slopeSpans"] = new[] { ("right", 10d, 30d, -2d, 4d, "Linear") };
+    input["stations"] = new[] { 10d, 20.001, 30, 40 };
+    input.Remove("rightTargetPercent");
+    var variable = model.Read();
+    var schedule = variable["statistics"]![1]!["schedule"]!;
+    Check((int?)schedule["compared"] == 3 && (int?)schedule["withoutTarget"] == 1 &&
+      (int?)variable["issueCounts"]?["noReference"] == 1 && (string?)schedule["coverage"] == "partial" &&
+      (string?)variable["coverage"] == "complete" && (int?)variable["runCount"] == 0 &&
+      (double?)variable["rows"]?[1]?[4]?[1]?[7] == 1 && (string?)variable["rows"]?[3]?[4]?[1]?[1] == "measured",
+      "compare at snapped raw stations, keep measured but untargeted gaps out of pass counts");
+    input["stations"] = new[] { 40d };
+    var offSchedule = model.Read();
+    Check(offSchedule["statistics"]?[1]?["outside"] == null &&
+      (string?)offSchedule["statistics"]?[1]?["schedule"]?["coverage"] == "unknown",
+      "no references cannot give a clean result");
+    input["side"] = "left";
+    Check((bool?)model.Read()["success"] == false, "refuse spans on an unrequested side");
+    input.Remove("side");
+    input.Remove("slopeSpans");
+    input["rightTargetPercent"] = -2.0;
     input["view"] = "detail";
     input["stations"] = new[] { 30.001, 30.002, 40, 50 };
     input["limit"] = 2;

@@ -14,6 +14,10 @@ public sealed class RoadMath
   /// <summary>A single measured section. Keep one part per applied subassembly occurrence.</summary>
   public SectionGeometry Section() => new();
 
+  /// <summary>Independent outward crossfall reference by side and raw station interval.</summary>
+  public SlopeSchedule Slopes(IEnumerable<(string side, double start, double end,
+    double fromPercent, double toPercent, string curve)> spans) => new(spans);
+
   /// <summary>Plan geometry of one width or offset target.</summary>
   public OffsetPath OffsetPath() => new();
 

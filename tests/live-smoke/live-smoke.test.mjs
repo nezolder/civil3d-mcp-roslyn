@@ -387,7 +387,7 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.deepEqual(
     report.steps.map((step) => step.id),
     ["S1", "S1b", "S2", "S3", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
-      "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R17", "R18",
+      "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R16a", "R17", "R18",
       "W0", "W0a", "W1", "W2", "W2b", "W2c", "D1", "D2", "D3", "D4", "W3", "W4", "W5", "W6", "W6a",
       "W7", "W7b", "W8", "W9", "W10", "G1", "G2", "E1",
       "X1", "X2", "X3", "X4"]
@@ -454,6 +454,8 @@ test("the runner catches wrong engineering values even in successful tool replie
     ["R15", a => a.skill === "corridor_points_by_code", d => { d.rows[0].profileElevation = null; }],
     ["R16", a => a.skill === "road_section" && a.params.view === "detail", d => { d.deviations[0].side = "left"; }],
     ["R16", a => a.skill === "road_section" && a.params.view === "detail", d => { d.rows[0].sides[1].deltaPoints = 1; }],
+    ["R16a", a => a.params?.slopeSpans, d => { d.rows[0][4][1][2] = -1; }],
+    ["R16a", a => a.params?.slopeSpans, d => { d.statistics[0].schedule.compared = 0; }],
     ["R17", a => a.skill === "corridor_section_check", d => { d.coverage = "partial"; }],
     ["R18", a => a.action === "result" && a.slice.compareTo, d => { d.snapshot.comparison.changed = 1; }],
     ["R18", a => a.action === "result" && a.slice.compareTo, d => { d.rows[0].status = "within"; }],

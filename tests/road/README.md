@@ -14,7 +14,8 @@ are temporary. The child process removes its output directory on exit.
    compact and named records agree over stations 500–700. Filter the archived points by
    side and station without reading the corridor again.
 3. Check both outward slopes against −2.5% with a tolerance of 0.2 percentage points.
-   The right edge is at −0.8% at 570, 580 and 590. A large detail request reaches the inline
+   The right edge is at −0.8% at 570, 580 and 590. Repeat with an alternative design
+   that calls for the flatter section and check that the decision reverses. A large detail request reaches the inline
    limit. Only complete sections are visible. Read the last section from the complete file.
 4. Re-run the same compiled query after a simulated repair and again with a stale corridor.
    Compare the stored observations. Require three corrections, 199 unchanged measurements and

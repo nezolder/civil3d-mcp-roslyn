@@ -46,6 +46,19 @@ internal static partial class Cases
     }
     var prior = Capture();
     var initial = model.Read();
+    input["slopeSpans"] = new[] { ("right", 560d, 570d, -2.5, -0.8, "Linear"),
+      ("right", 570d, 590d, -0.8, -0.8, "Linear"), ("right", 590d, 600d, -0.8, -2.5, "Linear") };
+    var variable = Capture();
+    Check((int?)model.Read()["runCount"] == 0, "the design can require a flatter section");
+    input["slopeSpans"] = new[] { ("right", 560d, 570d, -2.5, -0.8, "CubicIn"),
+      ("right", 570d, 590d, -0.8, -0.8, "Linear"), ("right", 590d, 600d, -0.8, -2.5, "Linear") };
+    var changedCurve = Capture();
+    foreach (var modified in new[] { prior, changedCurve })
+    {
+      try { SectionComparison.Between(variable, modified, 0, 0); throw new Exception("incompatible reference"); }
+      catch (ArgumentException) { }
+    }
+    input.Remove("slopeSpans");
     Check((int?)initial["runCount"] == 1 && (string?)initial["deviations"]?[0]?["side"] == "right" &&
       (string?)initial["deviations"]?[0]?["first"] == "570" && (string?)initial["deviations"]?[0]?["last"] == "590",
       "localize three flatter right-hand measurements");

@@ -86,6 +86,7 @@ records measurements and counts. Check that the cases ran as well as their statu
 | R12, D4 | One baseline, the design profile, the assembly and one built region match the handles from creation. The saved baseline GUID and ordered assignment key agree. |
 | R13, R14 | The profile reaches the corridor. Its targets can be inspected and the generated stock lanes have no configured transitions. |
 | R15–R17 | Compute outward grades from Crown and ETW points. Compare with direct links in the same section. Change only the comparison reference on the right by one percentage point and expect one right-side difference of −1 point. Read the Top-link check by baseline GUID and raw station with zero snap tolerance. |
+| R16a | At the same station, override the right reference with an independent CubicOut span. The midpoint must use one eighth of the total grade change. Expect no deviation and complete comparison coverage. |
 | R18 | With result files and section comparison enabled, archive the same station twice. Check both drawing identities, two unchanged sides and the persistent deliberate deviation on the right. |
 | W0a | A single-PVI creation with save requested returns `WRITE_REJECTED`, no commit, no save, no new profile, unchanged DBMOD, file time and size, and a released key. Any discrepancy stops the run. |
 | W6a | The retained status of W6 identifies the same drawing and write ID with commit and save both successful. A discrepancy stops the run before W7. |

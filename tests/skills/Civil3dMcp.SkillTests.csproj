@@ -17,6 +17,7 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\VerticalDesign.cs" Link="VerticalDesign.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\DrawingDependencies.cs" Link="DrawingDependencies.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\SectionGeometry.cs" Link="SectionGeometry.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\SlopeSchedule.cs" Link="SlopeSchedule.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\OffsetPath.cs" Link="OffsetPath.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\SectionComparison.cs" Link="SectionComparison.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNote.cs" Link="ApiNote.cs" />

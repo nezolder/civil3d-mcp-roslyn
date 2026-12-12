@@ -209,6 +209,24 @@ export async function inspectRoad({
     }
   });
 
+  await step("R16a", "Check a varying design reference at the same built station", async ({ details }) => {
+    const raw = Number(control.stationKey);
+    // At halfway, CubicOut has traversed one eighth of a two-point change.
+    const data = await read("road_section", { ...sectionInputs, view: "table",
+      slopeSpans: [["right", raw - 1, raw + 1, right.slope - 0.25, right.slope + 1.75, "CubicOut"]] });
+    const row = data.rows?.[0];
+    const cols = data.columns?.sides ?? [];
+    const measured = row?.[4]?.find(side => side[0] === "right");
+    const key = cols.indexOf("targetPercent");
+    const expected = measured?.[key];
+    const check = data.statistics?.find(group => group.side === "right")?.schedule;
+    Object.assign(details, { station: row?.[0], expected, check });
+    requireValue(data.coverage === "complete" && data.measured === 2 && row?.[0] === control.stationKey &&
+      data.runCount === 0 && measured?.[1] === "within" && check?.compared === 1 &&
+      check.coverage === "complete" && key >= 0, "The reference span failed to override the side constant");
+    near(expected, right.slope, 1e-7, "interpolated reference in percent");
+  });
+
   await step("R17", "Recheck the station by baseline GUID and exact raw key", async ({ details }) => {
     const check = await read("corridor_section_check", {
       corridorHandle: corridor, stationPlan: [[state.baseline, control.stationKey]], stationSnapTolerance: 0,

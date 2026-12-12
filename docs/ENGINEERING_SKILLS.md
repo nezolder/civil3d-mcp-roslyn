@@ -28,7 +28,7 @@ The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags,
 
 ## Routine use
 
-1. Identify the drawing and the necessary objects with the existing inventory recipes. Search/get the recipe above; reuse its validated body instead of writing a new implementation.
+1. Identify the drawing and the necessary objects. Call a known recipe directly, use a card for its inputs, or write a focused C# query for a project-specific question.
 2. Supply project-approved values. The recipes do not invent design criteria, a vertical datum, material mapping, style names or allowable tolerances.
 3. Read and write in the order of the [usage guide](USAGE.md) (`civil3d_skills` with `action: "guide"`): status, target drawing, one write call with its safety inputs, receipt, independent readback, and its rules for errors and timeouts. The recipes add nothing to that order and change nothing in it.
 4. In the readback, check the returned objects and the requested engineering values. For views, inspect bands, clipping and readability visually before delivery.
@@ -77,6 +77,37 @@ Autodesk documents a possible fallback to the first target. An empty
 optional slot, two crossings or a disagreement with a chosen edge are
 reasons to inspect the design. None establishes a modelling error by itself.
 Check the applied assembly, transitions and rebuild state as well.
+
+## Compare a varying crossfall with an independent design
+
+Pass `slopeSpans` to `road_section` with the two project point codes. For example, these
+parameters describe a right-hand lane flattening over ten units, holding its grade for twenty
+and returning to its usual slope. The flat interval needs its own row.
+
+```json
+{
+  "leftTargetPercent": -2.5,
+  "rightTargetPercent": -2.5,
+  "slopeSpans": [
+    ["right", 560, 570, -2.5, -0.8, "Linear"],
+    ["right", 570, 590, -0.8, -0.8, "Linear"],
+    ["right", 590, 600, -0.8, -2.5, "Linear"]
+  ],
+  "tolerancePoints": 0.2
+}
+```
+
+Spans override the side constant on closed raw intervals. Each row gives the side, start,
+end, initial and final percentages and curve type. A positive slope rises away from the axis.
+Outside the intervals an omitted constant leaves the measured value unclassified.
+Inspect `statistics[].schedule.coverage` and `withoutTarget` alongside geometry coverage.
+The [offline road workflow](../tests/road/README.md) compares these two design briefs on one road.
+
+The curve names follow the 2025 API and the calculations follow Autodesk's
+[corridor transition formulas](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-5322CBCB-4CE8-4087-8F58-406A68B90EAC).
+Use an independent source for the intended slope. An observed native transition can control
+a different parameter, use a different sign or unit, or be superseded by another transition.
+The recipe interpolates only the supplied reference. It observes built geometry directly.
 
 ## Verify a lane change with neighbouring controls
 

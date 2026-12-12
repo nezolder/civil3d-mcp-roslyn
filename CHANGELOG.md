@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Check intended crossfall changes by station and side
+
+`road_section` accepts independent reference spans on either side. Each span overrides a
+constant at the actual built station. Adjacent spans must agree at the join. A gap without
+a reference has its own count. Geometry can be complete even when design coverage is partial.
+The archive comparison checks the full reference definition, including the curve type.
+
+**Offline evidence.** All seven 2025 curve formulas were checked against 8414 signed controls.
+Two designs reverse the expected judgement for three right-hand measurements in the 28-call
+MCP road test. R16a adds a varying reference to the generated drawing smoke test. Its runner
+was tested with simulated responses. Native Civil 3D reads remain unverified.
+
 ## 2026-12-12 · Exercise a road investigation through MCP and Roslyn
 
 `npm run test:road` follows a kilometre of synthetic road through the TypeScript tools, loopback

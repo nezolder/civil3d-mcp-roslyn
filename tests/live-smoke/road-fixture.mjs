@@ -85,6 +85,16 @@ export function roadData(civil, args) {
       assert.deepEqual(params.stations, [50]);
       assert.ok(Math.abs(params.rightTargetPercent + 1) < 1e-8);
       assert.ok(Math.abs(params.leftTargetPercent + 2) < 1e-8);
+      if (params.slopeSpans) {
+        const [side, start, end, from, to, curve] = params.slopeSpans[0];
+        assert.deepEqual([side, start, end, curve], ["right", 49, 51, "CubicOut"]);
+        assert.ok(Math.abs(from + 2.25) < 1e-8 && Math.abs(to + 0.25) < 1e-8);
+        assert.equal(params.view, "table");
+        return make({ coverage: "complete", measured: 2, runCount: 0,
+          statistics: [{ side: "right", schedule: { compared: 1, coverage: "complete" } }],
+          columns: { sides: ["side", "status", "targetPercent"] },
+          rows: [["50", null, [], "31", [["left", "within", -2], ["right", "within", -2]]]] });
+      }
       if (params.view === "archive") {
         const key = instanceId + "." + (civil.sectionArchive ? "2" : "1").repeat(32);
         civil.sectionArchive = { key, drawing };
