@@ -10,6 +10,20 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Trace DBMOD around the generated drawing switch
+
+The [test runner](docs/LIVE_SMOKE.md#reading-the-switch-diagnostics)
+checks each switch source, samples the destination's cached status
+around the existing X4 read, and records the modified flag at three
+points in the script. It compares both DWG contents by SHA-256 as well
+as file metadata. The extra checks introduce no drawing edits or saves.
+
+**Evidence.** Offline simulation covers marks confined to each stage,
+lost replies, stale identity, incomplete change lists, content changes
+with unchanged metadata and missing digests. The C# script compiled
+against the 2025 API. This trace has not run in Civil 3D. The earlier
+X4 observations still have no established cause.
+
 ## 2026-12-12 · Live checks of generated roads and volumes on 174834f
 
 [Three Windows tests](docs/validation/live-smoke-174834f-2026-12-12.md) passed all

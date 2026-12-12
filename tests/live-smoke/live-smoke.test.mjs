@@ -135,7 +135,7 @@ function simulatedCivil({ drawing = FIXTURE, missingStyle = false, corridorWarni
     // The call ran in its expectedDrawing, so the server leaves the drawing block out.
     return ok({ success: true, requested: target, callRanIn: ranIn }, {
       dbmodBefore: civil.dbmod, dbmodAfter: civil.dbmod, committed: true, saved: false,
-      changes: { added: { ...none, items: [] }, modified: none, erased: none },
+      changes: { added: { ...none, items: [] }, modified: none, erased: none, complete: true },
       drawingSwitch: {
         requested: target, openReadOnly: true, done: true, opened, alreadyActive: false, ms: 5,
         activeDrawing: { databaseFilename: target, fingerprintGuid: entry.fingerprintGuid, isReadOnly: entry.isReadOnly },
@@ -313,7 +313,9 @@ function simulatedCivil({ drawing = FIXTURE, missingStyle = false, corridorWarni
       return ok({
         databaseFilename: civil.active,
         fingerprintGuid: "{F1}",
+        dbmodAtEntry: civil.dbmod,
         dbmod: civil.dbmod,
+        dbmodAfterInventory: civil.dbmod,
         drawingUnits: "Meters",
         counts: { ...civil.counts },
         styles,
@@ -387,7 +389,8 @@ function simulatedCivil({ drawing = FIXTURE, missingStyle = false, corridorWarni
           port: PORT, processId: 7, pluginBuild: { commit: pluginCommit }, buildMatchesServer: pluginCommit === "abc",
           authorized: !wrongToken, tokenRequired: true, operationInProgress: false, features,
           activeDrawingKnown: looked,
-          activeDrawing: looked ? { databaseFilename: civil.active, fingerprintGuid: "{F1}" } : null,
+          activeDrawing: looked ? { databaseFilename: civil.active, fingerprintGuid: "{F1}",
+            dbmod: civil.dbmod, observedAtUtc: "2026-12-12T12:15:00Z" } : null,
           ...(features.includes("openDrawings") && looked
             ? { openDrawings: civil.open.map((item) => ({ ...item, isActive: item.databaseFilename === civil.active })) }
             : {}),
@@ -432,6 +435,7 @@ function run(civil, overrides = {}) {
     port: PORT,
     expectedPath: FIXTURE,
     fileExists: (file) => civil.backups.includes(file),
+    fileDigest: async file => civil.backups.includes(file) ? "backup-digest" : "fixture-digest",
     fileStamp: (file) => {
       if (civil.backups.includes(file)) return "backup";
       assert.equal(file, civil.active);
@@ -481,6 +485,11 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.deepEqual(civil.calls.filter((item) => item.args.skill === "switch_drawing").map((item) => item.args.params.filePath),
     [civil.backups[0], FIXTURE]);
   assert.equal(civil.active, FIXTURE, "the run ends on the fixture");
+  const clean = { entry: 0, beforeCounts: 0, afterInventory: 0 };
+  const snapshot = { dbmod: 0, observedAtUtc: "2026-12-12T12:15:00Z" };
+  assert.deepEqual(report.steps.find(step => step.id === "E1").details.dbmodTrace, clean);
+  assert.deepEqual(report.steps.find(step => step.id === "X4").details.dbmodTrace,
+    { beforeRead: snapshot, initial: clean, afterRead: snapshot });
   // Apart from the deliberate saves of the settle steps, only the idempotency
   // case sends a write a second time.
   const writes = civil.calls
@@ -526,7 +535,147 @@ test("X4 reports a transient or persistent DBMOD without saving either drawing",
     assert.equal(step.details.dbmodLater, later);
     assert.equal(step.details.fileStampChanged, false);
     assert.equal(step.details.backupStampChanged, false);
-    assert.deepEqual(after, ["civil3d_query", "civil3d_query"]);
+    const trace = step.details.dbmodTrace;
+    assert.equal(trace.beforeRead.dbmod, 1);
+    assert.deepEqual(trace.initial, { entry: 1, beforeCounts: 1, afterInventory: 1 });
+    assert.equal(trace.afterRead.dbmod, 1);
+    assert.equal(trace.later.afterInventory, later);
+    assert.deepEqual(after, ["civil3d_skills", "civil3d_query", "civil3d_skills", "civil3d_query"]);
+  }
+});
+
+test("X4 notices a mark confined to a single stage even if later readings are clean", async () => {
+  for (const stage of ["beforeRead", "entry", "beforeCounts", "afterInventory", "afterRead"]) {
+    const civil = simulatedCivil();
+    let back = false, statuses = 0, reads = 0;
+    const report = await run(civil, {
+      client: {
+        async callTool(req, options) {
+          const reply = await civil.client.callTool(req, options);
+          if (back) {
+            const data = JSON.parse(reply.content[0].text);
+            if (req.name === "civil3d_skills") {
+              if (stage === (++statuses === 1 ? "beforeRead" : "afterRead")) data.instances[0].activeDrawing.dbmod = 1;
+            } else if (req.name === "civil3d_query" && ++reads === 1) {
+              if (stage === "entry") data.dbmodAtEntry = 1;
+              if (stage === "beforeCounts") data.dbmod = 1;
+              if (stage === "afterInventory") data.dbmodAfterInventory = 1;
+            }
+            reply.content[0] = text(data);
+          }
+          if (req.arguments.description === "MCP smoke: back to the fixture") back = true;
+          return reply;
+        },
+      },
+    });
+    const check = report.steps.find(step => step.id === "X4");
+    assert.equal(check.status, "warn", stage);
+    assert.ok(check.warnings.some(w => w.includes(stage)), stage);
+    assert.equal(check.details.dbmodTrace.firstNonzero, stage);
+    assert.equal(check.details.dbmodLater, 0);
+    assert.equal(reads, 2);
+    assert.equal(statuses, 2);
+  }
+});
+
+test("X4 never assigns a cached reading to the wrong drawing or a replacement session", async () => {
+  for (const what of ["copy", "fingerprint", "dbmod", "instance", "timeout", "missingEntry"]) {
+    const civil = simulatedCivil();
+    const after = [];
+    let back = false;
+    const report = await run(civil, {
+      client: {
+        async callTool(req, options) {
+          if (back) after.push(req.name);
+          if (back && what === "timeout") throw new Error("No status reply");
+          const reply = await civil.client.callTool(req, options);
+          if (back) {
+            const data = JSON.parse(reply.content[0].text);
+            if (req.name === "civil3d_skills") {
+              const instance = data.instances[0];
+              instance.activeDrawing.dbmod = 1;
+              if (what === "copy") instance.activeDrawing.databaseFilename = civil.backups[0];
+              if (what === "fingerprint") instance.activeDrawing.fingerprintGuid = "{F2}";
+              if (what === "dbmod") instance.activeDrawing.dbmod = null;
+              if (what === "instance") instance.instanceId = "other";
+            }
+            if (what === "missingEntry") delete data.dbmodAtEntry;
+            reply.content[0] = text(data);
+          }
+          if (req.arguments.description === "MCP smoke: back to the fixture") back = true;
+          return reply;
+        },
+      },
+    });
+    const check = report.steps.find(step => step.id === "X4");
+    if (what === "timeout" || what === "instance" || what === "missingEntry") {
+      assert.equal(check.status, "fail");
+      assert.deepEqual(after, what === "missingEntry" ? ["civil3d_skills", "civil3d_query"] : ["civil3d_skills"]);
+    } else {
+      assert.equal(check.status, "warn");
+      assert.equal(check.details.dbmodTrace.beforeRead, null);
+      assert.equal(check.details.dbmodTrace.afterRead, null);
+      assert.equal(check.details.dbmod, 0);
+      assert.equal(check.details.dbmodLater, undefined);
+    }
+  }
+});
+
+test("X4 compares each DWG by content separately from its metadata and keeps digests local", async () => {
+  for (const what of ["fixture", "backup", "unreadable", "same"]) {
+    const civil = simulatedCivil();
+    const seen = new Set();
+    const report = await run(civil, {
+      fileDigest: async file => {
+        const name = file === FIXTURE ? "fixture" : "backup";
+        if (what === "unreadable" && name === "backup") throw new Error("locked");
+        const changed = seen.has(name) && what === name;
+        seen.add(name);
+        return "private-hash-" + name + (changed ? "-changed" : "");
+      },
+    });
+    const check = report.steps.find(step => step.id === "X4");
+    assert.equal(check.status, what === "same" ? "pass" : what === "unreadable" ? "warn" : "fail");
+    assert.equal(check.details.fileStampChanged, false);
+    assert.equal(check.details.backupStampChanged, false);
+    assert.equal(check.details.fileContentChanged, what === "fixture");
+    assert.equal(check.details.backupContentChanged, what === "unreadable" ? null : what === "backup");
+    assert.ok(!JSON.stringify(report).includes("private-hash-"));
+  }
+});
+
+test("Switch checks reject swapped sources, changed transactions and a modified initial inventory", async () => {
+  for (const what of ["E1", "source", "fingerprint", "erased", "incomplete", "saved"]) {
+    const civil = simulatedCivil();
+    let final = false;
+    const report = await run(civil, {
+      client: {
+        async callTool(req, options) {
+          const reply = await civil.client.callTool(req, options);
+          if (final && what === "E1" && req.arguments.code?.includes("identity of the active drawing")) {
+            const data = JSON.parse(reply.content[0].text);
+            reply.content[0] = text({ ...data, dbmodAfterInventory: 1 });
+          }
+          if (req.arguments.description === "MCP smoke: back to the fixture") {
+            const data = JSON.parse(reply.content[0].text);
+            const { receipt } = JSON.parse(reply.content[1].text);
+            if (what === "source") data.callRanIn = FIXTURE;
+            if (what === "fingerprint") receipt.drawingSwitch.activeDrawing.fingerprintGuid = "{OTHER}";
+            if (what === "erased") receipt.changes.erased.count = 1;
+            if (what === "incomplete") receipt.changes.complete = false;
+            if (what === "saved") receipt.saved = true;
+            return ok(data, receipt);
+          }
+          if (req.arguments.code?.includes("whether the preview layer exists")) final = true;
+          return reply;
+        },
+      },
+    });
+    assert.equal(report.ok, false, what);
+    const failed = report.steps.filter(step => step.status === "fail");
+    assert.deepEqual(failed.map(step => step.id), [what === "E1" ? "E1" : "X3"], what);
+    if (what === "E1") assert.ok(!civil.calls.some(c => c.args.skill === "switch_drawing"));
+    else assert.equal(civil.calls.at(-1).args.skill, "switch_drawing");
   }
 });
 

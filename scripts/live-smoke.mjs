@@ -10,6 +10,7 @@
 // The session that runs the tests stays open. Nothing is installed here.
 
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -253,6 +254,11 @@ async function main() {
       earthwork: options.earthwork,
       expectedPath,
       fileExists: (file) => fs.existsSync(file),
+      fileDigest: async (file) => {
+        const hash = createHash("sha256");
+        for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+        return hash.digest("hex");
+      },
       fileStamp: (file) => {
         const info = fs.statSync(file, { bigint: true });
         return String(info.mtimeNs) + "/" + String(info.size);

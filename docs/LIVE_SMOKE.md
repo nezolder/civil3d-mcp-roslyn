@@ -100,22 +100,53 @@ See [template conventions](TEMPLATES.md) for a project-specific check.
    `rolledBack: true`, and the layer, the polylines and the modified mark must be gone.
 6. **Guards**: a wrong `expectedDrawing` and a wrong session token are both refused with nothing
    run.
-7. **Final state**: still the same drawing, saved, with the expected object counts.
-8. **Switching drawings** (after the final state, since it changes the active drawing): the
-   `switch_drawing` recipe opens that backup copy read-only (`X1`, receipt `drawingSwitch`),
-   `status` lists both drawings with the copy active (`X2`), a second `switch_drawing` brings the
-   test drawing back (`X3`). X4 checks the fixture path, fingerprint and object counts and compares
-   file times and sizes for both drawings. A change to these values fails X4. A nonzero DBMOD
-   triggers one more read after 1.5 seconds and a warning, even if the second reading is zero.
-   The runner leaves the fixture open and the backup read-only. It saves neither drawing here.
-   Unavailable file metadata is reported as unknown. Unchanged metadata alone cannot verify
-   file contents. The X3 receipt describes the command in the backup. Its `dbmodAfter`
-   does not establish the state of the main drawing after reactivation. See the
-   [three complete runs on 174834f](validation/live-smoke-174834f-2026-12-12.md).
+7. **Final state**. E1 checks the fixture identity, counts and three clean DBMOD
+   readings during the inventory. A failed E1 stops the switch cases.
+8. **Switching drawings**. The `switch_drawing` recipe opens the backup
+   read-only (X1). `status` lists both drawings with the copy active (X2).
+   A second switch brings the fixture back (X3). Both switch receipts must
+   match their respective sources with no save and an empty change list.
+   X4 checks the fixture identity and counts. Across X1 through X4, a change
+   to either file's timestamp, size or SHA-256 fails the check. Only change
+   flags are reported. An unavailable comparison is `null` with a warning.
+   The runner leaves both drawings open and saves neither during switching.
 
 The C# bodies it sends are in `scripts/live-smoke/csharp/`. `npm run test:skills` compiles each of
 them like the plugin does, and `npm run test:smoke` runs the whole sequence against a simulated
 Civil 3D (order, checks and stop rules only; that is not evidence of Civil 3D behaviour).
+
+### Reading the switch diagnostics
+
+The X3 receipt describes the command in the backup. Its `dbmodAfter`
+does not establish the state of the main drawing after reactivation.
+[Three complete runs on 174834f](validation/live-smoke-174834f-2026-12-12.md)
+saw 0 in X3 and 1 in X4. The following trace was added after those runs.
+
+Read `details.dbmodTrace` in the machine report. E1 is the control on
+the main drawing before the switches. X4 samples the main drawing again
+after switching back.
+
+| X4 field | Observation |
+| --- | --- |
+| `beforeRead` | Most recent status snapshot before the guarded inventory query |
+| `initial.entry` | First script statement, inside the host command and transaction |
+| `initial.beforeCounts` | After model space enumeration and opening style collections, before Civil counts. Also retained as `details.dbmod` |
+| `initial.afterInventory` | After reading counts and the fixture styles |
+| `afterRead` | Most recent status snapshot following the query |
+| `later` | One further inventory after 1.5 seconds if any reading was nonzero |
+
+`firstNonzero` names the first observed mark in that sequence. A transient
+mark still warns. The status calls read a cached observation, without
+starting a drawing command. Check `observedAtUtc` for reuse. The plugin
+can refresh the snapshot after activation or retain the previous one
+when nothing changes. An unconfirmed drawing yields a missing sample and
+a warning. Losing the original instance stops the check.
+
+A confirmed nonzero `beforeRead` narrows the interval to before this
+inventory. A transition inside `initial` narrows it to part of the read.
+Neither identifies the event or object responsible. The two status calls
+and file reads can affect timing. Do not clear the flag or save just to
+obtain a passing result.
 
 ## Engineering controls
 
