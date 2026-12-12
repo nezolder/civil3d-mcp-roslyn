@@ -31,6 +31,15 @@ public sealed class RoadMath
   /// <summary>Build once per baseline, then reuse the index for all requests.</summary>
   public BuiltStationIndex Stations(IEnumerable<double> stations) => new(stations);
 
+  /// <summary>Map a numeric station value to all possible raw stations.</summary>
+  public AlignmentStationing Stationing(double start, double end, double endWithEquations,
+    IEnumerable<(double raw, double before, double after, bool increasing)> equations) =>
+    new(start, end, endWithEquations, equations);
+
+  /// <summary>Closed range with an exact final control and no accumulated step drift.</summary>
+  public double[] StationRange(double start, double end, double step, int maxCount) =>
+    AlignmentStationing.Grid(start, end, step, maxCount);
+
   /// <summary>
   /// Deterministic comparison key for a caller-defined sequence of model fields.
   /// Null, empty strings, embedded separators and field order are all significant.

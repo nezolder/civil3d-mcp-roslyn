@@ -79,6 +79,7 @@ return new {
 ```
 
 ## Usage Notes
+- For a batch, station equations, profiles or terrain on the same axis, see `road_samples`. A projected XY point alone need not identify a unique branch.
 - Give `station` (and optionally `offset`) to get a point, or `x` and `y` to get the station and offset; one call converts in one direction
 - Offset is negative to the left and positive to the right of the alignment
 - Coordinates are in the drawing's coordinate system, without conversion

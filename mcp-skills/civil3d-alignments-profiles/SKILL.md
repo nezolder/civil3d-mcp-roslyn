@@ -21,6 +21,7 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 | --- | --- | --- |
 | Alignments, their length and station range | `list_alignments` | `civil3d_query` |
 | Station and offset of a point, or the point at a station and offset | `station_offset` | `civil3d_query` |
+| Station equations, station ranges or XY batches with a profile and terrain | `road_samples` | `civil3d_query` |
 | The lines, arcs and spirals of one alignment, in order | `alignment_geometry_audit` | `civil3d_query` |
 | A new alignment from PI coordinates, with arcs or spiral-arc-spiral groups | `create_alignment_from_pis` | `civil3d_execute` |
 | A new alignment from a 2D polyline | `create_alignment_from_polyline` | `civil3d_execute` |
@@ -35,6 +36,10 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 ## Reading the answers
 
 - Offsets are negative to the left of the alignment in its stationing direction.
+- A station number can occur twice after a station equation. In `road_samples`, give
+  `reportedStations` for numeric values after equations and `stations` for raw values.
+  Inspect candidate keys before choosing a branch. Profile Z stays on the axis even
+  for points sampled at an offset. Surface Z follows XY.
 - A station outside an alignment or profile, or a point that cannot be projected onto the
   alignment, is an error, not a value: read the start and end station first and keep inside them.
 - Styles and label sets are named by the user's drawing or template; pass the names as parameters

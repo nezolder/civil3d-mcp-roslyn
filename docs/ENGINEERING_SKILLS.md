@@ -10,6 +10,7 @@ The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags,
 
 | Work problem | Recipe | Inputs and scope |
 | --- | --- | --- |
+| Sample one axis, profile and several TINs | `road_samples` | List XY points, raw or reported stations, or a closed interval with a step. Axis profile Z is independent of offset. Check ambiguous station numbers and source warnings. See [Station Control](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-C3527BE0-3B6A-419A-A638-8BA618DB5B77). |
 | Estimate which objects an edit could affect | `change_impact` | Start at drawing-local handles. Inspect direct links, reachable corridors, manual checks and cycles. Use the suggested local order only within the scanned scope. Re-read state after each rebuild. |
 | Map a station range and check other assembly uses | `road_context` | One corridor handle, optional baseline GUID and closed raw range. Return source and output handles, build state, reference flags and assignment keys. Use the same region GUIDs and keys after an edit. |
 | Compare built crossfall and width | `road_section` | Two project point codes, optional side-specific reference slopes and a tolerance in percentage points. Default output groups deviations and reports coverage. The detailed view adds section and profile evidence. |

@@ -28,7 +28,7 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Current catalogue
 
-The catalogue contains **62 skills** with **63 C# templates**; **62** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **63 skills** with **64 C# templates**; **63** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.
@@ -65,6 +65,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | `corridor_transition_audit` | Offline: transition sets, absent starts, ends and sides, pages, all-pairs overlap comparison | Actual 2025 transition order, priority and effects in a model containing native transitions |
 | `change_impact` | Offline: 250 generated graphs, a chain of 10,000 blocked dependents, synthetic corridor, profile, offset, target and volume links | Native relationship availability, actual rebuild propagation and cross-drawing dependencies |
 | `profile_design_check` | Offline verification of 1000 quadratic samples, lengths, K, internal extrema, changed and partial profile reads | Civil PVI enumeration, references, native elevations and saved results |
+| `road_samples` | Offline inversion of 300 station equation sequences, interval grids, projection and elevation coverage in synthetic alignments | Native equation fields, ambiguous XY projection, station and grade conventions in project data |
 | Change list, preview, session token | Live: the right objects for plain entities, layers, alignments, profiles and TIN surfaces; a preview that leaves nothing, also after 3D polylines; requests without the token refused | Corridors and sample lines in the list; Undo after a preview; a failed commit; the two switches that turn the token and the notifications off |
 | Saving, and saving until the drawing stays clean | Live: a host-managed save with an independent readback, and one extra save when Civil 3D re-marked the drawing right after it | Re-marking that comes much later (section views after about 30 s) |
 | Backup reuse and thinning | Live with a rule set for the test: reuse, thinning in the default and a requested folder, a hand-made file left alone, a UNC path | The default rule's day arithmetic in Civil 3D; the size limit; a real network drive; two instances at once |

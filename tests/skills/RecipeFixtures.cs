@@ -179,5 +179,6 @@ internal static partial class Cases
     Transitions(recipes);
     Dependencies(recipes);
     VerticalChecks(recipes);
+    RoadSamples(recipes);
   }
 }

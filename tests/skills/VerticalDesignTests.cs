@@ -104,7 +104,7 @@ internal static partial class Cases
       && (int?)result["differences"] == 1, "an unavailable station cannot suppress an observed deviation");
     profile.Elevations = s => s == 80 ? throw new InvalidOperationException() : Actual(s);
     profile.PVIs[1] = profile.PVIs[1] with { PVIType = ProfileEntityType.Circular };
-    axis.StationEquations.Add(1);
+    axis.StationEquations.Add(new(100, 100, 120, StationEquationType.Increasing));
     profile.IsReferenceObject = true;
     profile.IsReferenceStale = true;
     result = model.Read();

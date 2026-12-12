@@ -77,5 +77,6 @@ return new {
 ```
 
 ## Usage Notes
+- For a station list, regular interval or TIN comparison, use `road_samples` with the profile and alignment handles
 - The station must use the alignment's stationing convention
 - This reads an existing profile and does not create profile views or geometry

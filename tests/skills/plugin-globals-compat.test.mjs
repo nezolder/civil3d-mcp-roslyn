@@ -53,6 +53,7 @@ test("a catalogue query using DrawingFile requires the feature even for an activ
     const params = {
       change_impact: { sourceHandles: ["AC"] },
       profile_design_check: { profileHandle: "AC" },
+      road_samples: { alignmentHandle: "AC" },
     }[name] ?? { corridorHandle: "AC" };
     const script = resolveScript({ skill: name, params }, "civil3d_query");
     assert.ok(script.recipeFeatures.includes("drawingFile"), name);

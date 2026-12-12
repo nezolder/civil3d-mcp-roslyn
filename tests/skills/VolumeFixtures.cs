@@ -29,11 +29,10 @@ public sealed class PolylineVertex3d : DbObject
   public Point3d Position => throw new NotSupportedException();
 }
 public sealed record SurfaceVolumeInfo(double Cut, double Fill, double Net);
-public sealed class TinVolumeSurface : DbObject
+public sealed class TinVolumeSurface : Autodesk.Civil.DatabaseServices.TinSurface
 {
   public double CutFactor { get; init; } = 1.2;
   public double FillFactor { get; init; } = 0.9;
-  public bool IsOutOfDate { get; set; }
   public ObjectId BaseSurface { get; init; }
   public ObjectId ComparisonSurface { get; init; }
   public SurfaceVolumeInfo Info { get; set; } = new(120, 80, -40);

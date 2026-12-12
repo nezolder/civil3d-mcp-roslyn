@@ -17,9 +17,20 @@ public class Entity : DbObject
 public enum AlignmentType { Centerline, Offset }
 public enum ProfileType { EG, FG, Superimposed, CorridorFeature, OffsetProfile }
 public enum ProfileUpdateType { Static, Dynamic }
+public enum StationEquationType { Increasing, Decreasing }
+public record StationEquation(double RawStationBack, double StationBack, double StationAhead, StationEquationType EquationType);
 public class Alignment : Entity
 {
-  public List<double> StationEquations { get; } = new();
+  public List<StationEquation> StationEquations { get; } = new();
+  public double StartingStation { get; set; }
+  public double EndingStation { get; set; } = 200;
+  public double EndingStationWithEquations { get; set; } = 200;
+  public void PointLocation(double station, double offset, ref double east, ref double north)
+  {
+    if (offset > 20) throw new Autodesk.Civil.PointNotOnEntityException();
+    east = station - Origin;
+    north = offset;
+  }
   public AlignmentType AlignmentType { get; set; }
   public Alignment OffsetAlignmentInfo => this;
   public ObjectId ParentAlignmentId { get; set; }
@@ -79,6 +90,11 @@ public class Surface : Entity
 {
   public bool IsOutOfDate { get; set; }
   public void Rebuild() => IsOutOfDate = false;
+}
+public class TinSurface : Surface
+{
+  public Func<double, double, double> Elevations { get; set; } = (_, _) => 0;
+  public double FindElevationAtXY(double x, double y) => Elevations(x, y);
 }
 public sealed class Assembly : Entity
 {

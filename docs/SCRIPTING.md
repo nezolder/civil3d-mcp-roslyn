@@ -46,6 +46,12 @@ return new { match.Status, match.Before, match.After,
 pass `Built.Value` to an applied assembly lookup after checking `HasValue`. Use the invariant
 text key for a later lookup. Display labels can repeat under station equations.
 
+`Road.StationRange(start, end, step, maxCount)` returns a closed grid without
+accumulating the step. `Road.Stationing(start, end, endWithEquations, equations)`
+accepts tuples of raw station, back station, ahead station and whether the outgoing
+segment increases. Its `RawCandidates(number)` can return none, one, or several
+raw stations. Use numeric values before display rounding. See `road_samples`.
+
 `Road.ComparisonKey(fields)` hashes a sequence of UTF-8 strings with length prefixes.
 Null and empty fields are distinct. Order and case matter. Use invariant text for numbers.
 Keep the same field selection for both observations. For example, `road_context` compares

@@ -26,6 +26,9 @@ foreach (ObjectId id in CivilDoc.GetAlignmentIds())
         length = a.Length,
         startStation = a.StartingStation,
         endStation = a.EndingStation,
+        startKey = a.StartingStation.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        endKey = a.EndingStation.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        stationEquationCount = a.StationEquations.Count,
         layer = a.Layer,
         style = a.StyleName,
         entityCount = a.Entities.Count
@@ -38,4 +41,4 @@ return new { count = alignments.Count, alignments };
 ## Usage Notes
 - Returns all alignments regardless of site
 - Length is in drawing units (meters or feet)
-- Use station_offset skill for coordinate conversions
+- Use `station_offset` for one point or `road_samples` for a batch, regular interval or station equations

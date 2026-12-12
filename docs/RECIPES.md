@@ -57,6 +57,7 @@ Folder `skills/alignments/`.
 | `list_alignments` | read | List all alignments in the drawing with name, length, start/end stations |
 | `replace_alignment_with_fixed_primitives` | write | Replace a pre-audited plain siteless alignment with a bounded, pre-planned chain of native fixed lines, arcs, and clothoids while preserving identity and design-speed records |
 | `station_offset` | read | Convert between station+offset and X,Y coordinates along an alignment |
+| `road_samples` | read | Sample a batch of alignment stations, offsets or XY points together with profile heights and TIN surfaces, resolving repeated station numbers and reporting per-source coverage |
 
 ## Profiles
 

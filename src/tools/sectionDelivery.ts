@@ -26,6 +26,15 @@ export function deliverSections(skill: string | undefined, reply: unknown): unkn
   }
 
   switch (skill.toLowerCase()) {
+    case "road_samples": {
+      if (!cut("rows") && !cut("columns")) break;
+      const rows = !cut("columns") && Array.isArray(result.rows) ? whole("rows", result.rows) : [];
+      return { ...reply, result: {
+        ...result, rows, rowsDelivered: rows.length, rowsComplete: false,
+        nextRowOffset: null, retryRowOffset: result.rowOffset ?? 0,
+        hint: "Totals cover the requested samples. Repeat this page with a smaller limit or inspect a complete fullResult.",
+      } };
+    }
     case "corridor_applied_section":
       if (!cut("subassemblies")) break;
       return { ...reply, result: {

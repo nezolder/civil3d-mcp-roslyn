@@ -10,6 +10,20 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Batch alignment, profile and surface reads
+
+`road_samples` evaluates station and offset grids, numeric stations after equations
+or XY points. It resolves all candidate raw stations, leaves ambiguous selections
+open, and reports axis levels separately from offset terrain measurements. View a
+table, the incomplete rows, or per-column extremes and coverage over the full input.
+An alignment inventory now includes raw range keys and station equation counts.
+
+**Offline** — Compiled against Civil 3D 2025. Compared 72,300 station inversions with
+a forward enumeration. Synthetic profiles and TIN surfaces covered unusable offsets,
+missing points, ambiguous labels, stale sources, signed differences and pagination.
+**Unverified** — Native station equations, branch choice in XY projection, references
+and Civil elevation and grade values on real models.
+
 ## 2026-12-12 · Distinguish cold compilations from corrections
 
 The benchmark counts recompilation after a failed compile within a logical operation.
