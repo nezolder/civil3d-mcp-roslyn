@@ -94,10 +94,9 @@ public class ScriptContext
   }
 
   /// <summary>
-  /// Whether this call may write result files: the MCP server asks for it
-  /// when its client can read files on this computer (resultFiles input).
+  /// Whether this call can produce result files for local use or snapshot pages.
   /// </summary>
-  internal bool ResultFilesEnabled { get; init; }
+  public bool ResultFilesEnabled { get; internal init; }
   internal ResultSource? ResultSource { get; set; }
 
   /// <summary>
@@ -112,6 +111,14 @@ public class ScriptContext
   /// </summary>
   public Dictionary<string, object?> SaveTable(string name, System.Collections.IEnumerable rows)
     => ResultFiles.SaveTable(name, rows, ResultFilesEnabled, DateTime.Now, ResultSource);
+
+  /// <summary>
+  /// With compact enabled, omit the sample and generic statistics of an
+  /// on-disk table when a script supplies its own engineering summary.
+  /// The normal inline fallback is unchanged when files are disabled.
+  /// </summary>
+  public Dictionary<string, object?> SaveTable(string name, System.Collections.IEnumerable rows, bool compact)
+    => ResultFiles.SaveTable(name, rows, ResultFilesEnabled, DateTime.Now, ResultSource, compact);
 
   /// <summary>
   /// Return this marker from a write to refuse it before commit, save and

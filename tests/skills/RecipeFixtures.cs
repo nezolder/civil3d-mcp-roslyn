@@ -88,6 +88,15 @@ public abstract class Model
   protected object RejectWrite(string reason, object? details = null) => new { success = false, error = reason, details };
   public readonly CivilDocument CivilDoc = new();
   public readonly Civil3DMcpPlugin.RoadMath Road = new();
+  public bool ResultFilesEnabled { get; set; } = true;
+  public JsonArray? StoredRows { get; private set; }
+  protected Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows, bool compact = false)
+  {
+    if (!ResultFilesEnabled || !compact) throw new InvalidOperationException("Unexpected file output");
+    StoredRows = new JsonArray();
+    foreach (var row in rows) StoredRows.Add(JsonSerializer.SerializeToNode(row, Serializer));
+    return new() { ["resultRef"] = "synthetic", ["rows"] = StoredRows.Count, ["complete"] = true };
+  }
   public string? DrawingFile { get; set; }
   public readonly Database Database = new();
   public readonly Transaction Transaction;

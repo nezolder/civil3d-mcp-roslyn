@@ -34,6 +34,32 @@ The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags,
 
 Detail caps do not mean a full list was checked. Surface statistics include every supplied valid point, even when details are capped. Reference-state scans and corridor target-object scans explicitly report incomplete coverage. A material row represents the interval ending at its station; summing selected rows does not prove an exactly clipped volume at arbitrary range boundaries.
 
+## Inspect a measurement without resampling
+
+Use `view: "archive"` when you expect follow-up questions about the same
+observations. `road_samples` stores the whole request. `road_section` stores
+each requested side in the station page, including unavailable observations.
+`corridor_points_by_code` stores a station record followed by each matching
+point and shape within the page budgets. Check for additional station pages.
+
+Check `archive.complete` separately from coverage. A complete file can describe
+failed measurements. For the right side of a `road_section` comparison, request
+these columns from `civil3d_skills` with the returned `archive.resultRef`.
+
+```json
+{
+  "action": "result",
+  "resultRef": "<the archived reference>",
+  "slice": {
+    "where": { "side": "right", "status": "outside" },
+    "select": ["stationKey", "subassembly", "width", "slopePercent", "deltaPoints"]
+  }
+}
+```
+
+The [results guide](USAGE.md#reading-a-snapshot-without-another-drawing-call)
+explains page offsets, expiry and provenance. After an edit, measure again.
+
 ## Evidence as of 2026-10-01
 
 - **Proven offline:** all six recipes compile against Civil 3D 2025 metadata. Host-free validation and mathematical cases exercise refused inputs, bounds and surface statistics. MCP list/search/get checks verify parameter metadata and write classification.

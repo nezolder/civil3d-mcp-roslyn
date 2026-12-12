@@ -191,11 +191,12 @@ internal static class ResultFiles
   /// how many came back and why when rows were left out.
   /// </summary>
   internal static Dictionary<string, object?> SaveTable(string name, IEnumerable rows, bool toFile, DateTime now,
-    ResultSource? source = null)
+    ResultSource? source = null, bool compact = false)
   {
     ArgumentNullException.ThrowIfNull(rows);
+    compact &= toFile;
     var report = new RowConversionReport();
-    var columns = new TableColumns();
+    var columns = new TableColumns(compact);
     var sample = new JsonArray();
     var items = toFile ? null : new JsonArray();
     long itemCharacters = 0;
@@ -239,7 +240,7 @@ internal static class ResultFiles
         }
         report.Add(rowReport, ResultSerializer.MaxNonFinitePaths);
         columns.Add(node);
-        if (sample.Count < SampleRows) sample.Add(ForReply(node));
+        if (!compact && sample.Count < SampleRows) sample.Add(ForReply(node));
         if (items != null && itemsCutBy == null)
         {
           // Rows past what one reply can carry are not kept: a thousand long
@@ -288,11 +289,12 @@ internal static class ResultFiles
         result["itemsCut"] = new JsonObject { ["returned"] = items.Count, ["reason"] = itemsCutBy };
       }
     }
-    else
+    else if (!compact)
     {
       result["sample"] = sample;
     }
-    result["summary"] = columns.Summary(count, MaxSummaryColumns);
+    if (!compact) result["summary"] = columns.Summary(count, MaxSummaryColumns);
+    else result["complete"] = stoppedBy == null && report.Truncations == 0;
     if (report.Truncations > 0) result["rowsWithCutLists"] = report.Truncations;
     if (report.NonFiniteCount > 0)
     {
@@ -324,7 +326,7 @@ internal static class ResultFiles
   };
 
   /// <summary>Column names in order of first appearance, and what each holds.</summary>
-  private sealed class TableColumns
+  private sealed class TableColumns(bool namesOnly)
   {
     private readonly Dictionary<string, ColumnStats> _byName = new(StringComparer.Ordinal);
     private readonly List<string> _order = new();
@@ -365,7 +367,7 @@ internal static class ResultFiles
 
     private ColumnStats? Stats(string name)
     {
-      if (_byName.TryGetValue(name, out var stats)) return stats;
+      if (_byName.TryGetValue(name, out var stats)) return namesOnly ? null : stats;
       if (_order.Count >= MaxSummaryColumns)
       {
         if (_more.Count < MaxCountedMoreColumns) _more.Add(name);
@@ -374,7 +376,7 @@ internal static class ResultFiles
       stats = new ColumnStats();
       _byName[name] = stats;
       _order.Add(name);
-      return stats;
+      return namesOnly ? null : stats;
     }
 
     public JsonArray Names(int limit)

@@ -62,6 +62,15 @@ internal static partial class Cases
       Check((int?)result["itemsListed"] == 4 && (int?)result["stationsRead"] == 1 && (int?)result["nextStationOffset"] == 1
         && (int?)result["minimumItemsForNext"] == 4 && (int?)result["stationsByPointCode"]?["ETW"] == 1,
         "deferred complete station and page-local totals");
+      model.Inputs["view"] = "archive";
+      result = model.Read();
+      var firstBlock = model.StoredRows!;
+      Check((int?)result["archive"]?["rows"] == 5 && (int?)result["nextStationOffset"] == 1
+        && (string?)firstBlock[0]!["kind"] == "station" && (int?)firstBlock[0]!["pointCount"] == 3
+        && (string?)firstBlock[1]!["side"] == "axis" && (string?)firstBlock[2]!["kind"] == "point"
+        && (string?)firstBlock[4]!["kind"] == "shape" && firstBlock.All(r => (int?)r!["requestIndex"] == 0),
+        "complete archive block and no observation from a deferred station");
+      model.Inputs["view"] = "rows";
       model.Inputs["maxItems"] = 2;
       model.Inputs["stationOffset"] = 1;
       result = model.Read();
@@ -98,6 +107,15 @@ internal static partial class Cases
       Check((int?)result["stationsRequested"] == 4 && (int?)result["stationsRead"] == 1
         && (int?)result["ambiguousStations"] == 1 && result["issues"]!.AsArray().Count == 2 && (string?)result["coverage"] == "partial",
         "ties, no assembly and invalid point geometry are distinct from measured points");
+      model.Inputs["view"] = "archive";
+      result = model.Read();
+      var records = model.StoredRows!;
+      Check((int?)result["stationsProcessed"] == 4 && (int?)result["itemsListed"] == 2 && records.Count == 6
+        && (string?)records[0]!["status"] == "noAssembly" && (string?)records[1]!["status"] == "ambiguous"
+        && (string?)records[2]!["assemblyHandle"] == "66" && records[3]!["regionGuids"]!.AsArray().Count == 2
+        && (string?)records[3]!["side"] == "left" && (string?)records[3]!["codes"]![0] == "ETW"
+        && (string?)records[5]!["status"] == "readError" && records.Count(r => (int?)r!["requestIndex"] == 3) == 1,
+        "one archive station per request, including misses, without geometry from a failed read");
     }
     SectionSizes(recipes);
     Console.WriteLine("PASS whole section pages, exact keys, boundary identity, outward grade and table/summary/row agreement");

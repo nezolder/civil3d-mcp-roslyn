@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Store detailed road measurements with a short summary
+
+`road_samples`, `road_section` and `corridor_points_by_code` accept an optional
+`archive` view. The summary distinguishes measured coverage from stored rows.
+Point and section records keep the request index even when a station was missed.
+Scripts can check `ResultFilesEnabled` and use `SaveTable(name, rows, compact: true)`.
+
+**Offline** — All templates compile with the 2025 references. Recipe doubles check
+one profile read per station, missed stations, repeated requests, both sides, failed
+sections and deferred geometry. Plugin tests cover compact file and inline paths.
+**Unverified** — Actual project scale, Civil values and local file performance.
+
 ## 2026-12-12 · Read selected rows of a previous output
 
 `SaveTable` and eligible `fullResult` files carry a short-lived `resultRef`.

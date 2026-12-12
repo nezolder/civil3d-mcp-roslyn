@@ -55,7 +55,7 @@ parameters:
   - name: view
     type: string
     required: false
-    description: rows (default), table with column headers, or summary with code counts and coverage only
+    description: rows (default), table with headers, summary with code counts and coverage, or archive for a filterable table of stations, points and shapes
   - name: stationOffset
     type: int
     required: false
@@ -90,7 +90,10 @@ var maxStations = 50;
 var maxItems = 5000;
 
 view = (view ?? "").Trim().ToLowerInvariant();
-if (view != "table" && view != "rows" && view != "summary") return new { success = false, error = "Use rows, table or summary." };
+var archive = view == "archive";
+if (archive && !ResultFilesEnabled) return new { success = false, error = "Result files are disabled. Use rows, table or summary." };
+if (view != "table" && view != "rows" && view != "summary" && !archive)
+    return new { success = false, error = "Use rows, table, summary or archive." };
 if (stationOffset < 0 || maxStations < 1 || maxStations > 2000)
     return new { success = false, error = "stationOffset must be non-negative and maxStations between 1 and 2000." };
 if (double.IsInfinity(startStation) || double.IsInfinity(endStation))
@@ -186,6 +189,7 @@ void Count(Dictionary<string, int> counts, HashSet<string> present)
     foreach (var key in present) counts[key] = counts.TryGetValue(key, out var n) ? n + 1 : 1;
 }
 var rows = new List<object>();
+var records = new List<object>();
 var usedRegions = new HashSet<Guid>();
 var start = Math.Min(stationOffset, requests.Length);
 var end = start + Math.Min(maxStations, requests.Length - start);
@@ -204,6 +208,9 @@ for (; position < end; position++)
             stationBefore = hit.Before, stationAfter = hit.After,
             beforeKey = hit.Before.HasValue ? Road.StationKey(hit.Before.Value) : null,
             afterKey = hit.After.HasValue ? Road.StationKey(hit.After.Value) : null });
+        if (archive) records.Add(new { kind = "station", requestIndex = position, requestedKey = Road.StationKey(requested),
+            status = hit.Status, beforeKey = hit.Before.HasValue ? Road.StationKey(hit.Before.Value) : null,
+            afterKey = hit.After.HasValue ? Road.StationKey(hit.After.Value) : null });
         continue;
     }
     var raw = hit.Built.Value;
@@ -213,12 +220,21 @@ for (; position < end; position++)
         AppliedAssembly applied;
         try { applied = baseline.GetAppliedAssemblyAtStation(raw); }
         catch (System.ArgumentException ex) when (ex is not ArgumentOutOfRangeException) { applied = null; }
-        if (applied == null) { notApplied.Add(raw); issues.Add(new { stationKey, status = "noAssembly" }); continue; }
+        if (applied == null)
+        {
+            notApplied.Add(raw);
+            issues.Add(new { stationKey, status = "noAssembly" });
+            if (archive) records.Add(new { kind = "station", requestIndex = position, requestedKey = Road.StationKey(requested),
+                stationKey, status = "noAssembly" });
+            continue;
+        }
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var pointMatches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var shapeMatches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var points = new List<object>();
         var shapes = new List<object>();
+        var pending = archive ? new List<(List<string> codes, string handle, string side,
+            double? offset, double? elevation, double? relative, double? area)>() : null;
         foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
         {
             var handle = sub.SubassemblyId.IsNull ? null : sub.SubassemblyId.Handle.ToString();
@@ -237,6 +253,12 @@ for (; position < end; position++)
                 var offset = Math.Round(soe.Y, 4);
                 var elevation = Math.Round(z, 4);
                 var elevationToBaseline = Math.Round(soe.Z, 4);
+                if (archive)
+                {
+                    pending.Add((codes, handle, Math.Abs(soe.Y) <= 1e-6 ? "axis" : soe.Y < 0 ? "left" : "right",
+                        offset, elevation, elevationToBaseline, null));
+                    continue;
+                }
                 points.Add(table ? new object[] { codes, offset, elevation, elevationToBaseline, handle }
                     : new { codes, offset, elevation, elevationToBaseline, subassemblyHandle = handle });
             }
@@ -249,12 +271,13 @@ for (; position < end; position++)
                 if (!double.IsFinite(area)) throw new InvalidOperationException("Non-finite shape area.");
                 shapeMatches.UnionWith(codes);
                 if (summary) continue;
+                if (archive) { pending.Add((codes, handle, null, null, null, null, area)); continue; }
                 shapes.Add(table ? new object[] { codes, area, handle } : new { codes, area, subassemblyHandle = handle });
             }
         }
         // Keep both sides and all matching shapes together. A skipped row
         // does not contribute to page statistics or advance the cursor.
-        var size = points.Count + shapes.Count;
+        var size = archive ? pending.Count : points.Count + shapes.Count;
         if (!summary && size > maxItems - listed) { requiredItems = size; break; }
         double? profileElevation = null;
         if (profile != null)
@@ -277,7 +300,23 @@ for (; position < end; position++)
         var candidates = regions.Where(r => raw >= r.start && raw <= r.end).ToArray();
         var regionIds = candidates.Select(r => r.guid).ToArray();
         var sourceKey = hit.Status == "exact" ? null : Road.StationKey(requested);
-        if (!summary)
+        if (archive)
+        {
+            // Only publish after the whole station was read and passed the item budget.
+            var requestedKey = Road.StationKey(requested);
+            var pointCount = pending.Count(item => item.offset.HasValue);
+            records.Add(new { kind = "station", requestIndex = position, requestedKey, stationKey, status = hit.Status,
+                regionGuids = regionIds, assemblyHandle, profileElevation, pointCount,
+                shapeCount = includeShapes ? (int?)(pending.Count - pointCount) : null });
+            foreach (var item in pending)
+                records.Add(new { kind = item.offset.HasValue ? "point" : "shape", requestIndex = position,
+                    requestedKey, stationKey, regionGuids = regionIds, assemblyHandle, profileElevation,
+                    subassemblyHandle = item.handle, item.codes, item.side, item.offset, item.elevation,
+                    elevationToBaseline = item.relative, item.area });
+            listed += size;
+            usedRegions.UnionWith(regionIds);
+        }
+        else if (!summary)
         {
             rows.Add(table ? new object[] { stationKey, sourceKey, regionIds, assemblyHandle, profileElevation,
                     points, includeShapes ? shapes : null }
@@ -302,6 +341,8 @@ for (; position < end; position++)
     catch (System.Exception ex) when (ex is not OperationCanceledException)
     {
         issues.Add(new { stationKey, status = "readError", reason = ex.Message });
+        if (archive) records.Add(new { kind = "station", requestIndex = position, requestedKey = Road.StationKey(requested),
+            stationKey, status = "readError", reason = ex.Message });
     }
 }
 var oversized = requiredItems > maxItems;
@@ -331,7 +372,8 @@ return new
     stationsByPointCode = matchedCodes, stationsByShapeCode = includeShapes ? matchedShapes : null,
     profileStatus = featureBased ? "featureLine" : profile == null ? "unavailable" : profileErrors > 0 ? "partial" : "readable",
     profileErrors,
-    regions = regions.Where(r => rows.Count > 0 && usedRegions.Contains(r.guid))
+    archive = archive ? SaveTable("corridor-points", records, compact: true) : null,
+    regions = regions.Where(r => usedRegions.Contains(r.guid))
         .Select(r => new { regionGuid = r.guid, r.name, startKey = Road.StationKey(r.start), endKey = Road.StationKey(r.end) }).ToList(),
     columns = table ? new
     {
@@ -345,6 +387,7 @@ return new
 
 ## Usage Notes
 
+- `view: "archive"` stores this page with one `kind: "station"` row per processed request, including misses, followed by its matching `point` and `shape` records. Check `archive.complete` and `nextStationOffset`. The table has `stationsProcessed + itemsListed` rows when complete. Use `civil3d_skills` action `result` with `archive.resultRef`. Filter on `kind`, `stationKey`, `codes` or `side` (left, right, axis for points). Use `requestIndex` for repeated requests. The page respects `maxStations` and `maxItems`. Each file stores the rows measured in that call.
 - `rows` preserves named fields. `table` returns the same station geometry in arrays with column headers. `summary` scans the page for code presence without listing points and ignores the item budget. Use a short range or a small page when exploring.
 - The range includes its exact endpoints. Snap tolerance applies only to explicit requests. Each listed request keeps its position even if two snap to the same station. An ambiguity has both neighbours and no returned geometry. Use `stationKey` for later precision. Only one baseline may match. `baselineGuid` resolves duplicate names.
 - A station is included with all matching points and shapes, or deferred. Continue with `nextStationOffset`. If one section exceeds the entire item budget, narrow the codes or increase the budget and restart at `retryStationOffset`. If the transport reports `truncated`, reduce the page and retry from its start. In a named call the server withholds any incomplete row. `coverage` measures station reads, including withheld rows. Check code counts and missing matches separately.

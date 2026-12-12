@@ -22,6 +22,7 @@ Code executed via `civil3d_execute` or `civil3d_query` has access to:
 | `ImageFile(path)` | function | Marks a PNG or JPEG file as a picture to return; see [pictures](#pictures) |
 | `NewImagePath(extension)` | function | A fresh file path in the plugin's image folder for a plot or export (`"png"` by default, also `"jpg"` and `"pdf"`) |
 | `SaveTable(name, rows)` | function | Writes a long list to a JSON Lines file in the plugin's result folder and returns a summary to return instead of the rows; see [long tables and result files](#long-tables-and-result-files) |
+| `ResultFilesEnabled` | bool | Whether this call can write a table or full-result file. Read only. |
 | `ActivateDrawingAfterCall(path, openReadOnly)` | function | Write only: opens or activates a `.dwg` once the call has ended (read-only by default); used by the `switch_drawing` recipe |
 | `RejectWrite(reason, details)` | function | Return this value directly to end a write before commit, save and drawing switch. The second argument is optional. |
 | `Road` | `RoadMath` | Index built stations and preserve raw coordinates. Available with the `roadMath` plugin feature. |
@@ -139,6 +140,11 @@ point shapes; NaN and Infinity become `null`) and writes it as one line of JSON 
   }
 }
 ```
+
+When your script supplies its own statistics, use `SaveTable(name, rows, compact: true)`.
+For on-disk tables this skips the generic summary and sample. The returned `complete`
+flag covers file and row limits. Missing measurements still require separate counts.
+With files disabled the same inline fallback applies to both forms.
 
 `sample` holds the first 5 rows. `summary` has, per column, `count` (rows with a value), `empty`
 (missing, `null` or empty text), `min` and `max` of the numbers, `distinct` texts (`distinctAtLeast`

@@ -123,6 +123,20 @@ internal static partial class Cases
     Check((string?)result["coverage"] == "partial" && (int?)result["runCount"] == 3
       && (int?)result["issueCounts"]?["notBuilt"] == 1 && (int?)result["issueCounts"]?["noDirectLink"] == 1,
       "never bridge a skipped built index, unbuilt request or missing direct link");
+    input["view"] = "archive";
+    input["limit"] = 1;
+    input["stations"] = new[] { 20.0, 40, 45, 50, 50.001, 60 };
+    var archived = model.Read();
+    var records = model.StoredRows!;
+    Check((int?)archived["archive"]?["rows"] == 12 && (int?)archived["duplicateRequests"] == 1
+      && (bool?)archived["runsComplete"] == false && (int?)archived["measured"] == (int?)result["measured"]
+      && (string?)records[1]!["side"] == "right" && (string?)records[1]!["status"] == "outside"
+      && (string?)records[4]!["status"] == "notBuilt" && (string?)records[4]!["beforeKey"] == "40"
+      && (string?)records[7]!["status"] == "noDirectLink" && (string?)records[8]!["status"] == "duplicate"
+      && (string?)records[11]!["stationKey"] == "60" && (int?)records[11]!["requestIndex"] == 5,
+      "one row per requested side includes unavailable and duplicate observations beyond the inline limit");
+    input["view"] = "exceptions";
+    input["limit"] = 40;
     input.Remove("leftTargetPercent");
     input.Remove("rightTargetPercent");
     input.Remove("tolerancePoints");

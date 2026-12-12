@@ -110,6 +110,19 @@ internal static partial class Cases
     var summary = model.Read();
     Check(JsonNode.DeepEquals(summary["statistics"], result["statistics"]) && summary["rows"]!.AsArray().Count == 0,
       "summary and table have identical measurement scope");
+    model.Inputs["view"] = "archive";
+    model.ResultFilesEnabled = false;
+    var before = reads;
+    Check((bool?)model.Read()["success"] == false && reads == before && model.StoredRows == null,
+      "disabled file output is reported before measurements");
+    model.ResultFilesEnabled = true;
+    var saved = model.Read();
+    Check((int?)saved["archive"]?["rows"] == 8 && (int?)saved["observedRows"] == 8 && reads - before == 4
+      && saved["nextRowOffset"] == null && saved["rows"]!.AsArray().Count == 0
+      && JsonNode.DeepEquals(saved["statistics"], summary["statistics"]) &&
+      (int?)model.StoredRows![7]!["index"] == 7 && (string?)model.StoredRows[7]!["stationKey"] == "150"
+      && (double?)model.StoredRows[7]!["delta:AC-AB"] == 1 && (string?)model.StoredRows[6]!["issues"]![0] == "outsideTIN:AB",
+      "archive contains full named rows past the inline limit, including failed readings, without a second profile read");
     model.Inputs["view"] = "issues";
     model.Inputs["rowOffset"] = 2;
     result = model.Read();

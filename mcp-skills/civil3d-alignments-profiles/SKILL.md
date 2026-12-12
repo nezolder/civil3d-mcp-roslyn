@@ -39,7 +39,9 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 - A station number can occur twice after a station equation. In `road_samples`, give
   `reportedStations` for numeric values after equations and `stations` for raw values.
   Inspect candidate keys before choosing a branch. Profile Z stays on the axis even
-  for points sampled at an offset. Surface Z follows XY.
+  for points sampled at an offset. Surface Z follows XY. With `view: "archive"`,
+  check `archive.complete` and use `archive.resultRef` with `civil3d_skills` action
+  `result` to inspect the same observations by station, offset or missing source.
 - A station outside an alignment or profile, or a point that cannot be projected onto the
   alignment, is an error, not a value: read the start and end station first and keep inside them.
 - Styles and label sets are named by the user's drawing or template; pass the names as parameters

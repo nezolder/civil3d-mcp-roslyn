@@ -75,7 +75,7 @@ parameters:
   - name: view
     type: string
     required: false
-    description: exceptions (default) reports ranges, extrema and unavailable measurements. table gives all measurements. detail adds source geometry and design context.
+    description: exceptions (default) reports ranges and extrema. table gives measurements. detail adds design context. archive stores one row per requested side for later selection with resultRef.
   - name: stationOffset
     type: int
     required: false
@@ -122,7 +122,10 @@ innerCode = (innerCode ?? "").Trim();
 outerCode = (outerCode ?? "").Trim();
 linkCode = (linkCode ?? "").Trim();
 stations ??= Array.Empty<double>();
-if (view != "exceptions" && view != "table" && view != "detail") return new { success = false, error = "Use exceptions, table or detail." };
+var archive = view == "archive";
+if (archive && !ResultFilesEnabled) return new { success = false, error = "Result files are disabled. Use exceptions, table or detail." };
+if (view != "exceptions" && view != "table" && view != "detail" && !archive)
+    return new { success = false, error = "Use exceptions, table, detail or archive." };
 if (side != "both" && side != "left" && side != "right") return new { success = false, error = "Use both, left or right." };
 if (innerCode.Length == 0 || outerCode.Length == 0 || string.Equals(innerCode, outerCode, comparison))
     return new { success = false, error = "Choose two distinct project point codes from corridor_points_by_code." };
@@ -221,7 +224,7 @@ var regions = baseline.BaselineRegions.Cast<BaselineRegion>()
     .Select(r => (id: r.RegionGUID, start: r.StartStation, end: r.EndStation, pending: r.NeedsProcessing || !r.IsProcessed)).ToList();
 var featureBased = baseline.IsFeatureLineBased();
 var detail = view == "detail";
-var withRows = view != "exceptions";
+var withRows = detail || view == "table";
 var designErrors = new List<string>();
 Alignment alignment = null;
 Profile profile = null;
@@ -291,6 +294,17 @@ var previous = new Dictionary<string, int>();
 var issues = new List<object>();
 var counts = new Dictionary<string, int>();
 var rows = new List<object>();
+var records = new List<object>();
+void Unavailable(int requestIndex, Civil3DMcpPlugin.StationMatch hit, string status, string reason = null)
+{
+    if (!archive) return;
+    foreach (var which in selectedSides)
+        records.Add(new { requestIndex, requestedKey = Road.StationKey(hit.Requested),
+            stationKey = hit.Built.HasValue ? Road.StationKey(hit.Built.Value) : null,
+            beforeKey = hit.Before.HasValue ? Road.StationKey(hit.Before.Value) : null,
+            afterKey = hit.After.HasValue ? Road.StationKey(hit.After.Value) : null,
+            side = which, status, reason });
+}
 var unique = new HashSet<double>();
 var duplicateRequests = 0;
 var read = 0;
@@ -332,6 +346,7 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
     if (pos < start) continue;
     if (!hit.Built.HasValue)
     {
+        Unavailable(pos, hit, hit.Status);
         previous.Clear();
         missed++;
         Issue(hit.Status, new { status = hit.Status, requested = Road.StationKey(requested),
@@ -339,7 +354,7 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
             after = hit.After.HasValue ? Road.StationKey(hit.After.Value) : null });
         continue;
     }
-    if (!first) { duplicateRequests++; continue; }
+    if (!first) { duplicateRequests++; Unavailable(pos, hit, "duplicate"); continue; }
     var raw = hit.Built.Value;
     var key = Road.StationKey(raw);
     if (hit.Status == "snapped") snaps++;
@@ -356,6 +371,7 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
         catch (System.ArgumentException ex) when (ex is not ArgumentOutOfRangeException) { applied = null; }
         if (applied == null)
         {
+            Unavailable(pos, hit, "noAssembly");
             previous.Clear();
             missed++;
             Issue("noAssembly", new { status = "noAssembly", stationKey = key });
@@ -369,6 +385,7 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
     {
         previous.Clear();
         missed++;
+        Unavailable(pos, hit, "readError", ex.Message);
         Issue("readError", new { status = "readError", stationKey = key, reason = ex.Message });
         continue;
     }
@@ -390,8 +407,14 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
         }
         else Issue(m.Status, new { status = m.Status, stationKey = key, side = which });
         if (!outside) previous.Remove(which);
-        if (!withRows) continue;
         var status = outside ? "outside" : delta.HasValue ? "within" : m.Status;
+        if (archive)
+            records.Add(new { requestIndex = pos, stationKey = key, requestedKey = Road.StationKey(requested),
+                stationDelta = raw - requested, regionGuids = regionIds, pending = candidates.Any(r => r.pending),
+                assemblyHandle, side = which, status, subassembly = m.SubassemblyHandle, direct = m.Direct,
+                innerOffset = m.Inner?.Offset, innerElevation = m.Inner?.Z, outerOffset = m.Outer?.Offset, outerElevation = m.Outer?.Z,
+                width = m.Width, slopePercent = m.SlopePercent, targetPercent = target, deltaPoints = delta });
+        if (!withRows) continue;
         if (detail)
             sides.Add(new { side = which, status, subassembly = m.SubassemblyHandle, direct = m.Direct,
                 innerOffset = m.Inner?.Offset, innerElevation = m.Inner?.Z, outerOffset = m.Outer?.Offset, outerElevation = m.Outer?.Z,
@@ -438,6 +461,7 @@ return new
     statistics = selectedSides.Select(Summary).ToList(),
     designErrors, issueCount, issueCounts = counts, issuesComplete = issueCount == issues.Count,
     runCount = runs.Count, runsComplete = runs.Count <= limit,
+    archive = archive ? SaveTable("road-section", records, compact: true) : null,
     deviations = runs.Take(limit).Select(r => new { r.side, r.first, r.last, r.count, subassembly = r.sub, regionGuid = r.region, r.direct,
         worstKey = r.worst, slopePercent = r.slope, deltaPoints = r.delta }).ToList(),
     issues,
@@ -449,6 +473,7 @@ return new
 
 ## Usage Notes
 
+- `view: "archive"` adds a table of both successful and unavailable observations, one per ordered request and selected side within the `maxStations` page. Duplicate requests are marked and never counted as new measurements. `limit` only shortens the inline issues and runs. Check `archive.complete`, then use `civil3d_skills` action `result` with `archive.resultRef`. Filter on `side`, `stationKey`, `status` (for example `outside`) or `subassembly`. Only measured rows have a slope.
 - Select point codes with `corridor_points_by_code` or `corridor_applied_section`. Confirm that they represent the intended strip. Each measurement uses two points from a single applied subassembly occurrence. Negative offsets are left. A point on the axis can be the inner point on either side.
 - The default needs one unique outward pair joined by a direct segment. A specified link code filters eligible segments. Coincident copies of the same point in one occurrence are counted once. Endpoint matching uses 1e-8 drawing units. Width must exceed 1e-9. With `allowChord`, the result can describe an average across breaks. Review `direct` and the chord count.
 - Slope is 100 times outer minus inner drawing elevation divided by the positive horizontal offset difference. Negative means falling outwards. A target is a constant for this call and side. Delta in percentage points is measured minus target. A comparison uses a 1e-10 point numeric allowance. Varying design, transitions, targets and overrides can explain differences. A deviation is evidence to inspect.

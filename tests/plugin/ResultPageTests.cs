@@ -132,6 +132,19 @@ internal static partial class PluginCoreTests
       var partial = Store(new object[] { new { key = 123, values = Enumerable.Range(0, 1500) } });
       Assert((bool?)(await PageAsync(new { resultRef = partial, select = new[] { "key" } }))["snapshot"]!["truncated"] == true,
         "the stored file itself had incomplete rows");
+      var compact = ResultFiles.SaveTable("measurements", new[] { new { stationKey = "52", z = 12.5 } },
+        true, DateTime.Now, source, compact: true);
+      var compactPage = await PageAsync(new { resultRef = compact["resultRef"] });
+      Assert(!compact.ContainsKey("sample") && !compact.ContainsKey("summary") && (bool?)compact["complete"] == true
+        && (int?)compact["rows"] == 1 && (double?)compactPage["rows"]![0]!["z"] == 12.5
+        && ((JsonArray)compact["columns"]!).Count == 2, "compact file retains fields and complete data");
+      var cutTable = ResultFiles.SaveTable("measurements", new[] { new { ids = Enumerable.Range(0, 1500) } },
+        true, DateTime.Now, source, compact: true);
+      Assert((bool?)cutTable["complete"] == false && cutTable.ContainsKey("rowsWithCutLists"), "compact file retains cut evidence");
+      var inline = ResultFiles.SaveTable("measurements", new[] { new { stationKey = "52" } },
+        false, DateTime.Now, source, compact: true);
+      Assert(inline["file"] == null && !inline.ContainsKey("resultRef") && inline.ContainsKey("summary")
+        && inline.ContainsKey("items"), "compact does not suppress inline data when files are disabled");
 
       var path = table["file"]!.GetValue<string>();
       var stamp = File.GetLastWriteTimeUtc(path);

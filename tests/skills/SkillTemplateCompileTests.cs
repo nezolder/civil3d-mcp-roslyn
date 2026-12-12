@@ -125,7 +125,8 @@ foreach (var skillPath in Directory.EnumerateFiles(
         static Civil3DMcpPlugin.RoadMath Road = new();
         static object RejectWrite(string reason, object details = null) => new { success = false, error = reason, details };
         static string NewImagePath(string extension = "png") => extension;
-        static Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows) => null;
+        static bool ResultFilesEnabled => true;
+        static Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows, bool compact = false) => null;
         static string DrawingFile = null;
         static string ActivateDrawingAfterCall(string path, bool openReadOnly = true) => path;
 

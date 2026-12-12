@@ -58,6 +58,10 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 - Point codes differ by drawing. Use `corridor_points_by_code` with `view: "summary"` and
   no filter to discover them, then `view: "table"` to get whole sections. Watch `truncated`,
   station coverage and code counts separately.
+- For later inspection of the same observations, `road_section` and
+  `corridor_points_by_code` accept `view: "archive"`. Check `archive.complete` and
+  `nextStationOffset`. Filter the stored page using `civil3d_skills` action `result`
+  with `archive.resultRef`. Remeasure after edits.
 
 ## Writes
 

@@ -51,7 +51,7 @@ parameters:
   - name: view
     type: string
     required: false
-    description: table (default), issues for incomplete rows only, or summary for coverage and extremes
+    description: table (default), issues for incomplete rows, summary for coverage and extremes, or archive for the full measurement table with resultRef
   - name: rowOffset
     type: int
     required: false
@@ -81,8 +81,11 @@ var limit = 50;
 
 var culture = System.Globalization.CultureInfo.InvariantCulture;
 view = (view ?? "").Trim().ToLowerInvariant();
-if (rowOffset < 0 || limit < 1 || limit > 1000 || (view != "table" && view != "issues" && view != "summary"))
-    return new { success = false, error = "Use table, issues or summary, a nonnegative rowOffset and limit of 1..1000." };
+var archive = view == "archive";
+if (archive && !ResultFilesEnabled) return new { success = false, error = "Result files are disabled. Use table, issues or summary." };
+if (archive && rowOffset != 0) return new { success = false, error = "Archive covers the full input. Omit rowOffset and page with resultRef." };
+if (rowOffset < 0 || limit < 1 || limit > 1000 || (view != "table" && view != "issues" && view != "summary" && !archive))
+    return new { success = false, error = "Use table, issues, summary or archive, a nonnegative rowOffset and limit of 1..1000." };
 var grid = !double.IsNaN(startStation) || !double.IsNaN(endStation) || !double.IsNaN(step);
 var xy = samplePoints.Length > 0;
 var labels = reportedStations.Length > 0;
@@ -186,147 +189,161 @@ var minima = new (double value, int i)[valueCount];
 var maxima = new (double value, int i)[valueCount];
 var available = new int[valueCount];
 var issueCounts = new Dictionary<string, int>();
-var rows = new List<object>();
+var observedRows = 0;
 var complete = 0;
 var eligible = 0;
 var rowsWithXY = 0;
 var rowsOnAlignment = 0;
 
-for (var request = 0; request < n; request++)
+// Enumerate once. The archive writes each measurement before the next request.
+IEnumerable<List<object>> Measure()
 {
-    double? raw = null, projectedOffset = null, profileZ = null, grade = null;
-    string display = null;
-    string[] candidates = null;
-    var common = new List<string>();
-    if (xy)
+    for (var request = 0; request < n; request++)
     {
-        try
-        {
-            double s = double.NaN, d = double.NaN;
-            axis.StationOffset(samplePoints[request].x, samplePoints[request].y, ref s, ref d);
-            if (!double.IsFinite(s) || !double.IsFinite(d)) common.Add("invalidProjection");
-            else { raw = s; projectedOffset = d; }
-        }
-        catch (Autodesk.Civil.PointNotOnEntityException) { common.Add("outsideAlignment"); }
-        catch (System.Exception ex) when (ex is not OperationCanceledException) { common.Add("projectionError"); }
-    }
-    else if (labels)
-    {
-        try
-        {
-            var possible = scale.RawCandidates(reportedStations[request]);
-            if (possible.Count == 1) raw = possible[0];
-            else
-            {
-                common.Add(possible.Count == 0 ? "noStation" : "ambiguousStation");
-                candidates = possible.Select(s => Road.StationKey(s)).ToArray();
-            }
-        }
-        catch (ArithmeticException) { common.Add("unresolvedStation"); }
-    }
-    else raw = stations[request];
-
-    bool onAxis = raw.HasValue && raw.Value >= from && raw.Value <= to;
-    if (raw.HasValue && !onAxis) common.Add("outsideAlignment");
-    if (onAxis)
-    {
-        try
-        {
-            display = axis.GetStationStringWithEquations(raw.Value);
-            if (string.IsNullOrWhiteSpace(display)) common.Add("noDisplay");
-        }
-        catch (System.Exception ex) when (ex is not OperationCanceledException) { common.Add("noDisplay"); }
-        if (hasProfile)
-        {
-            if (raw.Value < profile.StartingStation || raw.Value > profile.EndingStation) common.Add("outsideProfile");
-            else
-            {
-                try
-                {
-                    var z = profile.ElevationAt(raw.Value);
-                    if (double.IsFinite(z)) profileZ = z;
-                    else common.Add("invalidProfileZ");
-                }
-                catch (System.Exception ex) when (ex is not OperationCanceledException) { common.Add("profileError"); }
-                try
-                {
-                    var g = profile.GradeAt(raw.Value);
-                    if (double.IsFinite(g)) grade = g;
-                    else common.Add("invalidGrade");
-                }
-                catch (System.Exception ex) when (ex is not OperationCanceledException) { common.Add("gradeError"); }
-            }
-        }
-    }
-
-    for (var j = 0; j < offsets.Length; j++)
-    {
-        var index = request * offsets.Length + j;
-        var issues = new List<string>(common);
-        var offset = xy ? projectedOffset : offsets[j];
-        double? x = null, y = null;
-        if (onAxis) rowsOnAlignment++;
-        if (xy) { x = samplePoints[request].x; y = samplePoints[request].y; }
-        else if (onAxis)
+        double? raw = null, projectedOffset = null, profileZ = null, grade = null;
+        string display = null;
+        string[] candidates = null;
+        var common = new List<string>();
+        if (xy)
         {
             try
             {
-                double east = double.NaN, north = double.NaN;
-                axis.PointLocation(raw.Value, offset.Value, ref east, ref north);
-                if (double.IsFinite(east) && double.IsFinite(north)) { x = east; y = north; }
-                else issues.Add("invalidXY");
+                double s = double.NaN, d = double.NaN;
+                axis.StationOffset(samplePoints[request].x, samplePoints[request].y, ref s, ref d);
+                if (!double.IsFinite(s) || !double.IsFinite(d)) common.Add("invalidProjection");
+                else { raw = s; projectedOffset = d; }
             }
-            catch (Autodesk.Civil.PointNotOnEntityException) { issues.Add("outsideOffset"); }
-            catch (System.Exception ex) when (ex is not OperationCanceledException) { issues.Add("xyError"); }
+            catch (Autodesk.Civil.PointNotOnEntityException) { common.Add("outsideAlignment"); }
+            catch (System.Exception ex) when (ex is not OperationCanceledException) { common.Add("projectionError"); }
         }
-        var values = new double?[valueCount];
-        var zStart = hasProfile ? 2 : 0;
-        if (hasProfile) { values[0] = profileZ; values[1] = grade; }
-        if (x.HasValue && y.HasValue)
+        else if (labels)
         {
-            rowsWithXY++;
-            for (var k = 0; k < tins.Count; k++)
+            try
             {
-                var tin = tins[k];
+                var possible = scale.RawCandidates(reportedStations[request]);
+                if (possible.Count == 1) raw = possible[0];
+                else
+                {
+                    common.Add(possible.Count == 0 ? "noStation" : "ambiguousStation");
+                    candidates = possible.Select(s => Road.StationKey(s)).ToArray();
+                }
+            }
+            catch (ArithmeticException) { common.Add("unresolvedStation"); }
+        }
+        else raw = stations[request];
+
+        bool onAxis = raw.HasValue && raw.Value >= from && raw.Value <= to;
+        if (raw.HasValue && !onAxis) common.Add("outsideAlignment");
+        if (onAxis)
+        {
+            try
+            {
+                display = axis.GetStationStringWithEquations(raw.Value);
+                if (string.IsNullOrWhiteSpace(display)) common.Add("noDisplay");
+            }
+            catch (System.Exception ex) when (ex is not OperationCanceledException) { common.Add("noDisplay"); }
+            if (hasProfile)
+            {
+                if (raw.Value < profile.StartingStation || raw.Value > profile.EndingStation) common.Add("outsideProfile");
+                else
+                {
+                    try
+                    {
+                        var z = profile.ElevationAt(raw.Value);
+                        if (double.IsFinite(z)) profileZ = z;
+                        else common.Add("invalidProfileZ");
+                    }
+                    catch (System.Exception ex) when (ex is not OperationCanceledException) { common.Add("profileError"); }
+                    try
+                    {
+                        var g = profile.GradeAt(raw.Value);
+                        if (double.IsFinite(g)) grade = g;
+                        else common.Add("invalidGrade");
+                    }
+                    catch (System.Exception ex) when (ex is not OperationCanceledException) { common.Add("gradeError"); }
+                }
+            }
+        }
+
+        for (var j = 0; j < offsets.Length; j++)
+        {
+            var index = request * offsets.Length + j;
+            var issues = new List<string>(common);
+            var offset = xy ? projectedOffset : offsets[j];
+            double? x = null, y = null;
+            if (onAxis) rowsOnAlignment++;
+            if (xy) { x = samplePoints[request].x; y = samplePoints[request].y; }
+            else if (onAxis)
+            {
                 try
                 {
-                    var z = tin.FindElevationAtXY(x.Value, y.Value);
-                    if (!double.IsFinite(z)) { issues.Add("invalidZ:" + tin.Handle); continue; }
-                    values[zStart + k] = z;
-                    if (k > 0 && values[zStart].HasValue)
-                    {
-                        var delta = z - values[zStart].Value;
-                        if (double.IsFinite(delta)) values[zStart + tins.Count + k - 1] = delta;
-                        else issues.Add("invalidDelta:" + tin.Handle);
-                    }
+                    double east = double.NaN, north = double.NaN;
+                    axis.PointLocation(raw.Value, offset.Value, ref east, ref north);
+                    if (double.IsFinite(east) && double.IsFinite(north)) { x = east; y = north; }
+                    else issues.Add("invalidXY");
                 }
-                catch (Autodesk.Civil.PointNotOnEntityException) { issues.Add("outsideTIN:" + tin.Handle); }
-                catch (System.Exception ex) when (ex is not OperationCanceledException) { issues.Add("tinError:" + tin.Handle); }
+                catch (Autodesk.Civil.PointNotOnEntityException) { issues.Add("outsideOffset"); }
+                catch (System.Exception ex) when (ex is not OperationCanceledException) { issues.Add("xyError"); }
             }
+            var values = new double?[valueCount];
+            var zStart = hasProfile ? 2 : 0;
+            if (hasProfile) { values[0] = profileZ; values[1] = grade; }
+            if (x.HasValue && y.HasValue)
+            {
+                rowsWithXY++;
+                for (var k = 0; k < tins.Count; k++)
+                {
+                    var tin = tins[k];
+                    try
+                    {
+                        var z = tin.FindElevationAtXY(x.Value, y.Value);
+                        if (!double.IsFinite(z)) { issues.Add("invalidZ:" + tin.Handle); continue; }
+                        values[zStart + k] = z;
+                        if (k > 0 && values[zStart].HasValue)
+                        {
+                            var delta = z - values[zStart].Value;
+                            if (double.IsFinite(delta)) values[zStart + tins.Count + k - 1] = delta;
+                            else issues.Add("invalidDelta:" + tin.Handle);
+                        }
+                    }
+                    catch (Autodesk.Civil.PointNotOnEntityException) { issues.Add("outsideTIN:" + tin.Handle); }
+                    catch (System.Exception ex) when (ex is not OperationCanceledException) { issues.Add("tinError:" + tin.Handle); }
+                }
+            }
+            for (var k = 0; k < values.Length; k++)
+            {
+                if (!values[k].HasValue) continue;
+                var z = values[k].Value;
+                if (available[k] == 0 || z < minima[k].value) minima[k] = (z, index);
+                if (available[k] == 0 || z > maxima[k].value) maxima[k] = (z, index);
+                available[k]++;
+            }
+            observedRows++;
+            if (issues.Count == 0) complete++;
+            foreach (var issue in issues) issueCounts[issue] = issueCounts.TryGetValue(issue, out var seen) ? seen + 1 : 1;
+            if (view == "summary" || (view == "issues" && issues.Count == 0)) continue;
+            var position = eligible++;
+            if (!archive && (position < rowOffset || position - rowOffset >= limit)) continue;
+            var row = new List<object> { index, raw.HasValue ? Road.StationKey(raw.Value) : null, display, offset, x, y };
+            if (labels) { row.Add(Road.StationKey(reportedStations[request])); row.Add(candidates); }
+            foreach (var z in values) row.Add(z);
+            row.Add(issues.Count > 0 ? issues : null);
+            yield return row;
         }
-        for (var k = 0; k < values.Length; k++)
-        {
-            if (!values[k].HasValue) continue;
-            var z = values[k].Value;
-            if (available[k] == 0 || z < minima[k].value) minima[k] = (z, index);
-            if (available[k] == 0 || z > maxima[k].value) maxima[k] = (z, index);
-            available[k]++;
-        }
-        if (issues.Count == 0) complete++;
-        foreach (var issue in issues) issueCounts[issue] = issueCounts.TryGetValue(issue, out var seen) ? seen + 1 : 1;
-        if (view == "summary" || (view == "issues" && issues.Count == 0)) continue;
-        var position = eligible++;
-        if (position < rowOffset || rows.Count >= limit) continue;
-        var row = new List<object> { index, raw.HasValue ? Road.StationKey(raw.Value) : null, display, offset, x, y };
-        if (labels) { row.Add(Road.StationKey(reportedStations[request])); row.Add(candidates); }
-        foreach (var z in values) row.Add(z);
-        row.Add(issues.Count > 0 ? issues : null);
-        rows.Add(row);
     }
 }
+var rows = new List<List<object>>();
+Dictionary<string, object> snapshot = null;
+if (archive)
+{
+    var records = Measure().Select(row => columns.Select((name, i) => (name, i))
+        .ToDictionary(field => field.name, field => row[field.i]));
+    snapshot = SaveTable("road-samples", records, compact: true);
+}
+else rows.AddRange(Measure());
 var statistics = Enumerable.Range(0, valueCount).Select(k => new
 {
-    column = columns[columnStart + k], valid = available[k], missing = count - available[k],
+    column = columns[columnStart + k], valid = available[k], missing = observedRows - available[k],
     min = available[k] > 0 ? (double?)minima[k].value : null, minRow = available[k] > 0 ? (int?)minima[k].i : null,
     max = available[k] > 0 ? (double?)maxima[k].value : null, maxRow = available[k] > 0 ? (int?)maxima[k].i : null
 }).ToList();
@@ -337,15 +354,17 @@ return new
         storage = DrawingFile == null ? "active" : "saved", units = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString() },
     alignment = axisInfo, profile = profileInfo, surfaces = surfaceInfo, sourceWarnings, stationEquationCount = eqCount,
     mode = xy ? "nativeProjection" : labels ? "reportedStations" : grid ? "range" : "rawStations",
-    inputCount = n, totalRows = count, rowsOnAlignment, rowsWithXY, completeRows = complete, issueCounts, statistics,
-    view, eligible, rowOffset, rowsDelivered = rows.Count, rowsComplete = true,
-    nextRowOffset = rowOffset < eligible - limit ? rowOffset + limit : (int?)null,
-    columns = view == "summary" ? null : columns, rows
+    inputCount = n, totalRows = count, observedRows, rowsOnAlignment, rowsWithXY, completeRows = complete, issueCounts, statistics,
+    view, archive = snapshot, eligible, rowOffset, rowsDelivered = rows.Count,
+    rowsComplete = !archive || observedRows == count && (bool)snapshot["complete"],
+    nextRowOffset = !archive && rowOffset < eligible - limit ? rowOffset + limit : (int?)null,
+    columns = view == "summary" || archive ? null : columns, rows
 };
 ```
 
 ## Usage Notes
 
+- `view: "archive"` streams the request once to a named-column table before the inline `limit`, with no `rowOffset`. Use `civil3d_skills` action `result` with `archive.resultRef`. Filter by `stationKey`, `offset` or `issues` and select the needed columns. Check `archive.complete`, stored `archive.rows` and `observedRows` against `totalRows`. If a storage limit stopped the scan, statistics cover the measured prefix. The archive preserves incomplete observations too.
 - Supply handles from the same drawing. Read `sourceWarnings` even when point coverage is complete. These are geometric samples. Use `road_section` for actual built corridor geometry.
 - Inputs are in drawing coordinates and units. A raw range includes its exact end, including a shorter last interval. The output follows input order, then offset order, retaining duplicates. A regular start/end/step needs no expanded station list. The budget of 50,000 covers one alignment, two profile fields when requested, and each TIN per row.
 - `reportedStations` takes numeric engineering station values after equations, before display formatting. For 1+234.50 use 1234.5 if the station interval is 1000. Incoming and outgoing station numbers can name the same physical station. `ambiguousStation` returns the possible raw keys for a repeated value. A gap has no candidates. Use raw `stations` when the branch is known. Display rounding can hide further ambiguity.
