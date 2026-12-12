@@ -41,7 +41,7 @@ var maxCorridors = 20;
 
 corridorHandles ??= new string[] { };
 nameContains = (nameContains ?? "").Trim();
-if (maxCorridors < 1 || maxCorridors > 200) return new { success = false, error = "maxCorridors must be between 1 and 200." };
+if (maxCorridors < 1 || maxCorridors > 200) return RejectWrite("maxCorridors must be between 1 and 200.");
 
 var selected = new List<Corridor>();
 if (corridorHandles.Length > 0)
@@ -52,7 +52,7 @@ if (corridorHandles.Length > 0)
         if (long.TryParse((text ?? "").Trim(), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var value)
             && value > 0 && Database.TryGetObjectId(new Handle(value), out var id) && !id.IsErased)
             found = Transaction.GetObject(id, OpenMode.ForRead) as Corridor;
-        if (found == null) return new { success = false, error = "A corridor handle does not resolve to a corridor in this drawing.", handle = text };
+        if (found == null) return RejectWrite("A corridor handle does not resolve to a corridor in this drawing.", new { handle = text });
         if (!selected.Any(c => c.ObjectId == found.ObjectId)) selected.Add(found);
     }
 }
@@ -70,12 +70,9 @@ else
 var plan = selected.Where(c => !onlyOutOfDate || c.IsOutOfDate).ToList();
 var skippedUpToDate = selected.Where(c => onlyOutOfDate && !c.IsOutOfDate).Select(c => c.Name).ToList();
 if (plan.Count > maxCorridors)
-    return new
-    {
-        success = false,
-        error = "More corridors would be rebuilt than maxCorridors allows; narrow the selection or raise maxCorridors.",
-        wouldRebuild = plan.Select(c => c.Name).ToList()
-    };
+    return RejectWrite(
+        "More corridors would be rebuilt than maxCorridors allows; narrow the selection or raise maxCorridors.",
+        new { wouldRebuild = plan.Select(c => c.Name).ToList() });
 
 int BuiltStations(Corridor corridor)
 {

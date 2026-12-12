@@ -83,32 +83,32 @@ const long MaxFileBytes = 200L * 1024 * 1024;
 var invariant = System.Globalization.CultureInfo.InvariantCulture;
 var badName = "<>/\\\":;?*|,=`".ToCharArray();
 if (string.IsNullOrWhiteSpace(geojsonPath) || !System.IO.Path.IsPathRooted(geojsonPath) || !System.IO.File.Exists(geojsonPath))
-    return new { success = false, error = "geojsonPath must be the full path of an existing GeoJSON file." };
-if (string.IsNullOrWhiteSpace(layer) || layer.Length > 255) return new { success = false, error = "layer is required." };
+    return RejectWrite("geojsonPath must be the full path of an existing GeoJSON file.");
+if (string.IsNullOrWhiteSpace(layer) || layer.Length > 255) return RejectWrite("layer is required.");
 var target = (attributionTarget ?? "").Trim().ToLowerInvariant();
 if (target != "layerdescription" && target != "mtext" && target != "both" && target != "none")
-    return new { success = false, error = "attributionTarget must be layerDescription, mtext, both or none." };
+    return RejectWrite("attributionTarget must be layerDescription, mtext, both or none.");
 if ((target == "mtext" || target == "both") && (double.IsNaN(textHeight) || textHeight <= 0 || textHeight > 1000))
-    return new { success = false, error = "textHeight must be a positive number." };
-if (maxFeatures < 1 || maxFeatures > 200000) return new { success = false, error = "maxFeatures must be between 1 and 200000." };
-if (maxLayers < 1 || maxLayers > 500) return new { success = false, error = "maxLayers must be between 1 and 500." };
-if (epsg < 0) return new { success = false, error = "epsg must be an EPSG code, or 0." };
+    return RejectWrite("textHeight must be a positive number.");
+if (maxFeatures < 1 || maxFeatures > 200000) return RejectWrite("maxFeatures must be between 1 and 200000.");
+if (maxLayers < 1 || maxLayers > 500) return RejectWrite("maxLayers must be between 1 and 500.");
+if (epsg < 0) return RejectWrite("epsg must be an EPSG code, or 0.");
 if (fields == null || fields.Any(field => string.IsNullOrWhiteSpace(field)))
-    return new { success = false, error = "fields must hold attribute names, or be empty." };
+    return RejectWrite("fields must hold attribute names, or be empty.");
 var path = System.IO.Path.GetFullPath(geojsonPath);
 if (new System.IO.FileInfo(path).Length > MaxFileBytes)
-    return new { success = false, error = "The file is larger than 200 MB; clip it to the work area first." };
+    return RejectWrite("The file is larger than 200 MB; clip it to the work area first.");
 var fileName = System.IO.Path.GetFileName(path);
 
 System.Text.Json.JsonDocument document;
 try { document = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllBytes(path), new System.Text.Json.JsonDocumentOptions { AllowTrailingCommas = true }); }
-catch (System.Text.Json.JsonException exception) { return new { success = false, error = "The file is not valid JSON: " + exception.Message }; }
+catch (System.Text.Json.JsonException exception) { return RejectWrite("The file is not valid JSON: " + exception.Message); }
 var root = document.RootElement;
 if (root.ValueKind != System.Text.Json.JsonValueKind.Object || !root.TryGetProperty("features", out var featureArray)
     || featureArray.ValueKind != System.Text.Json.JsonValueKind.Array)
-    return new { success = false, error = "The file is not a GeoJSON FeatureCollection." };
+    return RejectWrite("The file is not a GeoJSON FeatureCollection.");
 if (featureArray.GetArrayLength() > maxFeatures)
-    return new { success = false, error = "The file holds " + featureArray.GetArrayLength() + " features, more than maxFeatures " + maxFeatures + "; nothing was drawn." };
+    return RejectWrite("The file holds " + featureArray.GetArrayLength() + " features, more than maxFeatures " + maxFeatures + "; nothing was drawn.");
 
 // The coordinate system the file states (the old "crs" member), checked against epsg.
 var warnings = new List<string>();
@@ -124,7 +124,7 @@ if (root.TryGetProperty("crs", out var crs) && crs.ValueKind == System.Text.Json
     else if (crsText.IndexOf("CRS84", StringComparison.OrdinalIgnoreCase) >= 0) statedEpsg = 4326;
 }
 if (epsg > 0 && statedEpsg.HasValue && statedEpsg.Value != epsg)
-    return new { success = false, error = "The file is in EPSG:" + statedEpsg + ", the drawing in EPSG:" + epsg + "; transform the file first. Nothing was drawn." };
+    return RejectWrite("The file is in EPSG:" + statedEpsg + ", the drawing in EPSG:" + epsg + "; transform the file first. Nothing was drawn.");
 if (!statedEpsg.HasValue) warnings.Add("The file does not name its coordinate system; it is drawn as it is.");
 
 // Read every feature into parts: points and rings or lines of (x, y, z).
@@ -221,9 +221,9 @@ foreach (var feature in featureArray.EnumerateArray())
     features.Add((index, values, parts));
 }
 if (features.Count == 0)
-    return new { success = false, error = "The file holds no feature that can be drawn.", skippedNoGeometry, unsupported };
+    return RejectWrite("The file holds no feature that can be drawn.", new { skippedNoGeometry, unsupported });
 if (anyCoordinate && lonLatLike)
-    return new { success = false, error = "Every coordinate lies within ±180/±90: the file looks like longitude and latitude, not the drawing's system. Nothing was drawn." };
+    return RejectWrite("Every coordinate lies within ±180/±90: the file looks like longitude and latitude, not the drawing's system. Nothing was drawn.");
 
 // Fields: the order of first appearance, each with one type for all features.
 var fieldNames = new List<string>();
@@ -293,7 +293,7 @@ if (layerValueMissing > 0)
     warnings.Add("Features with no value for a field of the layer template: " + layerValueMissing + "; that part of their layer name is empty.");
 var distinctLayers = layerNames.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 if (distinctLayers.Count > maxLayers)
-    return new { success = false, error = "The layer template gives " + distinctLayers.Count + " layers, more than maxLayers " + maxLayers + "; nothing was drawn." };
+    return RejectWrite("The layer template gives " + distinctLayers.Count + " layers, more than maxLayers " + maxLayers + "; nothing was drawn.");
 
 // The attribution: given, or from <file>.source.json.
 var attributionText = (attribution ?? "").Trim();
@@ -316,7 +316,7 @@ var modelSpace = (BlockTableRecord)Transaction.GetObject(blockTable[BlockTableRe
 var blockId = ObjectId.Null;
 if (!string.IsNullOrWhiteSpace(pointBlock))
 {
-    if (!blockTable.Has(pointBlock)) return new { success = false, error = "The block " + pointBlock + " does not exist in the drawing." };
+    if (!blockTable.Has(pointBlock)) return RejectWrite("The block " + pointBlock + " does not exist in the drawing.");
     blockId = blockTable[pointBlock];
 }
 
@@ -352,7 +352,7 @@ if (attributes)
             }
         }
         if (already > 0)
-            return new { success = false, error = already + " objects on the target layers already hold attributes from " + fileName + "; set allowRepeat to draw it again. Nothing was drawn." };
+            return RejectWrite(already + " objects on the target layers already hold attributes from " + fileName + "; set allowRepeat to draw it again. Nothing was drawn.");
     }
 
     Autodesk.Aec.PropertyData.DatabaseServices.PropertySetDefinition definition;

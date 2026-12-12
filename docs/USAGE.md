@@ -225,17 +225,13 @@ server never repeats a call by itself.
 
 ### Time limits
 
-- `CIVIL3D.TIMEOUT` is the plugin's own script limit (120 s, or `timeoutSeconds`). It is raised
-  before any commit, so it is `reported_error` and the drawing is unchanged. The same call may be
-  sent again with a larger `timeoutSeconds`, unless the user asked for a single attempt.
-- `CIVIL3D.COMMAND_TIMEOUT` (the server stopped waiting), a connection lost after sending
-  (`CIVIL3D.TRANSPORT_ERROR`), a reply too large to return (`CIVIL3D.RESPONSE_TOO_LARGE`) and
-  `CIVIL3D.CANCELLED` after sending are `unknown`: the operation may still be running or may have
-  committed. The MCP client's own tool-call timeout gives no error object at all; treat it the
-  same way.
-- `CIVIL3D.COMMAND_CONTEXT_TIMEOUT`: Civil 3D did not start the command within 15 seconds and
-  nothing ran. It was busy: a command, a dialog, a data shortcut sync, or just after a save. Ask
-  the user to press Esc or click into the drawing, then send it again.
+- `CIVIL3D.TIMEOUT` is the script limit (120 s, or `timeoutSeconds`). The plugin stopped before
+  commit (`reported_error`). Check the receipt and external effects before increasing the limit.
+- `CIVIL3D.COMMAND_TIMEOUT`, `CIVIL3D.TRANSPORT_ERROR`, `CIVIL3D.RESPONSE_TOO_LARGE`,
+  `CIVIL3D.CANCELLED` after sending and the MCP client's own timeout mean `unknown`. The operation
+  may still be running or committed.
+- `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` means nothing started within 15 seconds. Wait for Civil 3D to
+  finish the current command or ask the user to dismiss a prompt.
 
 ### Uncertain outcome
 
@@ -284,6 +280,7 @@ has reopened the drawing (or the recovered file), with a fresh `status`, path, f
 | `CIVIL3D.COMPILATION_ERROR` | `reported_error` | The script did not start. Fix it from the diagnostics; see the `csharp` topic. |
 | `CIVIL3D.SANDBOX_VIOLATION` | `reported_error` | The script uses a refused type or member; the message names it and its line. Nothing ran. See the `csharp` topic. |
 | `CIVIL3D.TRANSACTION_FAILED`, `CIVIL3D.COMMAND_FAILED` | `reported_error` | Check the receipt. A host failure can follow a commit. |
+| `CIVIL3D.WRITE_REJECTED` | `reported_error` | A script refused the write before commit. See `rejection` details if present. |
 | `CIVIL3D.COMMIT_UNCERTAIN` | `unknown` | Commit was interrupted. Reconcile before any write. |
 | `CIVIL3D.RESULT_SERIALIZATION_FAILED` | `reported_error` | The return value could not be turned into JSON, before the commit (`committed: false`); return simpler values. |
 | `CIVIL3D.SAVE_FAILED` | `reported_error` | Committed in the open drawing, not saved. Do not repeat the change or close the drawing; resolve the save with the user. |
@@ -296,26 +293,25 @@ failed idea again in another wrapping without new evidence.
 
 ### What a script is
 
-A script is a method body. It has the variables `Document`, `CivilDoc`, `Database`, `Transaction`
-and `Editor`, and returns its result with `return`. The common AutoCAD and Civil 3D namespaces
-are imported. Keep it synchronous: a script that uses `await` is rejected.
+Use a synchronous method body with `Document`, `CivilDoc`, `Database`, `Transaction`, `Editor`
+and `return`. Common AutoCAD and Civil 3D namespaces are imported. No `await`.
+
+To refuse a write before commit, `return RejectWrite("reason", new { handle });`.
+Returning a plain object with `success = false` does not stop a commit.
 
 - Returnable: primitives, strings, `Guid`, dates and times, anonymous objects and classes or
   records declared in the script, arrays, lists and other sequences (LINQ included), tuples,
   `Dictionary<string, ...>`, `ObjectId`, `Handle`, `Point2d/3d`, `Vector2d/3d`, `Extents2d/3d`.
   Enums come back as their names.
 - Not returnable: `DBObject` instances (entities, Civil objects). Return their fields.
-- A picture: return `ImageFile(path)` for a PNG or JPEG file the script wrote, for example a
-  plot to `NewImagePath()`. It arrives as an image next to the result; at most 4 per result,
-  2 MB each. The skill `plot_view_image` does this for a view or a sheet.
+- Return `ImageFile(path)` for a PNG or JPEG plotted to `NewImagePath()` (up to 4 images,
+  2 MB each). See `plot_view_image`.
 - Limits: 1000 items per collection, depth 8, 40000 characters and about 10000 values in total.
   Past them lists are cut and reported under `truncated`. Do not work around them; summarize or
   page instead.
-- More than 50 rows: `return SaveTable("name", rows);` writes them to a JSON Lines file on the
-  Civil 3D computer, one row per line, and returns `{file, rows, columns, sample, summary}`
-  (count, empty, min, max, distinct per column). Search or read only the lines you need from
-  `file`. A result cut for size names a file with all of it: `fullResult: {file, characters}`.
-  With `resultFiles: false` in `status`, or if you cannot read local files, filter in the script.
+- For long tables `return SaveTable("name", rows);` gives `{file, rows, columns, sample, summary}`
+  and a JSON Lines file on the Civil 3D computer. Search only the lines you need. A cut result
+  may have a larger `fullResult` file. With `resultFiles: false` or no file access, filter in C#.
 - Refused before the script runs (`CIVIL3D.SANDBOX_VIOLATION`): starting processes, deleting
   files or folders, HTTP and sockets, loading assemblies, native calls, the registry, ending the
   process. The check reads what the compiler resolved, so a comment or a similar name is not

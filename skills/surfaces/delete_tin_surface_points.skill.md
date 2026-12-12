@@ -57,29 +57,29 @@ var listOnly = false;
 bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
 
 if (string.IsNullOrWhiteSpace(surfaceName))
-    return new { success = false, error = "surfaceName is required." };
+    return RejectWrite("surfaceName is required.");
 points ??= new (double x, double y)[] { };
 boundary ??= new (double x, double y)[] { };
 if ((points.Length > 0) == (boundary.Length > 0))
-    return new { success = false, error = "Give either points or boundary, not both and not neither." };
+    return RejectWrite("Give either points or boundary, not both and not neither.");
 if (points.Length > 1000)
-    return new { success = false, error = "points must hold at most 1000 rows." };
+    return RejectWrite("points must hold at most 1000 rows.");
 if (!Finite(tolerance) || tolerance < 0.0001 || tolerance > 1.0)
-    return new { success = false, error = "tolerance must be between 0.0001 and 1 drawing unit." };
+    return RejectWrite("tolerance must be between 0.0001 and 1 drawing unit.");
 if (maxPoints < 1 || maxPoints > 10000)
-    return new { success = false, error = "maxPoints must be between 1 and 10000." };
+    return RejectWrite("maxPoints must be between 1 and 10000.");
 if (boundary.Length > 0 && boundary.Length < 3)
-    return new { success = false, error = "boundary needs at least 3 rows." };
+    return RejectWrite("boundary needs at least 3 rows.");
 if (boundary.Length == 0 && (!double.IsNaN(deleteBelowElevation) || !double.IsNaN(deleteAboveElevation)))
-    return new { success = false, error = "The elevation filters work with boundary only." };
+    return RejectWrite("The elevation filters work with boundary only.");
 if (double.IsInfinity(deleteBelowElevation) || double.IsInfinity(deleteAboveElevation))
-    return new { success = false, error = "Elevation filters must be finite numbers or NaN." };
+    return RejectWrite("Elevation filters must be finite numbers or NaN.");
 for (var i = 0; i < points.Length; i++)
     if (!Finite(points[i].x) || !Finite(points[i].y))
-        return new { success = false, error = $"points[{i}] must have finite x and y." };
+        return RejectWrite($"points[{i}] must have finite x and y.");
 for (var i = 0; i < boundary.Length; i++)
     if (!Finite(boundary[i].x) || !Finite(boundary[i].y))
-        return new { success = false, error = $"boundary[{i}] must have finite x and y." };
+        return RejectWrite($"boundary[{i}] must have finite x and y.");
 
 TinSurface surface = null;
 foreach (ObjectId id in CivilDoc.GetSurfaceIds())
@@ -89,14 +89,14 @@ foreach (ObjectId id in CivilDoc.GetSurfaceIds())
     {
         surface = candidate as TinSurface;
         if (surface == null)
-            return new { success = false, error = $"'{candidate.Name}' is not a TIN surface ({candidate.GetType().Name})." };
+            return RejectWrite($"'{candidate.Name}' is not a TIN surface ({candidate.GetType().Name}).");
         break;
     }
 }
 if (surface == null)
-    return new { success = false, error = $"No surface named '{surfaceName}'." };
+    return RejectWrite($"No surface named '{surfaceName}'.");
 if (surface.IsReferenceObject)
-    return new { success = false, error = "The surface is a data reference; edit it in its source drawing." };
+    return RejectWrite("The surface is a data reference; edit it in its source drawing.");
 
 Point3dCollection Square(double x, double y, double half)
 {
@@ -123,7 +123,7 @@ if (points.Length > 0)
                      && Math.Abs(v.Location.Y - points[i].y) <= tolerance)
             .ToList();
         if (found.Count != 1)
-            return new { success = false, error = $"points[{i}] matches {found.Count} surface points within {tolerance}; it must match exactly one. Nothing was changed.", row = i, matches = found.Select(v => new { x = v.Location.X, y = v.Location.Y, z = v.Location.Z }).Take(5).ToList() };
+            return RejectWrite($"points[{i}] matches {found.Count} surface points within {tolerance}; it must match exactly one. Nothing was changed.", new { row = i, matches = found.Select(v => new { x = v.Location.X, y = v.Location.Y, z = v.Location.Z }).Take(5).ToList() });
         if (seen.Add(Key(found[0].Location))) selected.Add(found[0]);
     }
 }
@@ -145,7 +145,7 @@ else
 
 var listed = selected.Select(v => new { x = v.Location.X, y = v.Location.Y, z = v.Location.Z }).Take(200).ToList();
 if (selected.Count > maxPoints)
-    return new { success = false, error = $"{selected.Count} points match, more than maxPoints ({maxPoints}). Nothing was changed.", matched = selected.Count, points = listed };
+    return RejectWrite($"{selected.Count} points match, more than maxPoints ({maxPoints}). Nothing was changed.", new { matched = selected.Count, points = listed });
 if (selected.Count == 0)
     return new { success = true, deleted = 0, matched = 0, note = "No surface point matched. Nothing was changed." };
 

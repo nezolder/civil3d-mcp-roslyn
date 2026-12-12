@@ -109,6 +109,18 @@ public static class CommandDispatcher
         .GetAwaiter()
         .GetResult();
       progress?.SetStage(OperationStage.SerializingResult);
+      if (rawResult is ScriptContext.WriteRejection rejection)
+      {
+        // Still inside the transaction, where lazy diagnostic values can be
+        // read safely. Do not retain Civil objects or create result files.
+        var details = RoslynExecutor.RunWithScriptCancellation(
+          () => ResultSerializer.Serialize(rejection.Details), cancellationToken, timeLimit);
+        throw new JsonRpcDispatchException("CIVIL3D.WRITE_REJECTED",
+          ExecutionRecord.ToSingleLine(rejection.Reason, 1000) ?? "The script rejected the write.")
+        {
+          ErrorData = details,
+        };
+      }
       // A lazy result runs caller code while it is serialized; keep it stoppable.
       return RoslynExecutor.RunWithScriptCancellation(
         () => ResultSerializer.Serialize(rawResult, record?.Images, resultFiles), cancellationToken, timeLimit);
@@ -340,7 +352,7 @@ public static class CommandDispatcher
   internal static readonly string[] Features =
   {
     "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles",
+    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite",
   };
 
   /// <summary>

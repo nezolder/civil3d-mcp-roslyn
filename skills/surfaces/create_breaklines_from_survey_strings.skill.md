@@ -130,18 +130,18 @@ var scanLimit = 200000;
 var maxStrings = 500;
 
 if (!double.IsFinite(maxTieLength) || maxTieLength <= 0 || !double.IsFinite(maxLateralJump) || maxLateralJump < 0 || !double.IsFinite(maxOffset) || maxOffset <= 0)
-    return new { success = false, error = "maxTieLength and maxOffset must be greater than 0, maxLateralJump not negative." };
-if (minPointsPerString < 2) return new { success = false, error = "minPointsPerString must be at least 2." };
+    return RejectWrite("maxTieLength and maxOffset must be greater than 0, maxLateralJump not negative.");
+if (minPointsPerString < 2) return RejectWrite("minPointsPerString must be at least 2.");
 if (!double.IsFinite(midOrdinateDistance) || midOrdinateDistance <= 0 || !double.IsFinite(supplementingDistance) || supplementingDistance < 0
     || !double.IsFinite(weedingDistance) || weedingDistance < 0 || !double.IsFinite(weedingAngle) || weedingAngle < 0)
-    return new { success = false, error = "midOrdinateDistance must be greater than 0; supplementingDistance, weedingDistance and weedingAngle not negative." };
+    return RejectWrite("midOrdinateDistance must be greater than 0; supplementingDistance, weedingDistance and weedingAngle not negative.");
 if (scanLimit < 1 || scanLimit > 500000 || maxStrings < 1 || maxStrings > 2000)
-    return new { success = false, error = "scanLimit must be 1-500000 and maxStrings 1-2000." };
+    return RejectWrite("scanLimit must be 1-500000 and maxStrings 1-2000.");
 polylineLayer = (polylineLayer ?? "").Trim();
 if (polylineLayer.Length == 0 || polylineLayer == "POLYLINE_LAYER")
-    return new { success = false, error = "Name the layer for the new 3D polylines (polylineLayer)." };
+    return RejectWrite("Name the layer for the new 3D polylines (polylineLayer).");
 try { SymbolUtilityServices.ValidateSymbolName(polylineLayer, false); }
-catch (System.Exception) { return new { success = false, error = "polylineLayer is not a valid layer name." }; }
+catch (System.Exception) { return RejectWrite("polylineLayer is not a valid layer name."); }
 codeAttributeTag = (codeAttributeTag ?? "").Trim();
 elevationAttributeTag = (elevationAttributeTag ?? "").Trim();
 
@@ -174,14 +174,14 @@ ObjectId Resolve(string text)
 // Host access starts here.
 var alignmentId = Resolve(alignmentHandle);
 var alignment = alignmentId.IsNull ? null : Transaction.GetObject(alignmentId, OpenMode.ForRead) as Alignment;
-if (alignment == null) return new { success = false, error = "alignmentHandle does not resolve to an alignment." };
+if (alignment == null) return RejectWrite("alignmentHandle does not resolve to an alignment.");
 TinSurface surface = null;
 if (!string.IsNullOrWhiteSpace(surfaceHandle))
 {
     var surfaceId = Resolve(surfaceHandle);
     surface = surfaceId.IsNull ? null : Transaction.GetObject(surfaceId, OpenMode.ForRead) as TinSurface;
-    if (surface == null) return new { success = false, error = "surfaceHandle does not resolve to a TIN surface." };
-    if (surface.IsReferenceObject) return new { success = false, error = "The surface is a data reference; add breaklines in its source drawing." };
+    if (surface == null) return RejectWrite("surfaceHandle does not resolve to a TIN surface.");
+    if (surface.IsReferenceObject) return RejectWrite("The surface is a data reference; add breaklines in its source drawing.");
 }
 
 // Survey points with a height and a group key (code or layer).
@@ -294,9 +294,9 @@ foreach (var group in points.GroupBy(p => p.key, StringComparer.OrdinalIgnoreCas
 }
 var kept = strings.Where(s => s.items.Count >= minPointsPerString).ToList();
 if (kept.Count > maxStrings)
-    return new { success = false, error = $"{kept.Count} strings would be drawn, more than maxStrings {maxStrings}; narrow the codes or layers." };
+    return RejectWrite($"{kept.Count} strings would be drawn, more than maxStrings {maxStrings}; narrow the codes or layers.");
 if (kept.Count == 0)
-    return new { success = false, error = "No string with enough points was found.", pointsRead = points.Count, withoutHeight, filteredOut, scanTruncated = truncated };
+    return RejectWrite("No string with enough points was found.", new { pointsRead = points.Count, withoutHeight, filteredOut, scanTruncated = truncated });
 
 // Write: layer, 3D polylines, then one breakline group.
 var layers = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForRead);

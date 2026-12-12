@@ -10,6 +10,15 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Abort refused catalogue writes before commit
+
+All 23 write recipes now use `return RejectWrite(reason, details)` when a precondition fails.
+They require a plugin advertising `rejectWrite`. The client receives `CIVIL3D.WRITE_REJECTED`,
+the receipt and optional structured details. Plain script results keep their meaning.
+**Offline:** checked the templates against the 2025 references, simulated a refusal in the
+dispatcher and checked old and new plugin replies over loopback. Existing live records for
+recipe refusals predate this change. Check with the matching plugin on a test DWG before release.
+
 ## 2026-12-12 · Keep a write key through host completion failures
 
 The plugin now finishes the reservation from the transaction state even when a host command fails

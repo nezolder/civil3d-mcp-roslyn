@@ -72,6 +72,7 @@ internal static partial class PluginCoreTests
       ("save failure preserves committed idempotency state", SaveFailureCompletesIdempotencyAsync),
       ("idempotency survives a native completion fault after commit and save", PostCommitFailureKeepsKeyAsync),
       ("idempotency blocks replay after an uncertain commit", UncertainCommitKeepsKeyAsync),
+      ("explicit rejection prevents commit, save, switch and key consumption", RejectWriteAsync),
       ("failed listener start does not report running", FailedListenerStartDoesNotReportRunningAsync),
       ("listener fallback publishes and removes a per-instance endpoint", EndpointRegistrationLifecycleAsync),
       ("a new session removes endpoint records of processes that are gone", StaleEndpointRecordsAsync),
@@ -116,7 +117,7 @@ internal static partial class PluginCoreTests
       HealthBypassesSerializedQueueAsync, ApiLookupBypassesSerializedQueueAsync,
       CancellationAndErrorCleanupAsync, GateWaitMeasurementAsync, ExecuteResultSerializationAsync,
       IdempotencyFirstSuccessAndCompletedDuplicateAsync, IdempotencyInProgressDuplicateAsync,
-      UncertainCommitKeepsKeyAsync,
+      UncertainCommitKeepsKeyAsync, RejectWriteAsync,
       IdempotencyConflictAsync, IdempotencyFailureReleasesKeyAsync, IdempotencyCapacityEvictionAsync,
       IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync,
     };
@@ -2358,7 +2359,7 @@ internal static partial class PluginCoreTests
     Assert(Path.GetFileName(backupPath)!.StartsWith("Út terv.", StringComparison.Ordinal)
       && backupPath!.EndsWith(".dwg", StringComparison.Ordinal),
       "the copy keeps the drawing name and extension around a time stamp");
-    Assert(File.ReadAllText(backupPath) == "saved drawing content", "the copy must equal the saved file");
+    Assert(File.ReadAllText(backupPath!) == "saved drawing content", "the copy must equal the saved file");
 
     // A second copy in the same second gets its own name; nothing is overwritten.
     var first = DrawingBackup.Create(drawingPath, null, new DateTime(2026, 11, 11, 9, 30, 0));
@@ -3285,7 +3286,7 @@ internal static partial class PluginCoreTests
       new[]
       {
         "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles",
+        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite",
       }) == true,
       "health lists what this plugin build can do");
 

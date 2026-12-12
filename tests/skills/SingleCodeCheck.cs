@@ -47,6 +47,7 @@ internal static class SingleCodeCheck
     Transaction Transaction = null;
     Editor Editor = null;
     object ImageFile(string path) => path;
+    object RejectWrite(string reason, object details = null) => new { success = false, error = reason, details };
     string NewImagePath(string extension = "png") => extension;
     System.Collections.Generic.Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows) => null;
     string DrawingFile = null;

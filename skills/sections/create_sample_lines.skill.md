@@ -87,27 +87,27 @@ var isName = new Func<string, bool>(value =>
     !string.IsNullOrWhiteSpace(value) && value == value.Trim() && value.Length <= 255
     && !value.Any(char.IsControl));
 if (!isHandle(alignmentHandle))
-    return new { success = false, error = "alignmentHandle must be a hexadecimal handle." };
+    return RejectWrite("alignmentHandle must be a hexadecimal handle.");
 if (!isName(groupName) || groupName == "SAMPLE_LINE_GROUP_NAME")
-    return new { success = false, error = "Configure a trimmed sample line group name." };
+    return RejectWrite("Configure a trimmed sample line group name.");
 if (!double.IsFinite(leftWidth) || !double.IsFinite(rightWidth) || leftWidth <= 0 || rightWidth <= 0
     || leftWidth > 1000 || rightWidth > 1000)
-    return new { success = false, error = "leftWidth and rightWidth must be greater than 0 and at most 1000." };
+    return RejectWrite("leftWidth and rightWidth must be greater than 0 and at most 1000.");
 if (!double.IsFinite(interval) || interval < 0 || (interval > 0 && interval < 0.1))
-    return new { success = false, error = "interval must be 0 or at least 0.1." };
+    return RejectWrite("interval must be 0 or at least 0.1.");
 if (double.IsInfinity(rangeStart) || double.IsInfinity(rangeEnd))
-    return new { success = false, error = "rangeStart and rangeEnd must be finite or NaN." };
+    return RejectWrite("rangeStart and rangeEnd must be finite or NaN.");
 if (nameDecimals < 0 || nameDecimals > 4 || nameIntegerDigits < 0 || nameIntegerDigits > 6
     || namePrefix == null || namePrefix.Length > 100 || namePrefix.Any(char.IsControl))
-    return new { success = false, error = "nameDecimals must be 0..4, nameIntegerDigits 0..6 and namePrefix at most 100 characters." };
+    return RejectWrite("nameDecimals must be 0..4, nameIntegerDigits 0..6 and namePrefix at most 100 characters.");
 if (stations == null || stations.Length > 1000
     || stations.Any(s => !double.IsFinite(s.station) || s.name == null || (s.name != "" && !isName(s.name))))
-    return new { success = false, error = "stations must hold at most 1000 finite stations with empty or trimmed names." };
+    return RejectWrite("stations must hold at most 1000 finite stations with empty or trimmed names.");
 if (sampledSources == null || sampledSources.Length > 20
     || sampledSources.Any(s => !isHandle(s.handle) || s.sectionStyleName == null
         || (s.sectionStyleName != "" && !isName(s.sectionStyleName)))
     || sampledSources.Select(s => s.handle.ToUpperInvariant()).Distinct().Count() != sampledSources.Length)
-    return new { success = false, error = "sampledSources must hold at most 20 distinct hexadecimal handles with empty or existing section style names." };
+    return RejectWrite("sampledSources must hold at most 20 distinct hexadecimal handles with empty or existing section style names.");
 
 ObjectId? ResolveId(string handle)
 {
@@ -118,16 +118,16 @@ ObjectId? ResolveId(string handle)
 var alignmentId = ResolveId(alignmentHandle);
 var alignment = alignmentId.HasValue ? Transaction.GetObject(alignmentId.Value, OpenMode.ForRead) as Alignment : null;
 if (alignment == null || alignment.IsErased)
-    return new { success = false, error = "alignmentHandle must identify an existing alignment." };
+    return RejectWrite("alignmentHandle must identify an existing alignment.");
 if (alignment.StationEquations.Count != 0)
-    return new { success = false, error = "Alignments with station equations are not supported; names and stations would be ambiguous." };
+    return RejectWrite("Alignments with station equations are not supported; names and stations would be ambiguous.");
 
 var firstStation = double.IsNaN(rangeStart) ? alignment.StartingStation : rangeStart;
 var lastStation = double.IsNaN(rangeEnd) ? alignment.EndingStation : rangeEnd;
 var inAlignment = new Func<double, bool>(s =>
     s >= alignment.StartingStation - 1e-6 && s <= alignment.EndingStation + 1e-6);
 if (!inAlignment(firstStation) || !inAlignment(lastStation) || lastStation < firstStation)
-    return new { success = false, error = "The station range must lie inside the alignment.", alignmentStart = alignment.StartingStation, alignmentEnd = alignment.EndingStation };
+    return RejectWrite("The station range must lie inside the alignment.", new { alignmentStart = alignment.StartingStation, alignmentEnd = alignment.EndingStation });
 
 string FormatStation(double station)
 {
@@ -148,7 +148,7 @@ void Plan(double station, string name, string origin)
 foreach (var row in stations)
 {
     if (!inAlignment(row.station))
-        return new { success = false, error = $"Station {row.station} is outside the alignment." };
+        return RejectWrite($"Station {row.station} is outside the alignment.");
     Plan(row.station, row.name, "explicit");
 }
 if (interval > 0)
@@ -165,9 +165,9 @@ if (includeGeometryPoints)
             Plan(point.RawStation, "", "geometry point");
 }
 if (planned.Count == 0)
-    return new { success = false, error = "No stations: give stations, an interval or includeGeometryPoints." };
+    return RejectWrite("No stations: give stations, an interval or includeGeometryPoints.");
 if (planned.Count > 1000)
-    return new { success = false, error = "At most 1000 sample lines can be created in one run.", requested = planned.Count };
+    return RejectWrite("At most 1000 sample lines can be created in one run.", new { requested = planned.Count });
 
 // Existing group of this name, its lines and names.
 SampleLineGroup group = null;
@@ -205,7 +205,7 @@ foreach (var item in planned.Values)
 var collisions = toCreate.GroupBy(c => c.name, StringComparer.OrdinalIgnoreCase)
     .Where(g => g.Count() > 1 || existingNames.Contains(g.Key)).Select(g => g.Key).ToList();
 if (collisions.Count > 0)
-    return new { success = false, error = "Sample line names would collide; use more nameDecimals or explicit names.", names = collisions };
+    return RejectWrite("Sample line names would collide; use more nameDecimals or explicit names.", new { names = collisions });
 
 // Styles and sources are checked before anything is written.
 var sourceStyles = new Dictionary<ObjectId, ObjectId>();
@@ -213,14 +213,14 @@ foreach (var source in sampledSources)
 {
     var sourceId = ResolveId(source.handle);
     if (!sourceId.HasValue)
-        return new { success = false, error = "A sampled source handle does not resolve.", source.handle };
+        return RejectWrite("A sampled source handle does not resolve.", new { source.handle });
     var styleId = ObjectId.Null;
     if (source.sectionStyleName != "")
     {
         try { styleId = CivilDoc.Styles.SectionStyles[source.sectionStyleName]; }
         catch { styleId = ObjectId.Null; }
         if (styleId.IsNull)
-            return new { success = false, error = "The named section style does not exist.", source.sectionStyleName };
+            return RejectWrite("The named section style does not exist.", new { source.sectionStyleName });
     }
     sourceStyles[sourceId.Value] = styleId;
 }

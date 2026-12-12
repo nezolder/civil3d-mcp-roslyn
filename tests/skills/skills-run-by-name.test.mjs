@@ -314,7 +314,9 @@ async function startMockPlugin() {
       if (delimiter < 0) return;
       const request = JSON.parse(buffered.subarray(0, delimiter).toString("utf8"));
       requests.push(request);
-      socket.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { ok: true } }) + "\n");
+      const result = request.method === "getCivil3DHealth"
+        ? { connected: true, features: ["rejectWrite"] } : { ok: true };
+      socket.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
     });
   });
   await new Promise((resolve, reject) => {

@@ -105,32 +105,32 @@ var isHandle = new Func<string, bool>(value =>
 var isOptionalName = new Func<string, bool>(value =>
     value != null && (value == "" || (value == value.Trim() && value.Length <= 255 && !value.Any(char.IsControl))));
 if (!isHandle(sampleLineGroupHandle))
-    return new { success = false, error = "sampleLineGroupHandle must be a hexadecimal handle." };
+    return RejectWrite("sampleLineGroupHandle must be a hexadecimal handle.");
 if (!double.IsFinite(insertionX) || !double.IsFinite(insertionY))
-    return new { success = false, error = "insertionX and insertionY are required." };
+    return RejectWrite("insertionX and insertionY are required.");
 if (double.IsInfinity(startStation) || double.IsInfinity(endStation))
-    return new { success = false, error = "startStation and endStation must be finite or NaN." };
+    return RejectWrite("startStation and endStation must be finite or NaN.");
 if (double.IsNaN(leftWidth) != double.IsNaN(rightWidth)
     || (!double.IsNaN(leftWidth) && (!double.IsFinite(leftWidth) || !double.IsFinite(rightWidth)
         || leftWidth <= 0 || rightWidth <= 0 || leftWidth > 1000 || rightWidth > 1000)))
-    return new { success = false, error = "Give both leftWidth and rightWidth (greater than 0, at most 1000) or neither." };
+    return RejectWrite("Give both leftWidth and rightWidth (greater than 0, at most 1000) or neither.");
 if (!double.IsNaN(elevationHeight) && (!double.IsFinite(elevationHeight) || elevationHeight <= 0 || elevationHeight > 1000))
-    return new { success = false, error = "elevationHeight must be NaN or greater than 0, at most 1000." };
+    return RejectWrite("elevationHeight must be NaN or greater than 0, at most 1000.");
 if (!isOptionalName(sectionViewStyleName) || !isOptionalName(bandSetStyleName) || !isOptionalName(groupPlotStyleName)
     || !isOptionalName(layoutName) || templatePath == null || templatePath.Length > 1024 || templatePath.Any(char.IsControl))
-    return new { success = false, error = "Style, layout and template names must be empty or trimmed names." };
+    return RejectWrite("Style, layout and template names must be empty or trimmed names.");
 if ((templatePath == "") != (layoutName == ""))
-    return new { success = false, error = "Give templatePath and layoutName together for production placement, or neither for draft placement." };
+    return RejectWrite("Give templatePath and layoutName together for production placement, or neither for draft placement.");
 if (viewNamePrefix == null || viewNamePrefix.Length > 100 || viewNamePrefix.Any(char.IsControl)
     || nameDecimals < 0 || nameDecimals > 4 || nameIntegerDigits < 0 || nameIntegerDigits > 6)
-    return new { success = false, error = "viewNamePrefix must be at most 100 characters, nameDecimals 0..4 and nameIntegerDigits 0..6." };
+    return RejectWrite("viewNamePrefix must be at most 100 characters, nameDecimals 0..4 and nameIntegerDigits 0..6.");
 if (bandSources == null || bandSources.Length > 20
     || bandSources.Any(b => b.bandIndex < 0 || b.bandIndex > 19
         || b.section1SourceHandle == null || b.section2SourceHandle == null
         || (b.section1SourceHandle != "" && !isHandle(b.section1SourceHandle))
         || (b.section2SourceHandle != "" && !isHandle(b.section2SourceHandle)))
     || bandSources.Select(b => b.bandIndex).Distinct().Count() != bandSources.Length)
-    return new { success = false, error = "bandSources needs distinct band indexes 0..19 with empty or hexadecimal source handles." };
+    return RejectWrite("bandSources needs distinct band indexes 0..19 with empty or hexadecimal source handles.");
 
 ObjectId? ResolveId(string handle)
 {
@@ -141,19 +141,19 @@ ObjectId? ResolveId(string handle)
 var groupId = ResolveId(sampleLineGroupHandle);
 var group = groupId.HasValue ? Transaction.GetObject(groupId.Value, OpenMode.ForRead) as SampleLineGroup : null;
 if (group == null || group.IsErased || group.IsReferenceObject)
-    return new { success = false, error = "sampleLineGroupHandle must identify an existing local sample line group." };
+    return RejectWrite("sampleLineGroupHandle must identify an existing local sample line group.");
 
 var lines = new List<SampleLine>();
 foreach (ObjectId id in group.GetSampleLineIds())
     if (Transaction.GetObject(id, OpenMode.ForRead) is SampleLine line && !line.IsErased) lines.Add(line);
 if (lines.Count == 0)
-    return new { success = false, error = "The sample line group has no sample lines." };
+    return RejectWrite("The sample line group has no sample lines.");
 var firstStation = double.IsNaN(startStation) ? lines.Min(l => l.Station) : startStation;
 var lastStation = double.IsNaN(endStation) ? lines.Max(l => l.Station) : endStation;
 var selected = lines.Where(l => l.Station >= firstStation - 1e-6 && l.Station <= lastStation + 1e-6)
     .OrderBy(l => l.Station).ToList();
 if (lastStation < firstStation || selected.Count == 0 || selected.Count > 1000)
-    return new { success = false, error = "The station range must select 1 to 1000 sample lines.", selected = selected.Count };
+    return RejectWrite("The station range must select 1 to 1000 sample lines.", new { selected = selected.Count });
 
 // SectionViewGroups.Add can leave out a sample line that sits exactly on the start or end station it is given.
 // Pass Civil 3D a range slightly wider than the selected lines: 0.01 units, at most a third of the gap to an
@@ -181,7 +181,7 @@ var bandSetId = bandSetStyleName == "" ? ObjectId.Null : LookupStyle(() => Civil
 var plotStyleId = groupPlotStyleName == "" ? ObjectId.Null : LookupStyle(() => CivilDoc.Styles.GroupPlotStyles[groupPlotStyleName]);
 if ((sectionViewStyleName != "" && viewStyleId.IsNull) || (bandSetStyleName != "" && bandSetId.IsNull)
     || (groupPlotStyleName != "" && plotStyleId.IsNull))
-    return new { success = false, error = "A named section view, band set or group plot style does not exist.", sectionViewStyleName, bandSetStyleName, groupPlotStyleName };
+    return RejectWrite("A named section view, band set or group plot style does not exist.", new { sectionViewStyleName, bandSetStyleName, groupPlotStyleName });
 
 // GetSectionSources needs the group open for write; on a read-open group
 // Civil 3D 2025 ends with a fatal eNotOpenForWrite. Nothing is changed yet.
@@ -203,7 +203,7 @@ foreach (var band in bandSources)
     var source1 = BandSource(band.section1SourceHandle);
     var source2 = BandSource(band.section2SourceHandle);
     if (!source1.ok || !source2.ok)
-        return new { success = false, error = "Every band source handle must be a sampled section source of this sample line group.", band.bandIndex };
+        return RejectWrite("Every band source handle must be a sampled section source of this sample line group.", new { band.bandIndex });
     bandPlan.Add((band.bandIndex, source1.id, source2.id, band.showLabels));
 }
 
@@ -213,9 +213,9 @@ if (templatePath != "")
 {
     string[] layouts;
     try { layouts = placement.GetAvailableLayoutNames(templatePath); }
-    catch (System.Exception ex) { return new { success = false, error = "The template could not be read.", templatePath, detail = ex.Message }; }
+    catch (System.Exception ex) { return RejectWrite("The template could not be read.", new { templatePath, detail = ex.Message }); }
     if (layouts == null || !layouts.Contains(layoutName))
-        return new { success = false, error = "The layout does not exist in the template.", layoutName, available = layouts };
+        return RejectWrite("The layout does not exist in the template.", new { layoutName, available = layouts });
     // The views fill the layout's model viewport; a cover sheet without one cannot hold them.
     try
     {
@@ -240,19 +240,20 @@ if (templatePath != "")
             }
         }
     }
-    catch (System.Exception ex) { return new { success = false, error = "The template could not be read.", templatePath, detail = ex.Message }; }
+    catch (System.Exception ex) { return RejectWrite("The template could not be read.", new { templatePath, detail = ex.Message }); }
     if (sheetViewport == null)
-        return new { success = false, error = "The layout has no scaled model viewport, for example a cover sheet; choose a section sheet layout.", layoutName };
+        return RejectWrite("The layout has no scaled model viewport, for example a cover sheet; choose a section sheet layout.", new { layoutName });
     // Civil 3D sizes the model-space sheets from the paper size and the current annotation scale,
     // not from the viewport scale; a mismatch gives sheets that do not match the layout.
     var annotationScale = Database.Cannoscale;
     var annotationPaperPerUnit = annotationScale.DrawingUnits > 0 ? annotationScale.PaperUnits / annotationScale.DrawingUnits : double.NaN;
     if (!(Math.Abs(annotationPaperPerUnit - sheetViewport.Value.customScale) <= 1e-6 * sheetViewport.Value.customScale))
-        return new { success = false, error = "The drawing's annotation scale differs from the layout's viewport scale; set the annotation scale to the layout scale first.",
-            annotationScale = annotationScale.Name, layoutScale = "1:" + Math.Round(1000.0 / sheetViewport.Value.customScale, 3).ToString(System.Globalization.CultureInfo.InvariantCulture) };
+        return RejectWrite(
+            "The drawing's annotation scale differs from the layout's viewport scale; set the annotation scale to the layout scale first.",
+            new { annotationScale = annotationScale.Name, layoutScale = "1:" + Math.Round(1000.0 / sheetViewport.Value.customScale, 3).ToString(System.Globalization.CultureInfo.InvariantCulture) });
     var sheetModelWidth = sheetViewport.Value.widthMm / sheetViewport.Value.customScale;
     if (!double.IsNaN(leftWidth) && leftWidth + rightWidth > sheetModelWidth + 1e-6)
-        return new { success = false, error = "leftWidth plus rightWidth is wider than the layout's model viewport.", leftWidth, rightWidth, sheetModelWidth };
+        return RejectWrite("leftWidth plus rightWidth is wider than the layout's model viewport.", new { leftWidth, rightWidth, sheetModelWidth });
     placement.UseProductionPlacement(templatePath, layoutName);
 }
 else
@@ -279,7 +280,7 @@ if (viewNamePrefix != "")
     var clashes = plannedNames.Values.GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
         .Where(g => g.Count() > 1 || otherNames.Contains(g.Key)).Select(g => g.Key).ToList();
     if (clashes.Count > 0)
-        return new { success = false, error = "View names would collide; raise nameDecimals or change the prefix.", names = clashes };
+        return RejectWrite("View names would collide; raise nameDecimals or change the prefix.", new { names = clashes });
 }
 
 // Model-space sheet frames that exist before; the new group's frames are the others.

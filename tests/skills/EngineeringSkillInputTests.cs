@@ -248,7 +248,8 @@ internal static class EngineeringSkillInputTests
             var code=Regex.Match(text,"```csharp\\s*\\r?\\n([\\s\\S]*?)\\r?\\n```").Groups[1].Value;
             var boundary=code.IndexOf("// Host access starts here.",StringComparison.Ordinal);
             if(boundary<0) throw new InvalidOperationException(probe.File+" needs a validation/host boundary.");
-            var source="using System; using System.Linq; using System.Collections.Generic; public static class Probe"+index+" { public static object Run(){\n"
+            var source="using System; using System.Linq; using System.Collections.Generic; public static class Probe"+index+" { "
+                +"static object RejectWrite(string reason, object details = null) => new { success=false, error=reason, details }; public static object Run(){\n"
                 +code[..boundary]+"\n"+(probe.Tail??"return new {success=true};")+"\n}}";
             var syntax=CSharpSyntaxTree.ParseText(source,new CSharpParseOptions(LanguageVersion.Latest)).GetRoot();
             foreach(var (name,value) in probe.Values)

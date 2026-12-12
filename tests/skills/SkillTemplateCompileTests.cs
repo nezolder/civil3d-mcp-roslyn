@@ -120,6 +120,7 @@ foreach (var skillPath in Directory.EnumerateFiles(
       {
         // Stand-ins for the script helpers of the plugin (ScriptContext).
         static object ImageFile(string path) => path;
+        static object RejectWrite(string reason, object details = null) => new { success = false, error = reason, details };
         static string NewImagePath(string extension = "png") => extension;
         static Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows) => null;
         static string DrawingFile = null;

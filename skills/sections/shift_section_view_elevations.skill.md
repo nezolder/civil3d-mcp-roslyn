@@ -63,17 +63,17 @@ var isHandle = new Func<string, bool>(value =>
     !string.IsNullOrWhiteSpace(value)
     && System.Text.RegularExpressions.Regex.IsMatch(value, "^[0-9A-Fa-f]{1,16}$"));
 if (!isHandle(sampleLineGroupHandle))
-    return new { success = false, error = "sampleLineGroupHandle must be a hexadecimal handle." };
+    return RejectWrite("sampleLineGroupHandle must be a hexadecimal handle.");
 if (mode != "shift" && mode != "belowLowest")
-    return new { success = false, error = "mode must be \"shift\" or \"belowLowest\"." };
+    return RejectWrite("mode must be \"shift\" or \"belowLowest\".");
 if (mode == "shift" && (!double.IsFinite(delta) || delta == 0 || Math.Abs(delta) > 1000))
-    return new { success = false, error = "Shift mode needs a nonzero delta of at most 1000." };
+    return RejectWrite("Shift mode needs a nonzero delta of at most 1000.");
 if (mode == "belowLowest" && (!double.IsFinite(clearance) || clearance < 0 || clearance > 1000 || !isHandle(referenceSourceHandle)))
-    return new { success = false, error = "belowLowest mode needs a clearance of 0..1000 and a referenceSourceHandle." };
+    return RejectWrite("belowLowest mode needs a clearance of 0..1000 and a referenceSourceHandle.");
 if (!double.IsFinite(height) || height < 0 || height > 1000 || (height > 0 && mode != "belowLowest"))
-    return new { success = false, error = "height must be 0..1000 and is only used in belowLowest mode." };
+    return RejectWrite("height must be 0..1000 and is only used in belowLowest mode.");
 if (double.IsInfinity(startStation) || double.IsInfinity(endStation) || sectionViewGroupName == null)
-    return new { success = false, error = "startStation and endStation must be finite or NaN." };
+    return RejectWrite("startStation and endStation must be finite or NaN.");
 
 ObjectId? ResolveId(string handle)
 {
@@ -84,18 +84,16 @@ ObjectId? ResolveId(string handle)
 var groupId = ResolveId(sampleLineGroupHandle);
 var group = groupId.HasValue ? Transaction.GetObject(groupId.Value, OpenMode.ForRead) as SampleLineGroup : null;
 if (group == null || group.IsErased)
-    return new { success = false, error = "sampleLineGroupHandle must identify an existing sample line group." };
+    return RejectWrite("sampleLineGroupHandle must identify an existing sample line group.");
 
 var viewGroups = group.SectionViewGroups.Cast<SectionViewGroup>().ToList();
 var matching = sectionViewGroupName == ""
     ? viewGroups
     : viewGroups.Where(g => g.Name.Equals(sectionViewGroupName, StringComparison.OrdinalIgnoreCase)).ToList();
 if (matching.Count != 1)
-    return new {
-        success = false,
-        error = sectionViewGroupName == "" ? "The sample line group has several section view groups; name one." : "No single section view group has this name.",
-        available = viewGroups.Select(g => new { g.Name, g.IsIndividual, viewCount = g.GetSectionViewIds().Count }).ToList()
-    };
+    return RejectWrite(
+        sectionViewGroupName == "" ? "The sample line group has several section view groups; name one." : "No single section view group has this name.",
+        new { available = viewGroups.Select(g => new { g.Name, g.IsIndividual, viewCount = g.GetSectionViewIds().Count }).ToList() });
 var viewGroup = matching[0];
 
 ObjectId referenceSourceId = ObjectId.Null;
@@ -108,7 +106,7 @@ if (mode == "belowLowest")
     foreach (SectionSource source in group.GetSectionSources())
         if (id.HasValue && source.SourceId == id.Value && source.IsSampled) referenceSourceId = id.Value;
     if (referenceSourceId.IsNull)
-        return new { success = false, error = "referenceSourceHandle must be a sampled section source of this sample line group." };
+        return RejectWrite("referenceSourceHandle must be a sampled section source of this sample line group.");
 }
 
 // Plan every view first; nothing is written unless all can be changed.
@@ -121,7 +119,7 @@ foreach (ObjectId viewId in viewGroup.GetSectionViewIds())
         || (!double.IsNaN(endStation) && line.Station > endStation + 1e-6)) continue;
     var oldHeight = view.ElevationMax - view.ElevationMin;
     if (!double.IsFinite(oldHeight) || oldHeight <= 0)
-        return new { success = false, error = $"View '{view.Name}' has no valid elevation range." };
+        return RejectWrite($"View '{view.Name}' has no valid elevation range.");
     double newMin;
     var referenceTop = double.NaN;
     if (mode == "shift")
@@ -134,7 +132,7 @@ foreach (ObjectId viewId in viewGroup.GetSectionViewIds())
         var section = sectionId.IsNull ? null : Transaction.GetObject(sectionId, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Section;
         if (section == null || !double.IsFinite(section.MinmumElevation) || Math.Abs(section.MinmumElevation) > 1e6
             || !double.IsFinite(section.MaximumElevation) || Math.Abs(section.MaximumElevation) > 1e6)
-            return new { success = false, error = $"View '{view.Name}': the reference section has no usable elevation range.", station = line.Station };
+            return RejectWrite($"View '{view.Name}': the reference section has no usable elevation range.", new { station = line.Station });
         newMin = section.MinmumElevation - clearance;
         referenceTop = section.MaximumElevation;
     }
@@ -143,7 +141,7 @@ foreach (ObjectId viewId in viewGroup.GetSectionViewIds())
     plan.Add((viewId, view.Name, line.Station, view.ElevationMin, view.ElevationMax, newMin, newMax, referenceTop, view.IsElevationRangeAutomatic));
 }
 if (plan.Count == 0)
-    return new { success = false, error = "No section views in the given station range." };
+    return RejectWrite("No section views in the given station range.");
 
 var changed = new List<object>();
 foreach (var item in plan.OrderBy(p => p.station))

@@ -82,30 +82,30 @@ var isHandle = new Func<string, bool>(value =>
         System.Globalization.CultureInfo.InvariantCulture, out var parsed) && parsed > 0);
 var isName = new Func<string, bool>(value =>
     !string.IsNullOrWhiteSpace(value) && value == value.Trim() && value.Length <= 200 && !value.Any(char.IsControl));
-if (!isHandle(groupHandle)) return new { success = false, error = "Configure a positive hexadecimal groupHandle." };
+if (!isHandle(groupHandle)) return RejectWrite("Configure a positive hexadecimal groupHandle.");
 if (!Double.IsFinite(startStation) || !Double.IsFinite(endStation) || endStation < startStation)
-    return new { success = false, error = "Configure a finite, ordered station range." };
+    return RejectWrite("Configure a finite, ordered station range.");
 if (!isName(viewNamePrefix) || viewNamePrefix == "VIEW_NAME_PREFIX"
     || !isName(styleName) || styleName == "SECTION_VIEW_STYLE_NAME"
     || !isName(bandSetStyleName) || bandSetStyleName == "SECTION_VIEW_BAND_SET_STYLE_NAME")
-    return new { success = false, error = "Configure explicit view-prefix and existing style names." };
+    return RejectWrite("Configure explicit view-prefix and existing style names.");
 if (!Double.IsFinite(originX) || !Double.IsFinite(originY) || !Double.IsFinite(gapX) || !Double.IsFinite(gapY)
     || gapX < 0 || gapY < 0 || columns < 1 || columns > 10 || viewLimit < 1 || viewLimit > 50)
-    return new { success = false, error = "Grid coordinates/gaps must be finite, gaps nonnegative, columns 1..10 and viewLimit 1..50." };
+    return RejectWrite("Grid coordinates/gaps must be finite, gaps nonnegative, columns 1..10 and viewLimit 1..50.");
 
 // Host access starts here.
 ObjectId groupId;
 try { groupId = Database.GetObjectId(false, new Handle(Convert.ToInt64(groupHandle, 16)), 0); }
-catch { return new { success = false, error = "groupHandle does not resolve in this drawing." }; }
+catch { return RejectWrite("groupHandle does not resolve in this drawing."); }
 var group = Transaction.GetObject(groupId, OpenMode.ForRead) as SampleLineGroup;
 if (group == null || group.IsErased || group.IsReferenceObject)
-    return new { success = false, error = "An existing local SampleLineGroup is required." };
+    return RejectWrite("An existing local SampleLineGroup is required.");
 var alignment = Transaction.GetObject(group.ParentAlignmentId, OpenMode.ForRead) as Alignment;
 if (alignment == null || alignment.IsReferenceObject || alignment.StationEquations.Count != 0
     || startStation < alignment.StartingStation || endStation > alignment.EndingStation)
-    return new { success = false, error = "The local parent alignment must contain this range and have no station equations." };
+    return RejectWrite("The local parent alignment must contain this range and have no station equations.");
 var ids = group.GetSampleLineIds();
-if (ids.Count > 5000) return new { success = false, error = "The group exceeds this recipe's 5000-sample preflight bound." };
+if (ids.Count > 5000) return RejectWrite("The group exceeds this recipe's 5000-sample preflight bound.");
 var selected = new List<SampleLine>();
 foreach (ObjectId id in ids)
 {
@@ -113,15 +113,15 @@ foreach (ObjectId id in ids)
     if (line == null || line.IsErased) continue;
     if (line.Station < startStation || line.Station > endStation) continue;
     if (!Double.IsFinite(line.Station) || line.IsReferenceObject || line.GetSectionIds().Count == 0)
-        return new { success = false, error = "Every selected sample line must be local and have existing section data." };
+        return RejectWrite("Every selected sample line must be local and have existing section data.");
     if (line.GetSectionViewIds().Count != 0)
-        return new { success = false, error = "A selected sample line already has section views; this recipe does not duplicate or modify them." };
+        return RejectWrite("A selected sample line already has section views; this recipe does not duplicate or modify them.");
     selected.Add(line);
     if (selected.Count > viewLimit)
-        return new { success = false, error = "The selection exceeds viewLimit; narrow the station range before writing." };
+        return RejectWrite("The selection exceeds viewLimit; narrow the station range before writing.");
 }
 selected = selected.OrderBy(line => line.Station).ThenBy(line => line.Handle.ToString(), StringComparer.Ordinal).ToList();
-if (selected.Count == 0) return new { success = false, error = "No sampled local lines match the selected range." };
+if (selected.Count == 0) return RejectWrite("No sampled local lines match the selected range.");
 ObjectId styleId;
 ObjectId bandSetId;
 try
@@ -129,9 +129,9 @@ try
     styleId = CivilDoc.Styles.SectionViewStyles[styleName];
     bandSetId = CivilDoc.Styles.SectionViewBandSetStyles[bandSetStyleName];
 }
-catch { return new { success = false, error = "The named section-view or band-set style is unavailable." }; }
+catch { return RejectWrite("The named section-view or band-set style is unavailable."); }
 if (styleId.IsNull || bandSetId.IsNull)
-    return new { success = false, error = "Both existing styles must resolve to valid IDs." };
+    return RejectWrite("Both existing styles must resolve to valid IDs.");
 
 var views = new List<(SectionView view, SampleLine line, Extents3d bounds)>();
 foreach (var line in selected)

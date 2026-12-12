@@ -80,17 +80,17 @@ var isConfiguredName = new Func<string, bool>(value =>
     && value != "PROFILE_VIEW_BAND_SET_STYLE_NAME");
 
 if (!isHexHandle(alignmentHandle))
-    return new { success = false, error = "alignmentHandle must be a non-empty hexadecimal handle." };
+    return RejectWrite("alignmentHandle must be a non-empty hexadecimal handle.");
 if (!isHexHandle(surfaceHandle))
-    return new { success = false, error = "surfaceHandle must be a non-empty hexadecimal handle." };
+    return RejectWrite("surfaceHandle must be a non-empty hexadecimal handle.");
 if (!isConfiguredName(profileName) || !isConfiguredName(profileViewName))
-    return new { success = false, error = "profileName and profileViewName must be configured trimmed non-empty names of at most 255 characters without control characters." };
+    return RejectWrite("profileName and profileViewName must be configured trimmed non-empty names of at most 255 characters without control characters.");
 if (!Double.IsFinite(insertionX) || !Double.IsFinite(insertionY))
-    return new { success = false, error = "insertionX and insertionY must be finite numbers." };
+    return RejectWrite("insertionX and insertionY must be finite numbers.");
 if (!isName(profileStyleName) || !isName(profileViewStyleName))
-    return new { success = false, error = "profileStyleName and profileViewStyleName must be trimmed non-empty names of at most 255 characters without control characters." };
+    return RejectWrite("profileStyleName and profileViewStyleName must be trimmed non-empty names of at most 255 characters without control characters.");
 if (!isConfiguredName(profileLabelSetName) || !isConfiguredName(bandSetStyleName))
-    return new { success = false, error = "profileLabelSetName and bandSetStyleName must be explicitly configured trimmed non-empty names." };
+    return RejectWrite("profileLabelSetName and bandSetStyleName must be explicitly configured trimmed non-empty names.");
 
 // Host access starts here.
 ObjectId alignmentId;
@@ -102,45 +102,45 @@ try
 }
 catch
 {
-    return new { success = false, error = "alignmentHandle or surfaceHandle does not resolve to an object in this drawing." };
+    return RejectWrite("alignmentHandle or surfaceHandle does not resolve to an object in this drawing.");
 }
 
 var alignment = Transaction.GetObject(alignmentId, OpenMode.ForRead) as Alignment;
 if (alignment == null || alignment.IsErased)
-    return new { success = false, error = "alignmentHandle must identify an existing Alignment." };
+    return RejectWrite("alignmentHandle must identify an existing Alignment.");
 if (alignment.IsReferenceObject)
-    return new { success = false, error = "alignmentHandle must identify a local, non-reference Alignment." };
+    return RejectWrite("alignmentHandle must identify a local, non-reference Alignment.");
 if (alignment.IsReferenceStale)
-    return new { success = false, error = "alignmentHandle identifies a stale Alignment reference and is refused." };
+    return RejectWrite("alignmentHandle identifies a stale Alignment reference and is refused.");
 
 var surface = Transaction.GetObject(surfaceId, OpenMode.ForRead) as TinSurface;
 if (surface == null || surface.IsErased || surface is TinVolumeSurface)
-    return new { success = false, error = "surfaceHandle must identify an existing TinSurface (not a grid or volume surface)." };
+    return RejectWrite("surfaceHandle must identify an existing TinSurface (not a grid or volume surface).");
 if (surface.IsReferenceObject)
-    return new { success = false, error = "surfaceHandle must identify a local, non-reference TinSurface." };
+    return RejectWrite("surfaceHandle must identify a local, non-reference TinSurface.");
 if (surface.IsReferenceStale)
-    return new { success = false, error = "surfaceHandle identifies a stale TinSurface reference and is refused." };
+    return RejectWrite("surfaceHandle identifies a stale TinSurface reference and is refused.");
 var rangeTolerance = 1e-6;
 if (!Double.IsFinite(alignment.StartingStation)
     || !Double.IsFinite(alignment.EndingStation)
     || alignment.EndingStation - alignment.StartingStation <= rangeTolerance)
-    return new { success = false, error = "The alignment must have a finite, positive parent station range." };
+    return RejectWrite("The alignment must have a finite, positive parent station range.");
 if (alignment.LayerId.IsNull)
-    return new { success = false, error = "The alignment has no usable layer to reuse for the new profile." };
+    return RejectWrite("The alignment has no usable layer to reuse for the new profile.");
 
 foreach (ObjectId existingProfileId in alignment.GetProfileIds())
 {
     var existingProfile = Transaction.GetObject(existingProfileId, OpenMode.ForRead) as Profile;
     if (existingProfile != null && !existingProfile.IsErased
         && existingProfile.Name.Equals(profileName, StringComparison.OrdinalIgnoreCase))
-        return new { success = false, error = "A profile with this name already exists on the selected alignment.", profileName };
+        return RejectWrite("A profile with this name already exists on the selected alignment.", new { profileName });
 }
 foreach (ObjectId existingViewId in alignment.GetProfileViewIds())
 {
     var existingView = Transaction.GetObject(existingViewId, OpenMode.ForRead) as ProfileView;
     if (existingView != null && !existingView.IsErased
         && existingView.Name.Equals(profileViewName, StringComparison.OrdinalIgnoreCase))
-        return new { success = false, error = "A profile view with this name already exists on the selected alignment.", profileViewName };
+        return RejectWrite("A profile view with this name already exists on the selected alignment.", new { profileViewName });
 }
 
 ObjectId profileStyleId;
@@ -156,10 +156,10 @@ try
 }
 catch
 {
-    return new { success = false, error = "One or more explicitly named profile, profile-label-set, profile-view, or profile-view-band-set styles are unavailable." };
+    return RejectWrite("One or more explicitly named profile, profile-label-set, profile-view, or profile-view-band-set styles are unavailable.");
 }
 if (profileStyleId.IsNull || profileLabelSetId.IsNull || profileViewStyleId.IsNull || bandSetStyleId.IsNull)
-    return new { success = false, error = "One or more explicitly named styles resolved to an invalid object ID." };
+    return RejectWrite("One or more explicitly named styles resolved to an invalid object ID.");
 
 var profileId = Profile.CreateFromSurface(
     profileName,

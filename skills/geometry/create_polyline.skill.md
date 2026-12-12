@@ -35,26 +35,26 @@ var closed = false;
 var layer = "";
 
 if (vertices == null || vertices.Length < 2 || vertices.Length > 1000)
-    return new { success = false, error = "vertices must hold 2 to 1000 rows." };
+    return RejectWrite("vertices must hold 2 to 1000 rows.");
 if (closed && vertices.Length < 3)
-    return new { success = false, error = "A closed polyline needs at least 3 vertices." };
+    return RejectWrite("A closed polyline needs at least 3 vertices.");
 for (var index = 0; index < vertices.Length; index++)
 {
     var vertex = vertices[index];
     if (double.IsNaN(vertex.x) || double.IsInfinity(vertex.x)
         || double.IsNaN(vertex.y) || double.IsInfinity(vertex.y)
         || double.IsNaN(vertex.z) || double.IsInfinity(vertex.z))
-        return new { success = false, error = $"vertices[{index}] must have finite x, y and z." };
+        return RejectWrite($"vertices[{index}] must have finite x, y and z.");
     if (!polyline3d && Math.Abs(vertex.z - vertices[0].z) > 1e-9)
-        return new { success = false, error = "A flat polyline needs the same z at every vertex; set polyline3d to true for varying elevations." };
+        return RejectWrite("A flat polyline needs the same z at every vertex; set polyline3d to true for varying elevations.");
 }
 if (layer == null || layer != layer.Trim() || layer.Length > 255)
-    return new { success = false, error = "layer must be a layer name without leading or trailing spaces, or empty." };
+    return RejectWrite("layer must be a layer name without leading or trailing spaces, or empty.");
 if (layer.Length > 0)
 {
     var layerTable = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForRead);
     if (!layerTable.Has(layer))
-        return new { success = false, error = "Layer not found; this recipe does not create layers." };
+        return RejectWrite("Layer not found; this recipe does not create layers.");
 }
 
 var blockTable = (BlockTable)Transaction.GetObject(Database.BlockTableId, OpenMode.ForRead);

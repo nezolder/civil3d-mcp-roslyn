@@ -32,6 +32,7 @@ internal static class FixedPrimitiveInputTests
       public enum SpiralCurveType { InCurve, OutCurve }
       public static class InputProbe
       {
+        static object RejectWrite(string reason, object details = null) => new { success = false, error = reason, details };
         public static object Run()
         {
       """ + prefix + "\nreturn new { success = true };\n}}";

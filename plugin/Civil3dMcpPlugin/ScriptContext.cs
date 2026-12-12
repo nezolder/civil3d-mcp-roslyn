@@ -98,6 +98,15 @@ public class ScriptContext
     => ResultFiles.SaveTable(name, rows, ResultFilesEnabled, DateTime.Now);
 
   /// <summary>
+  /// Return this marker from a write to refuse it before commit, save and
+  /// drawing switch. Only the marker has this meaning. A plain object with
+  /// fields named success or error remains an ordinary script result.
+  /// </summary>
+  public object RejectWrite(string reason, object? details = null) => new WriteRejection(reason, details);
+
+  internal sealed record WriteRejection(string Reason, object? Details);
+
+  /// <summary>
   /// Asks Civil 3D to open or bring to the front the drawing at this full .dwg
   /// path once this write call has ended: the call's own changes go to the
   /// drawing it started on, and the receipt's drawingSwitch says which drawing

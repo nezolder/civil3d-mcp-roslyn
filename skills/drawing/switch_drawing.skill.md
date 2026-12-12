@@ -26,11 +26,11 @@ var openReadOnly = true;
 
 filePath = (filePath ?? "").Trim();
 if (filePath.Length == 0)
-    return new { success = false, error = "filePath is empty." };
+    return RejectWrite("filePath is empty.");
 if (!System.IO.Path.IsPathFullyQualified(filePath))
-    return new { success = false, error = "filePath must be a full path, for example C:\\Projects\\Site.dwg." };
+    return RejectWrite("filePath must be a full path, for example C:\\Projects\\Site.dwg.");
 if (!string.Equals(System.IO.Path.GetExtension(filePath), ".dwg", StringComparison.OrdinalIgnoreCase))
-    return new { success = false, error = "Only .dwg drawings can be opened or brought to the front." };
+    return RejectWrite("Only .dwg drawings can be opened or brought to the front.");
 var target = System.IO.Path.GetFullPath(filePath);
 
 bool SamePath(string a, string b)
@@ -62,7 +62,7 @@ foreach (Document open in Application.DocumentManager)
 }
 var alreadyActive = SamePath(Database.Filename, target);
 if (!alreadyOpen && !System.IO.File.Exists(target))
-    return new { success = false, error = "The drawing is not open in this Civil 3D and its file does not exist.", filePath = target };
+    return RejectWrite("The drawing is not open in this Civil 3D and its file does not exist.", new { filePath = target });
 
 var note = ActivateDrawingAfterCall(target, openReadOnly);
 return new

@@ -9,6 +9,38 @@ const expectedDrawing = {
   databaseFilename: "C:\\Projects\\Plans\\Target.dwg",
   fingerprintGuid: "{11111111-2222-4333-8444-555555555555}",
 };
+
+test("write recipes need explicit rejection support and retain the refusal details", async () => {
+  for (const supported of [false, true]) {
+    const data = { handle: "BAD" };
+    const mock = await startMockPlugin({
+      features: supported ? ["rejectWrite"] : [],
+      reply: () => ({
+        error: { code: "CIVIL3D.WRITE_REJECTED", message: "No such corridor.", data },
+        receipt: { drawing: expectedDrawing, committed: false, saved: false },
+      }),
+    });
+    await withTools(mock, async (client) => {
+      const result = await client.callTool({
+        name: "civil3d_execute",
+        arguments: { skill: "rebuild_corridors", params: { corridorHandles: ["BAD"] }, expectedDrawing, saveDrawing: true },
+      });
+      assert.equal(result.isError, true);
+      assert.equal(mock.scripts().length, supported ? 1 : 0);
+      if (!supported) {
+        assert.equal(result.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED");
+        assert.match(result.content[0].text, /rejectWrite/);
+        return;
+      }
+      assert.equal(result.structuredContent.error.code, "CIVIL3D.WRITE_REJECTED");
+      assert.equal(result.structuredContent.error.outcome, "reported_error");
+      assert.equal(result.structuredContent.error.category, "validation");
+      assert.deepEqual(result.structuredContent.receipt, { committed: false, saved: false });
+      assert.deepEqual(result.structuredContent.rejection, data);
+      assert.deepEqual(JSON.parse(result.content[2].text), { rejection: data });
+    });
+  }
+});
 const receipt = {
   drawing: expectedDrawing,
   dbmodBefore: 0,

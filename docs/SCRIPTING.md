@@ -23,6 +23,7 @@ Code executed via `civil3d_execute` or `civil3d_query` has access to:
 | `NewImagePath(extension)` | function | A fresh file path in the plugin's image folder for a plot or export (`"png"` by default, also `"jpg"` and `"pdf"`) |
 | `SaveTable(name, rows)` | function | Writes a long list to a JSON Lines file in the plugin's result folder and returns a summary to return instead of the rows; see [long tables and result files](#long-tables-and-result-files) |
 | `ActivateDrawingAfterCall(path, openReadOnly)` | function | Write only: opens or activates a `.dwg` once the call has ended (read-only by default); used by the `switch_drawing` recipe |
+| `RejectWrite(reason, details)` | function | Return this value directly to end a write before commit, save and drawing switch. The second argument is optional. |
 
 ## Type names
 
@@ -38,6 +39,12 @@ All Civil 3D namespaces are auto-imported. A few type names exist in two of them
 A full name, the script's own `using X = …;` alias or a type the script declares still wins. Other duplicated names (for example `Table`) stay ambiguous and need the full name.
 
 ## Return values
+
+For example, `return RejectWrite("No such corridor.", new { handle });` produces the tool error
+`CIVIL3D.WRITE_REJECTED` with the receipt and optional `rejection` details. The plugin checks
+this marker only as the script's return value. A nested marker or an ordinary object such as
+`new { success = false }` cannot stop a commit. Use simple JSON-compatible diagnostics. An
+already created backup or an external file written by the script remains on disk.
 
 Return a value to get it back as JSON. Supported: primitives, strings, `Guid`, dates and times (ISO 8601 text), anonymous objects and classes or records declared in the script (public properties and fields, camelCase names), arrays, lists and any other sequence including LINQ queries without `.ToList()`, tuples (as arrays; element names do not exist at run time), `Dictionary<string, …>`, `ObjectId`, `Handle`, `Point2d/3d`, `Vector2d/3d` and `Extents2d/3d` (as `{"min": …, "max": …}`). Enums return as their names (`"Tangent"`; combined flags as `"A, B"`). `DBObject` instances are refused.
 

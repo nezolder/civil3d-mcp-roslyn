@@ -40,7 +40,13 @@ Every write that reached the drawing returns a **receipt** next to its result. T
     "complete": true}}}
 ```
 
-`committed` says whether the change is in the open drawing, `saved` whether this call wrote the file, and `fileLastWriteUtc` describes the file on disk after the call. A refused or failed write carries the same block (and `structuredContent.receipt`), so a failed save is visibly a committed, unsaved change. Queries have no receipt.
+`committed` says whether the change is in the open drawing, `saved` whether this call wrote the file, and `fileLastWriteUtc` describes the file on disk after the call. A refused or failed write that reached the drawing carries the same block (and `structuredContent.receipt`), so a failed save is visibly a committed, unsaved change. Queries have no receipt.
+
+Catalogue writes use `return RejectWrite(reason, details)` for a failed precondition. With plugin
+feature `rejectWrite` this returns `CIVIL3D.WRITE_REJECTED` and aborts the transaction, including
+in a preview. The journal records the error code. Optional diagnostic values travel only in the
+reply. A valid operation that has nothing to change can still succeed. The host does not interpret
+field names in ordinary return values. See [return values](SCRIPTING.md#return-values).
 
 The server passes the receipt on in a compact form, because every reply stays in the assistant's context for the rest of a session: fields without a value are left out (no `backupPath` without a copy), `preview` and `backupReused` appear only when true, `saveSettle` only when the drawing needed an extra save or the step stopped, and the file size is dropped. The `drawing` block (`databaseFilename`, `fingerprintGuid`) appears only when the written drawing is not the call's `expectedDrawing`, which the plugin has already checked before the script ran. The write journal on the Civil 3D computer keeps the plugin's full record.
 

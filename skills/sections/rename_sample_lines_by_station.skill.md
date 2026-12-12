@@ -62,25 +62,25 @@ var isName = new Func<string, bool>(value =>
     !string.IsNullOrWhiteSpace(value) && value == value.Trim() && value.Length <= 255
     && !value.Any(char.IsControl));
 if (!isHandle(sampleLineGroupHandle))
-    return new { success = false, error = "sampleLineGroupHandle must be a hexadecimal handle." };
+    return RejectWrite("sampleLineGroupHandle must be a hexadecimal handle.");
 if (nameDecimals < 0 || nameDecimals > 4 || nameIntegerDigits < 0 || nameIntegerDigits > 6)
-    return new { success = false, error = "nameDecimals must be 0..4 and nameIntegerDigits 0..6." };
+    return RejectWrite("nameDecimals must be 0..4 and nameIntegerDigits 0..6.");
 if (onlyNamePrefix == null || onlyNamePrefix.Length > 100 || onlyNamePrefix.Any(char.IsControl))
-    return new { success = false, error = "onlyNamePrefix must be at most 100 characters without control characters." };
+    return RejectWrite("onlyNamePrefix must be at most 100 characters without control characters.");
 if (double.IsInfinity(rangeStart) || double.IsInfinity(rangeEnd))
-    return new { success = false, error = "rangeStart and rangeEnd must be finite or NaN." };
+    return RejectWrite("rangeStart and rangeEnd must be finite or NaN.");
 
 // The name format may only use known placeholders and must hold the station.
 if (nameFormat == null || nameFormat.Length > 200 || nameFormat.Any(char.IsControl))
-    return new { success = false, error = "nameFormat must be at most 200 characters without control characters." };
+    return RejectWrite("nameFormat must be at most 200 characters without control characters.");
 var placeholders = System.Text.RegularExpressions.Regex.Matches(nameFormat, "\\{([^{}]*)\\}")
     .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToList();
 var unknownPlaceholders = placeholders.Where(p => p != "station" && p != "km" && p != "m").Distinct().ToList();
 var formatRest = System.Text.RegularExpressions.Regex.Replace(nameFormat, "\\{(station|km|m)\\}", "");
 if (unknownPlaceholders.Count > 0 || formatRest.Contains('{') || formatRest.Contains('}'))
-    return new { success = false, error = "nameFormat may only use the placeholders {station}, {km} and {m}.", unknown = unknownPlaceholders };
+    return RejectWrite("nameFormat may only use the placeholders {station}, {km} and {m}.", new { unknown = unknownPlaceholders });
 if (!placeholders.Contains("station") && !placeholders.Contains("m"))
-    return new { success = false, error = "nameFormat must contain {station} or {m}, otherwise every line would get the same name." };
+    return RejectWrite("nameFormat must contain {station} or {m}, otherwise every line would get the same name.");
 var usesKmParts = placeholders.Contains("km") || placeholders.Contains("m");
 
 ObjectId? ResolveId(string handle)
@@ -92,25 +92,25 @@ ObjectId? ResolveId(string handle)
 var groupId = ResolveId(sampleLineGroupHandle);
 var group = groupId.HasValue ? Transaction.GetObject(groupId.Value, OpenMode.ForRead) as SampleLineGroup : null;
 if (group == null || group.IsErased || group.IsReferenceObject)
-    return new { success = false, error = "sampleLineGroupHandle must identify an existing local sample line group." };
+    return RejectWrite("sampleLineGroupHandle must identify an existing local sample line group.");
 var alignment = Transaction.GetObject(group.ParentAlignmentId, OpenMode.ForRead) as Alignment;
 if (alignment == null || alignment.IsErased)
-    return new { success = false, error = "The sample line group has no readable parent alignment." };
+    return RejectWrite("The sample line group has no readable parent alignment.");
 if (alignment.StationEquations.Count != 0)
-    return new { success = false, error = "Alignments with station equations are not supported; raw and displayed stations would differ in the names." };
+    return RejectWrite("Alignments with station equations are not supported; raw and displayed stations would differ in the names.");
 
 var lines = new List<SampleLine>();
 foreach (ObjectId id in group.GetSampleLineIds())
     if (Transaction.GetObject(id, OpenMode.ForRead) is SampleLine line && !line.IsErased) lines.Add(line);
 if (lines.Count == 0)
-    return new { success = false, error = "The sample line group has no sample lines." };
+    return RejectWrite("The sample line group has no sample lines.");
 if (lines.Count > 1000)
-    return new { success = false, error = "At most 1000 sample lines can be renamed in one run.", count = lines.Count };
+    return RejectWrite("At most 1000 sample lines can be renamed in one run.", new { count = lines.Count });
 lines = lines.OrderBy(l => l.Station).ToList();
 var firstStation = double.IsNaN(rangeStart) ? lines.First().Station : rangeStart;
 var lastStation = double.IsNaN(rangeEnd) ? lines.Last().Station : rangeEnd;
 if (lastStation < firstStation)
-    return new { success = false, error = "rangeEnd must not be smaller than rangeStart." };
+    return RejectWrite("rangeEnd must not be smaller than rangeStart.");
 
 var invariant = System.Globalization.CultureInfo.InvariantCulture;
 string FormatStation(double station)
@@ -184,15 +184,15 @@ foreach (var line in lines)
         continue;
     }
     if (station < 0 && usesKmParts)
-        return new { success = false, error = "Negative stations cannot be written with {km} and {m}; use {station}.", name = line.Name, station };
+        return RejectWrite("Negative stations cannot be written with {km} and {m}; use {station}.", new { name = line.Name, station });
 
     var newName = BuildName(station);
     if (!isName(newName))
-        return new { success = false, error = "The name format gives an empty, untrimmed or too long name.", newName };
+        return RejectWrite("The name format gives an empty, untrimmed or too long name.", new { newName });
     rows.Add((line, station, line.Name, newName, newName == line.Name ? "unchanged" : "rename"));
 }
 if (unconfirmed.Count > 0)
-    return new { success = false, error = "The station of some sample lines is not on the line's own vertices; nothing was renamed. Check these lines first.", unconfirmed };
+    return RejectWrite("The station of some sample lines is not on the line's own vertices; nothing was renamed. Check these lines first.", new { unconfirmed });
 
 // New names must be unique among themselves and against the kept names.
 var collisions = rows.GroupBy(r => r.newName, StringComparer.OrdinalIgnoreCase)
@@ -200,7 +200,7 @@ var collisions = rows.GroupBy(r => r.newName, StringComparer.OrdinalIgnoreCase)
     .Select(g => new { name = g.Key, lines = g.Select(r => new { r.oldName, r.station, r.status }).ToList() })
     .ToList();
 if (collisions.Count > 0)
-    return new { success = false, error = "New names would collide; raise nameDecimals, narrow the range or the prefix.", collisions };
+    return RejectWrite("New names would collide; raise nameDecimals, narrow the range or the prefix.", new { collisions });
 
 var toRename = rows.Where(r => r.status == "rename").ToList();
 if (apply && toRename.Count > 0)

@@ -27,7 +27,7 @@ var alignmentName = "NEW_ALIGNMENT_NAME";
 if (string.IsNullOrWhiteSpace(sourceHandle)
     || !System.Text.RegularExpressions.Regex.IsMatch(sourceHandle, "^[0-9A-Fa-f]{1,16}$"))
 {
-    return new { success = false, error = "sourceHandle must be a non-empty hexadecimal handle." };
+    return RejectWrite("sourceHandle must be a non-empty hexadecimal handle.");
 }
 
 if (string.IsNullOrWhiteSpace(alignmentName)
@@ -35,7 +35,7 @@ if (string.IsNullOrWhiteSpace(alignmentName)
     || alignmentName.Length > 255
     || alignmentName.Any(char.IsControl))
 {
-    return new { success = false, error = "alignmentName must be a trimmed non-empty name of at most 255 characters without control characters." };
+    return RejectWrite("alignmentName must be a trimmed non-empty name of at most 255 characters without control characters.");
 }
 
 foreach (ObjectId existingAlignmentId in CivilDoc.GetAlignmentIds())
@@ -43,7 +43,7 @@ foreach (ObjectId existingAlignmentId in CivilDoc.GetAlignmentIds())
     var existing = Transaction.GetObject(existingAlignmentId, OpenMode.ForRead) as Alignment;
     if (existing != null && existing.Name.Equals(alignmentName, StringComparison.OrdinalIgnoreCase))
     {
-        return new { success = false, error = "An alignment with this name already exists.", alignmentName };
+        return RejectWrite("An alignment with this name already exists.", new { alignmentName });
     }
 }
 
@@ -55,25 +55,25 @@ try
 }
 catch
 {
-    return new { success = false, error = "sourceHandle does not resolve to an object in this drawing.", sourceHandle };
+    return RejectWrite("sourceHandle does not resolve to an object in this drawing.", new { sourceHandle });
 }
 
 var source = Transaction.GetObject(sourceId, OpenMode.ForRead) as Polyline;
 if (source == null || source.IsErased)
 {
-    return new { success = false, error = "sourceHandle must identify an existing Autodesk.AutoCAD.DatabaseServices.Polyline.", sourceHandle };
+    return RejectWrite("sourceHandle must identify an existing Autodesk.AutoCAD.DatabaseServices.Polyline.", new { sourceHandle });
 }
 
 var blockTable = (BlockTable)Transaction.GetObject(Database.BlockTableId, OpenMode.ForRead);
 var modelSpaceId = blockTable[BlockTableRecord.ModelSpace];
 if (source.OwnerId != modelSpaceId)
 {
-    return new { success = false, error = "sourceHandle must identify a Polyline directly in ModelSpace.", sourceHandle };
+    return RejectWrite("sourceHandle must identify a Polyline directly in ModelSpace.", new { sourceHandle });
 }
 
 if (source.Closed || source.NumberOfVertices < 2 || source.Length <= 1e-9)
 {
-    return new { success = false, error = "source polyline must be open and non-degenerate.", sourceHandle };
+    return RejectWrite("source polyline must be open and non-degenerate.", new { sourceHandle });
 }
 
 ObjectId styleId;
@@ -85,12 +85,12 @@ try
 }
 catch
 {
-    return new { success = false, error = "Required alignment style or alignment label set is missing.", style = "Tervező", labelSet = "Út szelvény és geometriai pontok" };
+    return RejectWrite("Required alignment style or alignment label set is missing.", new { style = "Tervező", labelSet = "Út szelvény és geometriai pontok" });
 }
 
 if (styleId.IsNull || labelSetId.IsNull)
 {
-    return new { success = false, error = "Required alignment style or alignment label set is invalid.", style = "Tervező", labelSet = "Út szelvény és geometriai pontok" };
+    return RejectWrite("Required alignment style or alignment label set is invalid.", new { style = "Tervező", labelSet = "Út szelvény és geometriai pontok" });
 }
 
 var options = new PolylineOptions

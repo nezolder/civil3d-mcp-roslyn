@@ -55,8 +55,8 @@ var rebuild = false;
 var maxStations = 500;
 
 if (!double.IsFinite(stationTolerance) || stationTolerance <= 0 || stationTolerance > 1)
-    return new { success = false, error = "stationTolerance must be greater than 0 and at most 1." };
-if (maxStations < 1 || maxStations > 2000) return new { success = false, error = "maxStations must be between 1 and 2000." };
+    return RejectWrite("stationTolerance must be greater than 0 and at most 1.");
+if (maxStations < 1 || maxStations > 2000) return RejectWrite("maxStations must be between 1 and 2000.");
 descriptionPrefix ??= "";
 
 ObjectId Resolve(string text)
@@ -69,8 +69,8 @@ ObjectId Resolve(string text)
 
 var corridorId = Resolve(corridorHandle);
 var corridor = corridorId.IsNull ? null : Transaction.GetObject(corridorId, OpenMode.ForRead) as Corridor;
-if (corridor == null) return new { success = false, error = "corridorHandle does not resolve to a corridor in this drawing." };
-if (corridor.IsReferenceObject) return new { success = false, error = "The corridor is a data reference; change it in its source drawing." };
+if (corridor == null) return RejectWrite("corridorHandle does not resolve to a corridor in this drawing.");
+if (corridor.IsReferenceObject) return RejectWrite("The corridor is a data reference; change it in its source drawing.");
 // The plan polyline of every sample line, from this drawing or from a saved drawing read in a side database.
 var lines = new List<(string name, List<Point2d> points)>();
 string groupName = null;
@@ -98,9 +98,9 @@ if (sideDrawing == null) groupError = ReadGroup(Database, Transaction);
 else
 {
     if (!System.IO.Path.IsPathRooted(sideDrawing) || !System.IO.File.Exists(sideDrawing))
-        return new { success = false, error = "sampleLineDrawingPath must be the full path of an existing drawing." };
+        return RejectWrite("sampleLineDrawingPath must be the full path of an existing drawing.");
     if (string.Equals(System.IO.Path.GetFullPath(sideDrawing), System.IO.Path.GetFullPath(Database.Filename), StringComparison.OrdinalIgnoreCase))
-        return new { success = false, error = "sampleLineDrawingPath is this drawing; leave it empty." };
+        return RejectWrite("sampleLineDrawingPath is this drawing; leave it empty.");
     using (var side = new Database(false, true))
     {
         side.ReadDwgFile(sideDrawing, FileOpenMode.OpenForReadAndAllShare, true, null);
@@ -112,8 +112,8 @@ else
         }
     }
 }
-if (groupError != null) return new { success = false, error = groupError };
-if (lines.Count == 0) return new { success = false, error = "The sample line group has no sample lines." };
+if (groupError != null) return RejectWrite(groupError);
+if (lines.Count == 0) return RejectWrite("The sample line group has no sample lines.");
 
 // Where a sample line crosses an alignment: the offset changes sign along a segment; refine by halving.
 (double station, double offset)? StationOffsetAt(Alignment alignment, Point2d p)
@@ -194,7 +194,7 @@ foreach (Baseline baseline in corridor.Baselines)
     report.Add(new { baseline = baseline.Name, alignment = alignment.Name, toAdd = added, alreadyPresent = existing, crossingsOutsideRegions = outside });
 }
 if (plan.Count > maxStations)
-    return new { success = false, error = $"{plan.Count} stations would be added, more than maxStations {maxStations}.", baselines = report };
+    return RejectWrite($"{plan.Count} stations would be added, more than maxStations {maxStations}.", new { baselines = report });
 
 var missing = new List<(string baseline, int regionIndex, string region, double station, string description, string line)>();
 if (plan.Count > 0)

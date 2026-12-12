@@ -196,46 +196,44 @@ bool SameDirection(double left, double right)
 if (string.IsNullOrWhiteSpace(alignmentHandle)
     || !System.Text.RegularExpressions.Regex.IsMatch(alignmentHandle, "^[0-9A-Fa-f]{1,16}$"))
 {
-    return new { success = false, error = "alignmentHandle must be a non-empty hexadecimal handle." };
+    return RejectWrite("alignmentHandle must be a non-empty hexadecimal handle.");
 }
 
 if (!IsFinite(tolerance) || tolerance < 0.000001 || tolerance > 1.0)
 {
-    return new { success = false, error = "tolerance must be finite and between 0.000001 and 1.0 drawing units." };
+    return RejectWrite("tolerance must be finite and between 0.000001 and 1.0 drawing units.");
 }
 
 if (!IsFinite(directionTolerance) || directionTolerance < 0.000000001 || directionTolerance > 0.01)
 {
-    return new { success = false, error = "directionTolerance must be finite and between 1e-9 and 0.01 radians." };
+    return RejectWrite("directionTolerance must be finite and between 1e-9 and 0.01 radians.");
 }
 
 if (!auditVerifiedPlainIndependentCentreline
     || !auditVerifiedNoStationEquations
     || !auditVerifiedNoSuperelevation)
 {
-    return new {
-        success = false,
-        error = "This first recipe requires a fresh audit explicitly confirming a plain independent centreline with no station equations or superelevation."
-    };
+    return RejectWrite(
+        "This first recipe requires a fresh audit explicitly confirming a plain independent centreline with no station equations or superelevation.");
 }
 
 if (expectedItems.Length < 1 || expectedItems.Length > 64
     || plannedItems.Length < 1 || plannedItems.Length > 64
     || expectedSpeedRecords.Length > 32)
 {
-    return new { success = false, error = "The audited baseline, replacement plan, or design-speed records exceed this recipe's bounded limits." };
+    return RejectWrite("The audited baseline, replacement plan, or design-speed records exceed this recipe's bounded limits.");
 }
 
 if (!IsFinitePoint(expectedStart) || !IsFinitePoint(expectedEnd))
 {
-    return new { success = false, error = "The audited start and end points must be finite." };
+    return RejectWrite("The audited start and end points must be finite.");
 }
 
 for (var index = 0; index < expectedSpeedRecords.Length; index++)
 {
     var speed = expectedSpeedRecords[index];
     if (!IsFinite(speed.station) || !IsFinite(speed.value) || speed.comment == null)
-        return new { success = false, error = "Each expected design-speed record needs finite station/value and a non-null comment.", index };
+        return RejectWrite("Each expected design-speed record needs finite station/value and a non-null comment.", new { index });
 }
 
 for (var index = 0; index < expectedItems.Length; index++)
@@ -243,19 +241,19 @@ for (var index = 0; index < expectedItems.Length; index++)
     var primitive = expectedItems[index];
     if (!IsFinitePoint(primitive.start) || !IsFinitePoint(primitive.end)
         || !IsFinite(primitive.length) || primitive.length <= tolerance)
-        return new { success = false, error = "Each expected baseline primitive must have finite non-zero geometry.", index };
+        return RejectWrite("Each expected baseline primitive must have finite non-zero geometry.", new { index });
     if (primitive.kind == "line" && !IsFinite(primitive.lineDirection))
-        return new { success = false, error = "Each expected baseline line needs a finite direction.", index };
+        return RejectWrite("Each expected baseline line needs a finite direction.", new { index });
     if (primitive.kind == "curve" && (!IsFinite(primitive.radius) || primitive.radius <= tolerance))
-        return new { success = false, error = "Each expected baseline curve needs a finite positive radius.", index };
+        return RejectWrite("Each expected baseline curve needs a finite positive radius.", new { index });
     if (primitive.kind == "spiral" && (!IsFinite(primitive.startDirection) || !IsFinite(primitive.endDirection)
         || string.IsNullOrWhiteSpace(primitive.spiralDirection) || string.IsNullOrWhiteSpace(primitive.curveType)
         || !IsSpiralRadius(primitive.radiusIn) || !IsSpiralRadius(primitive.radiusOut)))
-        return new { success = false, error = "Each expected baseline spiral needs audited radii, directions, and type fields.", index };
+        return RejectWrite("Each expected baseline spiral needs audited radii, directions, and type fields.", new { index });
     if (primitive.kind != "line" && primitive.kind != "curve" && primitive.kind != "spiral")
-        return new { success = false, error = "Expected baseline primitive kind must be line, curve, or spiral.", index };
+        return RejectWrite("Expected baseline primitive kind must be line, curve, or spiral.", new { index });
     if (index > 0 && !SamePoint(expectedItems[index - 1].end, primitive.start))
-        return new { success = false, error = "Expected baseline primitives are not connected in audit order.", index };
+        return RejectWrite("Expected baseline primitives are not connected in audit order.", new { index });
 }
 
 for (var index = 0; index < plannedItems.Length; index++)
@@ -268,35 +266,35 @@ for (var index = 0; index < plannedItems.Length; index++)
         || !IsFinite(primitive.radius) || !IsFinite(primitive.transitionLength)
         || !IsFinite(primitive.startDirection) || !IsFinite(primitive.endDirection)
         || primitive.start.GetDistanceTo(primitive.end) <= tolerance)
-        return new { success = false, error = "Each planned primitive must be a finite line, curve, or spiral with distinct start/end points.", index };
+        return RejectWrite("Each planned primitive must be a finite line, curve, or spiral with distinct start/end points.", new { index });
     if (index > 0 && !SamePoint(plannedItems[index - 1].end, primitive.start))
-        return new { success = false, error = "Planned primitives are not connected.", index };
+        return RejectWrite("Planned primitives are not connected.", new { index });
     if (index > 0 && !SameDirection(plannedItems[index - 1].endDirection, primitive.startDirection))
-        return new { success = false, error = "Planned primitives are not tangent-continuous.", index };
+        return RejectWrite("Planned primitives are not tangent-continuous.", new { index });
     if (primitive.kind == "curve" && (!IsFinite(primitive.radius) || primitive.radius <= tolerance
         || primitive.start.GetDistanceTo(primitive.middle) <= tolerance
         || primitive.middle.GetDistanceTo(primitive.end) <= tolerance))
-        return new { success = false, error = "A fixed curve needs distinct start, middle, and end points.", index };
+        return RejectWrite("A fixed curve needs distinct start, middle, and end points.", new { index });
     if (primitive.kind == "spiral" && (primitive.radius <= tolerance || primitive.transitionLength <= tolerance
         || Math.Abs(primitive.length - primitive.transitionLength) > tolerance
         || !IsSpiralRadius(primitive.radiusIn) || !IsSpiralRadius(primitive.radiusOut)))
-        return new { success = false, error = "A fixed spiral needs audited radii, directions, and matching positive length/transitionLength.", index };
+        return RejectWrite("A fixed spiral needs audited radii, directions, and matching positive length/transitionLength.", new { index });
     if (primitive.kind == "spiral" && !(
         (primitive.curveType == SpiralCurveType.InCurve && primitive.radiusIn == double.PositiveInfinity && SameRadius(primitive.radiusOut, primitive.radius))
         || (primitive.curveType == SpiralCurveType.OutCurve && SameRadius(primitive.radiusIn, primitive.radius) && primitive.radiusOut == double.PositiveInfinity)))
-        return new { success = false, error = "Only a consistent tangent-to-circle or circle-to-tangent clothoid is supported.", index };
+        return RejectWrite("Only a consistent tangent-to-circle or circle-to-tangent clothoid is supported.", new { index });
     if (index == 0 && primitive.kind != "line")
-        return new { success = false, error = "The fixed-primitive replacement must begin with a line; fixed curves and spirals need a preceding entity.", index };
+        return RejectWrite("The fixed-primitive replacement must begin with a line; fixed curves and spirals need a preceding entity.", new { index });
 }
 
 var plannedLength = plannedItems.Sum(primitive => primitive.length);
 if (!IsFinite(plannedLength) || expectedSpeedRecords.Any(speed => speed.station < 0 || speed.station > plannedLength))
-    return new { success = false, error = "The planned length must be finite and retain the domain of every design-speed station." };
+    return RejectWrite("The planned length must be finite and retain the domain of every design-speed station.");
 
 if (preserveEndpoints && (!SamePoint(plannedItems[0].start, expectedStart)
     || !SamePoint(plannedItems[plannedItems.Length - 1].end, expectedEnd)))
 {
-    return new { success = false, error = "The replacement plan does not preserve the audited endpoints." };
+    return RejectWrite("The replacement plan does not preserve the audited endpoints.");
 }
 
 // Host access starts here.
@@ -307,29 +305,29 @@ try
 }
 catch
 {
-    return new { success = false, error = "alignmentHandle does not resolve to an object in this drawing.", alignmentHandle };
+    return RejectWrite("alignmentHandle does not resolve to an object in this drawing.", new { alignmentHandle });
 }
 
 var alignment = Transaction.GetObject(alignmentId, OpenMode.ForRead) as Alignment;
 if (alignment == null || alignment.IsErased || !alignment.Handle.ToString().Equals(alignmentHandle, StringComparison.OrdinalIgnoreCase))
-    return new { success = false, error = "alignmentHandle must identify the audited existing Alignment.", alignmentHandle };
+    return RejectWrite("alignmentHandle must identify the audited existing Alignment.", new { alignmentHandle });
 if (alignment.IsReferenceObject || !alignment.SiteId.IsNull || alignment.GetProfileIds().Count != 0
     || alignment.AlignmentType.ToString() != "Centerline")
-    return new { success = false, error = "Only a non-reference siteless plain centreline alignment without profiles is supported." };
+    return RejectWrite("Only a non-reference siteless plain centreline alignment without profiles is supported.");
 if (Math.Abs(alignment.StartingStation) > 1e-9 || alignment.StationEquations.Count != 0)
-    return new { success = false, error = "This first recipe supports only actual zero starting station with no station equations." };
+    return RejectWrite("This first recipe supports only actual zero starting station with no station equations.");
 if (alignment.UseDesignCriteriaFile || alignment.UseDesignCheckSet)
-    return new { success = false, error = "Design-criteria-file and design-check-set state are outside this recipe." };
+    return RejectWrite("Design-criteria-file and design-check-set state are outside this recipe.");
 if (System.Convert.ToInt32(Application.GetSystemVariable("DBMOD")) != 0)
-    return new { success = false, error = "Drawing must be clean at the approved backup/guard baseline before mutation." };
+    return RejectWrite("Drawing must be clean at the approved backup/guard baseline before mutation.");
 if (alignment.Entities.Count < 1 || alignment.Entities.Count > 64)
-    return new { success = false, error = "The existing alignment exceeds this recipe's bounded entity traversal limit." };
+    return RejectWrite("The existing alignment exceeds this recipe's bounded entity traversal limit.");
 
 foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
 {
     var corridor = Transaction.GetObject(corridorId, OpenMode.ForRead) as Corridor;
     if (corridor != null && corridor.Baselines.Cast<Baseline>().Any(baseline => baseline.AlignmentId == alignmentId))
-        return new { success = false, error = "A corridor baseline uses this alignment; whole-alignment replacement is unsupported.", corridor = corridor.Name };
+        return RejectWrite("A corridor baseline uses this alignment; whole-alignment replacement is unsupported.", new { corridor = corridor.Name });
 }
 
 if (alignment.Name != expectedName || alignment.Layer != expectedLayer
@@ -337,20 +335,20 @@ if (alignment.Name != expectedName || alignment.Layer != expectedLayer
     || !SameAlignmentPoint(alignment.StartPoint, expectedStart) || !SameAlignmentPoint(alignment.EndPoint, expectedEnd)
     || alignment.UseDesignSpeed != expectedUseDesignSpeed)
 {
-    return new { success = false, error = "Alignment metadata, endpoint, or design-speed baseline no longer matches the fresh audit." };
+    return RejectWrite("Alignment metadata, endpoint, or design-speed baseline no longer matches the fresh audit.");
 }
 
 var existingPrimitives = new List<AlignmentSubEntity>();
 for (var order = 0; order < alignment.Entities.Count; order++)
 {
     var entity = alignment.Entities.GetEntityByOrder(order);
-    if (entity == null) return new { success = false, error = "Audit baseline has disconnected alignment entities." };
+    if (entity == null) return RejectWrite("Audit baseline has disconnected alignment entities.");
     if (entity.SubEntityCount < 1 || existingPrimitives.Count + entity.SubEntityCount > 64)
-        return new { success = false, error = "The existing alignment exceeds this recipe's bounded primitive traversal limit." };
+        return RejectWrite("The existing alignment exceeds this recipe's bounded primitive traversal limit.");
     for (var child = 0; child < entity.SubEntityCount; child++) existingPrimitives.Add(entity[child]);
 }
 if (existingPrimitives.Count != expectedItems.Length)
-    return new { success = false, error = "Primitive count no longer matches the fresh audit." };
+    return RejectWrite("Primitive count no longer matches the fresh audit.");
 
 for (var index = 0; index < existingPrimitives.Count; index++)
 {
@@ -358,18 +356,18 @@ for (var index = 0; index < existingPrimitives.Count; index++)
     var expected = expectedItems[index];
     if (!SamePoint(actual.StartPoint, expected.start) || !SamePoint(actual.EndPoint, expected.end)
         || Math.Abs(actual.Length - expected.length) > tolerance)
-        return new { success = false, error = "A baseline primitive no longer matches the fresh audit.", index };
+        return RejectWrite("A baseline primitive no longer matches the fresh audit.", new { index });
     if (expected.kind == "line")
     {
         var line = actual as AlignmentSubEntityLine;
         if (line == null || !SameDirection(line.Direction, expected.lineDirection))
-            return new { success = false, error = "Baseline line differs from the fresh audit.", index };
+            return RejectWrite("Baseline line differs from the fresh audit.", new { index });
     }
     else if (expected.kind == "curve")
     {
         var arc = actual as AlignmentSubEntityArc;
         if (arc == null || Math.Abs(arc.Radius - expected.radius) > tolerance || arc.Clockwise != expected.clockwise)
-            return new { success = false, error = "Baseline curve differs from the fresh audit.", index };
+            return RejectWrite("Baseline curve differs from the fresh audit.", new { index });
     }
     else if (expected.kind == "spiral")
     {
@@ -381,11 +379,11 @@ for (var index = 0; index < existingPrimitives.Count; index++)
             || !SameRadius(spiral.RadiusOut, expected.radiusOut)
             || !SameDirection(spiral.StartDirection, expected.startDirection)
             || !SameDirection(spiral.EndDirection, expected.endDirection))
-            return new { success = false, error = "Baseline spiral differs from the fresh audit.", index };
+            return RejectWrite("Baseline spiral differs from the fresh audit.", new { index });
     }
     else
     {
-        return new { success = false, error = "Expected baseline primitive kind must be line, curve, or spiral.", index };
+        return RejectWrite("Expected baseline primitive kind must be line, curve, or spiral.", new { index });
     }
 }
 
@@ -396,7 +394,7 @@ var savedSpeeds = alignment.DesignSpeeds.Cast<DesignSpeed>()
     .ThenBy(speed => speed.comment, StringComparer.Ordinal)
     .ToArray();
 if (savedSpeeds.Length != expectedSpeedRecords.Length)
-    return new { success = false, error = "Design-speed count no longer matches the fresh audit." };
+    return RejectWrite("Design-speed count no longer matches the fresh audit.");
 for (var index = 0; index < savedSpeeds.Length; index++)
 {
     var actual = savedSpeeds[index];
@@ -404,7 +402,7 @@ for (var index = 0; index < savedSpeeds.Length; index++)
     if (Math.Abs(actual.station - expected.station) > tolerance
         || Math.Abs(actual.value - expected.value) > tolerance
         || actual.comment != expected.comment)
-        return new { success = false, error = "Design-speed record no longer matches the fresh audit.", index };
+        return RejectWrite("Design-speed record no longer matches the fresh audit.", new { index });
 }
 
 // No return after this point: any mismatch must throw so the host transaction aborts.

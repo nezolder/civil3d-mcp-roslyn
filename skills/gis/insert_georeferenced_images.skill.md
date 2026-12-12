@@ -76,16 +76,16 @@ var checkOnly = false;
 
 var invariant = System.Globalization.CultureInfo.InvariantCulture;
 if (string.IsNullOrWhiteSpace(imagePath) || !System.IO.Path.IsPathRooted(imagePath) || imagePath.Any(char.IsControl))
-    return new { success = false, error = "imagePath must be the full path of an image or of a folder." };
+    return RejectWrite("imagePath must be the full path of an image or of a folder.");
 if (string.IsNullOrWhiteSpace(layer) || layer != layer.Trim() || layer.Length > 255 || layer.IndexOfAny("<>/\\\":;?*|,=`".ToCharArray()) >= 0)
-    return new { success = false, error = "layer must be a valid layer name." };
+    return RejectWrite("layer must be a valid layer name.");
 var target = (attributionTarget ?? "").Trim().ToLowerInvariant();
 if (target != "layerdescription" && target != "mtext" && target != "both" && target != "none")
-    return new { success = false, error = "attributionTarget must be layerDescription, mtext, both or none." };
-if (fade < 0 || fade > 100) return new { success = false, error = "fade must be between 0 and 100." };
+    return RejectWrite("attributionTarget must be layerDescription, mtext, both or none.");
+if (fade < 0 || fade > 100) return RejectWrite("fade must be between 0 and 100.");
 if ((target == "mtext" || target == "both") && (double.IsNaN(textHeight) || textHeight <= 0 || textHeight > 1000))
-    return new { success = false, error = "textHeight must be a positive number." };
-if (maxImages < 1 || maxImages > 1000) return new { success = false, error = "maxImages must be between 1 and 1000." };
+    return RejectWrite("textHeight must be a positive number.");
+if (maxImages < 1 || maxImages > 1000) return RejectWrite("maxImages must be between 1 and 1000.");
 
 // World file names: the short form (.pgw), the long form (.pngw) and .wld.
 var worldExtensions = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -120,19 +120,19 @@ if (System.IO.Directory.Exists(imagePath))
         if (worldFileOf(file) == null) { warnings.Add(System.IO.Path.GetFileName(file) + " has no world file and was left out."); continue; }
         files.Add(file);
     }
-    if (files.Count == 0) return new { success = false, error = "The folder holds no image with a world file.", imagePath = folder };
+    if (files.Count == 0) return RejectWrite("The folder holds no image with a world file.", new { imagePath = folder });
 }
 else if (System.IO.File.Exists(imagePath))
 {
     var file = System.IO.Path.GetFullPath(imagePath);
     if (!worldExtensions.ContainsKey(System.IO.Path.GetExtension(file)))
-        return new { success = false, error = "Only PNG, JPEG, TIFF and BMP images are attached." };
+        return RejectWrite("Only PNG, JPEG, TIFF and BMP images are attached.");
     if (worldFileOf(file) == null)
-        return new { success = false, error = "The image has no world file next to it (for example .pgw, .jgw, .tfw or .wld)." };
+        return RejectWrite("The image has no world file next to it (for example .pgw, .jgw, .tfw or .wld).");
     files.Add(file);
     folder = System.IO.Path.GetDirectoryName(file);
 }
-else return new { success = false, error = "imagePath does not exist.", imagePath };
+else return RejectWrite("imagePath does not exist.", new { imagePath });
 
 // The attribution: given, or from source.json beside the images.
 var attributionText = (attribution ?? "").Trim();
@@ -185,7 +185,7 @@ if (skipExisting)
     files = files.Where(file => !attached.Contains(file)).ToList();
 }
 if (files.Count > maxImages)
-    return new { success = false, error = files.Count + " images would be attached, more than maxImages " + maxImages + "; nothing was attached." };
+    return RejectWrite(files.Count + " images would be attached, more than maxImages " + maxImages + "; nothing was attached.");
 
 // Every world file is read, and every image loaded once outside the drawing, before
 // anything changes: a file that cannot be used stops the call with nothing changed.
@@ -198,9 +198,9 @@ foreach (var file in files)
     var values = new double[6];
     if (lines.Length < 6 || Enumerable.Range(0, 6).Any(index =>
         !double.TryParse(lines[index], System.Globalization.NumberStyles.Float, invariant, out values[index]) || !double.IsFinite(values[index])))
-        return new { success = false, error = System.IO.Path.GetFileName(worldFile) + " is not a world file of six numbers; nothing was attached." };
+        return RejectWrite(System.IO.Path.GetFileName(worldFile) + " is not a world file of six numbers; nothing was attached.");
     if (values[0] * -values[3] - values[2] * -values[1] <= 0)
-        return new { success = false, error = System.IO.Path.GetFileName(worldFile) + " describes a mirrored or flat image, which cannot be placed; nothing was attached." };
+        return RejectWrite(System.IO.Path.GetFileName(worldFile) + " describes a mirrored or flat image, which cannot be placed; nothing was attached.");
     world[file] = values;
 
     var probe = new RasterImageDef();
@@ -209,12 +209,12 @@ foreach (var file in files)
         probe.SourceFileName = file;
         probe.Load();
         if (!probe.IsLoaded || probe.Size.X < 1 || probe.Size.Y < 1)
-            return new { success = false, error = System.IO.Path.GetFileName(file) + " could not be loaded as an image; nothing was attached." };
+            return RejectWrite(System.IO.Path.GetFileName(file) + " could not be loaded as an image; nothing was attached.");
         pixels[file] = (probe.Size.X, probe.Size.Y);
     }
     catch (Autodesk.AutoCAD.Runtime.Exception exception)
     {
-        return new { success = false, error = System.IO.Path.GetFileName(file) + " could not be loaded as an image (" + exception.ErrorStatus + "); nothing was attached." };
+        return RejectWrite(System.IO.Path.GetFileName(file) + " could not be loaded as an image (" + exception.ErrorStatus + "); nothing was attached.");
     }
     finally { probe.Dispose(); }
 }

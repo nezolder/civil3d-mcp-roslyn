@@ -38,6 +38,7 @@ public sealed class JsonRpcDispatchException : Exception
 
   public string Code { get; }
   public bool OperationCommitted { get; }
+  internal JsonNode? ErrorData { get; init; }
 }
 
 /// <summary>
@@ -252,7 +253,7 @@ public static class PluginRuntime
     {
       journalErrorCode = ex.Code;
       if (ex.OperationCommitted && record != null) record.Committed = true;
-      return SerializeError(id, ex.Code, ex.Message, benchmarkMeasurement, record);
+      return SerializeError(id, ex.Code, ex.Message, benchmarkMeasurement, record, ex.ErrorData);
     }
     catch (Exception ex)
     {
@@ -465,7 +466,8 @@ public static class PluginRuntime
     string code,
     string message,
     InternalBenchmarkMeasurement? benchmarkMeasurement = null,
-    ExecutionRecord? record = null)
+    ExecutionRecord? record = null,
+    JsonNode? errorData = null)
   {
     var response = new JsonObject
     {
@@ -477,6 +479,7 @@ public static class PluginRuntime
         ["message"] = message,
       },
     };
+    if (errorData != null) response["error"]!["data"] = errorData;
     if (benchmarkMeasurement != null)
     {
       response[InternalBenchmarkMeasurement.ResponsePropertyName] =

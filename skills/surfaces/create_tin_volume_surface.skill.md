@@ -50,7 +50,7 @@ var isHandle = new Func<string, bool>(value =>
 if (!isHandle(baseSurfaceHandle) || !isHandle(comparisonSurfaceHandle)
     || baseSurfaceHandle.Equals(comparisonSurfaceHandle, StringComparison.OrdinalIgnoreCase))
 {
-    return new { success = false, error = "Supply two distinct hexadecimal surface handles." };
+    return RejectWrite("Supply two distinct hexadecimal surface handles.");
 }
 
 if (string.IsNullOrWhiteSpace(volumeSurfaceName)
@@ -58,13 +58,13 @@ if (string.IsNullOrWhiteSpace(volumeSurfaceName)
     || volumeSurfaceName.Length > 255
     || volumeSurfaceName.Any(char.IsControl))
 {
-    return new { success = false, error = "volumeSurfaceName must be a trimmed non-empty name of at most 255 characters without control characters." };
+    return RejectWrite("volumeSurfaceName must be a trimmed non-empty name of at most 255 characters without control characters.");
 }
 
 if (!double.IsFinite(cutFactor) || !double.IsFinite(fillFactor)
     || cutFactor <= 0 || fillFactor <= 0 || cutFactor > 10 || fillFactor > 10)
 {
-    return new { success = false, error = "cutFactor and fillFactor must be finite, greater than 0 and at most 10." };
+    return RejectWrite("cutFactor and fillFactor must be finite, greater than 0 and at most 10.");
 }
 
 foreach (ObjectId existingId in CivilDoc.GetSurfaceIds())
@@ -72,7 +72,7 @@ foreach (ObjectId existingId in CivilDoc.GetSurfaceIds())
     var existing = Transaction.GetObject(existingId, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Surface;
     if (existing != null && existing.Name.Equals(volumeSurfaceName, StringComparison.OrdinalIgnoreCase))
     {
-        return new { success = false, error = "A surface with this name already exists.", volumeSurfaceName };
+        return RejectWrite("A surface with this name already exists.", new { volumeSurfaceName });
     }
 }
 
@@ -94,12 +94,9 @@ var baseSurface = ResolveSurface(baseSurfaceHandle);
 var comparisonSurface = ResolveSurface(comparisonSurfaceHandle);
 if (baseSurface == null || comparisonSurface == null)
 {
-    return new {
-        success = false,
-        error = "Both handles must identify existing non-volume Civil 3D surfaces in this drawing.",
-        baseFound = baseSurface != null,
-        comparisonFound = comparisonSurface != null
-    };
+    return RejectWrite(
+        "Both handles must identify existing non-volume Civil 3D surfaces in this drawing.",
+        new { baseFound = baseSurface != null, comparisonFound = comparisonSurface != null });
 }
 
 ObjectId styleId = ObjectId.Null;
@@ -115,7 +112,7 @@ if (styleName.Length > 0)
     }
     if (styleId.IsNull)
     {
-        return new { success = false, error = "The requested surface style does not exist.", styleName };
+        return RejectWrite("The requested surface style does not exist.", new { styleName });
     }
 }
 

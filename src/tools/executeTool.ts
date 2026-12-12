@@ -220,9 +220,11 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         ...(args.preview === true ? [PREVIEW_FEATURE] : []),
         ...(args.changeItems !== undefined ? [CHANGE_LIST_FEATURE] : []),
         ...(code.includes("ActivateDrawingAfterCall") ? [DRAWING_SWITCH_FEATURE] : []),
+        ...(/\bRejectWrite\s*\(/.test(code) ? ["rejectWrite"] : []),
         ...(usesSaveTable(code) ? [RESULT_FILES_FEATURE] : []),
       ];
       let receipt: Record<string, unknown> | undefined;
+      let rejection: unknown;
       let images: ResultImage[] = [];
       let apiNotes: ApiNote[] = [];
       try {
@@ -254,6 +256,8 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
               (response) => {
                 const fullReceipt = readReceipt(response);
                 receipt = fullReceipt && compactReceipt(fullReceipt, args.expectedDrawing);
+                const error = response.error as { code?: string; data?: unknown } | undefined;
+                if (error?.code === "CIVIL3D.WRITE_REJECTED") rejection = error.data;
                 images = readResultImages(response);
                 // A catalog recipe already handles what a note would say.
                 apiNotes = args.skill ? [] : readApiNotes(response);
@@ -299,17 +303,19 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         // A refusal or failure that reached the drawing still reports its state,
         // for example that a write was committed although the save failed.
         const normalResult =
-          receipt || apiNotes.length > 0
+          receipt || rejection !== undefined || apiNotes.length > 0
             ? {
                 ...errorResult,
                 content: [
                   ...errorResult.content,
                   ...(receipt ? [{ type: "text" as const, text: JSON.stringify({ receipt }) }] : []),
+                  ...(rejection !== undefined ? [{ type: "text" as const, text: JSON.stringify({ rejection }) }] : []),
                   ...apiNotesContentBlocks(apiNotes),
                 ],
                 structuredContent: {
                   ...errorResult.structuredContent,
                   ...(receipt ? { receipt } : {}),
+                  ...(rejection !== undefined ? { rejection } : {}),
                   ...(apiNotes.length > 0 ? { apiNotes } : {}),
                 },
               }

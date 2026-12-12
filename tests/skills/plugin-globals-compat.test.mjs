@@ -38,6 +38,13 @@ test("recipes are found", () => {
   assert.ok(recipes.length > 40, `only ${recipes.length} recipes found`);
 });
 
+test("catalogue write refusals use the explicit marker and reads never depend on it", () => {
+  for (const { name, code, write } of recipes) {
+    if (write) assert.doesNotMatch(code, /\bsuccess\s*=\s*false\b/, name);
+    else assert.doesNotMatch(code, /\bRejectWrite\s*\(/, name);
+  }
+});
+
 test("no recipe uses the DrawingFile global, which older plugins do not have", () => {
   // A query is checked for the drawingFile ability only when the input is
   // given, so a recipe run without it reaches older plugins as well.

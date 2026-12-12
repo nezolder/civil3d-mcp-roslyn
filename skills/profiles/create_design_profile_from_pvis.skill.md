@@ -52,9 +52,9 @@ var tolerance = 1e-6;
 
 curveMode = (curveMode ?? "").Trim().ToLowerInvariant();
 if (curveMode != "length" && curveMode != "k")
-    return new { success = false, error = "curveMode must be length or k." };
+    return RejectWrite("curveMode must be length or k.");
 if (!Double.IsFinite(minCurveLength) || minCurveLength < 0)
-    return new { success = false, error = "minCurveLength must be finite and not negative." };
+    return RejectWrite("minCurveLength must be finite and not negative.");
 var byK = curveMode == "k";
 // With K-values the third value is K; the curve length follows from the grade change in percent.
 var lengths = new double[pviData?.Length ?? 0];
@@ -77,31 +77,31 @@ var isName = new Func<string, bool>(value =>
     !string.IsNullOrWhiteSpace(value) && value == value.Trim() && value.Length <= 200
     && !value.Any(char.IsControl));
 if (!isHandle(alignmentHandle))
-    return new { success = false, error = "Configure a positive hexadecimal alignmentHandle." };
+    return RejectWrite("Configure a positive hexadecimal alignmentHandle.");
 if (!isName(profileName) || profileName == "NEW_DESIGN_PROFILE_NAME"
     || !isName(profileStyleName) || profileStyleName == "PROFILE_STYLE_NAME"
     || !isName(profileLabelSetName) || profileLabelSetName == "PROFILE_LABEL_SET_NAME")
-    return new { success = false, error = "Configure explicit profile and existing style names." };
+    return RejectWrite("Configure explicit profile and existing style names.");
 if (pviData == null || pviData.Length < 2 || pviData.Length > 200)
-    return new { success = false, error = "pviData must contain 2 to 200 points." };
+    return RejectWrite("pviData must contain 2 to 200 points.");
 for (var i = 0; i < pviData.Length; i++)
 {
     var p = pviData[i];
     if (!Double.IsFinite(p.station) || !Double.IsFinite(p.elevation)
         || !Double.IsFinite(p.curveLength) || p.curveLength < 0)
-        return new { success = false, error = "PVI coordinates and nonnegative curve lengths or K-values must be finite." };
+        return RejectWrite("PVI coordinates and nonnegative curve lengths or K-values must be finite.");
     if ((i == 0 || i == pviData.Length - 1) && p.curveLength != 0)
-        return new { success = false, error = "Endpoint PVIs cannot have vertical curves." };
+        return RejectWrite("Endpoint PVIs cannot have vertical curves.");
     if (i > 0)
     {
         var previous = pviData[i - 1];
         var span = p.station - previous.station;
         var grade = (p.elevation - previous.elevation) / span;
         if (!Double.IsFinite(span) || span <= tolerance || !Double.IsFinite(grade))
-            return new { success = false, error = "PVI stations must be strictly increasing with finite tangent grades." };
+            return RejectWrite("PVI stations must be strictly increasing with finite tangent grades.");
         // A single curve that reaches past a neighbouring PVI is reported by the fit check below.
         if (lengths[i - 1] > 0 && lengths[i] > 0 && previous.station + lengths[i - 1] / 2 >= p.station - lengths[i] / 2 - tolerance)
-            return new { success = false, error = $"The vertical curves at stations {previous.station:0.###} ({lengths[i - 1]:0.###} long) and {p.station:0.###} ({lengths[i]:0.###} long) overlap or touch; shorten one or move the PVIs apart." };
+            return RejectWrite($"The vertical curves at stations {previous.station:0.###} ({lengths[i - 1]:0.###} long) and {p.station:0.###} ({lengths[i]:0.###} long) overlap or touch; shorten one or move the PVIs apart.");
     }
     if (p.curveLength > 0 && i > 0 && i < pviData.Length - 1)
     {
@@ -109,31 +109,31 @@ for (var i = 0; i < pviData.Length; i++)
         var after = pviData[i + 1];
         if (!Double.IsFinite(lengths[i]) || p.station - lengths[i] / 2 <= before.station + tolerance
             || p.station + lengths[i] / 2 >= after.station - tolerance)
-            return new { success = false, error = $"The symmetric curve at station {p.station:0.###} ({lengths[i]:0.###} long{(byK ? $" from K {p.curveLength:0.###}" : "")}) must fit strictly between its neighboring PVIs at {before.station:0.###} and {after.station:0.###}; at most {2 * Math.Min(p.station - before.station, after.station - p.station):0.###} fits." };
+            return RejectWrite($"The symmetric curve at station {p.station:0.###} ({lengths[i]:0.###} long{(byK ? $" from K {p.curveLength:0.###}" : "")}) must fit strictly between its neighboring PVIs at {before.station:0.###} and {after.station:0.###}; at most {2 * Math.Min(p.station - before.station, after.station - p.station):0.###} fits.");
         if (minCurveLength > 0 && lengths[i] < minCurveLength - tolerance)
-            return new { success = false, error = $"The curve at station {p.station} would be {lengths[i]:0.###} long, shorter than minCurveLength {minCurveLength}." };
+            return RejectWrite($"The curve at station {p.station} would be {lengths[i]:0.###} long, shorter than minCurveLength {minCurveLength}.");
         var gradeIn = (p.elevation - before.elevation) / (p.station - before.station);
         var gradeOut = (after.elevation - p.elevation) / (after.station - p.station);
         if (!Double.IsFinite(gradeIn) || !Double.IsFinite(gradeOut) || Math.Abs(gradeOut - gradeIn) <= 1e-12)
-            return new { success = false, error = "A vertical curve requires two distinct finite tangent grades." };
+            return RejectWrite("A vertical curve requires two distinct finite tangent grades.");
     }
 }
 
 // Host access starts here.
 ObjectId alignmentId;
 try { alignmentId = Database.GetObjectId(false, new Handle(Convert.ToInt64(alignmentHandle, 16)), 0); }
-catch { return new { success = false, error = "alignmentHandle does not resolve in this drawing." }; }
+catch { return RejectWrite("alignmentHandle does not resolve in this drawing."); }
 var alignment = Transaction.GetObject(alignmentId, OpenMode.ForRead) as Alignment;
 if (alignment == null || alignment.IsErased || alignment.IsReferenceObject || alignment.StationEquations.Count != 0)
-    return new { success = false, error = "A local alignment without station equations is required." };
+    return RejectWrite("A local alignment without station equations is required.");
 if (!Double.IsFinite(alignment.StartingStation) || !Double.IsFinite(alignment.EndingStation)
     || pviData[0].station < alignment.StartingStation || pviData[pviData.Length - 1].station > alignment.EndingStation)
-    return new { success = false, error = "All PVIs must be inside the alignment station range." };
+    return RejectWrite("All PVIs must be inside the alignment station range.");
 foreach (ObjectId id in alignment.GetProfileIds())
 {
     var existing = Transaction.GetObject(id, OpenMode.ForRead) as Profile;
     if (existing != null && !existing.IsErased && existing.Name.Equals(profileName, StringComparison.OrdinalIgnoreCase))
-        return new { success = false, error = "This profile name already exists on the selected alignment." };
+        return RejectWrite("This profile name already exists on the selected alignment.");
 }
 ObjectId styleId;
 ObjectId labelsId;
@@ -142,9 +142,9 @@ try
     styleId = CivilDoc.Styles.ProfileStyles[profileStyleName];
     labelsId = CivilDoc.Styles.LabelSetStyles.ProfileLabelSetStyles[profileLabelSetName];
 }
-catch { return new { success = false, error = "The explicitly named profile or label-set style is unavailable." }; }
+catch { return RejectWrite("The explicitly named profile or label-set style is unavailable."); }
 if (styleId.IsNull || labelsId.IsNull || alignment.LayerId.IsNull)
-    return new { success = false, error = "Valid existing styles and alignment layer are required." };
+    return RejectWrite("Valid existing styles and alignment layer are required.");
 
 var profileId = Profile.CreateByLayout(profileName, alignmentId, alignment.LayerId, styleId, labelsId);
 var profile = Transaction.GetObject(profileId, OpenMode.ForWrite) as Profile;

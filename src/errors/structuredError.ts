@@ -62,6 +62,7 @@ function classifyPluginCode(code: string): {
 } {
   switch (code) {
     case "CIVIL3D.INVALID_INPUT":
+    case "CIVIL3D.WRITE_REJECTED":
       return { category: "validation", outcome: "reported_error" };
     case "CIVIL3D.SANDBOX_VIOLATION":
       return { category: "policy", outcome: "reported_error" };

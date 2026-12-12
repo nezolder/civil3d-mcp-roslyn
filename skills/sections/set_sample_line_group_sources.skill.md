@@ -41,14 +41,14 @@ ObjectId? ResolveId(string text)
 
 var groupId = ResolveId(sampleLineGroupHandle);
 var group = groupId.HasValue ? Transaction.GetObject(groupId.Value, OpenMode.ForRead) as SampleLineGroup : null;
-if (group == null) return new { success = false, error = "sampleLineGroupHandle does not resolve to a sample line group in this drawing." };
+if (group == null) return RejectWrite("sampleLineGroupHandle does not resolve to a sample line group in this drawing.");
 
 var wanted = new Dictionary<ObjectId, string>();
 foreach (var row in sources)
 {
     var id = ResolveId(row.handle);
-    if (!id.HasValue) return new { success = false, error = "A source handle does not resolve to an object in this drawing.", row.handle };
-    if (wanted.ContainsKey(id.Value)) return new { success = false, error = "A source is listed twice.", row.handle };
+    if (!id.HasValue) return RejectWrite("A source handle does not resolve to an object in this drawing.", new { row.handle });
+    if (wanted.ContainsKey(id.Value)) return RejectWrite("A source is listed twice.", new { row.handle });
     wanted[id.Value] = (row.styleName ?? "").Trim();
 }
 
@@ -70,37 +70,25 @@ foreach (var pair in wanted)
 {
     var source = all.FirstOrDefault(s => s.SourceId == pair.Key);
     if (source == null)
-        return new
-        {
-            success = false,
-            error = "An object is not among the section sources of this sample line group.",
-            handle = pair.Key.Handle.ToString(),
-            available = all.Select(s => new { name = s.SourceName, type = s.SourceType.ToString(), handle = s.SourceId.IsNull ? null : s.SourceId.Handle.ToString() }).ToList()
-        };
+        return RejectWrite(
+            "An object is not among the section sources of this sample line group.",
+            new { handle = pair.Key.Handle.ToString(), available = all.Select(s => new { name = s.SourceName, type = s.SourceType.ToString(), handle = s.SourceId.IsNull ? null : s.SourceId.Handle.ToString() }).ToList() });
     var styleId = ObjectId.Null;
     if (pair.Value != "")
     {
         // Civil 3D does not let the style of a pipe network or grading source be set.
         if (source.SourceType == SectionSourceType.PipeNetwork || source.SourceType == SectionSourceType.Grading)
-            return new
-            {
-                success = false,
-                error = "The style of a pipe network or grading source cannot be set; leave its styleName empty.",
-                source = source.SourceName,
-                type = source.SourceType.ToString()
-            };
+            return RejectWrite(
+                "The style of a pipe network or grading source cannot be set; leave its styleName empty.",
+                new { source = source.SourceName, type = source.SourceType.ToString() });
         // A corridor is drawn with a code set style, every other source with a section style.
         var isCorridor = source.SourceType == SectionSourceType.Corridor;
         try { styleId = isCorridor ? CivilDoc.Styles.CodeSetStyles[pair.Value] : CivilDoc.Styles.SectionStyles[pair.Value]; }
         catch (System.Exception) { styleId = ObjectId.Null; }
         if (styleId.IsNull)
-            return new
-            {
-                success = false,
-                error = isCorridor ? "The named code set style does not exist." : "The named section style does not exist.",
-                styleName = pair.Value,
-                source = source.SourceName
-            };
+            return RejectWrite(
+                isCorridor ? "The named code set style does not exist." : "The named section style does not exist.",
+                new { styleName = pair.Value, source = source.SourceName });
     }
     plan.Add((source, styleId));
 }
