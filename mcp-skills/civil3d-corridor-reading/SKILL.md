@@ -38,7 +38,8 @@ Use `civil3d_query` for these reads.
 
 - For XY and a search radius, keep every plausible `road_locator` candidate. The same
   alignment can return to the same point. Spirals and feature-line branches can leave
-  coverage partial. A nearest projected station can lie between two built sections.
+  coverage partial. When projection gives `50.000000000000085` and `nearBuiltKey`
+  is `50`, keep the projected key and check the suggested built section separately.
 
 - For one section use a baseline GUID and equal raw bounds in `road_context`. Follow page
   indices only inside that result. Copy a raw `stationKey` string directly into inputs
@@ -47,7 +48,9 @@ Use `civil3d_query` for these reads.
   changed geometry. Check `shared` for direct assembly uses beyond the page.
 
 - `corridorOutOfDate` can be true even when elevations match the edited profile.
-  Rebuild only with authorization. Label interpolation between built stations.
+  Check again after saving. Both `needsProcessing` switches select participation in a
+  rebuild. A region with `rebuildEnabled: false` can retain old geometry even in a
+  current corridor. Rebuild only with authorization. Label interpolation between built stations.
 - Offsets are measured from the baseline, negative to the left.
 - Choose project point codes for the intended strip. `road_section` measures outward
   grade on both sides. A negative slope falls outwards. Give references per side
@@ -65,13 +68,17 @@ Use `civil3d_query` for these reads.
   to the attachment. Intersections are candidates. Check what actually built.
 - Point codes differ by drawing. Use `corridor_points_by_code` with `view: "summary"` and
   no filter to discover them, then `view: "table"` to get whole sections. Watch `truncated`,
-  station coverage and code counts separately.
+  station coverage and code counts separately. Check direct links at one exact
+  station with `corridor_applied_section`. In Hungarian BasicLane, `Tető` can name
+  both the inner point and top link, `FSSz` the outer point. Confirm which layer
+  you need before using those labels elsewhere.
 - For later inspection of the same observations, `road_section` and
   `corridor_points_by_code` accept `view: "archive"`. Check `archive.complete` and
   `nextStationOffset`. Filter the stored page using `civil3d_skills` action `result`
   with `archive.resultRef`. For two `road_section` reads before and after an edit
   use the later reference and the earlier one in `slice.compareTo`. Include
-  neighbouring controls. Check `snapshot.comparison` and the assignment keys.
+  neighbouring controls. Check `snapshot.comparison.reviewed`, `unknown`, `reasons`
+  and assignment keys. Zero changes with zero reviewed sides proves nothing.
 
 ## Writes
 

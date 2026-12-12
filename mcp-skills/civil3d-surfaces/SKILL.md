@@ -61,6 +61,11 @@ go into the surface as one separate breakline group and a deletion is one defini
 so either can be removed later in one step. A surface that is a data shortcut reference is refused: a change
 belongs in its source drawing, and only on the user's request.
 
+For a volume, check the TINs in base and comparison order, current build state,
+and one known cut and fill location. If `saved` is false after a committed edit,
+keep the drawing open. Compare memory with the saved state and arrange a separate
+save. Repeating the edit can duplicate a boundary.
+
 ## When no recipe fits
 
 The recipe templates illustrate these Civil API details.

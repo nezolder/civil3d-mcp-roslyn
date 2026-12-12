@@ -49,6 +49,10 @@ internal static class SectionComparison
         scope = row.SectionScope ?? throw Invalid();
         // Version 2 conflated rebuild selection and stale geometry. An old
         // "pending: false" cannot certify that a region took part in a rebuild.
+        if (scope.Format == "road-section-v2")
+          throw new ArgumentException("Version 2 archives cannot verify rebuild participation. " +
+            "Capture both road_section measurements again with the current version. " +
+            "If the earlier state is unavailable, the comparison remains unverified.");
         if (scope.Format != "road-section-v3" || scope.ScopeKey is not { Length: 64 } ||
           scope.BaselineGuid == Guid.Empty || string.IsNullOrEmpty(scope.CorridorHandle)
           || scope.Side is not ("both" or "left" or "right") || !scope.CorridorOutOfDate.HasValue

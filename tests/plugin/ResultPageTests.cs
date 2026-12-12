@@ -68,10 +68,21 @@ internal static partial class PluginCoreTests
     {
       first.Ref, Store(source with { DatabaseFilename = "Other.dwg" }, true).Ref,
       Store(source with { FingerprintGuid = Guid.NewGuid().ToString("D") }, true).Ref,
-      Store(source with { Call = "preview" }, true).Ref, Store(source, true, 'C').Ref,
-      Store(source, true, format: "road-section-v2").Ref
+      Store(source with { Call = "preview" }, true).Ref, Store(source, true, 'C').Ref
     })
       AssertError(await SendAsync(PageRequest(new { resultRef = other, compareTo })), "CIVIL3D.INVALID_INPUT");
+    var legacy = Store(source, true, format: "road-section-v2").Ref;
+    var newer = Store(source, true).Ref;
+    foreach (var request in new[] {
+      PageRequest(new { resultRef = legacy, compareTo }),
+      PageRequest(new { resultRef = newer, compareTo = legacy }),
+    })
+    {
+      var response = await SendAsync(request);
+      AssertError(response, "CIVIL3D.INVALID_INPUT");
+      Assert(JsonNode.Parse(response)!["error"]!["message"]!.GetValue<string>().Contains(
+        "Capture both road_section measurements", StringComparison.Ordinal), "legacy archive suggests a fresh pair");
+    }
     AssertError(await SendAsync(PageRequest(new { resultRef, compareTo, distanceTolerance = -1 })), "CIVIL3D.INVALID_INPUT");
     AssertError(await SendAsync(PageRequest(new { resultRef, slopeTolerancePoints = 1 })), "CIVIL3D.INVALID_INPUT");
     AssertError(await SendAsync(PageRequest(new { resultRef, compareTo, collection = "rows" })), "CIVIL3D.INVALID_INPUT");
