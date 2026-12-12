@@ -283,12 +283,20 @@ test("idempotency plugin outcomes are stable and never retryable", () => {
     "CIVIL3D.IDEMPOTENCY_CONFLICT",
     "CIVIL3D.IDEMPOTENCY_IN_PROGRESS",
     "CIVIL3D.IDEMPOTENCY_COMPLETED",
+    "CIVIL3D.IDEMPOTENCY_UNCERTAIN",
   ]) {
     const error = civil3dErrorFromPlugin({ code, message: "idempotency state" });
     assert.equal(error.category, "execution");
     assert.equal(error.outcome, "not_started");
     assert.equal(error.toStructuredError().retryable, false);
   }
+});
+
+test("a commit exception has an unknown outcome and must not be replayed", () => {
+  const error = civil3dErrorFromPlugin({ code: "CIVIL3D.COMMIT_UNCERTAIN", message: "commit failed" });
+  assert.equal(error.category, "execution");
+  assert.equal(error.outcome, "unknown");
+  assert.equal(error.toStructuredError().retryable, false);
 });
 
 test("result serialization failure reports post-script pre-commit execution failure", () => {

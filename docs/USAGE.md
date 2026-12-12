@@ -206,12 +206,9 @@ true, `saveSettle` only after an extra save or stop), and `drawing` (`databaseFi
 
 ### Older plugin
 
-`CIVIL3D.PLUGIN_UPDATE_REQUIRED` (`not_started`) means the running plugin predates an input of
-the call; the message names it. Tell the user; do not drop the input. Until the plugin
-is updated, replace `requireClean` and `backup` by hand: a read-only query of
-`Application.GetSystemVariable("DBMOD")` before the write, a file copy checked by size before
-the first write, and a `DBMOD` check after the save. Do not write when the file is locked or
-the copy is unverified. Nothing replaces `preview`: never send the write as a trial.
+`CIVIL3D.PLUGIN_UPDATE_REQUIRED` (`not_started`) names an unsupported feature. No script ran.
+Keep the requested inputs. Compare builds with `status` and arrange a plugin update with the user.
+Removing `preview` would turn a trial into a real write.
 
 <!-- topic: errors -->
 ## Errors, time limits and uncertain outcomes
@@ -257,10 +254,9 @@ server never repeats a call by itself.
    on that computer.
 4. Identify the drawing again and compare the real objects and the saved state with what the
    write intended. Only then decide whether anything has to be sent again.
-5. An `idempotencyKey` (1 to 128 letters, digits, `.`, `_`, `:`, `-`) makes the plugin refuse the
-   same write twice within one Civil 3D session: `CIVIL3D.IDEMPOTENCY_COMPLETED`,
-   `CIVIL3D.IDEMPOTENCY_IN_PROGRESS` or `CIVIL3D.IDEMPOTENCY_CONFLICT`, all `not_started`. It
-   keeps no result and does not survive a restart, so it does not replace step 4.
+5. A repeated `idempotencyKey` can return `CIVIL3D.IDEMPOTENCY_COMPLETED`, `_IN_PROGRESS`,
+   `_UNCERTAIN` or `_CONFLICT`. That attempt did not start. Only 256 finished keys survive
+   within a session. A key never replaces step 4.
 6. While the state is uncertain, do not reload the plugin, restart Civil 3D, or overwrite or
    restore files. Restore from the unchanged backup only when damage is proven or the user asks.
    Evidence from outside the MCP can help the comparison but does not close a pending operation.
@@ -287,7 +283,8 @@ has reopened the drawing (or the recovered file), with a fresh `status`, path, f
 | `CIVIL3D.PLUGIN_UPDATE_REQUIRED` | `not_started` | Older plugin; see the `writing` topic. |
 | `CIVIL3D.COMPILATION_ERROR` | `reported_error` | The script did not start. Fix it from the diagnostics; see the `csharp` topic. |
 | `CIVIL3D.SANDBOX_VIOLATION` | `reported_error` | The script uses a refused type or member; the message names it and its line. Nothing ran. See the `csharp` topic. |
-| `CIVIL3D.TRANSACTION_FAILED` | `reported_error` | The script threw or the commit failed; the change was rolled back (`committed: false` in the receipt). |
+| `CIVIL3D.TRANSACTION_FAILED`, `CIVIL3D.COMMAND_FAILED` | `reported_error` | Check the receipt. A host failure can follow a commit. |
+| `CIVIL3D.COMMIT_UNCERTAIN` | `unknown` | Commit was interrupted. Reconcile before any write. |
 | `CIVIL3D.RESULT_SERIALIZATION_FAILED` | `reported_error` | The return value could not be turned into JSON, before the commit (`committed: false`); return simpler values. |
 | `CIVIL3D.SAVE_FAILED` | `reported_error` | Committed in the open drawing, not saved. Do not repeat the change or close the drawing; resolve the save with the user. |
 

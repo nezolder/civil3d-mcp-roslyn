@@ -10,6 +10,16 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Keep a write key through host completion failures
+
+The plugin now finishes the reservation from the transaction state even when a host command fails
+after a successful commit. A commit that throws reports `CIVIL3D.COMMIT_UNCERTAIN`, keeps the key
+and leaves `committed` null. Neither the receipt nor the journal assumes rollback. A missing plugin
+feature no longer prompts an assistant to drop inputs such as `preview`. **Offline:** reproduced the
+late failure before the fix. Tested with and without a save, simulated interrupted commits on both
+backends, existing pre-commit failures and preview, and an older loopback plugin. No fault was
+injected in a live drawing.
+
 ## 2026-12-12 · Run the plugin core and all benchmark tests offline on Linux
 
 The test drawings and output paths now follow the test host's path conventions. The production

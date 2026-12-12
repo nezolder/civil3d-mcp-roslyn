@@ -233,9 +233,15 @@ public static class PluginRuntime
             record
           );
         }
-        reservation.Complete();
       }
       return SerializeResult(id, result, benchmarkMeasurement, record);
+    }
+    catch (Exception ex) when (record is { CommitUncertain: true })
+    {
+      journalErrorCode = "CIVIL3D.COMMIT_UNCERTAIN";
+      return SerializeError(id, journalErrorCode,
+        "Commit did not finish normally. Do not repeat the write. Check the drawing and journal. " + ex.Message,
+        benchmarkMeasurement, record);
     }
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {
@@ -245,26 +251,25 @@ public static class PluginRuntime
     catch (JsonRpcDispatchException ex)
     {
       journalErrorCode = ex.Code;
-      if (ex.OperationCommitted)
-      {
-        reservation.Complete();
-      }
+      if (ex.OperationCommitted && record != null) record.Committed = true;
       return SerializeError(id, ex.Code, ex.Message, benchmarkMeasurement, record);
     }
     catch (Exception ex)
     {
-      journalErrorCode = "CIVIL3D.TRANSACTION_FAILED";
+      journalErrorCode = record is { Committed: true } ? "CIVIL3D.COMMAND_FAILED" : "CIVIL3D.TRANSACTION_FAILED";
       return SerializeError(
         id,
-        "CIVIL3D.TRANSACTION_FAILED",
-        ex.Message,
+        journalErrorCode,
+        record is { Committed: true } ? "The write committed before the command failed. Do not repeat it. " + ex.Message : ex.Message,
         benchmarkMeasurement,
         record
       );
     }
     finally
     {
-      reservation.ReleaseIfIncomplete();
+      // The transaction can finish before command completion, save or
+      // response handling fails. Only a known pre-commit failure frees a key.
+      reservation.Finish(record?.CommitOutcome);
       if (record is { IsWrite: true })
       {
         WriteJournal.Append(

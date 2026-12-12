@@ -38,15 +38,21 @@ internal sealed class IdempotencyRegistry
           );
         }
 
-        throw existing.State == EntryState.Completed
-          ? Error(
+        throw existing.State switch
+        {
+          EntryState.Completed => Error(
             "CIVIL3D.IDEMPOTENCY_COMPLETED",
-            "A prior matching write committed successfully. Reconcile the drawing with a read-only query; no prior result is retained."
-          )
-          : Error(
+            "A prior matching write committed. Check its save and drawing state with a read-only query. No result is retained."
+          ),
+          EntryState.Uncertain => Error(
+            "CIVIL3D.IDEMPOTENCY_UNCERTAIN",
+            "A prior matching write reached commit but its outcome is uncertain. Nothing ran this time. Check the drawing and journal before any further write."
+          ),
+          _ => Error(
             "CIVIL3D.IDEMPOTENCY_IN_PROGRESS",
             "A matching write with this idempotencyKey is already in progress."
-          );
+          ),
+        };
       }
 
       _entries.Add(key, new Entry(binding, EntryState.InProgress));
@@ -54,7 +60,7 @@ internal sealed class IdempotencyRegistry
     }
   }
 
-  internal void Complete(string key, IdempotencyBinding binding)
+  internal void Complete(string key, IdempotencyBinding binding, bool uncertain)
   {
     lock (_sync)
     {
@@ -65,7 +71,7 @@ internal sealed class IdempotencyRegistry
         throw new InvalidOperationException("Idempotency reservation was not active.");
       }
 
-      entry.State = EntryState.Completed;
+      entry.State = uncertain ? EntryState.Uncertain : EntryState.Completed;
       _completedKeys.AddLast(key);
       while (_completedKeys.Count > CompletedCapacity)
       {
@@ -138,6 +144,7 @@ internal sealed class IdempotencyRegistry
   {
     InProgress,
     Completed,
+    Uncertain,
   }
 }
 
@@ -169,7 +176,6 @@ internal sealed class IdempotencyReservation
   private readonly IdempotencyRegistry? _registry;
   private readonly string? _key;
   private readonly IdempotencyBinding _binding;
-  private bool _completed;
 
   private IdempotencyReservation()
   {
@@ -185,18 +191,11 @@ internal sealed class IdempotencyReservation
     _binding = binding;
   }
 
-  public void Complete()
+  // Called once, after dispatch, for every outcome including cancellation.
+  public void Finish(bool? committed)
   {
     if (_registry == null || _key == null) return;
-    _registry.Complete(_key, _binding);
-    _completed = true;
-  }
-
-  public void ReleaseIfIncomplete()
-  {
-    if (!_completed && _registry != null && _key != null)
-    {
-      _registry.Release(_key, _binding);
-    }
+    if (committed == false) _registry.Release(_key, _binding);
+    else _registry.Complete(_key, _binding, uncertain: committed == null);
   }
 }

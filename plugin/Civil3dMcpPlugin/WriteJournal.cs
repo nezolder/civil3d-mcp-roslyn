@@ -56,7 +56,7 @@ internal static class WriteJournal
         ["ok"] = errorCode == null,
         ["errorCode"] = errorCode,
         ["preview"] = record.Preview,
-        ["committed"] = record.Committed,
+        ["committed"] = record.CommitOutcome,
         ["saveRequested"] = record.SaveRequested,
         ["saved"] = record.Saved,
         ["requireClean"] = record.RequireClean,

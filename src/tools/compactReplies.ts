@@ -108,7 +108,7 @@ export function compactReceipt(
 ): Record<string, unknown> {
   const compact: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(receipt)) {
-    if (value === null || value === undefined) continue;
+    if (value === undefined || (value === null && key !== "committed")) continue;
     if (key === "fileBytes") continue;
     if ((key === "preview" || key === "backupReused") && value === false) continue;
     if (key === "drawing" && expectedDrawing && sameDrawing(value, expectedDrawing)) continue;

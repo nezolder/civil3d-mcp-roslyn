@@ -90,7 +90,10 @@ function classifyPluginCode(code: string): {
     case "CIVIL3D.IDEMPOTENCY_CONFLICT":
     case "CIVIL3D.IDEMPOTENCY_IN_PROGRESS":
     case "CIVIL3D.IDEMPOTENCY_COMPLETED":
+    case "CIVIL3D.IDEMPOTENCY_UNCERTAIN":
       return { category: "execution", outcome: "not_started" };
+    case "CIVIL3D.COMMIT_UNCERTAIN":
+      return { category: "execution", outcome: "unknown" };
     case "CIVIL3D.COMMAND_CONTEXT_TIMEOUT":
       return { category: "timeout", outcome: "not_started" };
     case "CIVIL3D.TIMEOUT":

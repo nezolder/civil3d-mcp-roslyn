@@ -239,9 +239,10 @@ async function requireFeatures(
   if (missing.length === 0) return;
   throw new Civil3dMcpError(
     "CIVIL3D.PLUGIN_UPDATE_REQUIRED",
-    `The Civil 3D plugin in the selected instance does not support: ${missing.join(", ")}. ` +
-      "It would ignore the matching inputs, so nothing was sent. Update the plugin in Civil 3D " +
-      "(see the status action of civil3d_skills for the versions), or repeat the call without those inputs.",
+    `The selected Civil 3D plugin (build ${health?.build?.commit ?? "unknown"}) lacks ${missing.join(", ")}. ` +
+      "No script was sent. Preserve the requested inputs and update the plugin. " +
+      "Use civil3d_skills status to compare builds." +
+      (missing.includes("preview") ? " Removing preview would run a real write." : ""),
     "validation",
     "node",
     "not_started"

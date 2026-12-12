@@ -40,6 +40,7 @@
     <Compile Include="AutodeskStubs.cs" />
     <Compile Include="PluginTestDoubles.cs" />
     <Compile Include="PluginCoreTests.cs" />
+    <Compile Include="WriteOutcomeTests.cs" />
     <Compile Include="ResultSerializerTests.cs" />
     <Compile Include="ApiLookupRankingTests.cs" />
     <Compile Include="ScriptCacheTests.cs" />

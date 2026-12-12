@@ -8,7 +8,7 @@ using Autodesk.Civil.ApplicationServices;
 
 namespace Civil3DMcpPlugin;
 
-internal static class PluginCoreTests
+internal static partial class PluginCoreTests
 {
   private static ModalTestHost? _modalHost;
   // Exercise the real path checks with an absolute path on both test hosts.
@@ -70,6 +70,8 @@ internal static class PluginCoreTests
       ("health reports the cached active drawing and the build without a command", HealthActiveDrawingAsync),
       ("script time limit parameter is validated and forwarded", ScriptTimeLimitParameterAsync),
       ("save failure preserves committed idempotency state", SaveFailureCompletesIdempotencyAsync),
+      ("idempotency survives a native completion fault after commit and save", PostCommitFailureKeepsKeyAsync),
+      ("idempotency blocks replay after an uncertain commit", UncertainCommitKeepsKeyAsync),
       ("failed listener start does not report running", FailedListenerStartDoesNotReportRunningAsync),
       ("listener fallback publishes and removes a per-instance endpoint", EndpointRegistrationLifecycleAsync),
       ("a new session removes endpoint records of processes that are gone", StaleEndpointRecordsAsync),
@@ -114,6 +116,7 @@ internal static class PluginCoreTests
       HealthBypassesSerializedQueueAsync, ApiLookupBypassesSerializedQueueAsync,
       CancellationAndErrorCleanupAsync, GateWaitMeasurementAsync, ExecuteResultSerializationAsync,
       IdempotencyFirstSuccessAndCompletedDuplicateAsync, IdempotencyInProgressDuplicateAsync,
+      UncertainCommitKeepsKeyAsync,
       IdempotencyConflictAsync, IdempotencyFailureReleasesKeyAsync, IdempotencyCapacityEvictionAsync,
       IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync,
     };
@@ -1294,7 +1297,7 @@ internal static class PluginCoreTests
     CurrentDatabase.TransactionManager.CommitException = new InvalidOperationException("expected commit failure");
     AssertError(
       await SendAsync(CreateGuardedWriteRequest("completion-outcome-commit", "commit-failure")),
-      "CIVIL3D.TRANSACTION_FAILED"
+      "CIVIL3D.COMMIT_UNCERTAIN"
     );
     var commitFailure = PluginRuntime.GetStatus().LastCompletionDiagnostics;
     Assert(commitFailure?.CapturedException == true &&
@@ -1339,7 +1342,7 @@ internal static class PluginCoreTests
         PostRegistrationNativeIsCompleted: false,
       });
     releaseNativeCompletion.SetResult();
-    AssertError(await nativeFault, "CIVIL3D.TRANSACTION_FAILED");
+    AssertError(await nativeFault, "CIVIL3D.COMMAND_FAILED");
     var nativeFaultSnapshot = PluginRuntime.GetStatus().LastCompletionDiagnostics;
     Assert(nativeFaultSnapshot?.CapturedException == false &&
       nativeFaultSnapshot.ContinuationInvocations == 1 &&
@@ -2919,7 +2922,7 @@ internal static class PluginCoreTests
     var commitFailed = JsonNode.Parse(await SendAsync(Write("changes-commit-failed", "x")))!.AsObject();
     Assert(commitFailed["error"] != null
       && commitFailed["receipt"]!["changes"]!["available"]!.GetValue<bool>() == false
-      && commitFailed["receipt"]!["changes"]!["rolledBack"]!.GetValue<bool>()
+      && commitFailed["receipt"]!["changes"]!["rolledBack"] == null
       && DrawingChangeTracker.DisposeCount == 1,
       "a failed commit reports no changes and releases the tracker");
     Assert(DrawingModifiedFlag.ClearCount == 0 && commitFailed["receipt"]!["dbmodAfter"]?.GetValue<int>() == 1,

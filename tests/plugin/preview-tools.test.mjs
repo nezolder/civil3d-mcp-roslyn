@@ -172,7 +172,9 @@ test("a preview is never sent to a plugin that would ignore it and commit", asyn
         assert.equal(result.isError, true);
         assert.equal(result.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED");
         assert.equal(result.structuredContent.error.outcome, "not_started");
-        if (inputs.preview) assert.match(result.content[0].text, /preview/);
+        assert.match(result.content[0].text, /No script was sent/);
+        assert.doesNotMatch(result.content[0].text, /repeat .* without/);
+        if (inputs.preview) assert.match(result.content[0].text, /Removing preview would run a real write/);
       }
       assert.equal(mockPlugin.scripts().length, 0, "nothing may run when preview would be ignored");
 

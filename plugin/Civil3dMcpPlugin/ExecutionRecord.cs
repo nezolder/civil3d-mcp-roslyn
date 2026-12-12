@@ -38,6 +38,8 @@ internal sealed class ExecutionRecord
   internal int? DbmodBefore { get; set; }
   internal int? DbmodAfter { get; set; }
   internal bool Committed { get; set; }
+  internal bool CommitUncertain { get; set; }
+  internal bool? CommitOutcome => CommitUncertain ? null : Committed;
   internal bool Saved { get; set; }
   internal string? BackupPath { get; set; }
   /// <summary>The file had not changed since its newest copy, so that copy is named instead of a new one.</summary>
@@ -136,7 +138,7 @@ internal sealed class ExecutionRecord
       ["dbmodBefore"] = DbmodBefore,
       ["dbmodAfter"] = DbmodAfter,
       ["preview"] = Preview,
-      ["committed"] = Committed,
+      ["committed"] = CommitOutcome,
       ["saved"] = Saved,
       ["fileLastWriteUtc"] = FileLastWriteUtc?.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
       ["fileBytes"] = FileBytes,
@@ -146,6 +148,13 @@ internal sealed class ExecutionRecord
     if (BackupThinning is { RemovedCount: > 0 }) receipt["backupThinning"] = BackupThinning.ToJson();
     if (SaveSettle != null) receipt["saveSettle"] = SaveSettle.ToJson();
     if (Changes != null) receipt["changes"] = Changes.ToJson();
+    if (CommitUncertain)
+    {
+      receipt["commitUncertain"] = true;
+      // The tracker can count surviving new objects but cannot prove that
+      // the host undid edits to existing objects during a failed commit.
+      if (receipt["changes"] is JsonObject changes) changes.Remove("rolledBack");
+    }
     if (DrawingSwitch != null) receipt["drawingSwitch"] = DrawingSwitch.ToJson();
     return receipt;
   }
