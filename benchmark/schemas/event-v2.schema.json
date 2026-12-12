@@ -65,6 +65,7 @@
       "properties": {
         "schema_version": { "const": "civil3d-mcp-benchmark-event/v2" },
         "type": { "const": "internal_measurement" },
+        "operation_index": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
         "correlation_id": { "type": "string", "pattern": "^run-[a-f0-9]{32}$" },
         "request_id": { "type": "string", "pattern": "^request-[a-f0-9]{16}$" },
         "code_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
@@ -159,6 +160,7 @@
       "properties": {
         "schema_version": { "const": "civil3d-mcp-benchmark-event/v2" },
         "type": { "const": "compile_attempt" },
+        "operation_index": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
         "attempt": { "type": "integer", "minimum": 1 },
         "outcome": { "enum": ["success", "error"] }
       }

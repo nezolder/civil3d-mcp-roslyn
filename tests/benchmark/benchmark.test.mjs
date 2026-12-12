@@ -473,6 +473,86 @@ test("two internal requests aggregate compile retry, errors, cache lookups, byte
   );
 });
 
+test("several successful cold reads in one task are all first pass", () => {
+  const external = record([
+    start(),
+    event("compile_attempt", { attempt: 2, outcome: "success" }),
+    event("compile_attempt", { attempt: 1, outcome: "success" }),
+    event("outcome", { success: true }),
+  ]);
+  const cold = { roslyn_cache_hits: 0, roslyn_cache_misses: 1, compilation_attempts: 1 };
+  const internal = record([
+    internalStart(),
+    internalMeasurement(cold),
+    internalMeasurement({ ...cold, request_id: "request-2222222222222222", code_sha256: sha256Utf8("return 99;") }),
+    event("outcome", { success: true }),
+  ]);
+  for (const result of [external, internal]) {
+    assert.equal(result.metrics.compilation_attempts.value, 2);
+    assert.equal(result.metrics.compilation_errors.value, 0);
+    assert.equal(result.metrics.compilation_retries.value, 0);
+    assert.equal(result.metrics.first_pass_success.value, true);
+  }
+});
+
+test("count only compilations after failure in the same logical operation", () => {
+  const attempts = [[1, "error"], [2, "success"], [2, "success"], [1, "error"], [1, "success"], [3, "error"]];
+  for (const mode of ["external", "plugin_internal"]) {
+    const external = mode === "external";
+    const items = attempts.map(([operation_index, outcome], index) => external
+      ? event("compile_attempt", { attempt: index + 1, operation_index, outcome })
+      : internalMeasurement({
+        operation_index, request_id: "request-" + String(index).padStart(16, "0"),
+        roslyn_cache_hits: 0, roslyn_cache_misses: 1, compilation_attempts: 1,
+        compilation_errors: outcome === "error" ? 1 : 0,
+      }));
+    const run = (events) => record([external ? start() : internalStart(), ...events, event("outcome", { success: true })]);
+    const unrelated = run(items.slice(0, 3));
+    assert.equal(unrelated.metrics.compilation_retries.value, 0);
+    assert.equal(unrelated.metrics.first_pass_success.value, false);
+    const all = run(external ? [...items].reverse() : items);
+    assert.equal(all.metrics.compilation_retries.value, 2);
+    assert.equal(all.metrics.compilation_errors.value, 3);
+    assert.equal(all.metrics.compilation_retries.source, "operation_compile_sequence");
+    const { operation_index, ...withoutGroup } = items[1];
+    assert.throws(() => run([items[0], withoutGroup]), /operation_index/);
+    for (const invalid of ["1", null, 0, 2.5, 2 ** 53]) {
+      assert.throws(() => run([{ ...items[0], operation_index: invalid }]), /operation_index/);
+    }
+  }
+  assert.throws(() => record([v1Start(), v1Event("compile_attempt", {
+    attempt: 1, outcome: "success", operation_index: 1,
+  })]), /unsupported fields/);
+});
+
+test("cache recovery uses no compilation and unknown within-request order stays unknown", () => {
+  const miss = { roslyn_cache_hits: 0, roslyn_cache_misses: 1, compilation_attempts: 1 };
+  const result = record([
+    internalStart(),
+    internalMeasurement({ ...miss, compilation_errors: 1 }),
+    internalMeasurement({ request_id: "request-2222222222222222" }),
+    internalMeasurement({ ...miss, request_id: "request-3333333333333333" }),
+    event("outcome", { success: true }),
+  ]);
+  assert.equal(result.metrics.compilation_retries.value, 0);
+  assert.equal(result.metrics.first_pass_success.value, false);
+  const mixed = record([
+    internalStart(),
+    internalMeasurement({ ...miss, compilation_attempts: 2, compilation_errors: 1 }),
+    event("outcome", { success: true }),
+  ]);
+  assert.equal(mixed.metrics.compilation_retries.value, null);
+  assert.equal(mixed.metrics.compilation_retries.source, "unknown_compile_order");
+  assert.equal(mixed.metrics.first_pass_success.value, false);
+});
+
+test("aggregation keeps legacy retry accounting separate", () => {
+  const old = timedRun({ iteration: 1, temperature: "cold", queue: 1 });
+  old.metrics.compilation_retries.source = "derived_from_compile_attempts";
+  const current = timedRun({ iteration: 2, temperature: "cold", queue: 1 });
+  assert.throws(() => aggregateBenchmarkRuns([old, current], BINDING), /legacy.*retries/);
+});
+
 test("transport timeout creates a partial measurement without false plugin zeroes", () => {
   const trace = getBenchmarkTraceRequest({
     requestId: 99,

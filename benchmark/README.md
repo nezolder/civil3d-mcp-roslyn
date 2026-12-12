@@ -22,7 +22,7 @@ Every sanitized run and aggregate is bound to the supplied manifest by `manifest
 | `internal_requests[*]` | Per-request opaque ID, exact forwarded-C# SHA-256, completeness status, and fixed partial reason. Only the hash is retained, so multiple attempts remain individually checkable without storing code. |
 | `roslyn_cache_hits`, `roslyn_cache_misses` | Counted from the actual `_scriptCache.TryGet` lookup and summed across complete request events. One measured request performs at most one lookup. The cache keeps at most 64 scripts by exact code text and never keeps a failed compilation, so repeating failing code is a miss. If any request lacks the plugin observation, the run totals are `not_available`, not lower-bound zeroes. |
 | `compilation_attempts`, `compilation_errors` | External mode counts `compile_attempt` events. Internal mode sums actual `script.Compile()` calls and failed compile attempts across complete request events; a returned diagnostic with `Severity.Error` marks that attempt as failed even when `Compile()` does not throw. No diagnostic text is retained. A partial request makes these run totals `not_available`. |
-| `compilation_retries` | Derived as `max(0, compilation_attempts - 1)` when compilation attempts are available. |
+| `compilation_retries` | An actual compilation after a failed compilation within the same logical operation. A cache hit resolves a failure without a new compile. Unrelated successful cold requests contribute zero retries. |
 | `runtime_errors` | Counted only from external `runtime_error` benchmark-category events. Allowed categories are `runtime_exception`, `timeout`, `transport_error`, and `unknown`; no message, type, stack, or path is accepted. |
 | `returned_payload_utf8_bytes` | External mode uses a transient `serialized_payload` or runner byte count. Internal mode sums UTF-8 bytes of `JSON.stringify()` over every normal MCP tool result before trace `_meta` is attached, so trace metadata is excluded; this is not the full JSON-RPC wire envelope. The value remains known for partial events. |
 | `queue_ms` | In internal mode each request measures command-context wait with monotonic `Stopwatch`, from immediately before `ExecuteInCommandContextAsync` until its callback begins. The run value is the cumulative sum across requests, not wall-clock makespan. Any unknown request value makes the run metric `not_available`. The field name is retained for aggregate compatibility; no queue is introduced. |
@@ -37,6 +37,21 @@ Description hashes are SHA-256 over the deterministically ordered JSON path/text
 The recorder accepts one run per JSONL stream. Its first event is `run_start`; supported v2 measurement events are `tool_call`, `model_tool_round`, `generated_csharp`, `internal_measurement`, `compile_attempt`, `runtime_error`, `returned_payload`, `timing`, and `outcome`. `run_start.measurement_mode` is either `external` or `plugin_internal`. See [event-v2.schema.json](schemas/event-v2.schema.json) and [run-v2.schema.json](schemas/run-v2.schema.json). The published v1 event/run/aggregate schema files remain unchanged, and the recorder/aggregator continue to accept homogeneous legacy v1 external streams.
 
 Emit one `tool_call` event per MCP tool request. Emit one `model_tool_round` event per model response that produces a tool-call batch and receives the corresponding tool results before the next model response. Emit one `compile_attempt` for each actual Roslyn compilation invocation, including retries, and one categorized `runtime_error` for each observed non-compilation runtime, timeout, transport, or unknown failure. These definitions are runner obligations; the 2A harness does not infer them from elapsed time or result text.
+
+For multi-operation v2 runs, the runner can add `operation_index` (positive integer) to
+every `compile_attempt` or every `internal_measurement`. Keep the same index for a
+corrected request, even if its code changed. For example, an initial inventory, a
+section read and a correction to that section read use indices 1, 2, 2. External
+events use the global `attempt` order. Internal events use stream order, so preserve
+the order within each operation. Without indices the whole trace is treated as one
+operation. The index is transient and the source on the derived metric records which
+rule was used. A single internal summary with both successful and failed compilations
+has unknown order, so its retry metric is unavailable. Actual compile errors still
+preclude first-pass success.
+
+Earlier records with retry source `derived_from_compile_attempts` subtracted one from
+the total number of compilations. Re-record the original events before combining
+those runs with newly recorded results.
 
 ## Opt-in live trace (phase 2A.1)
 

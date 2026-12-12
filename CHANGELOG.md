@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Distinguish cold compilations from corrections
+
+The benchmark counts recompilation after a failed compile within a logical operation.
+V2 traces can label interleaved operations. Two successful cold reads can now pass on
+the first try. A cache hit clears the outstanding failure without a compile. Aggregates
+keep the earlier total-minus-one metric separate.
+
+**Offline** — External and plugin trace fixtures cover interleaved reads, corrected
+scripts, warm recovery, missing data and legacy event compatibility.
+**Unverified** — A multi-step live benchmark with an independent engineering result.
+
 ## 2026-12-12 · Inspect the outcome of a keyed write
 
 While busy, status passes on the current stage and elapsed times. With the original
