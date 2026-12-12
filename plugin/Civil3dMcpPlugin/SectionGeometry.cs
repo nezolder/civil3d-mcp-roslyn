@@ -22,6 +22,7 @@ public sealed class SectionGeometry
     internal readonly HashSet<Point> InnerPoints = new();
     internal readonly HashSet<Point> OuterPoints = new();
     internal readonly List<Segment> Links = new();
+    internal List<Point[]>? CodedLinks;
     internal Part(string? handle) => Handle = handle;
 
     public void Inner(double offset, double z) => Inner(new(offset, z));
@@ -31,6 +32,10 @@ public sealed class SectionGeometry
     public void Inner(Point p) => InnerPoints.Add(Valid(p));
     public void Outer(Point p) => OuterPoints.Add(Valid(p));
     public void Link(Point a, Point b) => Links.Add(new(Valid(a), Valid(b)));
+
+    /// <summary>One entire physical link. Never splice or split links to infer a lane.</summary>
+    public void CodedLink(IEnumerable<Point> vertices) =>
+      (CodedLinks ??= new()).Add(vertices.Select(Valid).ToArray());
 
     private static Point Valid(Point p)
     {
@@ -61,15 +66,46 @@ public sealed class SectionGeometry
   public sealed record Measurement(string Status, string? SubassemblyHandle = null, Point? Inner = null,
     Point? Outer = null, double? Width = null, double? SlopePercent = null, bool? Direct = null);
 
+  private static int Sign(string side) => side switch
+  {
+    "left" => -1,
+    "right" => 1,
+    _ => throw new ArgumentException("Use left or right.", nameof(side))
+  };
+
+  /// <summary>Measure a unique two-vertex link even when point labels are absent or identical.</summary>
+  public Measurement MeasureLink(string side)
+  {
+    var sign = Sign(side);
+    Measurement? only = null;
+    foreach (var part in _parts)
+    {
+      if (part.CodedLinks == null) continue;
+      foreach (var vertices in part.CodedLinks)
+      {
+        if (vertices.Length < 2) return new("incompleteLink");
+        var opposite = vertices.Any(p => sign * p.Offset < 0);
+        if (opposite && !vertices.Any(p => sign * p.Offset > 0)) continue;
+        if (only != null) return new("ambiguous");
+        if (opposite) return new("crossing");
+        if (vertices.Length != 2) return new("multiSegment");
+        var inner = vertices[0];
+        var outer = vertices[1];
+        if (sign * outer.Offset < sign * inner.Offset) (inner, outer) = (outer, inner);
+        var width = sign * (outer.Offset - inner.Offset);
+        if (width <= 1e-9) return new("zeroWidth");
+        var slope = 100 * (outer.Z - inner.Z) / width;
+        if (!double.IsFinite(slope)) return new("nonFinite");
+        only = new("measured", part.Handle, inner, outer, width, slope, true);
+      }
+    }
+    return only ?? new("missingLink");
+  }
+
   /// <summary>Negative percent means falling away from the baseline on either side.</summary>
   public Measurement Measure(string side, bool allowChord = false)
   {
-    var sign = side switch
-    {
-      "left" => -1,
-      "right" => 1,
-      _ => throw new ArgumentException("Use left or right.", nameof(side))
-    };
+    var sign = Sign(side);
     bool hasInner = false, hasOuter = false, samePart = false, zeroWidth = false, reversed = false, disconnected = false;
     Measurement? only = null;
     foreach (var part in _parts)

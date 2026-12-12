@@ -51,6 +51,20 @@ internal static partial class Cases
     catch (ArgumentException) { }
     try { strip.Inner(start with { X = double.PositiveInfinity }); throw new InvalidOperationException("Accepted infinite X"); }
     catch (ArgumentException) { }
+    SectionGeometry.Measurement LinkResult(params SectionGeometry.Point[] vertices)
+    {
+      var test = road.Section();
+      test.AddPart("AA").CodedLink(vertices);
+      return test.MeasureLink("right");
+    }
+    Check(LinkResult(start).Status == "incompleteLink" && LinkResult(start, start).Status == "zeroWidth"
+      && LinkResult(edge, edge with { Offset = -1 }).Status == "crossing"
+      && LinkResult(start, edge, edge with { Offset = 5 }).Status == "multiSegment"
+      && LinkResult(start, edge with { Offset = -2 }).Status == "missingLink",
+      "a measurement needs a whole link on the requested side");
+    var shared = road.Section();
+    foreach (var _ in new[] { 1, 2 }) shared.AddPart("AA").CodedLink([start, edge]);
+    Check(shared.MeasureLink("right").Status == "ambiguous", "duplicate links are distinct physical items");
     var random = new Random(927);
     for (var i = 0; i < 1000; i++)
     {
@@ -65,7 +79,11 @@ internal static partial class Cases
       lane.Inner(sign * inner, z);
       lane.Outer(sign * outer, z + grade / 100 * width);
       lane.Link(sign * inner, z, sign * outer, z + grade / 100 * width);
+      SectionGeometry.Point a = new(sign * inner, z), b = new(sign * outer, z + grade / 100 * width);
+      lane.CodedLink((i & 2) == 0 ? [a, b] : [b, a]);
       var m = test.Measure(sign == 1 ? "right" : "left");
+      Check(m == test.MeasureLink(sign == 1 ? "right" : "left"),
+        "point-pair and whole-link measurements agree under either vertex order");
       Check(Math.Abs(m.Width!.Value - width) < 1e-10 && Math.Abs(m.SlopePercent!.Value - grade) < 1e-9,
         "known slope and width independent of side and inner offset");
     }

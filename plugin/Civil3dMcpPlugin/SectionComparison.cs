@@ -13,7 +13,7 @@ internal static class SectionComparison
   private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
   private sealed record Scope(string Format, string ScopeKey, string CorridorHandle, Guid BaselineGuid,
     string Units, string InnerCode, string OuterCode, string Side, bool? CorridorOutOfDate, bool? ReferenceStale,
-    bool? ReferenceUnavailable, int Requests, int StartIndex, int EndExclusive)
+    bool? ReferenceUnavailable, int Requests, int StartIndex, int EndExclusive, string? LinkCode, bool? ExactCodes)
   {
     internal bool Partial => StartIndex != 0 || EndExclusive != Requests;
     internal bool Stale => CorridorOutOfDate == true || ReferenceStale == true;
@@ -167,6 +167,7 @@ internal static class SectionComparison
     {
       corridorHandle = scope.CorridorHandle, baselineGuid = scope.BaselineGuid,
       units = scope.Units, innerCode = scope.InnerCode, outerCode = scope.OuterCode,
+      linkCode = scope.LinkCode, exactCodes = scope.ExactCodes ?? false,
       distanceTolerance, slopeTolerancePoints,
       coverage = reviewed == 0 ? "unknown" :
         unknown != 0 || before.Scope.Partial || scope.Partial ? "partial" : "complete",

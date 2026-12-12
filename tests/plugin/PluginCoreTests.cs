@@ -3335,6 +3335,7 @@ internal static partial class PluginCoreTests
         "queryParameters",
         "sectionComparison",
         "compactTables",
+        "corridorCodes",
       }) == true,
       "health lists what this plugin build can do");
 
