@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["szelvényjelölt-lista geodéziai pontsorokból", "mintavonal szelvények a bemért keresztirányú pontsorokból", "candidate sample line stations from survey point rows", "geodéziai felmérés pontjai és blokkjai keresztszelvényekhez", "geodéziai sorok csomópontban, pontkód szerinti szűrés", "keresztesés a bemért pontsorok pontjai között", "cross slope between surveyed points of a row"]
 workflow_tags: ["source_state", "coordinate_conversion"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025, copies of a real project, 13,843 xref points/blocks): minPoints 6 + requireCrossing found all 14 hand-measured rows, 10 junction extras; 316 of 317 row heights equal from block Z and from the attribute, slopes hand-checked. COGO input: offline only."
+validation_summary: "Live 2025 with 13,843 xref points/blocks found 14 hand-measured rows and 10 junction extras. Block Z and attribute height matched for 316 of 317 points. Slopes hand-checked. COGO and literal code filtering tested offline only."
 parameters:
   - name: alignmentHandle
     type: string
@@ -48,6 +48,10 @@ parameters:
     type: string
     required: false
     description: COGO point groups separated by "|"; only their COGO points are used, empty uses every COGO point (default "")
+  - name: codes
+    type: array
+    required: false
+    description: Keep exact checked attribute values or COGO RawDescription, preserving spaces, case and literal | * ? characters. Empty disables this filter.
   - name: attributeFilter
     type: string
     required: false
@@ -59,7 +63,7 @@ parameters:
   - name: attributeTags
     type: string
     required: false
-    description: Attribute tags checked by attributeFilter and excludeAttributes, separated by "|", with wildcards; empty checks every tag (default "")
+    description: Attribute tags checked by codes, attributeFilter and excludeAttributes, separated by "|", with wildcards; empty checks every tag (default "")
   - name: includeElevations
     type: bool
     required: false
@@ -135,6 +139,7 @@ var excludeLayers = "";
 var blockNames = "";
 var excludeBlockNames = "";
 var pointGroupNames = "";
+var codes = new string[] { };
 var attributeFilter = "";
 var excludeAttributes = "";
 var attributeTags = "";
@@ -162,6 +167,9 @@ var offsetMatchTolerance = 0.25;
 if (string.IsNullOrWhiteSpace(alignmentHandle) || alignmentHandle == "ALIGNMENT_HANDLE"
     || !System.Text.RegularExpressions.Regex.IsMatch(alignmentHandle, "^[0-9A-Fa-f]{1,16}$"))
     return new { success = false, error = "alignmentHandle must be a hexadecimal handle." };
+if (codes == null || codes.Any(string.IsNullOrWhiteSpace))
+    return new { success = false, error = "Use nonblank literal survey codes." };
+var selectedCodes = new HashSet<string>(codes, StringComparer.Ordinal);
 var filterTexts = new[] { layerFilter, excludeLayers, blockNames, excludeBlockNames, pointGroupNames, attributeFilter, excludeAttributes, attributeTags };
 if (filterTexts.Any(text => text == null || text.Length > 4000 || text.Any(char.IsControl)))
     return new { success = false, error = "layerFilter, excludeLayers, blockNames, excludeBlockNames, pointGroupNames, attributeFilter, excludeAttributes and attributeTags must be texts of at most 4000 characters." };
@@ -216,12 +224,19 @@ var layerMatches = new Func<string, bool>(layer =>
 var blockMatches = new Func<string, bool>(block =>
     (blockIncludes.Count == 0 || matchesAny(blockIncludes, block)) && !matchesAny(blockExcludes, block));
 var tagChecked = new Func<string, bool>(tag => tagPatterns.Count == 0 || tagPatterns.Any(p => p.IsMatch((tag ?? "").Trim())));
-// Attribute values are (tag, value) pairs; a point without attributes passes only when attributeFilter is empty.
+// Apply literal selectors and wildcard filters to the same checked value. Any excluded value still drops the point.
 var attributesMatch = new Func<IEnumerable<(string tag, string value)>, bool>(values =>
 {
-    var texts = values.Where(v => tagChecked(v.tag)).Select(v => (v.value ?? "").Trim()).Where(v => v != "").ToList();
-    if (attributeIncludes.Count > 0 && !texts.Any(v => attributeIncludes.Any(p => p.IsMatch(v)))) return false;
-    return !texts.Any(v => attributeExcludes.Any(p => p.IsMatch(v)));
+    var included = selectedCodes.Count == 0 && attributeIncludes.Count == 0;
+    foreach (var (tag, value) in values)
+    {
+        if (!tagChecked(tag) || string.IsNullOrWhiteSpace(value)) continue;
+        var trimmed = value.Trim();
+        if (attributeExcludes.Any(p => p.IsMatch(trimmed))) return false;
+        if ((selectedCodes.Count == 0 || selectedCodes.Contains(value))
+            && (attributeIncludes.Count == 0 || attributeIncludes.Any(p => p.IsMatch(trimmed)))) included = true;
+    }
+    return included;
 });
 
 // Points sorted by station; a row ends where the gap to the next point exceeds rowGap.
@@ -500,12 +515,12 @@ void TallyAttributes(List<(string tag, string value)> values)
     foreach (var item in values)
     {
         var tag = (item.tag ?? "").Trim();
-        var value = (item.value ?? "").Trim();
-        if (tag == "" || value == "") continue;
+        var value = item.value;
+        if (tag == "" || string.IsNullOrWhiteSpace(value)) continue;
         if (!attributeCounts.TryGetValue(tag, out var counts))
         {
             if (attributeCounts.Count >= 50) continue;
-            counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            counts = new Dictionary<string, int>(StringComparer.Ordinal);
             attributeCounts[tag] = counts;
         }
         if (counts.ContainsKey(value) || counts.Count < 2000) Tally(counts, value);
@@ -514,7 +529,7 @@ void TallyAttributes(List<(string tag, string value)> values)
 
 // Short text of the checked attribute values, shown with each point of a candidate row.
 string PointLabel(List<(string tag, string value)> values) => string.Join(" / ", values
-    .Where(v => tagChecked(v.tag) && !string.IsNullOrWhiteSpace(v.value)).Select(v => v.value.Trim()).Take(4));
+    .Where(v => tagChecked(v.tag) && !string.IsNullOrWhiteSpace(v.value)).Select(v => v.value).Take(4));
 
 void Walk(ObjectId ownerId, Matrix3d transform, int depth, string xrefName)
 {
@@ -532,7 +547,7 @@ void Walk(ObjectId ownerId, Matrix3d transform, int depth, string xrefName)
             if (!includePoints) continue;
             Tally(layerCounts, entity.Layer);
             if (!layerMatches(entity.Layer)) { filteredOut++; continue; }
-            if (attributeIncludes.Count > 0) { filteredOut++; continue; }
+            if (selectedCodes.Count > 0 || attributeIncludes.Count > 0) { filteredOut++; continue; }
             var position = point.Position.TransformBy(transform);
             // With a height attribute named, a bare point has no height of its own.
             Collect(position.X, position.Y, "point", entity.Layer, entity.Layer, reference, xrefName != null, "",
@@ -593,7 +608,7 @@ if (includeCogoPoints && !scanTruncated)
             filteredOut++;
             continue;
         }
-        Collect(cogo.Easting, cogo.Northing, "cogo", (cogo.RawDescription ?? "").Trim(), cogo.Layer, "#" + cogo.PointNumber, false, PointLabel(description),
+        Collect(cogo.Easting, cogo.Northing, "cogo", (cogo.RawDescription ?? ""), cogo.Layer, "#" + cogo.PointNumber, false, PointLabel(description),
             withElevations ? cogo.Elevation : (double?)null);
     }
 }
@@ -848,6 +863,7 @@ return new {
 - Purpose: for pavement rehabilitation designs (strengthening, wearing course replacement) surveyed by hand, the surveyor measures rows of points across the road, usually at the centreline, lane lines, pavement edges, kerb tops and shoulder edges. Cross sections taken exactly at these rows follow measured heights; between rows the surface is interpolated. This recipe finds those rows and proposes their stations.
 - Sources: surveys usually arrive as plain AutoCAD DWGs. By default the recipe reads AutoCAD points (POINT) and block insertion points in model space, the same inside attached and loaded xrefs (nested xrefs up to 4 levels, with their insertion, rotation and scale), and COGO points. A block and a point on the same spot (within 1 mm) count once. Ordinary blocks are not opened: a block counts as one point at its insertion point, so the surveyor's point block must be inserted at the measured point. Its attributes (for example point number, height, code and description) are read for the attribute filter and the point labels.
 - Filters: `layerFilter`/`excludeLayers` and `blockNames`/`excludeBlockNames` take `*`/`?` patterns separated by `|`; an xref's `xref|name` layers and blocks also match the pattern without the prefix. `sources.blockNamesSeen` and `sources.layersSeen` list what was found before filtering, so a first unfiltered run shows which names to keep or exclude (for example tree, manhole or text-only symbols that sit between rows). `pointGroupNames` limits COGO points only.
+- `sources.attributesSeen` samples literal values before filtering. Keep case, whitespace and punctuation when reusing `codes`. Select relevant tags in `attributeTags`, including `RawDescription` for COGO. With both `codes` and `attributeFilter`, a single checked value must pass both. A matching exclusion still drops the point.
 - Attribute filter: surveyors' point blocks often carry a description or code per point (pavement edge, shoulder, ditch, tree, fence). `attributeFilter` keeps only blocks with a matching value and `excludeAttributes` leaves matching ones out, both with `*`/`?` patterns separated by `|`; `attributeTags` limits which tags are checked (for example only the description tag, so point numbers never match). For COGO points the raw description is checked. With `attributeFilter` set, AutoCAD points (which have no attributes) are left out. `sources.attributesSeen` lists each tag's most frequent values before filtering, code-like tags first, so a first unfiltered run shows which descriptions belong to the cross rows. Keeping only the features measured in every row (pavement edges, centre line, shoulders, ditches) removes most stray points in junctions; the values are the surveyor's own and belong to the caller's instructions.
 - Each point is projected to the alignment. Points beyond `maxOffset`, outside the alignment's station range, or whose station and offset do not lead back to the point within 1 cm (an unreliable projection, for example far from a tight curve) are counted and left out. Points of side streets close to the alignment can form a row at a junction; check those candidates.
 - A row is a group of points at about the same station. Points are sorted by station and a new group starts where the gap to the next point is more than `rowGap`. A row is a candidate when it has at least `minPoints` points, its stations differ by at most `maxRowSpread`, its outermost points are at least `minOffsetSpan` apart across the road and, with `requireCrossing`, it has points on both sides; points within 0.3 m of the alignment count on neither side.

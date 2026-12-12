@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["terep töréspontvonalak felmért hosszirányú pontsorokból", "survey point strings to 3D polylines and surface breaklines", "geodéziai pontok összekötése 3D vonallá pontkód szerint", "breaklines from surveyed longitudinal point strings"]
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025, copy of a real project): 196 strings from 2,683 survey blocks in an xref, drawn and added to a TIN surface as one operation, read back. Weeding angle unit unverified. Report: docs/validation/street-recipes-d6eb7e8-2026-11-24.md."
+validation_summary: "Live (Civil 3D 2025, copy of a real project): 196 strings from 2,683 survey blocks in an xref, drawn and added to a TIN surface as one operation, read back. Exact code grouping and per-group duplicates tested offline only. Weeding angle unit unverified."
 verify_after: "Check polyline endpoints, codes and gaps. If a TIN was specified, check `surface_definition_summary` and sample new elevations."
 parameters:
   - name: alignmentHandle
@@ -40,11 +40,23 @@ parameters:
   - name: codeAttributeTag
     type: string
     required: false
-    description: Tag of the block attribute holding the surveyor's point code; when given, points are grouped by that code, otherwise by layer (default "")
+    description: Code tag on survey blocks. Supplying it groups blocks by value and COGO by raw description (default empty).
+  - name: groupByCode
+    type: bool
+    required: false
+    description: Group by codes even without a block tag (COGO raw descriptions only). Default false groups by layer unless codeAttributeTag or codes are supplied.
+  - name: codes
+    type: array
+    required: false
+    description: Exact values to keep, including case, spaces and literal | * ? characters. Empty keeps every matching code.
+  - name: exactCodes
+    type: bool
+    required: false
+    description: Keep distinct codes separate (default true). False trims and folds case for grouping. Layer names remain case insensitive.
   - name: codeFilter
     type: string
     required: false
-    description: Code (or layer) patterns separated by "|" that form strings, for example kerb and edge codes; empty uses every group (default "")
+    description: Optional case-insensitive wildcard patterns for codes or layers, separated by "|". Use codes for literal values.
   - name: elevationAttributeTag
     type: string
     required: false
@@ -114,6 +126,9 @@ var includeCogoPoints = true;
 var layerFilter = "";
 var blockNames = "";
 var codeAttributeTag = "";
+var groupByCode = false;
+var codes = new string[] { };
+var exactCodes = true;
 var codeFilter = "";
 var elevationAttributeTag = "";
 var maxTieLength = 30.0;
@@ -141,10 +156,16 @@ if (scanLimit < 1 || scanLimit > 500000 || maxStrings < 1 || maxStrings > 2000)
 polylineLayer = (polylineLayer ?? "").Trim();
 if (polylineLayer.Length == 0 || polylineLayer == "POLYLINE_LAYER")
     return RejectWrite("Name the layer for the new 3D polylines (polylineLayer).");
-try { SymbolUtilityServices.ValidateSymbolName(polylineLayer, false); }
-catch (System.Exception) { return RejectWrite("polylineLayer is not a valid layer name."); }
 codeAttributeTag = (codeAttributeTag ?? "").Trim();
 elevationAttributeTag = (elevationAttributeTag ?? "").Trim();
+
+if (codes == null || codes.Any(string.IsNullOrWhiteSpace))
+    return RejectWrite("Use nonblank literal survey codes.");
+var selectedCodes = new HashSet<string>(codes, StringComparer.Ordinal);
+var usingCodes = groupByCode || codeAttributeTag.Length > 0 || selectedCodes.Count > 0;
+if (usingCodes && !includeCogoPoints && (!includeBlocks || codeAttributeTag.Length == 0))
+    return RejectWrite("Code grouping needs COGO points or survey blocks with codeAttributeTag.");
+var keyComparer = usingCodes && exactCodes ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 
 List<string> SplitList(string text) => (text ?? "").Split('|').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
 System.Text.RegularExpressions.Regex ToPattern(string pattern) => new System.Text.RegularExpressions.Regex(
@@ -164,6 +185,40 @@ double? ParseNumber(string text)
     var value = (text ?? "").Trim().Replace(',', '.');
     return double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : (double?)null;
 }
+// Keep a shared vertex once per string key. A code is data, never an xref-qualified name.
+var points = new List<(double x, double y, double z, string key, string source)>();
+var groupIds = new Dictionary<string, int>(keyComparer);
+var seen = new Dictionary<(int groupId, long x, long y), double>();
+int scanned = 0, withoutHeight = 0, filteredOut = 0, duplicates = 0, heightConflicts = 0, withoutCode = 0;
+var truncated = false;
+var xrefsRead = new List<string>();
+void Collect(double x, double y, double? z, string key, string source)
+{
+    if (!z.HasValue || !double.IsFinite(z.Value)) { withoutHeight++; return; }
+    if (usingCodes)
+    {
+        if (string.IsNullOrWhiteSpace(key)) { withoutCode++; return; }
+        if ((selectedCodes.Count > 0 && !selectedCodes.Contains(key))
+            || (codePatterns.Count > 0 && !codePatterns.Any(p => p.IsMatch(key.Trim())))) { filteredOut++; return; }
+        if (!exactCodes) key = key.Trim();
+    }
+    else if (!MatchesAny(codePatterns, key)) { filteredOut++; return; }
+
+    if (!groupIds.TryGetValue(key, out var groupId)) groupIds.Add(key, groupId = groupIds.Count);
+    var spot = (groupId, (long)Math.Round(x / 1e-3), (long)Math.Round(y / 1e-3));
+    if (seen.TryGetValue(spot, out var previous))
+    {
+        duplicates++;
+        if (Math.Abs(previous - z.Value) > 1e-3) heightConflicts++;
+        return;
+    }
+    seen.Add(spot, z.Value);
+    points.Add((x, y, z.Value, key, source));
+}
+
+// Host access starts here.
+try { SymbolUtilityServices.ValidateSymbolName(polylineLayer, false); }
+catch (System.Exception) { return RejectWrite("polylineLayer is not a valid layer name."); }
 ObjectId Resolve(string text)
 {
     if (string.IsNullOrWhiteSpace(text)) return ObjectId.Null;
@@ -172,7 +227,6 @@ ObjectId Resolve(string text)
     return Database.TryGetObjectId(new Handle(value), out var id) && !id.IsErased ? id : ObjectId.Null;
 }
 
-// Host access starts here.
 var alignmentId = Resolve(alignmentHandle);
 var alignment = alignmentId.IsNull ? null : Transaction.GetObject(alignmentId, OpenMode.ForRead) as Alignment;
 if (alignment == null) return RejectWrite("alignmentHandle does not resolve to an alignment.");
@@ -185,19 +239,6 @@ if (!string.IsNullOrWhiteSpace(surfaceHandle))
     if (surface.IsReferenceObject) return RejectWrite("The surface is a data reference; add breaklines in its source drawing.");
 }
 
-// Survey points with a height and a group key (code or layer).
-var points = new List<(double x, double y, double z, string key, string source)>();
-var seen = new HashSet<(long, long)>();
-int scanned = 0, withoutHeight = 0, filteredOut = 0;
-var truncated = false;
-var xrefsRead = new List<string>();
-void Collect(double x, double y, double? z, string key, string source)
-{
-    if (!z.HasValue) { withoutHeight++; return; }
-    if (!MatchesAny(codePatterns, key)) { filteredOut++; return; }
-    if (!seen.Add(((long)Math.Round(x / 1e-3), (long)Math.Round(y / 1e-3)))) return;
-    points.Add((x, y, z.Value, key, source));
-}
 void Walk(ObjectId ownerId, Matrix3d transform, int depth, string xrefName)
 {
     var owner = (BlockTableRecord)Transaction.GetObject(ownerId, OpenMode.ForRead);
@@ -210,7 +251,7 @@ void Walk(ObjectId ownerId, Matrix3d transform, int depth, string xrefName)
         var source = xrefName == null ? entity.Handle.ToString() : xrefName + ":" + entity.Handle.ToString();
         if (entity is DBPoint point)
         {
-            if (!includePoints || codeAttributeTag.Length > 0 || !MatchesAny(layerPatterns, entity.Layer)) { filteredOut++; continue; }
+            if (!includePoints || usingCodes || !MatchesAny(layerPatterns, entity.Layer)) { filteredOut++; continue; }
             var p = point.Position.TransformBy(transform);
             Collect(p.X, p.Y, elevationAttributeTag.Length == 0 ? p.Z : (double?)null, entity.Layer, source);
         }
@@ -233,16 +274,16 @@ void Walk(ObjectId ownerId, Matrix3d transform, int depth, string xrefName)
             foreach (ObjectId attributeId in block.AttributeCollection)
             {
                 if (!(Transaction.GetObject(attributeId, OpenMode.ForRead) is AttributeReference attribute) || attribute.IsErased) continue;
-                if (codeAttributeTag.Length > 0 && string.Equals(attribute.Tag, codeAttributeTag, StringComparison.OrdinalIgnoreCase)) code = attribute.TextString?.Trim();
+                if (codeAttributeTag.Length > 0 && string.Equals(attribute.Tag, codeAttributeTag, StringComparison.OrdinalIgnoreCase)) code = attribute.TextString;
                 if (elevationAttributeTag.Length > 0 && string.Equals(attribute.Tag, elevationAttributeTag, StringComparison.OrdinalIgnoreCase)) heightText = attribute.TextString;
             }
-            if (codeAttributeTag.Length > 0 && string.IsNullOrEmpty(code)) { filteredOut++; continue; }
             var p = block.Position.TransformBy(transform);
-            Collect(p.X, p.Y, elevationAttributeTag.Length == 0 ? p.Z : ParseNumber(heightText), codeAttributeTag.Length > 0 ? code : entity.Layer, source);
+            Collect(p.X, p.Y, elevationAttributeTag.Length == 0 ? p.Z : ParseNumber(heightText), usingCodes ? code : entity.Layer, source);
         }
     }
 }
-if (includePoints || includeBlocks) Walk(SymbolUtilityServices.GetBlockModelSpaceId(Database), Matrix3d.Identity, 0, null);
+if (usingCodes ? includeBlocks && codeAttributeTag.Length > 0 : includePoints || includeBlocks)
+    Walk(SymbolUtilityServices.GetBlockModelSpaceId(Database), Matrix3d.Identity, 0, null);
 if (includeCogoPoints)
 {
     foreach (ObjectId id in CivilDoc.CogoPoints)
@@ -251,7 +292,7 @@ if (includeCogoPoints)
         scanned++;
         var cogo = Transaction.GetObject(id, OpenMode.ForRead) as CogoPoint;
         if (cogo == null || cogo.IsErased || !MatchesAny(layerPatterns, cogo.Layer)) continue;
-        var key = codeAttributeTag.Length > 0 ? (cogo.RawDescription ?? "").Trim() : cogo.Layer;
+        var key = usingCodes ? cogo.RawDescription : cogo.Layer;
         Collect(cogo.Easting, cogo.Northing, cogo.Elevation, key, "#" + cogo.PointNumber);
     }
 }
@@ -260,7 +301,7 @@ if (includeCogoPoints)
 // when the tie is short enough and does not jump sideways; otherwise it starts a new string.
 var strings = new List<(string key, List<(double station, double offset, Point3d point)> items)>();
 int outside = 0, tooFar = 0, longTies = 0, lateralJumps = 0;
-foreach (var group in points.GroupBy(p => p.key, StringComparer.OrdinalIgnoreCase))
+foreach (var group in points.GroupBy(p => p.key, keyComparer))
 {
     var projected = new List<(double station, double offset, Point3d point)>();
     foreach (var p in group)
@@ -297,7 +338,7 @@ var kept = strings.Where(s => s.items.Count >= minPointsPerString).ToList();
 if (kept.Count > maxStrings)
     return RejectWrite($"{kept.Count} strings would be drawn, more than maxStrings {maxStrings}; narrow the codes or layers.");
 if (kept.Count == 0)
-    return RejectWrite("No string with enough points was found.", new { pointsRead = points.Count, withoutHeight, filteredOut, scanTruncated = truncated });
+    return RejectWrite("No string with enough points was found.", new { pointsRead = points.Count, withoutHeight, withoutCode, duplicates, heightConflicts, filteredOut, scanTruncated = truncated });
 
 // Write: layer, 3D polylines, then one breakline group.
 var layers = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForRead);
@@ -345,6 +386,8 @@ return new
     success = true,
     alignment = alignment.Name,
     pointsRead = points.Count,
+    grouping = usingCodes ? (exactCodes ? "exactCode" : "trimmedIgnoreCase") : "layer",
+    withoutCode, duplicates, heightConflicts,
     withoutHeight,
     filteredOut,
     outsideAlignment = outside,
@@ -367,8 +410,10 @@ return new
 ## Usage Notes
 
 - Write recipe: run it first with `preview: true` and read `stringsDrawn`, `byCode` and the polylines (station range, mean offset, length); adjust the codes, `maxTieLength` and `maxLateralJump`; then run it for real with `requireClean`, `backup` and `saveDrawing`.
-- Points are grouped by the surveyor's code (`codeAttributeTag`, or a COGO point's raw description) or, without a tag, by layer. Inside a group, points are taken in station order along the alignment; a point continues the open string whose last point is closest in offset, when the plan distance is at most `maxTieLength` and the offset changes by at most `maxLateralJump`. So two kerbs with the same code on the two sides of the road become two strings, and a gap in the survey (a gate, a missing stretch) starts a new string instead of a long straight tie.
-- A point without a height is left out (`withoutHeight`); with `elevationAttributeTag` the height is the number in that attribute, for a survey drawn flat. Points on the same spot count once.
+- By default points are grouped by layer. Supply `codeAttributeTag` for block values and COGO raw descriptions, or `groupByCode: true` for COGO alone. Blank codes are counted in `withoutCode`. Each complete raw description is one value.
+- `codes: ["A|B","k*"," A "]` selects literal values and enables code grouping. Supply the block tag for blocks. `codeFilter` remains a case-insensitive wildcard filter on trimmed text and combines with `codes`. Grouping preserves case and spaces unless `exactCodes: false` is requested.
+- Inside a group, points are taken in station order along the alignment; a point continues the open string whose last point is closest in offset, when the plan distance is at most `maxTieLength` and the offset changes by at most `maxLateralJump`. So two kerbs with the same code on the two sides of the road become two strings, and a gap in the survey (a gate, a missing stretch) starts a new string instead of a long straight tie.
+- A point without a height is left out (`withoutHeight`); with `elevationAttributeTag` the height is the number in that attribute, for a survey drawn flat. A repeated XY on the same 0.001 drawing-unit grid cell counts once per group. The first height is kept. Review `duplicates`, `heightConflicts` (difference over 0.001) and `scanTruncated` before committing.
 - Run a preview first and read the per-code counts: on a real survey most codes (fences, trees, symbols) give short strings that are dropped, and the useful ones (curb top and bottom, pavement edge) are best named in `codeFilter`. `maxLateralJump` 0.8 still lets a string step 0.5 to 0.7 m sideways and back at a driveway; check such places against the survey.
 - Civil 3D refuses a mid-ordinate distance of 0 (`ArgumentException: midOrdinateDistance`, seen live); the defaults keep every surveyed vertex and add none.
 - With `surfaceHandle` all new polylines go into the TIN surface as one standard breakline operation with `breaklineDescription`, kept apart from the surface's other breaklines, so it can be removed in one step. The surface is rebuilt by Civil 3D as usual; read it back with `surface_definition_summary` or `saved_drawing_readback`.

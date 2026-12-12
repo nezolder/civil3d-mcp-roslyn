@@ -604,8 +604,8 @@ test("surface-profile creation is discoverable with explicit source and presenta
       { name: "profileViewName", type: "string", required: true },
       { name: "insertionX", type: "number", required: true },
       { name: "insertionY", type: "number", required: true },
-      { name: "profileStyleName", type: "string", required: false },
-      { name: "profileViewStyleName", type: "string", required: false },
+      { name: "profileStyleName", type: "string", required: true },
+      { name: "profileViewStyleName", type: "string", required: true },
       { name: "profileLabelSetName", type: "string", required: true },
       { name: "bandSetStyleName", type: "string", required: true },
     ]);
@@ -739,6 +739,14 @@ test("phase 3D.1 alignment-from-polyline skill remains narrow and rollback-safe"
           required: true,
           description: "New unique alignment name",
         },
+        {
+          name: "alignmentStyleName", type: "string", required: true,
+          description: "Existing alignment style name from road_design_readiness",
+        },
+        {
+          name: "alignmentLabelSetName", type: "string", required: true,
+          description: "Existing alignment label-set name from road_design_readiness",
+        },
       ]
     );
     for (const requiredSnippet of [
@@ -747,8 +755,9 @@ test("phase 3D.1 alignment-from-polyline skill remains narrow and rollback-safe"
       /source\.Closed \|\| source\.NumberOfVertices < 2 \|\| source\.Length <= 1e-9/,
       /EraseExistingEntities = false/,
       /AddCurvesBetweenTangents = false/,
-      /CivilDoc\.Styles\.AlignmentStyles\["Tervező"\]/,
-      /AlignmentLabelSetStyles\["Út szelvény és geometriai pontok"\]/,
+      /CivilDoc\.Styles\.AlignmentStyles\[alignmentStyleName\]/,
+      /AlignmentLabelSetStyles\[alignmentLabelSetName\]/,
+      /alignment\.StyleId != styleId/,
       /Alignment\.Create\(\s*CivilDoc,\s*options,\s*alignmentName,\s*ObjectId\.Null,\s*source\.LayerId,\s*styleId,\s*labelSetId/s,
       /if \(alignmentId\.IsNull\)[\s\S]*throw new InvalidOperationException/,
       /if \(!sourcePreserved\)[\s\S]*throw new InvalidOperationException/,
@@ -764,7 +773,7 @@ test("phase 3D.1 alignment-from-polyline skill remains narrow and rollback-safe"
   });
 });
 
-test("road-design readiness skill remains a bounded read-only baseline check", async () => {
+test("road-design readiness lists project styles by default and checks the historical preset on request", async () => {
   await withSkillsClient(async (client) => {
     const skill = await callSkills(client, {
       action: "get",
@@ -773,14 +782,15 @@ test("road-design readiness skill remains a bounded read-only baseline check", a
 
     assert.equal(skill.category, "workflows");
     assert.equal(skill.requires_write, false);
-    assert.deepEqual(skill.parameters, []);
+    assert.deepEqual(skill.parameters.map(p => p.name), ["families", "requiredStyles", "preset", "rowOffset", "limit"]);
+    assert.ok(skill.parameters.every(p => !p.required));
     for (const field of ["overallReady", "dbmod", "total", "required", "missing", "ready", "sample", "truncated"]) {
       assert.match(skill.content, new RegExp(`\\b${field}\\b`));
     }
-    assert.match(skill.content, /styles\.AlignmentStyles\[name\]/);
-    assert.match(skill.content, /styles\.PartsListSet\[name\]/);
-    assert.match(skill.content, /styles\.CorridorStyles\.Count/);
-    assert.match(skill.content, /styles\.SuperelevationViewStyles\.Count/);
+    assert.match(skill.content, /if \(preset == "MT_2025"\)/);
+    assert.match(skill.content, /var preset = "";/);
+    assert.match(skill.content, /nextOffset/);
+    assert.match(skill.content, /unresolved/);
     for (const baselineName of [
       "Tervező",
       "Terep",

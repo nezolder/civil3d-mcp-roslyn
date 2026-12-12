@@ -413,7 +413,8 @@ test("query and execute send the bound template; invalid sources never reach the
       name: "civil3d_execute",
       arguments: {
         skill: "create_alignment_from_polyline",
-        params: { sourceHandle: "3C", alignmentName: "Tengely 1" },
+        params: { sourceHandle: "3C", alignmentName: "Tengely 1",
+          alignmentStyleName: "Ö_01|軸", alignmentLabelSetName: "Piquets [A, B]" },
         expectedDrawing,
       },
     });
@@ -421,9 +422,25 @@ test("query and execute send the bound template; invalid sources never reach the
     const sentWrite = plugin.executed().at(-1).params;
     assert.equal(sentWrite.readOnly, false);
     assert.ok(sentWrite.code.includes('var alignmentName = "Tengely 1";'));
+    assert.ok(sentWrite.code.includes('var alignmentStyleName = "\\u00d6_01|\\u8ef8";'));
+    assert.ok(sentWrite.code.includes('var alignmentLabelSetName = "Piquets [A, B]";'));
+
+    const styles = await client.callTool({ name: "civil3d_query", arguments: {
+      skill: "road_design_readiness", params: { requiredStyles: [["alignment", "Ö_01|軸"], ["alignmentLabelSet", "Piquets [A, B]"]] },
+    } });
+    assert.notEqual(styles.isError, true, JSON.stringify(styles));
+    const styleRead = plugin.executed().at(-1).params;
+    assert.equal(styleRead.readOnly, true);
+    assert.ok(styleRead.code.includes('("alignment", "\\u00d6_01|\\u8ef8"), ("alignmentLabelSet", "Piquets [A, B]")'));
 
     const before = plugin.executed().length;
     for (const [name, args, message] of [
+      ["civil3d_execute", { skill: "create_alignment_from_polyline", params: { sourceHandle: "3C", alignmentName: "A" }, expectedDrawing },
+        /requires parameters 'alignmentStyleName', 'alignmentLabelSetName'/],
+      ["civil3d_execute", { skill: "create_surface_profile_view", params: {
+        alignmentHandle: "3C", surfaceHandle: "4B", profileName: "EG", profileViewName: "V", insertionX: 0, insertionY: 0,
+        profileLabelSetName: "l", bandSetStyleName: "b" }, expectedDrawing },
+        /requires parameters 'profileStyleName', 'profileViewStyleName'/],
       ["civil3d_query", { skill: "create_alignment_from_polyline", params: { sourceHandle: "3C", alignmentName: "A" } },
         /writes to the drawing; run it with civil3d_execute/],
       ["civil3d_query", { code: "return 1;", skill: "drawing_info" }, /either 'code' or 'skill', not both/],

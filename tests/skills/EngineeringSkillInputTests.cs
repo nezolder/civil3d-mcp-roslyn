@@ -14,6 +14,15 @@ internal static class EngineeringSkillInputTests
     internal static void Run(string root, IEnumerable<MetadataReference> references)
     {
         var probes = new List<Probe>();
+        var fromPolyline = "alignments/create_alignment_from_polyline.skill.md";
+        var polyline = new Dictionary<string, string> {
+            ["sourceHandle"] = "\"F0A\"", ["alignmentName"] = "\"軸\"",
+            ["alignmentStyleName"] = "\"Väg · I\"", ["alignmentLabelSetName"] = "\"Légende\""
+        };
+        Add(fromPolyline, "explicit alignment style and label set", true, polyline);
+        Add(fromPolyline, "missing alignment style", false, Change(polyline, "alignmentStyleName", "\"\""));
+        Add(fromPolyline, "blank alignment label set", false, Change(polyline, "alignmentLabelSetName", "\" \""));
+
         var pvis = "profiles/create_design_profile_from_pvis.skill.md";
         var profile = new Dictionary<string, string> {
             ["alignmentHandle"] = "\"AB12\"", ["profileName"] = "\"Design-01\"",
@@ -247,6 +256,71 @@ internal static class EngineeringSkillInputTests
             "return new { success=HeightsDisagree(97.5,98.25) && HeightsDisagree(97.5,97.502) && !HeightsDisagree(97.5,97.5004)"
             +" && !HeightsDisagree(97.5,0.0) && !HeightsDisagree(0.0,97.5) && !HeightsDisagree(null,97.5) && !HeightsDisagree(97.5,null)"
             +" && !HeightsDisagree(null,null) && IsZeroHeight(0.0) && IsZeroHeight(-0.0) && !IsZeroHeight(null) && !IsZeroHeight(0.001) };"));
+
+        probes.Add(new("literal filters preserve spaces and punctuation across tags", rowsFile, true,
+            Change(rowValues, "codes", """new string[] {"a"," A ","K*","尾|B"}"""),
+            """
+            return new { success = attributesMatch(new[]{("K","a")}) && !attributesMatch(new[]{("K","A")})
+                && attributesMatch(new[]{("RawDescription"," A ")}) && attributesMatch(new[]{("K","K*")})
+                && !attributesMatch(new[]{("K","K7")}) && attributesMatch(new[]{("K","尾|B")})
+                && !attributesMatch(new[]{("K","B")}) && !attributesMatch(new (string tag,string value)[0]) };
+            """));
+        probes.Add(new("survey code and pattern must match on the same tag", rowsFile, true,
+            Change(Change(rowValues, "codes", """new string[] {"a","B"}"""), "attributeFilter", "\"B*\""),
+            """
+            return new { success = !attributesMatch(new[]{("X","a"),("Y","Beta")})
+                && attributesMatch(new[]{("K","B")}) };
+            """));
+
+        var stringsFile = "surfaces/create_breaklines_from_survey_strings.skill.md";
+        var strings = new Dictionary<string, string> { ["polylineLayer"] = "\"Projected\"", ["codeAttributeTag"] = "\"KÓD\"" };
+        probes.Add(new("same point is kept for different survey strings", stringsFile, true, strings,
+            """
+            Collect(5, 6, 8, "S", "a");
+            Collect(5, 6, 8, "s", "b");
+            Collect(5, 6, 8, " S ", "c");
+            Collect(5, 6, 10, "S", "d");
+            Collect(5, 6, 8, "", "e");
+            Collect(5, 6, 8, null, "f");
+            Collect(10, 6, 9, "S", "g");
+            var grouped = points.GroupBy(p => p.key, keyComparer);
+            return new { success = points.Count == 4 && grouped.Count() == 3 && grouped.First().Count() == 2
+                && points[0].z == 8 && duplicates == 1 && heightConflicts == 1 && withoutCode == 2 };
+            """));
+        probes.Add(new("opt in to trim and ignore case in survey grouping", stringsFile, true, Change(strings, "exactCodes", "false"),
+            """
+            Collect(1, 2, 4, " S ", "a");
+            Collect(1, 2, 4, "s", "b");
+            Collect(4, 2, 4, "s", "c");
+            return new { success = duplicates == 1 && points.Count == 2 && points.GroupBy(p => p.key, keyComparer).Count() == 1 };
+            """));
+        probes.Add(new("wildcard and xref rules stay on layers", stringsFile, true,
+            Change(Change(strings, "codeAttributeTag", "\"\""), "codeFilter", "\"K*\""),
+            """
+            Collect(3, 5, 0, "A|kerb", "a");
+            Collect(3, 5, 0, "A|KERB", "b");
+            Collect(3, 5, 0, "B|KERB", "c");
+            Collect(3, 5, 0, "B|road", "d");
+            return new { success = !usingCodes && points.Count == 2 && duplicates == 1 && filteredOut == 1 };
+            """));
+        probes.Add(new("literal COGO values imply code mode", stringsFile, true,
+            Change(Change(strings, "codeAttributeTag", "\"\""), "codes", """new string[] { "K*", " X|? " }"""),
+            """
+            Collect(1, 1, 4, "K1", "a");
+            Collect(1, 1, 4, "K*", "b");
+            Collect(1, 1, 4, " X|? ", "c");
+            Collect(1, 1, 4, "X|?", "d");
+            return new { success = usingCodes && points.Count == 2 && filteredOut == 2 && points[1].key == " X|? " };
+            """));
+        probes.Add(new("survey codes do not acquire xref prefix rules", stringsFile, true, Change(strings, "codeFilter", "\"K*\""),
+            """
+            Collect(1, 1, 4, "A|K1", "a");
+            Collect(1, 1, 4, "K1", "b");
+            return new { success = filteredOut == 1 && points.Single().key == "K1"
+                && ParseNumber(" 25,8 ") == 25.8 && ParseNumber("25.8") == 25.8 && ParseNumber("1.234,56") == null };
+            """));
+        Add(stringsFile, "literal blank code rejected", false, Change(strings, "codes", "new string[] { \"  \" }"));
+        Add(stringsFile, "codes without coded sources", false, Change(Change(strings, "includeCogoPoints", "false"), "includeBlocks", "false"));
 
         var trees=new List<SyntaxTree>();
         for(var index=0;index<probes.Count;index++)

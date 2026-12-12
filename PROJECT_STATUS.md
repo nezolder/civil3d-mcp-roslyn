@@ -22,6 +22,11 @@ API compilation and synthetic tests are offline. The current generated test
 has 23 controls, or 29 with earthwork, including independent style enumeration.
 Legacy Windows counts above refer to the earlier runner.
 
+The style inventory covers 17 families. The generated run checks six fixture
+names at S2 and calls the public polyline alignment recipe at F3. The four
+newly required style arguments and exact survey codes are described in the
+[changelog](CHANGELOG.md). These changes have offline evidence only.
+
 ## At a glance
 
 - **Target:** Autodesk Civil 3D 2025 on Windows. The live tests ran on Civil 3D 2025 with a

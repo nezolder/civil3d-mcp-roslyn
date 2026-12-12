@@ -3,7 +3,9 @@ namespace Autodesk.Civil.DatabaseServices.Styles;
 public enum SubassemblySubentityStyleType { MarkerType, LinkType, ShapeType }
 public enum CodeSetStyleItemType { NormalItemType, DefaultItemType, NoCodeItemType }
 
-public sealed class CodeSetStyle : RecipeFixtures.DbObject, IEnumerable<CodeSetStyleItem>
+public class StyleBase : RecipeFixtures.DbObject { }
+
+public sealed class CodeSetStyle : StyleBase, IEnumerable<CodeSetStyleItem>
 {
   // Read only in the fixture too. Selecting another type on a source style
   // would turn template discovery into a write.

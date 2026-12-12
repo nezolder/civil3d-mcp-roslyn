@@ -51,7 +51,9 @@ there was one.
 2. **Target check**: `civil3d_skills` `status` must show the instance with the session token
    accepted and nothing running (differing plugin and server builds are a warning). A read must then show that the active drawing is
    this run's `mcp_smoke*.dwg`, still holds no surface, alignment, corridor or assembly, and has no
-   unsaved changes. Otherwise the run stops before its first write. A fresh `status` after that
+   unsaved changes. `S2` also asks `road_design_readiness` to confirm six names independently
+   read from the drawing (alignment, profile, their two label sets, profile view and its band set).
+   An unresolved choice stops the run before the first write. A fresh `status` after that
    read must also list that drawing as the one active open drawing (case `S3`; the first `status`
    can come before the plugin has looked at the drawings at all; a warning for a plugin without
    `openDrawings`, which also skips the cases of steps 5 and 8 that need the newer abilities).
@@ -59,8 +61,10 @@ there was one.
    a planar TIN surface from a 21 x 9 grid, a centerline polyline, an alignment made from it, a
    ground profile with a profile view, a design profile from three PVIs, sample lines every 20
    units, and an assembly with the stock BasicLane on both sides with a corridor along the design
-   profile. The template must provide the styles reported by discovery. The fixture
-   uses the first of each kind. An unavailable stock subassembly is a warning and
+   profile. Only this disposable fixture picks the first available style in each family.
+   `F3` exercises `create_alignment_from_polyline` directly, verifies the style and checks that
+   the source was preserved. `F4` checks the profile and view styles. Labels and band contents
+   still need visual inspection. An unavailable stock subassembly is a warning and
    leaves the new two-lane controls untested.
    These steps do not set `requireClean`: Civil 3D can mark the drawing modified again right after
    a save while it updates a new profile view or corridor by itself (seen live: `DBMOD` 1 some

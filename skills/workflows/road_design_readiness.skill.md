@@ -1,170 +1,148 @@
 ---
 name: road_design_readiness
 category: workflows
-description: Check whether the active drawing has the proven MT_2025 Hungary baseline styles for a basic road-design workflow
+description: List actual style, label set and band set names in a drawing or template, or check an explicit project standard
 requires_write: false
-aliases: ["MT_2025 Hungary alap úttervezési stíluskészlet ellenőrzése", "check MT_2025 Hungary baseline road-design styles", "magyar alap stílusok jelenlétének vizsgálata"]
-workflow_tags: ["style_check"]
+aliases: ["rajzi stílusok listája", "nyomvonal feliratkészlet és hossz-szelvény sávcsoport stílusok", "sablon stílusneveinek lekérdezése", "find alignment and profile styles in a DWT", "list section view band sets and group plot styles", "check MT_2025 Hungary baseline road-design styles"]
+workflow_tags: ["style_check", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline + live: MT_2025 Hungary empty style fixture only, DBMOD unchanged. Other templates and engineering readiness are not proven."
-parameters: []
+validation_summary: "Offline 2025 compilation and synthetic style collections. Only the earlier fixed MT_2025 check ran live. Verify the selected styles and their contents in Civil."
+parameters:
+  - name: families
+    type: array
+    required: false
+    description: Choose alignment, alignmentLabelSet, profile, profileLabelSet, profileView, profileViewBandSet, assembly, codeSet, corridor, sampleLine, section, sectionView, sectionViewBandSet, groupPlot, surface, partsList or superelevationView. Empty uses all, or those in requiredStyles.
+  - name: requiredStyles
+    type: array
+    required: false
+    description: Optional (family, name) pairs to verify by exact spelling in the whole collection, independent of paging.
+  - name: preset
+    type: string
+    required: false
+    description: Empty by default. MT_2025 explicitly checks the historical Hungarian baseline on its own.
+  - name: rowOffset
+    type: int
+    required: false
+    description: Names to skip in each selected family (default 0)
+  - name: limit
+    type: int
+    required: false
+    description: Number of names to show per selected family, 1 to 50 (default 3)
 ---
 
 ## Code Template
 
 ```csharp
-var dbmod = Convert.ToInt32(
-    Autodesk.AutoCAD.ApplicationServices.Application.GetSystemVariable("DBMOD")
-);
+var families = new string[] { };
+var requiredStyles = new (string family, string name)[] { };
+var preset = "";
+var rowOffset = 0;
+var limit = 3;
 
-var buildNamedGroup = (Func<string, object> lookup, int total, string[] requiredNames) =>
+if (limit < 1 || limit > 50 || rowOffset < 0)
+    return new { success = false, error = "Use limit 1..50 and a nonnegative rowOffset." };
+if (families == null || requiredStyles == null || families.Any(string.IsNullOrWhiteSpace)
+    || requiredStyles.Any(r => string.IsNullOrWhiteSpace(r.family) || string.IsNullOrWhiteSpace(r.name)))
+    return new { success = false, error = "Use nonblank families and (family, name) pairs." };
+if (preset != "" && (preset != "MT_2025" || families.Length != 0 || requiredStyles.Length != 0))
+    return new { success = false, error = "Omit preset for project choices, or use MT_2025 on its own." };
+
+// Keep getters lazy. An unavailable family must not invalidate an unrelated request.
+var sources = new Dictionary<string, Func<System.Collections.IEnumerable>>(StringComparer.Ordinal) {
+    ["alignment"] = () => CivilDoc.Styles.AlignmentStyles,
+    ["alignmentLabelSet"] = () => CivilDoc.Styles.LabelSetStyles.AlignmentLabelSetStyles,
+    ["profile"] = () => CivilDoc.Styles.ProfileStyles,
+    ["profileLabelSet"] = () => CivilDoc.Styles.LabelSetStyles.ProfileLabelSetStyles,
+    ["profileView"] = () => CivilDoc.Styles.ProfileViewStyles,
+    ["profileViewBandSet"] = () => CivilDoc.Styles.ProfileViewBandSetStyles,
+    ["assembly"] = () => CivilDoc.Styles.AssemblyStyles,
+    ["codeSet"] = () => CivilDoc.Styles.CodeSetStyles,
+    ["corridor"] = () => CivilDoc.Styles.CorridorStyles,
+    ["sampleLine"] = () => CivilDoc.Styles.SampleLineStyles,
+    ["section"] = () => CivilDoc.Styles.SectionStyles,
+    ["sectionView"] = () => CivilDoc.Styles.SectionViewStyles,
+    ["sectionViewBandSet"] = () => CivilDoc.Styles.SectionViewBandSetStyles,
+    ["groupPlot"] = () => CivilDoc.Styles.GroupPlotStyles,
+    ["surface"] = () => CivilDoc.Styles.SurfaceStyles,
+    ["partsList"] = () => CivilDoc.Styles.PartsListSet,
+    ["superelevationView"] = () => CivilDoc.Styles.SuperelevationViewStyles
+};
+var minimum = Array.Empty<string>();
+if (preset == "MT_2025")
 {
-    var missing = new List<string>();
-    var sample = new List<string>();
+    requiredStyles = new[] {
+        ("alignment", "Tervező"), ("profile", "Terep"), ("profile", "Tervező"),
+        ("profileView", "Út"), ("assembly", "Szabványos"), ("codeSet", "Nyomterv tervező"),
+        ("codeSet", "Nyomterv KSZ nyomtatás"), ("sampleLine", "Út mintavonal"),
+        ("section", "Meglévő terep"), ("section", "Tervezett pálya"),
+        ("sectionView", "Út keresztszelvény rajz"), ("surface", "Szabványos"), ("partsList", "Szabványos")
+    };
+    minimum = new[] { "corridor", "superelevationView" };
+}
+var selected = families.Concat(requiredStyles.Select(r => r.family)).Concat(minimum).Distinct(StringComparer.Ordinal).ToList();
+if (selected.Count == 0) selected.AddRange(sources.Keys);
+var invalid = selected.Where(f => !sources.ContainsKey(f)).ToArray();
+if (invalid.Length > 0) return new { success = false, error = "Unknown style family.", invalid, available = sources.Keys.ToArray() };
 
-    foreach (var name in requiredNames)
+// Host access starts here.
+bool fromFile;
+try { fromFile = Document == null; }
+catch (InvalidOperationException) { fromFile = true; }
+int? dbmod = fromFile ? (int?)null : Convert.ToInt32(Autodesk.AutoCAD.ApplicationServices.Application.GetSystemVariable("DBMOD"));
+var groups = new Dictionary<string, object>(StringComparer.Ordinal);
+var complete = true;
+var checking = requiredStyles.Length != 0;
+bool? overallReady = checking ? true : null;
+foreach (var family in selected)
+{
+    var names = new List<string>();
+    var errors = 0;
+    try
     {
-        var found = false;
-        try
+        foreach (ObjectId id in sources[family]())
         {
-            var value = lookup(name);
-            found = value != null && (value is not ObjectId id || !id.IsNull);
-        }
-        catch
-        {
-            // A missing style can be reported without depending on a public name getter.
-        }
-
-        if (found)
-        {
-            if (sample.Count < 3) sample.Add(name);
-        }
-        else
-        {
-            missing.Add(name);
+            try
+            {
+                var style = Transaction.GetObject(id, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Styles.StyleBase;
+                var name = style?.Name;
+                if (string.IsNullOrWhiteSpace(name)) errors++;
+                else names.Add(name);
+            }
+            catch (System.Exception ex) when (ex is not OperationCanceledException) { errors++; }
         }
     }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { errors++; }
 
-    return new {
-        total,
-        required = requiredNames.Length,
-        missing,
-        ready = missing.Count == 0,
-        sample,
-        truncated = total > sample.Count
-    };
-};
+    var expected = requiredStyles.Where(r => r.family == family).Select(r => r.name).Distinct(StringComparer.Ordinal).ToArray();
+    var minimumOnly = minimum.Contains(family);
+    var required = minimumOnly ? 1 : expected.Length;
+    var absent = expected.Except(names, StringComparer.Ordinal).ToList();
+    if (minimumOnly && names.Count == 0) absent.Add("at least one style");
+    var readable = errors == 0;
+    complete &= readable;
+    bool? ready = required == 0 ? null : absent.Count == 0 ? true : readable ? false : null;
+    if (ready == false) overallReady = false;
+    else if (required > 0 && !ready.HasValue && overallReady == true) overallReady = null;
 
-var buildMinimumGroup = (int total) =>
-{
-    var missing = new List<string>();
-    if (total < 1) missing.Add("at least one style");
-    var sample = new List<string>();
-
-    return new {
-        total,
-        required = 1,
-        missing,
-        ready = total >= 1,
-        sample,
-        truncated = total > 0
-    };
-};
-
-var styles = CivilDoc.Styles;
-var alignment = buildNamedGroup(
-    name => styles.AlignmentStyles[name],
-    styles.AlignmentStyles.Count,
-    new[] { "Tervező" }
-);
-var profile = buildNamedGroup(
-    name => styles.ProfileStyles[name],
-    styles.ProfileStyles.Count,
-    new[] { "Terep", "Tervező" }
-);
-var profileView = buildNamedGroup(
-    name => styles.ProfileViewStyles[name],
-    styles.ProfileViewStyles.Count,
-    new[] { "Út" }
-);
-var assembly = buildNamedGroup(
-    name => styles.AssemblyStyles[name],
-    styles.AssemblyStyles.Count,
-    new[] { "Szabványos" }
-);
-var codeSet = buildNamedGroup(
-    name => styles.CodeSetStyles[name],
-    styles.CodeSetStyles.Count,
-    new[] { "Nyomterv tervező", "Nyomterv KSZ nyomtatás" }
-);
-var corridor = buildMinimumGroup(styles.CorridorStyles.Count);
-var sampleLine = buildNamedGroup(
-    name => styles.SampleLineStyles[name],
-    styles.SampleLineStyles.Count,
-    new[] { "Út mintavonal" }
-);
-var section = buildNamedGroup(
-    name => styles.SectionStyles[name],
-    styles.SectionStyles.Count,
-    new[] { "Meglévő terep", "Tervezett pálya" }
-);
-var sectionView = buildNamedGroup(
-    name => styles.SectionViewStyles[name],
-    styles.SectionViewStyles.Count,
-    new[] { "Út keresztszelvény rajz" }
-);
-var surface = buildNamedGroup(
-    name => styles.SurfaceStyles[name],
-    styles.SurfaceStyles.Count,
-    new[] { "Szabványos" }
-);
-var partsList = buildNamedGroup(
-    name => styles.PartsListSet[name],
-    styles.PartsListSet.Count,
-    new[] { "Szabványos" }
-);
-var superelevationView = buildMinimumGroup(styles.SuperelevationViewStyles.Count);
-
-var groups = new {
-    alignment,
-    profile,
-    profileView,
-    assembly,
-    codeSet,
-    corridor,
-    sampleLine,
-    section,
-    sectionView,
-    surface,
-    partsList,
-    superelevationView
-};
-
-var readiness = new[] {
-    alignment.ready,
-    profile.ready,
-    profileView.ready,
-    assembly.ready,
-    codeSet.ready,
-    corridor.ready,
-    sampleLine.ready,
-    section.ready,
-    sectionView.ready,
-    surface.ready,
-    partsList.ready,
-    superelevationView.ready
-};
-
+    names.Sort(StringComparer.Ordinal);
+    var sample = names.Skip(rowOffset).Take(limit).ToArray();
+    var more = rowOffset < names.Count - sample.Length;
+    groups.Add(family, new {
+        total = readable ? (int?)names.Count : null, errors,
+        sample, truncated = rowOffset > 0 || more, nextOffset = more ? (int?)(rowOffset + sample.Length) : null,
+        required, ready, missing = readable ? absent : null, unresolved = readable ? null : absent
+    });
+}
 return new {
-    overallReady = readiness.All(value => value),
-    dbmod,
-    groups
+    success = true, storage = fromFile ? "saved" : "active", dbmod,
+    mode = !checking ? "inventory" : preset == "" ? "project" : preset,
+    complete, overallReady, groups
 };
 ```
 
 ## Usage Notes
-- This is a read-only readiness check; it does not create, change, or save styles or drawing data.
-- The required names come from the proven `MT_2025.dwt` Hungary baseline; they are not presented as a complete office standard.
-- Named groups use each collection's string indexer so the check does not require enumerating style names through a managed getter.
-- `sample` contains at most three verified required names; `truncated` means the collection has additional styles beyond that small sample.
-- Corridor and superelevation-view readiness currently requires at least one style because their installed style names were not proven stable in the baseline probe.
+
+- Start with `families: ["alignment","alignmentLabelSet"]` or `["profile","profileLabelSet","profileView","profileViewBandSet"]`. Reuse names unchanged from the intended drawing. For another page pass just that family and its `nextOffset` as `rowOffset` on the same unchanged source.
+- Other families are `assembly`, `codeSet`, `corridor`, `sampleLine`, `section`, `sectionView`, `sectionViewBandSet`, `groupPlot`, `surface`, `partsList` and `superelevationView`. Use `code_set_style_inventory` to inspect code set entries. `drawingFile` reads a saved DWG or DWT with no active DBMOD.
+- `requiredStyles: [["alignment","Axis A"],["profile","EG"]]` checks exact project names across all pages. Extra `families` only extend the listing. Inventory alone has no pass/fail verdict. With read errors, missing names stay unresolved. A confirmed absence fails the check even if a different requirement is unresolved.
+- `preset: "MT_2025"` selects only the historical baseline. The report checks names and minimum counts. Review actual style contents, labels and band sources separately. No styles are chosen or changed.

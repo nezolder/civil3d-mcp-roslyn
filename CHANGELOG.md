@@ -10,6 +10,30 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Select styles and survey codes from the actual drawing
+
+`road_design_readiness` lists 17 families with independent pages. It supports
+explicit `requiredStyles` pairs. An inventory has `overallReady: null`.
+Use `preset: "MT_2025"` to request the earlier Hungarian check. A name
+unreadable because of a partial scan stays unresolved.
+
+**Migration.** Supply `alignmentStyleName` and `alignmentLabelSetName` to
+`create_alignment_from_polyline`, and `profileStyleName` and `profileViewStyleName`
+to `create_surface_profile_view` alongside its existing label set and band set.
+The generated smoke run checks the six fixture names at S2 and exercises
+the public recipes at F3 and F4.
+
+Both survey recipes accept a `codes` array of literal values. The breakline
+recipe groups code values exactly by default. `exactCodes: false` restores
+trimmed case-insensitive grouping. Coincident XYs can belong to distinct
+strings. Check duplicate and height conflict counts in a preview.
+Region inventory now includes logical target names alongside display text.
+
+**Evidence.** All templates compiled against the 2025 API. Synthetic tests
+covered custom and incomplete style collections, exact survey values,
+coincident points and the smoke run. Native style enumeration, label and
+band contents and the new survey grouping await live checks.
+
 ## 2026-12-12 · Read project point, link and shape codes without a fixed vocabulary
 
 [Project code discovery](docs/CORRIDOR_CODES.md) separates visible style rules,

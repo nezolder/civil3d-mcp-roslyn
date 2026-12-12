@@ -139,6 +139,7 @@ foreach (var corridorId in corridorIds)
                         {
                             subassembly = target.SubassemblyName,
                             target = target.DisplayName,
+                            logicalName = target.LogicalName,
                             type = target.TargetType.ToString(),
                             objects = targetNames
                         });
@@ -298,6 +299,8 @@ return new
 ```
 
 ## Usage Notes
+
+- `target` is the localized display text. Use `logicalName` together with the subassembly and region to match a parameter. Use `corridor_target_audit` for the specific target slot.
 
 - Read-only. Check `isOutOfDate` for a stale corridor. `needsProcessing` and `baselineNeedsProcessing` select what participates in a rebuild. Both must be enabled (`rebuildEnabled`) for the region to follow source changes. The legacy `isProcessed` flag alone does not establish freshness.
 - `frequency` holds the region's Frequency to Apply Assemblies settings: spacing along tangents, curves, spirals and profile curves (drawing units), the curve option and mid-ordinate distance, and whether stations are added at geometry, superelevation and profile points. `builtStationCount` and `largestStationSpacing` come from the stations the region was built at; a spacing far above the tangent frequency points to a region that was not rebuilt or a setting that differs from what was intended.

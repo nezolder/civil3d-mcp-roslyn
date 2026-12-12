@@ -146,7 +146,7 @@ function parseArguments(argv) {
 }
 
 function stageSmokeRunner(projectRoot, destination) {
-  const bodies = ["create_alignment", "create_corridor", "discover", "preview_polylines", "preview_polylines_read",
+  const bodies = ["create_corridor", "discover", "preview_polylines", "preview_polylines_read",
     "probe_read", "probe_write", "rebuild_corridor", "save_only"];
   for (const file of [
     "docs/LIVE_SMOKE.md", "scripts/live-smoke.mjs", "scripts/live-smoke/lib.mjs", "scripts/live-smoke/road-checks.mjs",

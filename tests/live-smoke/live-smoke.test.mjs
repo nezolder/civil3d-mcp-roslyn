@@ -57,7 +57,12 @@ function param(code, name) {
 const NEW_FEATURES = ["activeDrawing", "writeSafety", "drawingFile", "drawingSwitch", "openDrawings",
   "roadMath", "resultFiles", "resultPages", "rejectWrite", "writeStatus", "sectionComparison", "compactTables", "queryParameters", "corridorCodes"];
 
-function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = null, pluginCommit = "abc", previewLeft = null, profileViewDbmod = 0, features = NEW_FEATURES } = {}) {
+function simulatedCivil({ drawing = FIXTURE, missingStyle = false, corridorWarning = null, throwOn = null, pluginCommit = "abc", previewLeft = null, profileViewDbmod = 0, features = NEW_FEATURES } = {}) {
+  const styles = {
+    alignmentStyle: "A 路線 Δ", alignmentLabelSet: "Étiquettes",
+    profileStyle: "Ist-Gelände", profileLabelSet: "標高",
+    profileViewStyle: "Ö_II", profileViewBandSet: "Kóta 01", sectionStyle: "Basic",
+  };
   const civil = {
     active: drawing,
     open: [{ databaseFilename: drawing, fingerprintGuid: "{F1}", isReadOnly: false }],
@@ -164,7 +169,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
         const key = args.params.vertices[0][0] === 1095 ? "cut" : "fill";
         return ok({ success: true, closed: true, vertexCount: 4, handle: nextHandle(key) }, receipt(args, { added: { Polyline: 1 } }));
       }
-      return ok({ success: true, handle: nextHandle() }, receipt(args, { added: { Polyline: 1 } }));
+      return ok({ success: true, handle: nextHandle("polyline") }, receipt(args, { added: { Polyline: 1 } }));
     }
     if (args.skill === "create_surface_profile_view" || args.skill === "create_sample_lines") {
       const r = receipt(args, { added: { Profile: 1 } });
@@ -173,8 +178,15 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
         civil.dbmod = profileViewDbmod;
         r.dbmodAfter = profileViewDbmod;
       }
+      if (args.skill === "create_surface_profile_view") {
+        assert.equal(args.params.profileStyleName, styles.profileStyle);
+        assert.equal(args.params.profileViewStyleName, styles.profileViewStyle);
+        assert.equal(args.params.profileLabelSetName, styles.profileLabelSet);
+        assert.equal(args.params.bandSetStyleName, styles.profileViewBandSet);
+      }
       const reply = ok({ success: true, createdCount: 19,
-        ...(args.skill === "create_sample_lines" ? { group: { handle: "AA12" } } : {}) }, r);
+        ...(args.skill === "create_sample_lines" ? { group: { handle: "AA12" } }
+          : { profile: { style: styles.profileStyle }, profileView: { style: styles.profileViewStyle } }) }, r);
       // Civil 3D updates a new profile view after the save and marks the drawing modified again.
       if (args.skill === "create_surface_profile_view") civil.dirtyLater = true;
       return reply;
@@ -212,10 +224,12 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
       return ok({ success: true, handle: nextHandle("design") }, receipt(args, { added: { Profile: 1 } }));
     }
     const code = args.code ?? "";
-    if (code.includes("siteless alignment from the fixture polyline")) {
-      assert.equal(param(code, "alignmentName"), NAMES.alignment);
+    if (args.skill === "create_alignment_from_polyline") {
+      assert.deepEqual(args.params, { sourceHandle: civil.handles.polyline, alignmentName: NAMES.alignment,
+        alignmentStyleName: styles.alignmentStyle, alignmentLabelSetName: styles.alignmentLabelSet });
       civil.counts.alignments++;
-      return ok({ success: true, handle: nextHandle("alignment"), startStation: 0, endStation: 300, length: 300, entityCount: 3 },
+      return ok({ success: true, handle: nextHandle("alignment"), style: styles.alignmentStyle,
+        sourcePreserved: true, sourceHandle: civil.handles.polyline, startStation: 0, endStation: 300, length: 300, entityCount: 3 },
         receipt(args, { added: { Alignment: 1 } }));
     }
     if (code.includes("a corridor along the fixture alignment")) {
@@ -301,15 +315,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
         dbmod: civil.dbmod,
         drawingUnits: "Meters",
         counts: { ...civil.counts },
-        styles: {
-          alignmentStyle: "Basic",
-          alignmentLabelSet: "Major Minor",
-          profileStyle: "Basic",
-          profileLabelSet: "Complete",
-          profileViewStyle: "Major Grids",
-          profileViewBandSet: "Elevations",
-          sectionStyle: "Basic",
-        },
+        styles,
       });
     }
     if (code.includes("how many lines lie on the given segment")) {
@@ -320,6 +326,17 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
     }
     if (code === "return 1;") return ok(1);
     switch (args.skill) {
+      case "road_design_readiness": {
+        assert.equal(args.expectedDrawing.databaseFilename, civil.active);
+        assert.deepEqual(args.params.requiredStyles, [
+          ["alignment", styles.alignmentStyle], ["alignmentLabelSet", styles.alignmentLabelSet],
+          ["profile", styles.profileStyle], ["profileLabelSet", styles.profileLabelSet],
+          ["profileView", styles.profileViewStyle], ["profileViewBandSet", styles.profileViewBandSet],
+        ]);
+        const groups = Object.fromEntries(args.params.requiredStyles.map(([family]) => [family,
+          { ready: !missingStyle || family !== "profileViewBandSet" }]));
+        return ok({ success: true, mode: "project", complete: true, dbmod: civil.dbmod, overallReady: !missingStyle, groups });
+      }
       case "drawing_info":
         return ok({ name: "x" });
       case "list_alignments":
@@ -955,12 +972,21 @@ test("an attached run accepts only a drawing named mcp_smoke*.dwg", async () => 
   assert.equal(report.steps.find((step) => step.id === "S2").status, "fail");
 });
 
+test("a missing project style stops the fixture before the first write", async () => {
+  const civil = simulatedCivil({ missingStyle: true });
+  const report = await run(civil);
+  const step = report.steps.find(step => step.id === "S2");
+  assert.equal(step.status, "fail");
+  assert.equal(step.details.styleCheck.confirmed, 5);
+  assert.equal(civil.calls.filter(item => item.name === "civil3d_execute").length, 0);
+});
+
 test("a call without reply stops the run and nothing is sent after it", async () => {
-  const civil = simulatedCivil({ throwOn: (_name, args) => args.code?.includes("siteless alignment") });
+  const civil = simulatedCivil({ throwOn: (_name, args) => args.skill === "create_alignment_from_polyline" });
   const report = await run(civil);
   assert.equal(report.ok, false);
   assert.match(report.stopped, /outcome is unknown/);
-  const index = civil.calls.findIndex((item) => item.args.code?.includes("siteless alignment"));
+  const index = civil.calls.findIndex((item) => item.args.skill === "create_alignment_from_polyline");
   assert.equal(index, civil.calls.length - 1, "no call after the one without reply");
   const f3 = report.steps.find((step) => step.id === "F3");
   assert.equal(f3.status, "fail");

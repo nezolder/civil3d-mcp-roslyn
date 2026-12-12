@@ -35,12 +35,12 @@ parameters:
     description: Profile-view insertion Y in drawing coordinates
   - name: profileStyleName
     type: string
-    required: false
-    description: Existing profile style name; defaults to Terep
+    required: true
+    description: Existing profile style name from road_design_readiness
   - name: profileViewStyleName
     type: string
-    required: false
-    description: Existing profile-view style name; defaults to Út
+    required: true
+    description: Existing profile-view style name from road_design_readiness
   - name: profileLabelSetName
     type: string
     required: true
@@ -60,8 +60,8 @@ var profileName = "NEW_SURFACE_PROFILE_NAME";
 var profileViewName = "NEW_PROFILE_VIEW_NAME";
 var insertionX = 0.0;
 var insertionY = 0.0;
-var profileStyleName = "Terep";
-var profileViewStyleName = "Út";
+var profileStyleName = "";
+var profileViewStyleName = "";
 var profileLabelSetName = "PROFILE_LABEL_SET_NAME";
 var bandSetStyleName = "PROFILE_VIEW_BAND_SET_STYLE_NAME";
 
@@ -155,9 +155,10 @@ try
     profileViewStyleId = CivilDoc.Styles.ProfileViewStyles[profileViewStyleName];
     bandSetStyleId = CivilDoc.Styles.ProfileViewBandSetStyles[bandSetStyleName];
 }
-catch
+catch (System.Exception ex) when (ex is not OperationCanceledException)
 {
-    return RejectWrite("One or more explicitly named profile, profile-label-set, profile-view, or profile-view-band-set styles are unavailable.");
+    return RejectWrite("Cannot resolve the requested styles. Check road_design_readiness.",
+        new { profileStyleName, profileLabelSetName, profileViewStyleName, bandSetStyleName });
 }
 if (profileStyleId.IsNull || profileLabelSetId.IsNull || profileViewStyleId.IsNull || bandSetStyleId.IsNull)
     return RejectWrite("One or more explicitly named styles resolved to an invalid object ID.");
@@ -240,8 +241,8 @@ return new {
 
 - Use the full path and fingerprint from current `status` for `expectedDrawing`. Verify the alignment and TIN handles within that drawing.
 - Follow the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`) for the clean drawing and backup. Use `saveDrawing: true` only for an authorized save. Read the created objects independently and check the receipt for commit and save outcomes.
-- Existing `Terep` and `Út` are the respective defaults from the proven local baseline. The profile label set and profile-view band set remain explicit because their names are project/template choices. The selected sets can create their own label or band content; this recipe creates no styles, changes no styles, and adds no custom band source mapping.
+- Query `road_design_readiness` with `families: ["profile","profileLabelSet","profileView","profileViewBandSet"]` and supply all four names from this drawing. The selected sets can create their own label or band content; this recipe creates no styles, changes no styles, and adds no custom band source mapping.
 - The profile is `Profile.CreateFromSurface` at offset zero over the parent alignment's full station range, and must return a dynamic EG/surface profile with finite matching endpoints before a view is created. Endpoint/range checks do not prove there are no interior surface gaps. This deliberately excludes offsets, a designed grade, style creation, split or stacked views, and engineering-compliance decisions.
 - Both sources must be local, non-reference, non-stale objects. This narrow first scope rejects rather than dereferences external/DREF state, so no unavailable source can be silently substituted.
 - Duplicate names are rejected before creation and no existing profile, profile view, source, or style is modified. The host-provided outer transaction owns commit/rollback; this template never calls `Commit`, `SaveAs`, or `QSAVE`, and postcondition failures throw so the outer transaction can abort.
-- **Proven offline (2026-09-03):** the template compiles against Civil 3D 2025 metadata, and 11 host-free input checks pass. The loaded 2025 API lookup also confirmed the view overload's band-set/style parameter names; named arguments keep those same-typed IDs explicit. The initial synthetic-terrain setup timed out before this recipe ran. In [run 02 on d67e5bc](../../docs/validation/live-smoke-d67e5bc-2026-12-12.md), F4 reported a saved profile and view. View layout and band contents after reopen remain unverified.
+- **Proven offline (2026-09-03):** the template compiles against Civil 3D 2025 metadata, and the initial 11 host-free input checks passed. The loaded 2025 API lookup also confirmed the view overload's band-set/style parameter names; named arguments keep those same-typed IDs explicit. The initial synthetic-terrain setup timed out before this recipe ran. In [run 02 on d67e5bc](../../docs/validation/live-smoke-d67e5bc-2026-12-12.md), F4 reported a saved profile and view. View layout and band contents after reopen remain unverified.

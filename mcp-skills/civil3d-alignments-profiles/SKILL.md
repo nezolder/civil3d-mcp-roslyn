@@ -13,7 +13,9 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
    `fingerprintGuid` as `expectedDrawing` in every later call.
 2. `civil3d_query` with `skill: "list_alignments"` lists the alignments with their handles and
    station ranges; `list_profiles` lists the profiles of an alignment.
-3. For unfamiliar inputs, use `civil3d_skills` with `action: "get"` and `view: "card"`.
+3. For style names, query `road_design_readiness`. Use the actual `alignment` and `alignmentLabelSet`
+   families, or `profile`, `profileLabelSet`, `profileView` and `profileViewBandSet`.
+4. For unfamiliar inputs, use `civil3d_skills` with `action: "get"` and `view: "card"`.
 
 ## Which recipe
 

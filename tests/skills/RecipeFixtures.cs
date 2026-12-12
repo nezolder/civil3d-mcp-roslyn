@@ -98,6 +98,7 @@ public abstract class Model
     return new() { ["resultRef"] = "synthetic", ["rows"] = StoredRows.Count, ["complete"] = true };
   }
   public string? DrawingFile { get; set; }
+  public object? Document => DrawingFile == null ? this : null;
   public readonly Database Database = new();
   public readonly Transaction Transaction;
   protected Model() => Transaction = new Transaction(Database);
@@ -192,6 +193,7 @@ internal static partial class Cases
     DependencyGuard(recipes);
     SectionChecks(recipes);
     ProjectCodes(recipes);
+    ProjectStyles(recipes);
     CrossingPlans(recipes);
     SectionPages(recipes);
     RoadContext(recipes);

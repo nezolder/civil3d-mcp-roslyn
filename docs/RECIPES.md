@@ -167,4 +167,4 @@ Folder `skills/workflows/`.
 | Recipe | Access | What it does |
 | --- | --- | --- |
 | `earthwork_report` | read | Summarize an existing ground surface, alignments, and existing profiles in a read-only report |
-| `road_design_readiness` | read | Check whether the active drawing has the proven MT_2025 Hungary baseline styles for a basic road-design workflow |
+| `road_design_readiness` | read | List the actual drawing or template styles and check optional exact project requirements |

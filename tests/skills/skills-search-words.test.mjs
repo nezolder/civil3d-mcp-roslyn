@@ -99,6 +99,8 @@ test("plural queries, inflected engineering terms and read/write intent guide th
     ["milyen kódokat használ a nyomterv?", "corridor_code_inventory"],
     ["pontkódok, kapcsolódáskódok és alakkódok", "corridor_code_inventory"],
     ["nyomterv alakzatkódok", "corridor_code_inventory"],
+    ["rajzi stílusok listája", "road_design_readiness"],
+    ["find alignment and profile styles in a DWT", "road_design_readiness"],
     ["discover custom subassembly codes in a template", "corridor_code_inventory"],
     ["which codes define a corridor surface", "corridor_code_inventory"],
     ["corridor targets", "corridor_target_audit"],

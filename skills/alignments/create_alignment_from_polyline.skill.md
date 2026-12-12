@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["nyomvonal létrehozása 2D polivonalból", "create alignment from open 2D polyline", "open polyline to alignment conversion"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Offline + live: open ModelSpace polyline to siteless alignment, save and independent reopen. Spirals, profiles and corridors are outside scope."
+validation_summary: "Offline 2025 compilation. Earlier fixed-style version created a siteless alignment, saved and reopened it. Explicit style selection awaits a live check."
 verify_after: "Compare `alignment_geometry_audit` with the original vertices and bulges. Confirm the source polyline is intact."
 parameters:
   - name: sourceHandle
@@ -17,13 +17,23 @@ parameters:
     type: string
     required: true
     description: New unique alignment name
+  - name: alignmentStyleName
+    type: string
+    required: true
+    description: Existing alignment style name from road_design_readiness
+  - name: alignmentLabelSetName
+    type: string
+    required: true
+    description: Existing alignment label-set name from road_design_readiness
 ---
 
 ## Code Template
 
 ```csharp
 var sourceHandle = "SOURCE_POLYLINE_HANDLE";
-var alignmentName = "NEW_ALIGNMENT_NAME";
+var alignmentName = "";
+var alignmentStyleName = "";
+var alignmentLabelSetName = "";
 
 if (string.IsNullOrWhiteSpace(sourceHandle)
     || !System.Text.RegularExpressions.Regex.IsMatch(sourceHandle, "^[0-9A-Fa-f]{1,16}$"))
@@ -39,6 +49,10 @@ if (string.IsNullOrWhiteSpace(alignmentName)
     return RejectWrite("alignmentName must be a trimmed non-empty name of at most 255 characters without control characters.");
 }
 
+if (string.IsNullOrWhiteSpace(alignmentStyleName) || string.IsNullOrWhiteSpace(alignmentLabelSetName))
+    return RejectWrite("Supply alignmentStyleName and alignmentLabelSetName from road_design_readiness.");
+
+// Host access starts here.
 foreach (ObjectId existingAlignmentId in CivilDoc.GetAlignmentIds())
 {
     var existing = Transaction.GetObject(existingAlignmentId, OpenMode.ForRead) as Alignment;
@@ -81,17 +95,17 @@ ObjectId styleId;
 ObjectId labelSetId;
 try
 {
-    styleId = CivilDoc.Styles.AlignmentStyles["Tervező"];
-    labelSetId = CivilDoc.Styles.LabelSetStyles.AlignmentLabelSetStyles["Út szelvény és geometriai pontok"];
+    styleId = CivilDoc.Styles.AlignmentStyles[alignmentStyleName];
+    labelSetId = CivilDoc.Styles.LabelSetStyles.AlignmentLabelSetStyles[alignmentLabelSetName];
 }
-catch
+catch (System.Exception ex) when (ex is not OperationCanceledException)
 {
-    return RejectWrite("Required alignment style or alignment label set is missing.", new { style = "Tervező", labelSet = "Út szelvény és geometriai pontok" });
+    return RejectWrite("Cannot resolve the alignment style or label set. Check road_design_readiness.", new { alignmentStyleName, alignmentLabelSetName });
 }
 
 if (styleId.IsNull || labelSetId.IsNull)
 {
-    return RejectWrite("Required alignment style or alignment label set is invalid.", new { style = "Tervező", labelSet = "Út szelvény és geometriai pontok" });
+    return RejectWrite("Required alignment style or alignment label set is invalid.", new { alignmentStyleName, alignmentLabelSetName });
 }
 
 var options = new PolylineOptions
@@ -121,6 +135,9 @@ if (alignment == null || alignment.IsErased)
     throw new InvalidOperationException("Alignment creation did not return a readable alignment.");
 }
 
+if (alignment.StyleId != styleId)
+    throw new InvalidOperationException("The new alignment does not use the requested style.");
+
 var sourceAfter = Transaction.GetObject(sourceId, OpenMode.ForRead, false) as Polyline;
 var sourcePreserved = sourceAfter != null && !sourceAfter.IsErased;
 if (!sourcePreserved)
@@ -133,6 +150,7 @@ return new {
     name = alignment.Name,
     handle = alignment.Handle.ToString(),
     style = alignment.StyleName,
+    requestedLabelSet = alignmentLabelSetName,
     layer = alignment.Layer,
     length = alignment.Length,
     startStation = alignment.StartingStation,
@@ -147,5 +165,5 @@ return new {
 
 - This is a write-capable template; confirm the full drawing identity before execution and use `saveDrawing: true` only for an approved save.
 - The source must be a directly owned ModelSpace `Polyline`, open, and longer than the tolerance above. It is not erased.
-- The drawing must contain the `Tervező` alignment style and the `Út szelvény és geometriai pontok` alignment label set.
+- Query `road_design_readiness` with `families: ["alignment","alignmentLabelSet"]`. Supply both existing names from this drawing. The recipe checks the created alignment style. Verify the resulting labels separately.
 - This creates only the siteless alignment. It does not add spirals, superelevation, profiles, corridors, or sections.

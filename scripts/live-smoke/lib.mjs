@@ -511,7 +511,7 @@ export async function runSmoke(deps) {
     { optional: true }
   );
 
-  await required("S2", "Target drawing identified and still empty", async ({ problems, details }) => {
+  await required("S2", "Target drawing identified, empty and style choices verified", async ({ problems, details }) => {
     const result = await query({ code: script("discover") });
     if (result.isError) throw new Error(`discover failed: ${result.text}`);
     const found = result.data;
@@ -540,6 +540,23 @@ export async function runSmoke(deps) {
       databaseFilename: found.databaseFilename,
       fingerprintGuid: found.fingerprintGuid,
     };
+    if (problems.length) return;
+
+    // Cross-check independently read fixture names through the same recipe
+    // an agent would use. Only the disposable fixture takes the first name.
+    const requiredStyles = [
+      ["alignment", state.styles.alignmentStyle], ["alignmentLabelSet", state.styles.alignmentLabelSet],
+      ["profile", state.styles.profileStyle], ["profileLabelSet", state.styles.profileLabelSet],
+      ["profileView", state.styles.profileViewStyle], ["profileViewBandSet", state.styles.profileViewBandSet],
+    ];
+    const inventory = await query(guarded({ skill: "road_design_readiness", params: { requiredStyles, limit: 1 } }));
+    if (inventory.isError) throw new Error(`Style inventory failed: ${inventory.text}`);
+    const data = inventory.data;
+    const confirmed = requiredStyles.filter(([family]) => data?.groups?.[family]?.ready === true).length;
+    details.styleCheck = { mode: data?.mode, confirmed, complete: data?.complete, dbmod: data?.dbmod };
+    check(data?.success === true && data.mode === "project" && data.overallReady === true && confirmed === requiredStyles.length,
+      "drawing style inventory did not confirm the six fixture choices", problems);
+    check(data?.dbmod === 0, "DBMOD was not zero at the style check", problems);
   });
 
   const hasFeature = (name) => (state.instance?.features ?? []).includes(name);
@@ -625,15 +642,16 @@ export async function runSmoke(deps) {
     check(typeof state.handles.polyline === "string", "no polyline handle in the result", problems);
   });
 
-  await required("F3", "Alignment from the polyline", async ({ problems, details, warnings }) => {
+  await required("F3", "Alignment from the polyline (create_alignment_from_polyline)", async ({ problems, details, warnings }) => {
     const result = await execute(guarded({
       ...fixtureSwitches,
-      code: script("create_alignment", {
-        polylineHandle: state.handles.polyline,
+      skill: "create_alignment_from_polyline",
+      params: {
+        sourceHandle: state.handles.polyline,
         alignmentName: NAMES.alignment,
-        styleName: state.styles.alignmentStyle,
-        labelSetName: state.styles.alignmentLabelSet,
-      }),
+        alignmentStyleName: state.styles.alignmentStyle,
+        alignmentLabelSetName: state.styles.alignmentLabelSet,
+      },
       description: "MCP smoke: alignment",
     }));
     if (!expectWrite(result, problems, { saved: true, warnings })) return;
@@ -641,6 +659,11 @@ export async function runSmoke(deps) {
     state.alignment = result.data;
     details.length = result.data?.length;
     details.entityCount = result.data?.entityCount;
+    details.sourcePreserved = result.data?.sourcePreserved;
+    details.styleMatched = result.data?.style === state.styles.alignmentStyle;
+    check(details.styleMatched, "alignment style differs from the selected drawing style", problems);
+    check(details.sourcePreserved && result.data?.sourceHandle === state.handles.polyline,
+      "source polyline was not confirmed", problems);
     check(result.data?.entityCount === 3, `the alignment has ${result.data?.entityCount} elements, not 3`, problems);
   });
 
@@ -664,6 +687,9 @@ export async function runSmoke(deps) {
     }));
     if (!expectWrite(result, problems, { saved: true, warnings })) return;
     details.added = result.receipt?.changes?.added?.byType;
+    details.stylesMatched = result.data?.profile?.style === state.styles.profileStyle &&
+      result.data?.profileView?.style === state.styles.profileViewStyle;
+    check(details.stylesMatched, "profile or profile view style differs from the selected drawing styles", problems);
   });
 
   await required("F5", "Design profile (create_design_profile_from_pvis)", async ({ problems, warnings }) => {

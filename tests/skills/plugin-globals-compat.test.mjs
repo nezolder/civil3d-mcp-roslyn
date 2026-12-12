@@ -62,6 +62,17 @@ test("a catalogue query using DrawingFile requires the feature even for an activ
   }
 });
 
+test("write recipes resolve styles by project input, never a fixed name or numeric slot", () => {
+  for (const { name, code, write } of recipes) {
+    if (!write) continue;
+    assert.doesNotMatch(code, /\.Styles(?:\.\w+)+\[\s*(?:"|\d)/, name);
+    for (const key of code.matchAll(/\.Styles(?:\.\w+)+\[([a-zA-Z]+)\]/g)) {
+      const match = code.match(new RegExp("^var " + key[1] + ' = "([^"]*)";', "m"));
+      if (match) assert.match(match[1], /^(?:[A-Z_]+_NAME)?$/, name + " " + key[1]);
+    }
+  }
+});
+
 test("only write recipes ask for a drawing switch", () => {
   // civil3d_execute checks the drawingSwitch ability when the code asks for a
   // switch; civil3d_query has no such check, and a read cannot switch.
