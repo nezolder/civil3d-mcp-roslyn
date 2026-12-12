@@ -6,7 +6,8 @@ import test from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { McpServer } from "@modelcontextprotocol/server";
-import { SKILLS_DIR, registerSkillsTool } from "../../build/tools/skillsTool.js";
+import { findSkill, SKILLS_DIR, registerSkillsTool } from "../../build/tools/skillsTool.js";
+import { resolveScriptCode } from "../../build/tools/scriptSource.js";
 
 function countSkillFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).reduce(
@@ -53,7 +54,7 @@ async function withFixtures(definitions, run) {
     for (const [name, text] of Object.entries(definitions)) {
       fs.writeFileSync(path.join(directory, `${name}.skill.md`), text, "utf8");
     }
-    await withClient(run, { skillsDirectory: directory });
+    await withClient(call => run(call, directory), { skillsDirectory: directory });
   } finally {
     // The target is the unique directory just created above, never a repo path.
     assert.ok(path.basename(directory).startsWith("civil3d-discovery-test-"));
@@ -61,6 +62,40 @@ async function withFixtures(definitions, run) {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }
+
+test("the search index and bound C# follow file content despite equal timestamps and sizes", async () => {
+  const body = fixture("example", 'aliases: ["freshsnow"]') +
+    "\n## Code Template\n\n```csharp\nvar limit = 7;\nreturn limit + 1;\n```\n";
+  await withFixtures({ example: body }, async (call, directory) => {
+    const file = path.join(directory, "example.skill.md");
+    const fixed = new Date("2026-07-01T10:00:00Z");
+    const find = async query => (await call({ action: "search", query })).total;
+    const read = () => resolveScriptCode({ skill: "example" }, "civil3d_query", { skillsDirectory: directory });
+    fs.utimesSync(file, fixed, fixed);
+    const initial = fs.statSync(file);
+    assert.equal(await find("freshsnow"), 1);
+    assert.match(read(), /limit \+ 1/);
+    const external = findSkill("example", directory);
+    external.metadata.aliases[0] = "lastwatch";
+    external.content = "";
+    assert.equal(await find("lastwatch"), 0);
+    assert.match(read(), /limit \+ 1/);
+
+    fs.writeFileSync(file, body.replace("freshsnow", "lastwatch").replace("+ 1;", "+ 2;"));
+    fs.utimesSync(file, fixed, fixed);
+    assert.equal(fs.statSync(file).size, initial.size);
+    assert.equal(fs.statSync(file).mtimeMs, initial.mtimeMs);
+    assert.equal(await find("lastwatch"), 1);
+    assert.equal(await find("freshsnow"), 0);
+    assert.match(read(), /limit \+ 2/);
+    fs.writeFileSync(file, body.replace("requires_write: false", "requires_write: true"));
+    fs.utimesSync(file, fixed, fixed);
+    assert.throws(read, /writes to the drawing/);
+    fs.renameSync(file, file + ".disabled");
+    assert.equal(await find("freshsnow"), 0);
+    assert.throws(read, /not found/);
+  });
+});
 
 test("legacy recipes keep parameters/body and unknown validation defaults", async () => {
   await withFixtures({ legacy: fixture("legacy") }, async (call) => {

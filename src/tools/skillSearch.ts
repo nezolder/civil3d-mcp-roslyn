@@ -20,6 +20,7 @@ function normalize(text: string): string {
 // Match only word starts. In particular a sample line, a section, a station
 // and an assembly are four different objects. Task phrases live in aliases.
 const families: [RegExp, string][] = [
+  [/^single$/, "one"],
   [/^(nyomterv|korridor)/, "corridor"],
   [/^(nyomvonal|tengely)/, "alignment"],
   [/^(hosszszelveny|profil)/, "profile"],
@@ -73,6 +74,7 @@ function term(word: string): string {
 
 const filler = new Set((
   "a an the of to for by at and with on in from is are do does i this please how what which where no such " +
+  "get show including include includes me can you give " +
   "az es egy ezen ez azt van vannak hol hogy milyen melyik melyek mennyi hany osszes kerem mutasd " +
   "egyik egyes megadott adott meg fel le"
 ).split(" "));
@@ -90,7 +92,7 @@ function preferredScope(query: string): boolean | undefined {
   return undefined;
 }
 
-function score(skill: SkillFile, query: string, words: string[], write: boolean | undefined) {
+function indexTerms(skill: SkillFile) {
   const m = skill.metadata;
   const name = normalize(m.name);
   const aliases = m.aliases.map(normalize);
@@ -110,17 +112,33 @@ function score(skill: SkillFile, query: string, words: string[], write: boolean 
   for (const [text, weight] of fields) {
     for (const token of terms(text)) if (!weights.has(token)) weights.set(token, weight);
   }
-  const allText = fields.map(([text]) => text).join(" ");
+  // Abbreviated words may match at a word boundary. Incidental substrings
+  // like TIN in existing, ETW in network or get in target do not count.
+  const allText = " " + fields.map(([text]) => text).join(" ");
+  return { name, aliases, weights, allText };
+}
+
+// Each parsed file is private to the catalogue and replaced when its text
+// changes. Removed and superseded files must not be retained by this index.
+const index = new WeakMap<SkillFile, ReturnType<typeof indexTerms>>();
+
+function score(skill: SkillFile, query: string, words: string[], write: boolean | undefined) {
+  let entry = index.get(skill);
+  if (!entry) {
+    entry = indexTerms(skill);
+    index.set(skill, entry);
+  }
+  const { name, aliases, weights, allText } = entry;
   let matched = 0;
   let relevance = 0;
   for (const word of words) {
-    const weight = weights.get(word) ?? (word.length >= 3 && allText.includes(word) ? 1 : 0);
+    const weight = weights.get(word) ?? (word.length >= 3 && allText.includes(" " + word) ? 1 : 0);
     if (!weight) continue;
     matched++;
     relevance += weight;
   }
   const exact = query === name ? 2 : aliases.includes(query) ? 1 : 0;
-  if (write === m.requires_write) relevance += 6;
+  if (write === skill.metadata.requires_write) relevance += 6;
   if (matched === 1 && /^(list |.* (summary|inventory)$)/.test(name)) relevance += 2;
   // Prefer a specific short name over one with additional unrelated terms.
   relevance += 1 / name.split(" ").length;

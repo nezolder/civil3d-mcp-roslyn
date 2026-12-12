@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Reuse the search index for unchanged recipe files
+
+The server rereads the catalogue on every call. It reuses parsing and term weights only
+when the entire source text agrees. Only the last scan is retained. Searches distinguish
+engineering abbreviations such as TIN and ETW from letters inside unrelated words.
+
+**Offline evidence.** The server picked up an edit with the same byte count and file time,
+a change from read to write, and removal. Mutating a returned recipe left later calls intact.
+Repeated lookups and searches were faster in a local in-memory MCP test. Desktop latency remains
+unmeasured.
+
 ## 2026-12-12 · Recheck a reviewed crossing plan before editing
 
 `add_sample_line_stations_to_corridor` can select one baseline by GUID. Supply the optional

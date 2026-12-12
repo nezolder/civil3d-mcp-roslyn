@@ -91,13 +91,23 @@ const cursorSchema = z
   })
   .strict();
 
+// Keep only the last directory scan. Re-read all files, including the C#
+// on an execution path. Equal mtime and length cannot establish equal code.
+type ParsedFile = { raw: string; skill: SkillFile };
+let previousScan = new Map<string, ParsedFile>();
+
 /**
  * Parse a .skill.md file into metadata + content.
  * Format: YAML frontmatter between --- delimiters, then markdown body.
  */
-function parseSkillFile(filePath: string): SkillFile | null {
+function parseSkillFile(filePath: string, scan: Map<string, ParsedFile>): SkillFile | null {
   try {
     const raw = fs.readFileSync(filePath, "utf-8");
+    const previous = previousScan.get(filePath);
+    if (previous?.raw === raw) {
+      scan.set(filePath, previous);
+      return previous.skill;
+    }
     const frontmatterMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
 
     if (!frontmatterMatch) {
@@ -121,7 +131,9 @@ function parseSkillFile(filePath: string): SkillFile | null {
       parameters: extractYamlParameters(yamlBlock),
     };
 
-    return { metadata, content, filePath };
+    const skill = { metadata, content, filePath };
+    scan.set(filePath, { raw, skill });
+    return skill;
   } catch (error) {
     log.error("Error parsing skill file", { filePath, error: String(error) });
     return null;
@@ -259,9 +271,11 @@ function findSkillFiles(dir: string): string[] {
 
 /** Find one skill by case-insensitive name. */
 export function findSkill(name: string, skillsDirectory = SKILLS_DIR): SkillFile | undefined {
-  return getSkills(undefined, skillsDirectory).find(
+  const found = getSkills(undefined, skillsDirectory).find(
     (skill) => skill.metadata.name.toLowerCase() === name.toLowerCase()
   );
+  // Keep the parsed record private even when a caller edits its copy.
+  return found && structuredClone(found);
 }
 
 /**
@@ -269,7 +283,9 @@ export function findSkill(name: string, skillsDirectory = SKILLS_DIR): SkillFile
  */
 function getSkills(category?: string, skillsDirectory = SKILLS_DIR): SkillFile[] {
   const files = findSkillFiles(skillsDirectory);
-  let skills = files.map(parseSkillFile).filter((s): s is SkillFile => s !== null);
+  const scan = new Map<string, ParsedFile>();
+  let skills = files.map(file => parseSkillFile(file, scan)).filter((s): s is SkillFile => s !== null);
+  previousScan = scan;
 
   if (category) {
     skills = skills.filter(

@@ -80,6 +80,8 @@ test("search without a normalized word does not return the whole catalog", async
 test("plural queries, inflected engineering terms and read/write intent guide the ranking", async () => {
   for (const [query, expected] of [
     ["corridor targets", "corridor_target_audit"],
+    ["Get the heights of a profile at chainage 432.5", "profile_elevation_at_station"],
+    ["Show a single built corridor cross-section including shapes", "corridor_applied_section"],
     ["Hol van a szélességcél a rossz oldalon?", "corridor_offset_check"],
     ["offset target coverage along the region", "corridor_offset_check"],
     ["STATION / OFFSET?", "station_offset"],
@@ -108,6 +110,10 @@ test("exact recipe and alias outrank incidental parameters and never force execu
     },
   });
   const weak = fixture("a_parameter", [], "ovalMarker");
+  assert.deepEqual(searchSkills([fixture("pipe_network", [], "existingTarget")], "TIN").skills, []);
+  assert.deepEqual(searchSkills([fixture("pipe_network", [], "existingTarget")], "ETW").skills, []);
+  assert.deepEqual(searchSkills([fixture("pipe_network", [], "existingTarget")], "get").skills, []);
+  assert.deepEqual(searchSkills([weak], "mark").skills, [weak]);
   const direct = fixture("oval_marker", []);
   const alias = fixture("z_test", ["oval marker"]);
   const ranked = searchSkills([weak, alias, direct], "ÓVAL–marker!");
