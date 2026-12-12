@@ -324,6 +324,16 @@ async function inspect(host) {
   // Identify two different label systems from one surface definition. An
   // English stock label belongs to the lower layer of this custom fixture.
   const custom = (label, skill, params) => query("custom-" + label, skill, params, "custom");
+  const survey = (label, params) => query("survey-" + label, "list_cogo_points", params, "survey");
+  const codes = await survey("codes", { view: "codes", limit: 20 });
+  assert.equal(codes.total, 2100);
+  assert.equal(codes.withoutCode, 350);
+  assert.equal(codes.unique, 4);
+  assert.deepEqual(codes.rows.map(r => [r.code, r.count]), [["K|?", 700], [" K|? ", 350], ["k|?", 350], ["天 30", 350]]);
+  const sampleSurvey = await survey("point", { codes: [codes.rows[1].code], limit: 1 });
+  assert.equal(sampleSurvey.points[0].handle, codes.rows[1].exampleHandle);
+  assert.equal(sampleSurvey.points[0].rawDescription, " K|? ");
+  assert.equal(sampleSurvey.nextOffset, 1);
   const template = (label, params) => query("template-" + label, "road_design_readiness", params, "custom");
   const listFamilies = await template("first", { families: ["alignment", "profileViewBandSet"], limit: 3 });
   assert.equal(listFamilies.mode, "inventory");

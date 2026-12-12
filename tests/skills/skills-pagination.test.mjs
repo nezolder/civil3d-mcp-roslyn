@@ -478,7 +478,7 @@ test("known Civil 3D 2025 skill regressions stay corrected", async () => {
       skillName: "list_cogo_points",
     });
     assert.equal(cogoPoints.description, "List COGO points in the drawing with a configurable result limit");
-    assert.deepEqual(cogoPoints.parameters.map((parameter) => parameter.name), ["limit"]);
+    assert.deepEqual(cogoPoints.parameters.map((parameter) => parameter.name), ["limit", "view", "rowOffset", "codes"]);
     assert.match(cogoPoints.content, /Point-group filtering is not included in this template/);
 
     const surfaces = await callSkills(client, {

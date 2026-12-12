@@ -42,6 +42,8 @@ are temporary. The child process removes its output directory on exit.
 9. Page through actual style names in the fixture, then check six family/name pairs in
    one query with both parameter bindings. Keep the distinction between precomposed
    and decomposed accents, and between case variants across writing systems.
+10. Count raw descriptions in 2,100 synthetic survey points. Select a single
+    point by a returned literal code, including its spaces and wildcard characters.
 
 `run.mjs` uses the real MCP client and tools. Its loopback listener forwards the expected read to
 a private .NET child that uses the production Roslyn executor, serializer, file store and page

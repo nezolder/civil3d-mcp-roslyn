@@ -10,6 +10,16 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Discover survey descriptions on COGO points
+
+`list_cogo_points` adds `view: "codes"`, literal `codes`, pages and handles.
+`create_cogo_points` can explicitly apply the drawing's description keys
+with `applyDescriptionKeys: true`. Raw and full descriptions are separate.
+The default leaves the explicit pass off.
+
+**Evidence.** Offline fixtures exercise exact groups and dispatch. Native
+key matches, style overrides and layers still need the intended template.
+
 ## 2026-12-12 · Check identity when names or filenames coincide
 
 Single-object reads by name prefer an exact spelling and accept a unique

@@ -200,6 +200,7 @@ internal static partial class Cases
     SectionSheets(recipes);
     GisFields(recipes);
     ObjectNames(recipes);
+    PointDescriptions(recipes);
     CrossingPlans(recipes);
     SectionPages(recipes);
     RoadContext(recipes);

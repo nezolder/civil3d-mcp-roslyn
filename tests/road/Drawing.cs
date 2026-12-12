@@ -55,6 +55,14 @@ namespace Civil3DMcpPlugin
       Transaction = new(Database);
       var stock = phase == "hungarian";
       var custom = phase == "custom";
+      if (phase == "survey")
+      {
+        string[] labels = ["K|?", "K|?", "k|?", " K|? ", "天 30", ""];
+        for (int i = 0; i < 2100; i++)
+          CivilDoc.CogoPoints.Add(Database.Add(0x60000 + i, new CogoPoint {
+            PointNumber = i + 1, RawDescription = labels[i % labels.Length], Easting = 650000 + i, Northing = 200000
+          }));
+      }
       if (stock)
         CivilDoc.CodeSetStyles.Add(Database.Add(0x71, new CodeSetStyle { Name = "Codes", Items = {
           new(LinkType, DefaultItemType, "<default>"), new(LinkType, NormalItemType, "Burkolat"),

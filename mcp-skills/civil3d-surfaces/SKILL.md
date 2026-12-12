@@ -49,6 +49,8 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
   source surfaces; rebuild it before reading again.
 - `compare_surface_elevations` reports `B - A`; a point outside either surface is counted apart,
   never as zero.
+- For COGO surveys, `list_cogo_points` with `view: "codes", limit: 20` counts raw descriptions.
+  Reuse complete values in `codes`. A shared key prefix or symbol can have several meanings.
 - Which survey codes form a terrain break, and which points are wrong, is the user's engineering
   decision; survey layers, codes and block names come from the user's own instructions.
 
