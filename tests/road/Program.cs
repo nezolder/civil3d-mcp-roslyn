@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -7,6 +8,19 @@ using Civil3DMcpPlugin;
 Console.InputEncoding = new UTF8Encoding(false);
 Console.OutputEncoding = new UTF8Encoding(false);
 var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+if (Environment.GetEnvironmentVariable("CIVIL3D_FIXTURE_CULTURE") is { Length: > 0 } expected)
+{
+  // Linux must inherit the requested locale. Windows and macOS can ignore
+  // POSIX locale variables, so set the culture only in this test child.
+  if (!OperatingSystem.IsLinux())
+  {
+    CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo(expected);
+    CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(expected);
+  }
+  var current = CultureInfo.CurrentCulture;
+  if (current.Name != expected) throw new InvalidOperationException($"Expected {expected}, got {current.Name}");
+  Console.Error.WriteLine($"Road fixture .NET culture {current.Name} decimal {current.NumberFormat.NumberDecimalSeparator}");
+}
 var scratch = Directory.CreateTempSubdirectory("civil-road-fixture-");
 Environment.SetEnvironmentVariable(ResultFiles.DirectoryEnvironmentVariable, scratch.FullName);
 try

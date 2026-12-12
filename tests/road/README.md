@@ -50,3 +50,16 @@ a private .NET child that uses the production Roslyn executor, serializer, file 
 reader. `Drawing.cs` reconstructs each observation with stable identities. The fixture supplies the
 host, drawing state, dispatcher and geometry responses. It never writes a DWG. Run the separate
 [Civil 3D smoke test](../../docs/LIVE_SMOKE.md) to check native behavior.
+
+## Compare regional settings
+
+After `npm run test:road`, run `node tests/road/locales.mjs` from the repository root.
+It compares the ordered MCP arguments and responses for English (US), Hungarian,
+Turkish, Arabic (Egypt) and Japanese. It normalizes temporary paths, capture
+timestamps and per-run result references. Reference relationships are preserved.
+
+On Linux with full ICU data the check verifies the Node locale and the .NET
+child's actual culture before accepting each result. On other platforms it
+selects the .NET culture inside the test process and reports the Node locale,
+which may follow the system setting. This check covers regional formatting
+and string comparisons. It does not install or exercise Civil language packs.
