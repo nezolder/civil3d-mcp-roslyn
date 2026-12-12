@@ -15,6 +15,7 @@ import { describeParameters, isRunnableByName, omitCodeTemplate } from "./skillB
 import { compactStatus, groupApiLookup } from "./compactReplies.js";
 import { searchSkills } from "./skillSearch.js";
 import { resultFilesEnabled } from "./resultFiles.js";
+import { readResultPage } from "./resultPages.js";
 import { GUIDE_POINTER, GUIDE_TOPICS, GUIDE_UNAVAILABLE_TEXT, type GuideTopic, usageGuideText } from "../usageGuide.js";
 
 const log = createLogger("SkillsTool");
@@ -449,7 +450,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
     "civil3d_skills",
     {
       description: toolHelp(
-        "Civil 3D recipes, status and API. Use 'status' for active drawings and running operations, " +
+        "Civil 3D recipes, status and API. Use 'status' for active drawings and running operations, 'result' for snapshot rows, " +
         "'guide' to read how to work with this server, 'api_lookup' for already-loaded Civil 3D host assemblies. " +
         "Search English or Hungarian terms. Check partial and requires_write. Use get and view='card' for inputs " +
         "or run known recipes directly via civil3d_query or civil3d_execute.",
@@ -458,7 +459,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
         "Use get with includeCode=false for notes or full code to adapt a template."
       ),
     inputSchema: {
-      action: z.enum(["list", "search", "get", "api_lookup", "status", "guide"]),
+      action: z.enum(["list", "search", "get", "api_lookup", "status", "guide", "result"]),
       topic: z.enum(topics).optional().describe("Guide topic or task guide name. Omit for core instructions."),
       category: z.string().optional().describe("Recipe category filter."),
       query: z.string().optional().describe("Terms for search or api_lookup."),
@@ -471,11 +472,13 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       namespace: z.string().optional().describe("Namespace prefix for api_lookup."),
       instanceId: instanceIdSchema,
       idempotencyKey: idempotencyKeySchema.describe("For status with the original instanceId. Inspect one write without replay."),
+      resultRef: z.string().optional().describe("For result, from SaveTable or fullResult. Reads a snapshot without running Civil."),
+      slice: z.record(z.string(), z.unknown()).optional().describe("For result: collection, offset, select[], where with values or min/max. See guide results."),
       limit: z
         .number()
         .optional()
         .describe(
-          `Page size 1-${MAX_PAGE_LIMIT}. Default ${DEFAULT_SEARCH_LIMIT} for search, ${DEFAULT_PAGE_LIMIT} otherwise.`
+          `Page size 1-${MAX_PAGE_LIMIT} (result 1-200). Default ${DEFAULT_SEARCH_LIMIT} for search, ${DEFAULT_PAGE_LIMIT} otherwise.`
         ),
       cursor: z
         .string()
@@ -484,7 +487,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
     },
     annotations: { title: "Civil 3D skills and API lookup", readOnlyHint: true, openWorldHint: false },
     },
-    async (args) => {
+    async (args, ctx) => {
       try {
         switch (args.action) {
           case "list": {
@@ -686,6 +689,11 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
             };
           }
 
+          case "result": {
+            const page = await readResultPage(args, ctx.mcpReq.signal);
+            return { content: [{ type: "text" as const, text: JSON.stringify(page) }] };
+          }
+
           case "guide": {
             // Plain markdown, not JSON: the text is meant to be read as it is.
             const taskGuide = args.topic === undefined ? undefined : options.taskGuides?.get(args.topic);
@@ -706,6 +714,9 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
         }
         if (args.action === "status") {
           return createStructuredToolErrorResult(error, "Status failed: ");
+        }
+        if (args.action === "result") {
+          return createStructuredToolErrorResult(error, "Result page failed: ");
         }
         return {
           content: [{ type: "text" as const, text: `Skills error: ${message}` }],

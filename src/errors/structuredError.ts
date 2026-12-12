@@ -71,6 +71,7 @@ function classifyPluginCode(code: string): {
     case "CIVIL3D.NO_DRAWING":
       return { category: "drawing", outcome: "reported_error" };
     case "CIVIL3D.API_LOOKUP_UNAVAILABLE":
+    case "CIVIL3D.RESULT_UNAVAILABLE":
       return { category: "execution", outcome: "reported_error" };
     case "CIVIL3D.DRAWING_GUARD_REQUIRED":
     case "CIVIL3D.DRAWING_MISMATCH":

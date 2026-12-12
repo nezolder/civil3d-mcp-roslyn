@@ -12,7 +12,8 @@ namespace Civil3DMcpPlugin;
 /// The plugin's result folder: where a long table (<c>SaveTable</c>) and a
 /// result too large for the reply are written, so that the assistant gets a
 /// summary and a path instead of thousands of rows. The files stay on this
-/// computer; the reply carries only their path. Like the image folder it is
+/// computer. The reply can also carry a reference for reading selected rows.
+/// Like the image folder it is
 /// the plugin's scratch space: its unedited files older than <see cref="KeepFor"/> are
 /// removed, and the oldest go first while the folder is over
 /// <see cref="MaxFolderBytes"/>.
@@ -111,7 +112,7 @@ internal static class ResultFiles
   }
 
   /// <summary>
-  /// Removes the plugin's own result its unedited files older than <see cref="KeepFor"/>,
+  /// Removes the plugin's own unedited result files older than <see cref="KeepFor"/>,
   /// then the oldest while the folder holds more than
   /// <see cref="MaxFolderBytes"/>. Other files are never touched. Best
   /// effort: a file in use is tried again next time.
@@ -125,9 +126,12 @@ internal static class ResultFiles
   /// property per line, so that a text search finds a row on a line of its own.
   /// </summary>
   internal static string WriteFullResult(JsonNode? result, DateTime now)
+    => WriteFullResult(result, now, out _);
+
+  internal static string WriteFullResult(JsonNode? result, DateTime now, out ScratchFiles.Stamp? stamp)
   {
     var path = NewPath("result", ".json", now);
-    ScratchFiles.WriteNew(path, writer =>
+    stamp = ScratchFiles.WriteNew(path, writer =>
     {
       WriteNode(writer, result, indent: 0);
       writer.Write('\n');
@@ -186,7 +190,8 @@ internal static class ResultFiles
   /// <see cref="MaxInlineCharacters"/> characters, with <c>itemsCut</c> saying
   /// how many came back and why when rows were left out.
   /// </summary>
-  internal static Dictionary<string, object?> SaveTable(string name, IEnumerable rows, bool toFile, DateTime now)
+  internal static Dictionary<string, object?> SaveTable(string name, IEnumerable rows, bool toFile, DateTime now,
+    ResultSource? source = null)
   {
     ArgumentNullException.ThrowIfNull(rows);
     var report = new RowConversionReport();
@@ -201,8 +206,9 @@ internal static class ResultFiles
     int? knownTotal = rows is ICollection collection ? collection.Count : null;
 
     var path = toFile ? NewPath(name, ".jsonl", now) : null;
+    ScratchFiles.Stamp? stamp = null;
     if (path == null) WriteRows(null);
-    else ScratchFiles.WriteNew(path, WriteRows);
+    else stamp = ScratchFiles.WriteNew(path, WriteRows);
 
     void WriteRows(TextWriter? writer)
     {
@@ -257,6 +263,12 @@ internal static class ResultFiles
       ["file"] = path,
       ["rows"] = count,
     };
+    if (path != null && ResultPages.Register(source, path, stamp, count,
+        stoppedBy != null || report.Truncations != 0, report.NonFiniteCount) is { } ticket)
+    {
+      result["resultRef"] = ticket.Reference;
+      result["expiresAtUtc"] = ticket.ExpiresAtUtc.ToString("o", CultureInfo.InvariantCulture);
+    }
     if (stoppedBy != null)
     {
       result["stopped"] = new JsonObject

@@ -4,6 +4,10 @@ The recipes themselves are listed in [RECIPES.md](RECIPES.md). This page describ
 
 `civil3d_skills` keeps the same `list`, `search`, `get` and `api_lookup` actions and the same three-tool public interface. Catalogue `list`, `search` and `get` never execute a template or connect to a drawing; the separate `api_lookup` action still reads metadata through the connected Civil host, and the `status` action reads only the health replies of the running instances to report versions and active drawings. The server can also run known recipes by name or accept a custom script.
 
+The [results guide](USAGE.md#reading-a-snapshot-without-another-drawing-call)
+explains `action: "result"`. It reads rows from a previous output by `resultRef`
+without running a script, opening the drawing or changing the active document.
+
 ## Find the required operation
 
 Search ranks matches within the optional category. It ignores case, accents, separators,

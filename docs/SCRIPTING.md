@@ -164,9 +164,14 @@ a list longer than 1000 characters has one item per line. A file that cannot be 
 `fullResult: {"error": ...}` and the cut reply. A result that fits the reply looks exactly as
 before and writes nothing.
 
-**Where it works, and the switch.** The files are on the Civil 3D computer and only their path
-travels in the reply. That helps a client that can read files there (Claude Code, Codex and other
-local agents); a chat client that cannot is better served without them. The MCP server setting
+**Remote detail.** With the `resultPages` feature, `SaveTable` and `fullResult` can include
+a short-lived `resultRef`. Use `civil3d_skills` action `result` to project and filter a page
+of stored rows without executing C# or reopening a drawing. See the [results guide](USAGE.md#reading-a-snapshot-without-another-drawing-call).
+Tables are streamed. A full JSON document over 32 MiB stays available by local path only.
+Each page checks the original file stamp and hash. A snapshot of a preview or pending
+write is evidence about its returned data only.
+
+**Where it works, and the switch.** The files stay on the Civil 3D computer. The MCP server setting
 `CIVIL3D_MCP_RESULT_FILES=off` ([environment variables](INSTALL.md#environment-variables)) turns
 both off for that client: nothing is written, `SaveTable` returns `file: null` with the first rows
 under `items` instead of `sample` (at most 1000 rows and about 40000 characters; `itemsCut` then gives

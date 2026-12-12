@@ -30,10 +30,11 @@ public static class CommandDispatcher
       "getCivil3DHealth" => await GetHealthAsync(parameters),
       "getActiveDrawingIdentity" => await GetActiveDrawingIdentityAsync(progress, cancellationToken),
       "apiLookup" => ApiLookup.Lookup(parameters),
+      "readResultPage" => await ResultPages.ReadAsync(parameters, cancellationToken),
 
       _ => throw new JsonRpcDispatchException(
         "CIVIL3D.INVALID_INPUT",
-        $"Unknown method '{method}'. Available: executeCode, getCivil3DHealth, getActiveDrawingIdentity, apiLookup"
+        $"Unknown method '{method}'. Available: executeCode, getCivil3DHealth, getActiveDrawingIdentity, apiLookup, readResultPage"
       ),
     };
   }
@@ -62,7 +63,7 @@ public static class CommandDispatcher
     var drawingFile = DrawingPaths.ParseDrawingFile(parameters, readOnly);
     var expectedDrawing = DrawingGuard.Parse(parameters, required: !readOnly);
     var timeLimit = ReadScriptTimeLimit(parameters);
-    // Asked for by an MCP server whose client can read files on this computer.
+    // The caller can use local files or ask for an immutable page through the server.
     var resultFiles = PluginRuntime.GetOptionalBool(parameters, "resultFiles") ?? false;
     ReadWriteSafetyOptions(parameters, readOnly, saveDrawing, record);
     // Keep the plugin debug output free of caller-provided description text.
@@ -102,6 +103,19 @@ public static class CommandDispatcher
 
     System.Text.Json.Nodes.JsonNode? RunScript(ScriptContext context)
     {
+      if (resultFiles)
+      {
+        try
+        {
+          context.ResultSource = new ResultSource(PluginRuntime.InstanceId, context.Database.Filename,
+            context.Database.FingerprintGuid, drawingFile == null ? "active" : "saved",
+            readOnly ? "read" : record?.Preview == true ? "preview" : "write", record?.WriteId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+          // A missing provenance field disables the optional snapshot only.
+        }
+      }
       try { return ExecuteAndSerialize(context); }
       finally { context.RegisterImages(); }
     }
@@ -129,7 +143,7 @@ public static class CommandDispatcher
       }
       // A lazy result runs caller code while it is serialized; keep it stoppable.
       return RoslynExecutor.RunWithScriptCancellation(
-        () => ResultSerializer.Serialize(rawResult, record?.Images, resultFiles), cancellationToken, timeLimit);
+        () => ResultSerializer.Serialize(rawResult, record?.Images, resultFiles, context.ResultSource), cancellationToken, timeLimit);
     }
   }
 
@@ -359,7 +373,7 @@ public static class CommandDispatcher
   internal static readonly string[] Features =
   {
     "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus",
+    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus", "resultPages",
   };
 
   /// <summary>

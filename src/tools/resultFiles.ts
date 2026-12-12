@@ -2,8 +2,8 @@
  * Result files: a long table that a script hands to SaveTable, and a result
  * too large for the reply, are written to a file in the plugin's result folder
  * (%LOCALAPPDATA%\Civil3dMcpRoslyn\results) on the Civil 3D computer, and the
- * reply carries a summary and the path. That helps only a client that can read
- * files there; CIVIL3D_MCP_RESULT_FILES=off keeps everything in the reply.
+ * reply carries a summary, the path and an optional reference for snapshot
+ * pages. CIVIL3D_MCP_RESULT_FILES=off keeps everything in the reply.
  */
 
 /** Plugin ability behind SaveTable and the full-result file. */
@@ -28,4 +28,4 @@ export function usesSaveTable(code: string): boolean {
  */
 export const RESULT_FILES_RULE =
   "SaveTable(name, rows) returns a summary and a JSONL path on the Civil 3D machine. " +
-  "Filter in C# if you cannot read local files.";
+  "Use civil3d_skills action 'result' with resultRef for details.";

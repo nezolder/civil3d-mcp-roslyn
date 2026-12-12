@@ -31,7 +31,7 @@ attempts are allowed, how results are reported) are not part of it.
 4. Check the `receipt` for `committed`, `saved` and `changes`. Verify the intended geometry by query.
    On error check `outcome` and the receipt. Never repeat an unknown write.
 
-For details use `action: "guide"` with topic `drawing`, `writing`, `errors`, `csharp`, `civil`
+For details use `action: "guide"` with topic `drawing`, `writing`, `errors`, `csharp`, `civil`, `results`
 or a task guide name.
 
 <!-- topic: drawing -->
@@ -88,8 +88,8 @@ or a task guide name.
   then wrapped as `{result, truncated: [{path, returned, total}]}`, with `reason: "size"` on a
   cut made for size. NaN and Infinity come back as `null` with
   `{result, nonFinite: {count, paths}}`. Say so when you report such a result; a capped list was
-  not fully checked. When the reply names `fullResult.file`, read the rest there (topic
-  `csharp`); otherwise ask with a narrower query: a name, a station range, `Skip` and `Take`.
+  not fully checked. Use `fullResult.resultRef` for pages (topic `results`), read
+  `fullResult.file` locally or narrow the query by handle, station range, `Skip` and `Take`.
 - Numbers are rounded to 10 significant digits; the whole part is never rounded. Return a
   number as text when every digit matters.
 - Do not create temporary objects in a query. The rollback removes them, but Civil 3D can
@@ -292,8 +292,8 @@ With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` g
   Past them lists are cut and reported under `truncated`. Do not work around them; summarize or
   page instead.
 - For long tables `return SaveTable("name", rows);` gives `{file, rows, columns, sample, summary}`
-  and a JSON Lines file on the Civil 3D computer. Search only the lines you need. A cut result
-  may have a larger `fullResult` file. With `resultFiles: false` or no file access, filter in C#.
+  and a JSON Lines file on the Civil 3D computer. See `results` for `resultRef` and `fullResult`.
+  With `resultFiles: false`, filter in C#.
 - Refused before the script runs (`CIVIL3D.SANDBOX_VIOLATION`): starting processes, deleting
   files or folders, HTTP and sockets, loading assemblies, native calls, the registry, ending the
   process. The check reads what the compiler resolved, so a comment or a similar name is not
@@ -435,3 +435,42 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
 - Find a subassembly parameter by `KeyName`, not by `DisplayName`, which follows the language of
   the installation. Check `ValueType` and that the parameter is an `AppliedSubassemblyParam<T>` of
   that type before setting `Value`.
+
+<!-- topic: results -->
+## Reading a snapshot without another drawing call
+
+Use `civil3d_skills` with `action: "result"` and the exact `resultRef` returned by
+`SaveTable` or `fullResult`. No file path or drawing command is needed. The reference
+names the original Civil session. For example, to get two columns at selected stations:
+
+```json
+{
+  "action": "result",
+  "resultRef": "<from the original reply>",
+  "slice": {
+    "offset": 0,
+    "select": ["stationKey", "elevation"],
+    "where": { "stationKey": { "min": 100, "max": 150 }, "side": "right" }
+  },
+  "limit": 20
+}
+```
+
+- Omit `slice` for the first page. For an object with lists, `slice.collection` is the
+  exact top-level list name (default `rows`). Omit it for a table or root array.
+- `select` returns positional rows with column names. Use dotted fields, a zero-based
+  array index, a named table column or `$` for the row. Missing fields are null and
+  counted in `missingSelectedValues`.
+- `where` combines exact case-sensitive values or inclusive numeric ranges. For list
+  fields, any matching member counts. A range can match an invariant numeric string
+  such as a station key. Missing fields do not match, including a test for null.
+- `limit` is 1..200. Pass `nextOffset` as `slice.offset` with the same filters. It is
+  an original row position. `indices` are the original positions of filtered rows.
+  `totalRows` counts stored rows before filtering. The size limit can shorten a page.
+- Read `snapshot` for the source drawing, storage, call type and time. `truncated`
+  reports cuts in the stored data, `nonFinite` counts non-finite values. Recipe limits
+  and missing observations in the original reply still apply.
+- A snapshot can precede commit, save, rollback or rebuild. Verify later changes by a
+  fresh query. The original process keeps at most 128 references for up to one hour.
+  A changed or missing file, or an expired reference, returns `CIVIL3D.RESULT_UNAVAILABLE`.
+  Never repeat a write to recover a missing result.

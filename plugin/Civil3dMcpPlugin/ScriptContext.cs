@@ -98,6 +98,7 @@ public class ScriptContext
   /// when its client can read files on this computer (resultFiles input).
   /// </summary>
   internal bool ResultFilesEnabled { get; init; }
+  internal ResultSource? ResultSource { get; set; }
 
   /// <summary>
   /// Writes a long list to a JSON Lines file in the plugin's result folder,
@@ -110,7 +111,7 @@ public class ScriptContext
   /// and the first 1000 rows come back under <c>items</c>.
   /// </summary>
   public Dictionary<string, object?> SaveTable(string name, System.Collections.IEnumerable rows)
-    => ResultFiles.SaveTable(name, rows, ResultFilesEnabled, DateTime.Now);
+    => ResultFiles.SaveTable(name, rows, ResultFilesEnabled, DateTime.Now, ResultSource);
 
   /// <summary>
   /// Return this marker from a write to refuse it before commit, save and

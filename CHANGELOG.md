@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Read selected rows of a previous output
+
+`SaveTable` and eligible `fullResult` files carry a short-lived `resultRef`.
+`civil3d_skills` can project and filter whole rows by original position without
+restarting the script. Replies record the original drawing, call type and time.
+The Codex connector's existing approval setting for this read-only tool applies.
+
+**Offline** — MCP routing and both plugin test backends cover named columns,
+numeric ranges, sparse pagination, overlapping projections, missing fields,
+expired or changed files, a busy host and the absence of new transactions.
+**Unverified** — A running Civil 3D session and saved drawing paths on Windows.
+
 ## 2026-12-12 · Batch alignment, profile and surface reads
 
 `road_samples` evaluates station and offset grids, numeric stations after equations

@@ -98,6 +98,7 @@ internal static partial class PluginCoreTests
       ("execute results use bounded serialization and structured failures", ExecuteResultSerializationAsync),
       ("an image file returned by a script travels next to the result", ScriptImageReplyAsync),
       ("result files are written only when the server asks for them", ResultFilesReplyAsync),
+      ("result snapshots keep original rows, filtering, provenance and integrity", ResultPagesAsync),
       ("idempotency completes only after a successful committed write", IdempotencyFirstSuccessAndCompletedDuplicateAsync),
       ("idempotency rejects an in-progress duplicate before Civil execution", IdempotencyInProgressDuplicateAsync),
       ("idempotency rejects conflicting bindings before Civil execution", IdempotencyConflictAsync),
@@ -120,7 +121,7 @@ internal static partial class PluginCoreTests
       IdempotencyFirstSuccessAndCompletedDuplicateAsync, IdempotencyInProgressDuplicateAsync,
       UncertainCommitKeepsKeyAsync, RejectWriteAsync, KeyedWriteStatusAsync,
       IdempotencyConflictAsync, IdempotencyFailureReleasesKeyAsync, IdempotencyCapacityEvictionAsync,
-      IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync,
+      IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync, ResultPagesAsync,
     };
 
     // Optional: run only the cases whose name contains this text.
@@ -3218,6 +3219,7 @@ internal static partial class PluginCoreTests
       Assert(!limited.ToJsonString().Contains(token!, StringComparison.Ordinal), "the token is never sent back");
       var hidden = JsonNode.Parse(await Transport(WriteStatusRequest("write:not-visible")))!["result"]!.AsObject();
       Assert(!hidden.ContainsKey("writeStatus"), "the short health reply excludes all write details");
+      AssertError(await Transport(PageRequest(new { resultRef = "unavailable" })), SessionAuth.RefusalCode);
 
       // With the token everything works as before.
       var full = JsonNode.Parse(await Transport(WithAuth(CreateHealthRequest("token-health-ok"), token)))!["result"]!.AsObject();
@@ -3304,7 +3306,7 @@ internal static partial class PluginCoreTests
       new[]
       {
         "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus",
+        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus", "resultPages",
       }) == true,
       "health lists what this plugin build can do");
 

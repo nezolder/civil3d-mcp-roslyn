@@ -211,7 +211,7 @@ public static class PluginRuntime
     try
     {
       object? result;
-      if (method is "getCivil3DHealth" or "apiLookup")
+      if (method is "getCivil3DHealth" or "apiLookup" or "readResultPage")
       {
         result = await CommandDispatcher.DispatchAsync(
           method,

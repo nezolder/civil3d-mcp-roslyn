@@ -6,6 +6,10 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { resultFilesEnabled, usesSaveTable, RESULT_FILES_RULE } from "../../build/tools/resultFiles.js";
 import { compactStatus } from "../../build/tools/compactReplies.js";
+import { registerSkillsTool } from "../../build/tools/skillsTool.js";
+
+const session = "abc123abc123abc123abc123abc123ab";
+const resultRef = session + "." + "b".repeat(32);
 
 const expectedDrawing = {
   databaseFilename: "C:\\Projects\\Plans\\Target.dwg",
@@ -24,7 +28,9 @@ async function startMockPlugin(features, requests) {
         if (request.method !== "getCivil3DHealth") requests.push(request);
         const body =
           request.method === "getCivil3DHealth"
-            ? { result: { connected: true, features } }
+            ? { result: { connected: true, features, instanceId: session } }
+            : request.method === "readResultPage"
+              ? { result: { snapshot: { storage: "saved" }, rows: [[20, 90]], nextOffset: 3 } }
             : { result: { result: "ok", receipt: { committed: true } } };
         socket.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, ...body }) + "\n");
       }
@@ -58,6 +64,7 @@ async function withTools({ features, resultFiles }, run) {
   const server = new McpServer({ name: "result-files-test", version: "1.0.0" });
   registerExecuteTool(server);
   registerQueryTool(server);
+  registerSkillsTool(server);
   const client = new Client({ name: "result-files-client", version: "1.0.0" });
   try {
     await server.connect(serverTransport);
@@ -89,6 +96,45 @@ test("result files are on unless the setting says off", () => {
   assert.equal(usesSaveTable('return SaveTable("rows", rows);'), true);
   assert.equal(usesSaveTable("return SaveTable (\"rows\", rows);"), true);
   assert.equal(usesSaveTable("var mySaveTables = 1; return mySaveTables;"), false);
+});
+
+test("a snapshot request routes to the source process, with a bounded slice and no script", async () => {
+  const slice = {
+    offset: 2, select: ["stationKey", "point.z"], where: { stationKey: { min: 20, max: 30 }, side: "right" },
+  };
+  await withTools({ features: ["resultPages"] }, async (client, requests) => {
+    const read = (params) => client.callTool({
+      name: "civil3d_skills", arguments: { action: "result", resultRef, ...params },
+    });
+    for (const invalid of [
+      { resultRef: "/tmp/example.json" }, { instanceId: "a".repeat(32) }, { limit: 201 },
+      { slice: { path: "example" } }, { slice: { select: ["x", "x"] } },
+      { slice: { offset: 1.5 } }, { slice: { where: { z: { min: 90, max: 80 } } } },
+      { slice: { where: { key: { other: true } } } },
+    ]) {
+      const bad = await read(invalid);
+      assert.equal(bad.isError, true);
+      assert.equal(bad.structuredContent.error.code, "CIVIL3D.INVALID_INPUT");
+    }
+    assert.equal(requests.length, 0);
+    const response = await read({ slice, limit: 1 });
+    assert.notEqual(response.isError, true, response.content[0].text);
+    const data = JSON.parse(response.content[0].text);
+    assert.equal(data.snapshot.storage, "saved");
+    assert.deepEqual(data.rows, [[20, 90]]);
+    assert.equal(data.nextOffset, 3);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].method, "readResultPage");
+    assert.deepEqual(requests[0].params, { ...slice, resultRef, limit: 1 });
+    const stale = await read({ resultRef: "a".repeat(32) + "." + "b".repeat(32) });
+    assert.equal(stale.isError, true);
+    assert.equal(requests.length, 1);
+  });
+  await withTools({ features: ["resultFiles"] }, async (client, requests) => {
+    const reply = await client.callTool({ name: "civil3d_skills", arguments: { action: "result", resultRef } });
+    assert.equal(reply.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED");
+    assert.equal(requests.length, 0);
+  });
 });
 
 test("with result files on, both tools ask the plugin for them and state the rule", async () => {

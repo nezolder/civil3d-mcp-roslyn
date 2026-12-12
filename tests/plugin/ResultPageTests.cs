@@ -1,0 +1,159 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Civil3DMcpPlugin;
+
+internal static partial class PluginCoreTests
+{
+  private static string PageRequest(object input) => JsonSerializer.Serialize(new
+  {
+    jsonrpc = "2.0", method = "readResultPage", id = "page", @params = input,
+  });
+
+  private static async Task<JsonObject> PageAsync(object input)
+  {
+    var reply = JsonNode.Parse(await SendAsync(PageRequest(input)).WaitAsync(TimeSpan.FromSeconds(4)))!;
+    var result = reply["result"]?.AsObject() ?? throw new Exception(reply["error"]?.ToJsonString());
+    Assert(result.ToJsonString().Length <= ResultSerializer.MaxResultCharacters, "snapshot page exceeds reply budget");
+    return result;
+  }
+
+  private static async Task ResultPagesAsync()
+  {
+    ResetEnvironment();
+    var folder = Path.Combine(Path.GetTempPath(), "civil3d-mcp-pages-" + Guid.NewGuid().ToString("N"));
+    var previous = Environment.GetEnvironmentVariable(ResultFiles.DirectoryEnvironmentVariable);
+    Environment.SetEnvironmentVariable(ResultFiles.DirectoryEnvironmentVariable, folder);
+    try
+    {
+      RoslynExecutor.Handler = (_, context) => Task.FromResult<object?>(new
+      {
+        table = context.SaveTable("terrain", Enumerable.Range(0, 320).Select(i => new
+        {
+          stationKey = (i / 10.0).ToString("R", CultureInfo.InvariantCulture),
+          side = i % 2 == 0 ? "right" : "left",
+          point = new { z = i * 0.125 }, codes = new[] { "Top", i % 3 == 0 ? "ETW" : "Crown" },
+        })),
+        rows = Enumerable.Range(0, 2500).Select(i => new object[] { i, i == 2498 ? double.NaN : -i }).ToList(),
+        columns = new[] { "station", "slope" },
+        extra = Enumerable.Range(0, 5).ToArray(),
+      });
+      var original = JsonNode.Parse(await SendAsync(CreateRequest("pages", readOnly: true, resultFiles: true)))!["result"]!;
+      var table = original["result"]!["table"]!;
+      var resultRef = table["resultRef"]!.GetValue<string>();
+      var reference = original["fullResult"]!["resultRef"]!.GetValue<string>();
+      Assert(reference != resultRef && resultRef.StartsWith(PluginRuntime.InstanceId + ".", StringComparison.Ordinal)
+        && table["expiresAtUtc"] != null, "each registered file has its own expiring session reference");
+      var before = CurrentDatabase.TransactionManager.StartedCount;
+      var indices = new List<int>();
+      int? offset = 0;
+      do
+      {
+        var result = await PageAsync(new
+        {
+          resultRef, offset, limit = 7, select = new[] { "stationKey", "point.z" },
+          where = new { stationKey = new { min = 5.2, max = 26.4 }, side = "right", codes = "ETW" },
+        });
+        Assert(result["totalRows"]!.GetValue<int>() == 320 && result["snapshot"]!["call"]!.GetValue<string>() == "read"
+          && result["snapshot"]!["storage"]!.GetValue<string>() == "active"
+          && result["snapshot"]!["databaseFilename"]!.GetValue<string>() == ActualPath
+          && !result["snapshot"]!["truncated"]!.GetValue<bool>(), "page includes the original drawing and evidence");
+        var rows = result["rows"]!.AsArray();
+        for (var i = 0; i < rows.Count; i++)
+        {
+          int index = result["indices"]![i]!.GetValue<int>();
+          indices.Add(index);
+          Assert(rows[i]![0]!.GetValue<string>() == (index / 10.0).ToString("R", CultureInfo.InvariantCulture)
+            && rows[i]![1]!.GetValue<double>() == index * 0.125, "projected columns still refer to the same row");
+        }
+        var next = result["nextOffset"]?.GetValue<int>();
+        Assert(next == null || next > offset, "original row positions progress even on sparse filters");
+        offset = next;
+      } while (offset != null);
+      Assert(indices.SequenceEqual(Enumerable.Range(52, 213).Where(i => i % 6 == 0)),
+        "no skipped or repeated rows across filtered pages");
+
+      var last = await PageAsync(new { resultRef = reference, offset = 2498, select = new[] { "slope", "station" } });
+      Assert(last["rows"]![0]![0] == null && (int?)last["rows"]![1]![0] == -2499 && (int?)last["rows"]![1]![1] == 2499
+        && (int?)last["snapshot"]!["nonFinite"] == 1 && last["nextOffset"] == null, "names from array headers beyond the inline cut");
+      var list = await PageAsync(new { resultRef = reference, collection = "extra", offset = 4 });
+      Assert((int?)list["rows"]![0] == 4 && list["columns"] == null, "another top-level collection has its own shape");
+      var missing = await PageAsync(new { resultRef, @where = new { absent = (string?)null } });
+      Assert((int?)missing["missingFilterRows"] == 320 && (int?)missing["returned"] == 0, "missing is not null");
+      var missingSecond = await PageAsync(new { resultRef, @where = new { side = "left", absent = false } });
+      Assert((int?)missingSecond["missingFilterRows"] == 320, "missing rows do not depend on filter order");
+      AssertError(await SendAsync(PageRequest(new { resultRef, file = table["file"]!.GetValue<string>() })), "CIVIL3D.INVALID_INPUT");
+      AssertError(await SendAsync(PageRequest(new { resultRef = table["file"]!.GetValue<string>() })), "CIVIL3D.INVALID_INPUT");
+      AssertError(await SendAsync(PageRequest(new { resultRef, limit = 201 })), "CIVIL3D.INVALID_INPUT");
+      AssertError(await SendAsync(PageRequest(new { resultRef, collection = "rows" })), "CIVIL3D.INVALID_INPUT");
+      AssertError(await SendAsync(PageRequest(new { resultRef, where = new { station = new { min = 10, max = 0 } } })), "CIVIL3D.INVALID_INPUT");
+      AssertError(await SendAsync(PageRequest(new { resultRef = Guid.NewGuid().ToString("N") + reference[32..] })), "CIVIL3D.RESULT_UNAVAILABLE");
+      Assert(CurrentDatabase.TransactionManager.StartedCount == before && RoslynExecutor.CallCount == 1,
+        "reading pages never starts a transaction or another script");
+
+      var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+      RoslynExecutor.Handler = async (_, _) => { await release.Task; return "still waiting"; };
+      var holder = Task.Run(() => SendAsync(CreateRequest("hold", readOnly: true)));
+      try
+      {
+        await WaitUntilAsync(() => RoslynExecutor.CallCount == 2);
+        var page = await PageAsync(new { resultRef, offset = 319, limit = 1 });
+        Assert((int?)page["returned"] == 1 && PluginRuntime.GetStatus().QueueDepth == 0,
+          "paging proceeds while a Civil command is busy");
+      }
+      finally { release.TrySetResult(); await holder; }
+
+      var source = new ResultSource(PluginRuntime.InstanceId, ActualPath, ActualFingerprint.ToString("B"),
+        "active", "preview", null);
+      string Store(IEnumerable<object> data)
+      {
+        var summary = ResultFiles.SaveTable("size", data, true, DateTime.Now, source);
+        return (string)summary["resultRef"]!;
+      }
+      var large = Store(Enumerable.Range(0, 7).Select(i => new { i, note = new string('a', 13000) }));
+      var part = await PageAsync(new { resultRef = large });
+      Assert(part["sizeCut"]!.GetValue<bool>() && (int?)part["nextOffset"] == (int?)part["returned"]
+        && part["rows"]![0]!["note"]!.GetValue<string>().Length == 13000 && (string?)part["snapshot"]!["call"] == "preview",
+        "shorten the page at a whole row and retain the original kind of call");
+      var huge = Store(new object[] { new { key = "a", note = new string('a', 41000) } });
+      AssertError(await SendAsync(PageRequest(new { resultRef = huge })), "CIVIL3D.INVALID_INPUT");
+      var projected = await PageAsync(new { resultRef = huge, select = new[] { "key", "absent" } });
+      Assert((string?)projected["rows"]![0]![0] == "a" && (int?)projected["missingSelectedValues"] == 1,
+        "an oversized row remains accessible by column selection");
+      var unicode = Store(Enumerable.Range(0, 7).Select(i => new { order = i, data = new { note = new string('ű', 2300) } }));
+      var selection = new[] { "order", "data", "data.note" };
+      var page1 = await PageAsync(new { resultRef = unicode, select = selection });
+      var page2 = await PageAsync(new { resultRef = unicode, select = selection, offset = (int?)page1["nextOffset"] });
+      Assert((int?)page1["returned"] == 1 && (int?)page2["rows"]![0]![0] == 1 &&
+        (string?)page1["rows"]![0]![1]!["note"] == new string('ű', 2300) &&
+        (string?)page2["rows"]![0]![2] == new string('ű', 2300), "escaped overlapping projections preserve complete rows");
+      AssertError(await SendAsync(PageRequest(new { resultRef = unicode, select = new[] { "$", "data", "data.note" } })), "CIVIL3D.INVALID_INPUT");
+      var partial = Store(new object[] { new { key = 123, values = Enumerable.Range(0, 1500) } });
+      Assert((bool?)(await PageAsync(new { resultRef = partial, select = new[] { "key" } }))["snapshot"]!["truncated"] == true,
+        "the stored file itself had incomplete rows");
+
+      var path = table["file"]!.GetValue<string>();
+      var stamp = File.GetLastWriteTimeUtc(path);
+      var text = File.ReadAllText(path);
+      File.WriteAllText(path, text.Replace("ETW", "NEW", StringComparison.Ordinal));
+      File.SetLastWriteTimeUtc(path, stamp);
+      AssertError(await SendAsync(PageRequest(new { resultRef })), "CIVIL3D.RESULT_UNAVAILABLE");
+      Assert(File.Exists(path), "a changed file is left alone");
+      File.Delete(original["fullResult"]!["file"]!.GetValue<string>());
+      AssertError(await SendAsync(PageRequest(new { resultRef = reference })), "CIVIL3D.RESULT_UNAVAILABLE");
+
+      var example = ResultFiles.WriteFullResult(new JsonArray(1, 2), DateTime.Now, out var identity);
+      var expired = ResultPages.Register(source, example, identity, null, false, 0,
+        DateTimeOffset.UtcNow - ResultPages.Lifetime)!.Reference;
+      AssertError(await SendAsync(PageRequest(new { resultRef = expired })), "CIVIL3D.RESULT_UNAVAILABLE");
+      for (int i = 0; i < ResultPages.Capacity; i++) ResultPages.Register(source, example, identity, null, false, 0);
+      AssertError(await SendAsync(PageRequest(new { resultRef = partial })), "CIVIL3D.RESULT_UNAVAILABLE");
+    }
+    finally
+    {
+      Environment.SetEnvironmentVariable(ResultFiles.DirectoryEnvironmentVariable, previous);
+      if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+    }
+  }
+}

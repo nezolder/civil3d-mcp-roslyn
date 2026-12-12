@@ -50,7 +50,7 @@ Result: [{ "name": "EG", "layer": "C-TOPO-EG" }, ...]
 |------|---------|--------|
 | `civil3d_query` | Runs C# for reading. Its transaction is never committed. Can also read a saved drawing file without opening it (`drawingFile`). | Trusted code only: it is not a sandbox for side effects outside the drawing. |
 | `civil3d_execute` | Runs C# with write access. Optional preview that keeps nothing, clean-drawing check and backup before, save after, and a receipt that lists the objects added, modified and erased. | Changes the drawing. |
-| `civil3d_skills` | The recipe catalogue (`list`, `search`, `get`), `api_lookup` in the loaded Civil 3D API, `status` of the server and the running Civil 3D instances, and `guide`, the working order for assistants. | Metadata only. |
+| `civil3d_skills` | The recipe catalogue (`list`, `search`, `get`), `api_lookup` in the loaded Civil 3D API, `status`, the working `guide`, and `result` pages of previously generated data. | Reads metadata or existing results. Runs no drawing command. |
 
 The server hands the assistant its own working order (status first, identifying the target drawing,
 the inputs of a write, the receipt, what to do after an error), so nothing else has to be installed.
