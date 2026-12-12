@@ -137,6 +137,22 @@ test("a script that calls SaveTable is not sent to a plugin without it", async (
   });
 });
 
+test("road context needs DrawingFile support on active and saved drawing calls", async () => {
+  for (const supported of [false, true]) {
+    const features = supported ? ["roadMath", "drawingFile"] : ["roadMath"];
+    await withTools({ features }, async (client, requests) => {
+      for (const drawingFile of [undefined, "/example/side.dwg"]) {
+        const reply = await client.callTool({ name: "civil3d_query", arguments: {
+          skill: "road_context", params: { corridorHandle: "AC", startStation: 5.25, endStation: 5.25 }, drawingFile,
+        } });
+        if (supported) assert.notEqual(reply.isError, true, JSON.stringify(reply.content));
+        else assert.equal(reply.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED");
+      }
+      assert.equal(requests.filter((r) => r.method === "executeCode").length, supported ? 2 : 0);
+    });
+  }
+});
+
 test("status names the setting only when it is off", () => {
   const status = (resultFiles) => ({
     server: { version: "1", commit: "abc", dirty: false, skillCount: 1, runByNameCount: 1, resultFiles },

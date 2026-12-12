@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Civil3DMcpPlugin;
 
@@ -18,6 +20,25 @@ public sealed class RoadMath
 
   /// <summary>Build once per baseline, then reuse the index for all requests.</summary>
   public BuiltStationIndex Stations(IEnumerable<double> stations) => new(stations);
+
+  /// <summary>
+  /// Deterministic comparison key for a caller-defined sequence of model fields.
+  /// Null, empty strings, embedded separators and field order are all significant.
+  /// This is a digest of those fields only. It confers no drawing or write authority.
+  /// </summary>
+  public string ComparisonKey(IEnumerable<string?> fields)
+  {
+    using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    Span<byte> length = stackalloc byte[4];
+    foreach (var field in fields)
+    {
+      var bytes = field == null ? null : Encoding.UTF8.GetBytes(field);
+      System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(length, bytes?.Length ?? -1);
+      hash.AppendData(length);
+      if (bytes != null) hash.AppendData(bytes);
+    }
+    return Convert.ToHexString(hash.GetHashAndReset());
+  }
 }
 
 public readonly record struct StationMatch(

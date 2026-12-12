@@ -5,6 +5,10 @@ internal static partial class Cases
   private static void StationMath()
   {
     var road = new Civil3DMcpPlugin.RoadMath();
+    var key = road.ComparisonKey(["ő|x", ""]);
+    Check(key.Length == 64 && key == road.ComparisonKey(["ő|x", ""]) &&
+      key != road.ComparisonKey(["ő|x", null]) && key != road.ComparisonKey(["ő", "x|"])
+      && key != road.ComparisonKey(["", "ő|x"]), "ordered comparison keys preserve text, boundaries and nulls");
     var raw = new[] { 10.1, -3.0, 0.1, 0.3, 10.1, -0.0, 0.0, 0.2999999999 };
     var index = road.Stations(raw);
     raw[0] = 100;

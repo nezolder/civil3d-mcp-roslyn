@@ -12,13 +12,14 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 1. `civil3d_skills` with `action: "status"` names the drawing; pass its `databaseFilename` and
    `fingerprintGuid` as `expectedDrawing` in every later call.
 2. `civil3d_query` with `skill: "corridor_summary"` lists the corridors with their handles,
-   baselines, regions and whether each is out of date. Every other recipe takes a handle from here.
+   baselines, regions and whether each is out of date. For a known handle, use it directly.
 3. For unfamiliar inputs, use `civil3d_skills` with `action: "get"` and `view: "card"`.
 
 ## Which recipe
 
 | Question | Recipe | Tool |
 | --- | --- | --- |
+| What controls a road section and where else a change could matter | `road_context` | `civil3d_query` |
 | Offset and elevation of points with given codes at many stations (edges, crown, daylight, ditch) | `corridor_points_by_code` | `civil3d_query` |
 | Everything at one station: subassemblies, links with slope, shapes | `corridor_applied_section` | `civil3d_query` |
 | Regions, their station ranges, frequency, gaps and overlaps | `corridor_region_inventory` | `civil3d_query` |
@@ -30,6 +31,11 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 
 ## Reading the answers
 
+- For one section use a baseline GUID and equal raw bounds in `road_context`. Follow page
+  indices only inside that result. At boundaries keep both regions. For comparisons on the
+  same drawing, preserve region GUIDs and target keys. An unchanged mapping can still reach
+  changed geometry. Check `shared` for direct assembly uses beyond the page.
+
 - When `corridorOutOfDate` is true the numbers are not a fresh build, and point elevations may
   already follow a changed profile (seen live). Judge from that mark, not from the elevations;
   rebuild only on the user's request, because a rebuild changes the drawing.
@@ -40,22 +46,25 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
   and warnings. For a warning outside the page, pass its zero-based `mappingIndex` as
   `targetOffset` and `objectIndex` as `targetObjectOffset` under the same filters. An unassigned
   optional target can be intentional. Check the built section to see the effect.
-- Point codes differ by drawing. Run `corridor_points_by_code` once on a short range with no code
-  filter and take the codes from `pointCodesFound`.
+- Point codes differ by drawing. Use `corridor_points_by_code` with `view: "summary"` and
+  no filter to discover them, then `view: "table"` to get whole sections. Watch `truncated`,
+  station coverage and code counts separately.
 
 ## Writes
 
 `rebuild_corridors` and `add_sample_line_stations_to_corridor` change the drawing. Follow the
 server's guide (`civil3d_skills` `action: "guide"`, topic `writing`): run with `preview: true`
-first, give a `timeoutSeconds` that fits a large corridor, and after a timeout find out what
-happened before sending anything again.
+first where appropriate, allow time for large corridors and reconcile any timeout. After
+adding sample crossings, pass the nonempty `stationPlan` to `corridor_section_check` on
+the target corridor after rebuilding. Source group handles belong to the sample drawing.
 
 ## When no recipe fits
 
 The recipe templates illustrate these Civil API details.
 
-- `Baseline.GetAppliedAssemblyAtStation` needs an exact built station from
-  `Baseline.SortedStations()`; any other value throws.
+- Use exact built station values. For DREF corridors collect the regions'
+  `AppliedAssemblies.Stations()`. Resolve listed requests with `Road.Stations` and
+  `Locate`. Preserve raw keys. Display labels can repeat under station equations.
 - Write `Autodesk.Civil.DatabaseServices.Subassembly` in full; the short name is ambiguous once a
   corridor drawing is open.
 - `Profile.ElevationAt` and `Alignment.PointLocation` throw outside the object's station range;

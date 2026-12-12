@@ -88,6 +88,7 @@ public abstract class Model
   protected object RejectWrite(string reason, object? details = null) => new { success = false, error = reason, details };
   public readonly CivilDocument CivilDoc = new();
   public readonly Civil3DMcpPlugin.RoadMath Road = new();
+  public string? DrawingFile { get; set; }
   public readonly Database Database = new();
   public readonly Transaction Transaction;
   protected Model() => Transaction = new Transaction(Database);
@@ -173,5 +174,6 @@ internal static partial class Cases
     SectionChecks(recipes);
     CrossingPlans(recipes);
     SectionPages(recipes);
+    RoadContext(recipes);
   }
 }

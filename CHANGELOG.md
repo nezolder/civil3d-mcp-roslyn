@@ -10,6 +10,21 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Map the dependencies of a bounded road section
+
+The read-only `road_context` recipe relates a corridor, main and offset sources, regions,
+assemblies, targets and output surfaces. It reports direct uses of the same assembly outside
+the selected page. Closed bounds preserve both sides of a region boundary. The result names
+the drawing and storage source and separates referenced object state from scan coverage.
+Optional comparison keys detect changes in ordered target mappings, including equal-count
+substitutions. A missing page or unreadable mapping remains unchecked.
+
+**Offline** — Compiled all 59 C# templates against 2025 metadata. Synthetic fixtures checked
+shared boundaries, feature lines, stale references, other assembly uses and changed targets.
+The server checks for the drawing-file helper even when the recipe reads the active drawing.
+**Unverified** — Every native read in the new recipe, real target selections and consistency
+across a save, reopen or synchronization. A target key covers configuration only.
+
 ## 2026-12-12 · Preserve section boundaries and offer compact point tables
 
 The applied-section and point-code reads accept a baseline GUID, retain every containing

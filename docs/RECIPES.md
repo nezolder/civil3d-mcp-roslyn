@@ -101,6 +101,7 @@ Folder `skills/corridors/`.
 | `corridor_summary` | read | Summarize corridors, baselines, regions, surfaces, targets, and rebuild state with bounded details |
 | `corridor_target_audit` | read | Audit target mappings for one corridor handle with optional baseline and region name filters |
 | `rebuild_corridors` | write | Rebuild corridors of the drawing - those that are out of date, or the listed ones - and optionally out-of-date surfaces, and report for each whether it was out of date before and after |
+| `road_context` | read | Map a corridor station range to baseline sources, regions, assemblies, target assignments, offset bases, surfaces and other drawing uses of the same assembly |
 
 ## Data shortcuts and references
 

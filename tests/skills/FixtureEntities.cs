@@ -8,6 +8,7 @@ public class Entity : DbObject
 {
   public bool IsReferenceObject { get; set; }
   public bool IsReferenceValid { get; set; } = true;
+  public bool IsReferencedSourceExisting { get; set; } = true;
   public bool IsReferenceStale { get; set; }
   public string StyleName => "Default";
   public string Layer => "0";

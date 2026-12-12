@@ -58,7 +58,7 @@ function readDrawingFile(response: Record<string, unknown>): Record<string, unkn
 
 function requiredQueryFeatures(readsDrawingFile: boolean, script: ResolvedScript): string[] | undefined {
   const features = [
-    ...(readsDrawingFile ? [DRAWING_FILE_FEATURE] : []),
+    ...(readsDrawingFile && !script.recipeFeatures.includes(DRAWING_FILE_FEATURE) ? [DRAWING_FILE_FEATURE] : []),
     ...(usesSaveTable(script.source) ? [RESULT_FILES_FEATURE] : []),
     ...script.recipeFeatures,
   ];

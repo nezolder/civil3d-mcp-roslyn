@@ -46,6 +46,11 @@ return new { match.Status, match.Before, match.After,
 pass `Built.Value` to an applied assembly lookup after checking `HasValue`. Use the invariant
 text key for a later lookup. Display labels can repeat under station equations.
 
+`Road.ComparisonKey(fields)` hashes a sequence of UTF-8 strings with length prefixes.
+Null and empty fields are distinct. Order and case matter. Use invariant text for numbers.
+Keep the same field selection for both observations. For example, `road_context` compares
+configured target assignments independently of measured geometry.
+
 ## Type names
 
 All Civil 3D namespaces are auto-imported. A few type names exist in two of them and would otherwise be rejected as ambiguous (CS0104); they have a default meaning:

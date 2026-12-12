@@ -57,7 +57,11 @@ export function resolveScript(
   try {
     const code = bindSkillCode(skill.metadata.name, skill.content, skill.metadata.parameters, args.params);
     const source = extractCodeTemplate(skill.content)!;
-    return { code, source, recipeFeatures: /\bRoad\s*\./.test(source) ? ["roadMath"] : [] };
+    const recipeFeatures = [
+      ...(/\bRoad\s*\./.test(source) ? ["roadMath"] : []),
+      ...(/\bDrawingFile\b/.test(source) ? ["drawingFile"] : []),
+    ];
+    return { code, source, recipeFeatures };
   } catch (error) {
     if (error instanceof SkillBindingError) throw invalidInput(error.message);
     throw error;

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { resolveScript } from "../../build/tools/scriptSource.js";
 
 const skillsRoot = path.resolve("skills");
 
@@ -45,11 +46,13 @@ test("catalogue write refusals use the explicit marker and reads never depend on
   }
 });
 
-test("no recipe uses the DrawingFile global, which older plugins do not have", () => {
-  // A query is checked for the drawingFile ability only when the input is
-  // given, so a recipe run without it reaches older plugins as well.
-  const using = recipes.filter((recipe) => /\bDrawingFile\b/.test(recipe.code)).map((recipe) => recipe.name);
-  assert.deepEqual(using, []);
+test("a catalogue query using DrawingFile requires the feature even for an active drawing", () => {
+  const using = recipes.filter((recipe) => /\bDrawingFile\b/.test(recipe.code));
+  assert.ok(using.length > 0);
+  for (const { name } of using) {
+    const script = resolveScript({ skill: name, params: { corridorHandle: "AC" } }, "civil3d_query");
+    assert.ok(script.recipeFeatures.includes("drawingFile"), name);
+  }
 });
 
 test("only write recipes ask for a drawing switch", () => {

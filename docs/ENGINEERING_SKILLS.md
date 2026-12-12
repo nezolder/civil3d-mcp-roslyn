@@ -1,13 +1,16 @@
 # Reusable engineering recipes
 
-This page describes six of the recipes in detail; the whole catalogue is listed in [RECIPES.md](RECIPES.md).
+The whole catalogue is listed in [RECIPES.md](RECIPES.md).
 
-Six focused recipes reuse the existing dynamic C# execution path. Retrieve them with `civil3d_skills`, bind the explicit inputs, then use `civil3d_query` for reads or `civil3d_execute` for approved writes. The public interface remains exactly three tools; the Civil plugin is unchanged.
+Use these recipes by name or adapt the C# for the task. Retrieve their parameter cards with
+`civil3d_skills`, then use `civil3d_query` for reads or `civil3d_execute` for approved writes.
+Keep the server and plugin together for the `roadMath` and `rejectWrite` features.
 
 The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags, and the short version/validation fields returned before loading code. A version or keyword match does not expand the scoped evidence below.
 
 | Work problem | Recipe | Inputs and scope |
 | --- | --- | --- |
+| Map a station range and check other assembly uses | `road_context` | One corridor handle, optional baseline GUID and closed raw range. Return source and output handles, build state, reference flags and assignment keys. Use the same region GUIDs and keys after an edit. |
 | Create a design profile from approved breakpoints | `create_design_profile_from_pvis` | One local alignment, explicit PVI stations/elevations/symmetric curve lengths, named existing styles. Creates a new profile. |
 | Verify sample crossings after a rebuild | `add_sample_line_stations_to_corridor` → `corridor_section_check` | Match the target drawing and corridor, then pass the nonempty `stationPlan` and the same snap tolerance to the check. Source handles belong to the sample drawing. Review projection failures and unmatched GUIDs. |
 | Inspect applied geometry | `corridor_points_by_code`, `corridor_applied_section` | Start with `view: "summary"` for point-code coverage, then `"table"` for geometry or a single applied section for link and shape details. Check raw keys, the full set of region GUIDs and the applied assembly handle. |

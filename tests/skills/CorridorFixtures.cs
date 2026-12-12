@@ -71,6 +71,10 @@ public sealed partial class BaselineRegion
 }
 public sealed record OffsetBaseline(string Name, bool FeatureBased, ObjectId Axis)
 {
+  public Guid OffsetGUID { get; } = Guid.NewGuid();
+  public ObjectId FeatureLineId => FeatureBased ? Axis : throw new InvalidOperationException("No offset line");
+  public ObjectId FeatureLineIdVertical => FeatureLineId;
+  public ObjectId ProfileId => FeatureBased ? throw new InvalidOperationException("No offset profile") : ObjectId.Null;
   public bool IsFeatureLineBased() => FeatureBased;
   public ObjectId AlignmentId => FeatureBased ? throw new InvalidOperationException("No offset axis") : Axis;
 }
