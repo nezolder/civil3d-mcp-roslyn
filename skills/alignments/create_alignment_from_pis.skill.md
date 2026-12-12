@@ -7,6 +7,7 @@ aliases: ["nyomvonal létrehozása töréspontokból ívsugárral és átmeneti 
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Live 2025: five PIs with an arc, an asymmetric SCS and a corner at start station 1000; radii, spirals and station kept after a native PI grip edit, save and reopen. An oversized radius was rejected before writing."
+verify_after: "Run `alignment_geometry_audit` on the new handle. Check start station, PI sequence, radii, spirals and end position against the design."
 parameters:
   - name: alignmentName
     type: string

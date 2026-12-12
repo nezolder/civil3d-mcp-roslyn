@@ -7,6 +7,7 @@ aliases: ["tervezett hossz-szelvény létrehozása jóváhagyott PVIkből", "cre
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Offline + live: three PVIs and one symmetric parabola, save and reopen; curveMode k live: K 150 gave radius 15000 and the expected length 144.027 m. Engineering compliance unverified. Report: docs/validation/street-recipes-d6eb7e8-2026-11-24.md."
+verify_after: "Use `profile_design_check` with the parent handle, original pviData and curveMode. Check coverage, curve extrema and intermediate heights."
 parameters:
   - name: alignmentHandle
     type: string

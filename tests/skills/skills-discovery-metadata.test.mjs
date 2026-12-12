@@ -104,12 +104,26 @@ test("legacy recipes keep parameters/body and unknown validation defaults", asyn
     assert.deepEqual(recipe.workflow_tags, []);
     assert.equal(recipe.tested_civil_version, null);
     assert.equal(recipe.validation_summary, null);
+    assert.equal(Object.hasOwn(recipe, "verify_after"), false);
     assert.equal(recipe.requires_write, false);
     assert.deepEqual(recipe.parameters.map((p) => p.name), ["limit"]);
     assert.match(recipe.content, /body_only_marker/);
     const result = await call({ action: "search", query: "body_only_marker" });
     assert.equal(result.total, 0);
   });
+});
+
+test("verification hints are optional write metadata with a bounded single-line value", async () => {
+  const withHint = (value, write = true) => fixture("edit", "verify_after: " + JSON.stringify(value))
+    .replace("requires_write: false", "requires_write: " + write);
+  for (const body of [withHint(true), withHint("text\nwrapped"), withHint("x".repeat(161)), withHint("read", false)]) {
+    await withFixtures({ edit: body }, async (call) => {
+      for (const view of ["card", "full"]) {
+        const reply = await call({ action: "get", skillName: "edit", view });
+        assert.equal(Object.hasOwn(reply, "verify_after"), false);
+      }
+    });
+  }
 });
 
 test("inline discovery JSON supports quoted commas/colons, Unicode and CRLF", async () => {
@@ -201,6 +215,17 @@ test("pages expose scoped evidence and write flags, with aliases only in get", a
       const card = await call({ action: "get", skillName: item.name, view: "card" });
       assert.equal(card.validation_summary, item.validation_summary, item.name);
       assert.equal(card.tested_civil_version, item.tested_civil_version, item.name);
+      assert.equal(Object.hasOwn(item, "verify_after"), false);
+      assert.equal(Object.hasOwn(card, "verify_after"), item.requires_write, item.name);
+      assert.equal(card.verify_after, recipe.verify_after, item.name);
+      if (item.requires_write) {
+        assert.ok(card.verify_after.length > 10 && card.verify_after.length <= 160, item.name);
+        assert.doesNotMatch(card.next, /before the first write/i);
+        for (const [, name] of card.verify_after.matchAll(/`([a-z0-9_]+)`/g)) {
+          const query = inventory.skills.find(candidate => candidate.name === name);
+          assert.ok(query?.run_by_name && !query.requires_write, item.name + " points to a named read " + name);
+        }
+      }
     }
     const profile = (await call({ action: "search", query: "TIN surface profile", view: "full", limit: 50 })).results.find((p) => p.name === "create_surface_profile_view");
     assert.equal(profile.requires_write, true);

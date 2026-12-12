@@ -7,6 +7,7 @@ aliases: ["nyomvonal létrehozása 2D polivonalból", "create alignment from ope
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Offline + live: open ModelSpace polyline to siteless alignment, save and independent reopen. Spirals, profiles and corridors are outside scope."
+verify_after: "Compare `alignment_geometry_audit` with the original vertices and bulges. Confirm the source polyline is intact."
 parameters:
   - name: sourceHandle
     type: string

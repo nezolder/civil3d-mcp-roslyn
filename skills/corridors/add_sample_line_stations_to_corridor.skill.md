@@ -7,6 +7,7 @@ aliases: ["mintavonal-szelvények hozzáadása a korridor alapvonalaihoz", "add 
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Earlier live 2025 test added two stations from another DWG and rebuilt. Current baseline selection, pre-write plan comparison and readback tested offline with synthetic crossings. Native multi-drawing retest pending."
+verify_after: "Use the complete stationPlan with `corridor_section_check` after rebuilding. Check all baseline GUIDs, misses and ties."
 parameters:
   - name: corridorHandle
     type: string

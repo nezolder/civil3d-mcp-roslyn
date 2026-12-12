@@ -7,6 +7,7 @@ aliases: ["TIN felület hibás pontjainak törlése", "delete TIN surface points
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
 validation_summary: "Offline: 2025 API compilation. Live (Civil 3D 2025, throwaway copy, 2026-11-24): listOnly, boundary with elevation filters (2 of 25), one XY point, refusals (data reference, no match, maxPoints); saved and read back. Undo not tested."
+verify_after: "Compare point counts in `list_surfaces`. Check deleted vertices and retained neighbours directly on the TIN after rebuilding."
 parameters:
   - name: surfaceName
     type: string

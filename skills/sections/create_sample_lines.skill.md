@@ -7,6 +7,7 @@ aliases: ["mintavonalak létrehozása szelvényenként", "create sample lines at
 workflow_tags: ["modeling", "drawing_view"]
 tested_civil_version: "2025"
 validation_summary: "Offline + live (Civil 3D 2025, disposable copy): 37 lines from interval, geometry points and explicit stations, saved, reopened; vertices, widths and ground sections read back. Station equations and skew lines unverified."
+verify_after: "Use `section_inventory` to match the group and raw stations. Check widths, vertex coordinates and sampled source identities separately."
 parameters:
   - name: alignmentHandle
     type: string

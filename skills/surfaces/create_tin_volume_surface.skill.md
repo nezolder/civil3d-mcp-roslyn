@@ -7,6 +7,7 @@ aliases: ["térfogatfelület létrehozása két felület között", "create TIN 
 workflow_tags: ["modeling", "quantity_read"]
 tested_civil_version: "2025"
 validation_summary: "Live 2025: created by name with factors 1.2/0.9 and saved; surface, sources, factors and volumes persisted after document reopen. After a source edit it reported out of date and returned new volumes after rebuild."
+verify_after: "Read `surface_volume` by name. Check ordered source handles, factors, freshness and fillMinusCut before using the balance."
 parameters:
   - name: baseSurfaceHandle
     type: string

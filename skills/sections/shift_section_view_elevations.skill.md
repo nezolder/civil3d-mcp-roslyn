@@ -7,6 +7,7 @@ aliases: ["keresztszelvény nézetek alapszintjének eltolása", "shift section 
 workflow_tags: ["drawing_view"]
 tested_civil_version: "2025"
 validation_summary: "Offline + live (Civil 3D 2025, disposable copy): shift, belowLowest and belowLowest with a sheet height on 17 views, saved and read back; notFitting flagged ground above the top. Manual-range views and print fit unverified."
+verify_after: "Read the affected view handles for elevation limits, clearance and sheet fit. Check adjacent views outside the selected range."
 parameters:
   - name: sampleLineGroupHandle
     type: string

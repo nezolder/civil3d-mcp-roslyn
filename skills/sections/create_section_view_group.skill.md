@@ -7,6 +7,7 @@ aliases: ["keresztszelvény nézetcsoport létrehozása mintavonalakból", "crea
 workflow_tags: ["drawing_view"]
 tested_civil_version: "2025"
 validation_summary: "Live (Civil 3D 2025, disposable copies): draft grid; template placement of 15 views on 15 A3 1:100 sheets with sheetFit, saved and read back; cover sheet and scale mismatch rejected. Padded station range: 100-200 and whole group kept both end lines. Plot output unverified."
+verify_after: "Check group membership and view extents at the first and last stations. Confirm sheet fit if using a template."
 parameters:
   - name: sampleLineGroupHandle
     type: string

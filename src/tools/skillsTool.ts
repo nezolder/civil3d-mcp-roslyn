@@ -58,6 +58,7 @@ interface SkillMetadata {
   workflow_tags: string[];
   tested_civil_version: string | null;
   validation_summary: string | null;
+  verify_after?: string;
   parameters: SkillParameter[];
 }
 
@@ -112,17 +113,20 @@ function parseSkillFile(filePath: string, scan: Map<string, ParsedFile>): SkillF
 
     const yamlBlock = frontmatterMatch[1];
     const content = frontmatterMatch[2].trim();
+    const write = extractYamlValue(yamlBlock, "requires_write") === "true";
+    const verify = write ? extractDiscoveryString(yamlBlock, "verify_after", 160) : null;
 
     // Simple YAML parsing (no dependency needed for our format)
     const metadata: SkillMetadata = {
       name: extractYamlValue(yamlBlock, "name") ?? path.basename(filePath, ".skill.md"),
       category: extractYamlValue(yamlBlock, "category") ?? "general",
       description: extractYamlValue(yamlBlock, "description") ?? "",
-      requires_write: extractYamlValue(yamlBlock, "requires_write") === "true",
+      requires_write: write,
       aliases: extractDiscoveryStrings(yamlBlock, "aliases"),
       workflow_tags: extractDiscoveryStrings(yamlBlock, "workflow_tags"),
       tested_civil_version: extractDiscoveryString(yamlBlock, "tested_civil_version", 40),
       validation_summary: extractDiscoveryString(yamlBlock, "validation_summary", 280),
+      ...(verify ? { verify_after: verify } : {}),
       parameters: extractYamlParameters(yamlBlock),
     };
 
@@ -211,11 +215,11 @@ function parameterCard(skill: SkillFile) {
     // What was proven, so the choice to run it rests on the card alone.
     tested_civil_version: metadata.tested_civil_version,
     validation_summary: metadata.validation_summary,
+    ...(metadata.verify_after ? { verify_after: metadata.verify_after } : {}),
     parameters: describeParameters(skill.content, metadata.parameters),
     next: runByName
       ? `Pass skill and params to ${metadata.requires_write ? "civil3d_execute" : "civil3d_query"}. ` +
-        "Scope, limits and result notes: get with includeCode=false" +
-        (metadata.requires_write ? "; read them before the first write with this skill." : ".")
+        "For scope and limits, get with includeCode=false."
       : "This skill does not run by name: read it with get and adapt its code.",
   };
 }

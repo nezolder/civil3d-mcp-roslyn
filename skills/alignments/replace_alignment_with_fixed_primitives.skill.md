@@ -7,6 +7,7 @@ aliases: ["előzetesen auditált nyomvonal geometria cseréje", "replace alignme
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Live 2025 by name with row inputs: a one-line siteless alignment replaced by an eight-primitive clothoid chain, saved file read back; stale audit refused. Earlier form also reopened. Other baselines, dependents and standards unverified."
+verify_after: "Compare `alignment_geometry_audit` with the planned chain. Check handle, neighbours and dependent objects separately."
 parameters:
   - name: alignmentHandle
     type: string

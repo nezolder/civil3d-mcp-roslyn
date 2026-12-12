@@ -7,6 +7,7 @@ aliases: ["terep hossz-szelvény és profilnézet létrehozása", "create TIN su
 workflow_tags: ["drawing_view", "modeling"]
 tested_civil_version: "2025"
 validation_summary: "Offline: 2025 compilation and input checks. Live creation, save and reopen unverified; setup timed out before this recipe ran."
+verify_after: "Check source and view handles. Compare `road_samples` axis profile heights with the TIN at endpoints and interior stations."
 parameters:
   - name: alignmentHandle
     type: string
@@ -237,8 +238,8 @@ return new {
 
 ## Usage Notes
 
-- This is a write-capable local-only recipe. First make a fresh `civil3d_query` drawing guard for the full `Database.Filename` and `FingerprintGuid`; verify the alignment and TIN source handles in that same identified drawing.
-- Follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`) for the clean drawing and the backup. Execute once with `saveDrawing: true`, then perform a separate bounded readback that confirms the exact returned objects and `DBMOD=0`. Do not blindly retry a timeout or a failed compile/execution response.
+- Use the full path and fingerprint from current `status` for `expectedDrawing`. Verify the alignment and TIN handles within that drawing.
+- Follow the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`) for the clean drawing and backup. Use `saveDrawing: true` only for an authorized save. Read the created objects independently and check the receipt for commit and save outcomes.
 - Existing `Terep` and `Út` are the respective defaults from the proven local baseline. The profile label set and profile-view band set remain explicit because their names are project/template choices. The selected sets can create their own label or band content; this recipe creates no styles, changes no styles, and adds no custom band source mapping.
 - The profile is `Profile.CreateFromSurface` at offset zero over the parent alignment's full station range, and must return a dynamic EG/surface profile with finite matching endpoints before a view is created. Endpoint/range checks do not prove there are no interior surface gaps. This deliberately excludes offsets, a designed grade, style creation, split or stacked views, and engineering-compliance decisions.
 - Both sources must be local, non-reference, non-stale objects. This narrow first scope rejects rather than dereferences external/DREF state, so no unavailable source can be silently substituted.

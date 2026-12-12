@@ -7,6 +7,7 @@ aliases: ["GeoJSON berajzolása attribútumokkal", "térinformatikai vektor rajz
 workflow_tags: ["gis_exchange", "modeling"]
 tested_civil_version: "2025"
 validation_summary: "Live (Civil 3D 2025): polygon with hole, two-part line, points with Z; preview, write with save, property set values and types read back from the saved file; repeat refused; values seen in the Properties palette (Extended Data tab)."
+verify_after: "Read sampleHandles. Compare part counts, layers, extents and property sets with the source. Account for skipped features."
 parameters:
   - name: geojsonPath
     type: string

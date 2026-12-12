@@ -7,6 +7,7 @@ aliases: ["mintavonalak átnevezése szelvény szerint", "rename sample lines by
 workflow_tags: ["modeling", "drawing_view"]
 tested_civil_version: "2025"
 validation_summary: "Offline compile + live (Civil 3D 2025, disposable copy): 22 lines, 4 moved incl. a name swap; preview kept DBMOD=0, apply renamed 3, saved, reopened, read back. km+m format live, refusal paths and station equations unverified."
+verify_after: "Compare `section_inventory` by line handle. Check new names against raw stations and verify unchanged neighbours."
 parameters:
   - name: sampleLineGroupHandle
     type: string

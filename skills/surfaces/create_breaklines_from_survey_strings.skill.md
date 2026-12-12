@@ -7,6 +7,7 @@ aliases: ["terep töréspontvonalak felmért hosszirányú pontsorokból", "surv
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
 validation_summary: "Live (Civil 3D 2025, copy of a real project): 196 strings from 2,683 survey blocks in an xref, drawn and added to a TIN surface as one operation, read back. Weeding angle unit unverified. Report: docs/validation/street-recipes-d6eb7e8-2026-11-24.md."
+verify_after: "Check polyline endpoints, codes and gaps. If a TIN was specified, check `surface_definition_summary` and sample new elevations."
 parameters:
   - name: alignmentHandle
     type: string

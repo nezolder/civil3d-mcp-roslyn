@@ -7,6 +7,7 @@ aliases: ["TIN felület készítése megadott 3D pontokból", "create TIN surfac
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Offline: 2025 API compilation. Recipe-specific live coverage is not recorded here; verify the required case before use."
+verify_after: "Check the returned handle and point count in `list_surfaces`. Use `surface_elevation` for controls inside the triangulation."
 parameters:
   - name: surfaceName
     type: string

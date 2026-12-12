@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Put a concrete verification suggestion on each write card
+
+Each of the 23 write cards now includes `verify_after`. For example, a profile
+card points to the independent read that accepts the original PVI rows and
+curve mode. The detailed notes are available when needed. Known recipes
+still run directly.
+
+**Offline evidence.** MCP tests cover search and get, check the references
+against named reads and reject malformed hints. The hints do not run any
+extra calls. Their effect on agent decisions in Civil 3D remains unmeasured.
+
 ## 2026-12-12 · Detect section movement in plan
 
 `road_section` now matches direct links in world XY as well as offset and

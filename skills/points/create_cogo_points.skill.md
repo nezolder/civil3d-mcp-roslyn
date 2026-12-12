@@ -7,6 +7,7 @@ aliases: ["COGO pontok létrehozása koordinátákból", "create COGO points fro
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Offline: 2025 API compilation. Recipe-specific live coverage is not recorded here; verify the required case before use."
+verify_after: "Query created point handles for coordinates and raw descriptions. Compare the total with the input row count, including points beyond the sample."
 parameters:
   - name: points
     type: array

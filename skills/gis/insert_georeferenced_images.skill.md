@@ -7,6 +7,7 @@ aliases: ["georeferált kép beillesztése világfájllal", "ortofotó alátét 
 workflow_tags: ["gis_exchange", "underlay"]
 tested_civil_version: "2025"
 validation_summary: "Live (Civil 3D 2025): PNG and 30-degree rotated JPEG with world files, checkOnly, write with save; corners match the world files to 0.1 mm, relative paths, draw order, attribution. Preview blocks where Raster Design is loaded."
+verify_after: "Check the corner coordinates against the world files, image axes and inserted layer. Verify external paths after reopening."
 parameters:
   - name: imagePath
     type: string

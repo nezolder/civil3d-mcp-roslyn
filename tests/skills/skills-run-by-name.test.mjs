@@ -486,7 +486,13 @@ test("query and execute send the bound template; invalid sources never reach the
       name: "civil3d_skills",
       arguments: { action: "get", skillName: "create_polyline", view: "card" },
     })).content[0].text);
-    assert.match(writeCard.next, /^Pass skill and params to civil3d_execute\. .*before the first write/);
+    assert.match(writeCard.next, /^Pass skill and params to civil3d_execute\. .*get with includeCode=false\.$/);
+    assert.match(writeCard.verify_after, /handle.*vertices/);
+    const discovery = JSON.parse((await client.callTool({
+      name: "civil3d_skills",
+      arguments: { action: "search", query: "create_design_profile_from_pvis", view: "card" },
+    })).content[0].text);
+    assert.match(discovery.results[0].verify_after, /profile_design_check.*pviData.*curveMode/);
 
     const replacement = JSON.parse((await client.callTool({
       name: "civil3d_skills",

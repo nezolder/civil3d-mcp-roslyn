@@ -7,6 +7,7 @@ aliases: ["keresztszelvény nézetek létrehozása meglévő mintavonalakból", 
 workflow_tags: ["drawing_view"]
 tested_civil_version: "2025"
 validation_summary: "Offline + live: three individual views, complete saved-state readback with empty bands. Populated bands, reopen and print quality unverified."
+verify_after: "Match `section_inventory` view counts and line handles. Read view extents to check spacing, ranges and overlaps."
 parameters:
   - name: groupHandle
     type: string

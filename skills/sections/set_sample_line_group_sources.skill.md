@@ -7,6 +7,7 @@ aliases: ["mintavonal-csoport mintavételi forrásainak bekapcsolása", "sample 
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
 validation_summary: "Live 2025: sources listed in preview; corridor source switched on and off with save (one corridor section per sample line added, then removed); missing style and a section style for a corridor refused. Setting a style untested."
+verify_after: "Compare `section_inventory` section counts. List sources again in preview with no sources supplied. Check handles, sampled flags and styles."
 parameters:
   - name: sampleLineGroupHandle
     type: string

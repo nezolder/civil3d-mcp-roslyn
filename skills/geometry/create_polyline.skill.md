@@ -7,6 +7,7 @@ aliases: ["2D vagy 3D polivonal készítése csúcspontokból", "create polyline
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Offline: 2025 API compilation. Recipe-specific live coverage is not recorded here; verify the required case before use."
+verify_after: "Query the returned handle for ordered vertices, Z, closure and layer. Compare with the requested geometry."
 parameters:
   - name: vertices
     type: array

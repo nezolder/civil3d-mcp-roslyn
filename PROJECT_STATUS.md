@@ -44,8 +44,9 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 - **Live** evidence comes from a running Civil 3D 2025, on a throwaway drawing copy or on the
   generated drawing of the [live smoke test](docs/LIVE_SMOKE.md). It concerns the cases that were
   run, not every drawing, template or road standard.
-- A recipe's own `validation_summary` says what was proven for that recipe; the parameter card
-  shows it before the code is loaded.
+- A recipe's `validation_summary` states the evidence available for that recipe.
+  Each write card also suggests an independent check in `verify_after`. This is
+  guidance for a future read, separate from the recorded evidence.
 
 ## What is proven, and how far
 

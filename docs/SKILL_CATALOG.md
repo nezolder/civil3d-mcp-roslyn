@@ -45,6 +45,7 @@ Pagination fields remain. `list` and `search` pages are compact by default: `nam
 | `workflow_tags` | A small set of task roles, such as `drawing_view`, `quantity_read` or `source_state`. | `get`; `list` and `search` with `view: "full"`. |
 | `tested_civil_version` | Civil version covered by the recorded checks, including offline API compilation. It is not a live certification. | `get` (also the card); `list` and `search` with `view: "full"`. |
 | `validation_summary` | Short scoped evidence and remaining limitations. Read the body for the full evidence. | `get` (also the card); `list` and `search` with `view: "full"`. |
+| `verify_after` | Optional check after an applied write. Backticked recipe names identify available reads. | `get`, including cards, and the leading card in `search` with `view: "card"`. |
 | `run_by_name` | Whether the recipe can run by name with bound parameters (see below). | `list`, `search`, `get`. |
 | `guides` | URIs of the MCP skills (`skill://<name>/SKILL.md`, see [task guides](#task-guides-mcp-skills-extension)) that name this recipe: the order of work and the reading of the answers for its task. Read as a resource, or with `action: "guide"` and `<name>` as `topic`. Present only when a skill names the recipe. | `list`, `search`, `get` (also the card). |
 
@@ -62,7 +63,15 @@ Binding replaces only the default of each parameter's declaration, and every val
 
 A template is runnable by name when every parameter in its frontmatter is declared exactly once at the start of a top-level line as `var`, `string`, `int`, `long`, `double` or `bool` with a single literal default (`"text"`, `100`, `0.0`, `double.NaN`, `true`), as rows, `var name = new (double x, double y)[] { };`, or as a plain list, `var name = new double[] { };` (item type `string`, `int`, `long`, `double` or `bool`; the default may hold literals of that type). Other recipes stay available through `get` and adapted code.
 
-`get` has three sizes. Without further input it returns the whole recipe with its template. `includeCode: false` leaves the template out and keeps the scope, limits and result notes. `view: "card"` returns only what a run by name needs: the name, description and write scope, and for each parameter its `type` (`string`, `int`, `long`, `double`, `bool`, a plain list such as `double[]`, or `rows`), `required`, the `default` of an optional parameter, the `fields` of a row, and its one-line description. Type, default and fields are read from the template itself, so the card states what binding accepts. Read the notes (`includeCode: false`) before the first write with a recipe; the card does not carry them.
+`get` has three sizes. Without further input it returns the whole recipe and template. Use
+`includeCode: false` for scope, limits and result notes when a side effect or an assumption
+is unclear. `view: "card"` gives the name, description, write scope and evidence. Parameters
+include their type, required flag, optional default, row fields and a short description.
+Types, defaults and fields come from the template itself. A known recipe can run directly.
+
+The write card's `verify_after` is a suggestion for checking the intended effect independently.
+Adapt it to the drawing and controls. A preview is rolled back, so new handles in it expire.
+Verification of geometry and confirmation of a disk save are separate checks.
 
 ### Passing raw stations between reads
 
