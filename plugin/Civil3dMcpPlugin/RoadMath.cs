@@ -72,11 +72,24 @@ public sealed class BuiltStationIndex
   /// <summary>Closed interval. A snap tolerance for a point never widens a range.</summary>
   public IEnumerable<double> Between(double from, double to)
   {
+    var (first, end) = Bounds(from, to);
+    for (var i = first; i < end; i++) yield return _stations[i];
+  }
+
+  /// <summary>Count a closed interval with two binary searches.</summary>
+  public int CountBetween(double from, double to)
+  {
+    var (first, end) = Bounds(from, to);
+    return end - first;
+  }
+
+  private (int First, int End) Bounds(double from, double to)
+  {
     if (double.IsNaN(from) || double.IsNaN(to) || to < from)
       throw new ArgumentException("Expected an ordered station interval.");
-    var index = Array.BinarySearch(_stations, from);
-    if (index < 0) index = ~index;
-    for (var i = index; i < Count && _stations[i] <= to; i++) yield return _stations[i];
+    var first = Array.BinarySearch(_stations, from);
+    var last = Array.BinarySearch(_stations, to);
+    return (first < 0 ? ~first : first, last < 0 ? ~last : last + 1);
   }
 
   /// <summary>Find a unique nearest built station within tolerance, with strict neighbours.</summary>

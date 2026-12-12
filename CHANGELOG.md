@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Separate transition configuration from measured changes
+
+The read-only `corridor_transition_audit` reports transition sets in API order, incomplete
+definitions, native values, nearby built controls and possible overlaps. Its interval sweep
+compares matching side, parameter and subassembly labels. Two intervals meeting only at an
+endpoint do not count as an overlap. No applied parameter collection is traversed.
+
+**Offline** — Compiled against Civil 3D 2025. Synthetic fixtures check unset values, sides,
+page limits, partial reads and the overlap count against an independent all-pairs scan.
+**Unverified** — Native `getTransitions()` behavior and order, availability on references,
+and which setting actually controls the model. Check Panorama and the applied geometry.
+
 ## 2026-12-12 · Measure crossfall by side and localize exceptions
 
 `road_section` pairs project-selected point codes within one applied subassembly occurrence.

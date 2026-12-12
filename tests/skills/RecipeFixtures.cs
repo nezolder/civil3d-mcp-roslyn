@@ -176,5 +176,6 @@ internal static partial class Cases
     SectionPages(recipes);
     RoadContext(recipes);
     RoadSections(recipes);
+    Transitions(recipes);
   }
 }

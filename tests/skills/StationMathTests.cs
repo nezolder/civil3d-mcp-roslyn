@@ -58,6 +58,9 @@ internal static partial class Cases
       var distance = built.Min(v => Math.Abs(requested - v));
       var nearest = built.Where(v => Math.Abs(v - requested) == distance && distance <= tolerance).ToArray();
       var match = many.Locate(requested, tolerance);
+      var lo = requested - tolerance;
+      var hi = requested + tolerance;
+      Check(many.CountBetween(lo, hi) == built.Count(x => x >= lo && x <= hi), "closed count agrees with full scan");
       var status = nearest.Length switch { 0 => "notBuilt", 1 => distance == 0 ? "exact" : "snapped", _ => "ambiguous" };
       Check(match.Status == status && match.Built == (nearest.Length == 1 ? nearest[0] : (double?)null),
         "station index agrees with the full scan");

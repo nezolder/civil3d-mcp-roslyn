@@ -25,6 +25,7 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 | Everything at one station: subassemblies, links with slope, shapes | `corridor_applied_section` | `civil3d_query` |
 | Regions, their station ranges, frequency, gaps and overlaps | `corridor_region_inventory` | `civil3d_query` |
 | Which targets a region uses and whether they are set | `corridor_target_audit` | `civil3d_query` |
+| Configured transitions, possible overlaps and control stations | `corridor_transition_audit` | `civil3d_query` |
 | Assemblies, subassemblies and their input parameters | `assembly_inventory` | `civil3d_query` |
 | Faults in the built sections (repeated codes, overlapping or very short links) | `corridor_section_check` | `civil3d_query` |
 | A corridor is out of date | `rebuild_corridors` | `civil3d_execute` |
@@ -47,7 +48,8 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
   grade on both sides. A negative slope falls outwards. Give references per side
   with `tolerancePoints` only for intervals where those values apply. Use the worst
   raw key in a deviation to retrieve one detail row. Review regional and target
-  changes before attributing a cause.
+  changes before attributing a cause. Check configuration with `corridor_transition_audit`.
+  Overlapping transitions can be intentional. Confirm priority in the drawing.
 - In `corridor_target_audit` the limits affect detail pages only. Use `status`, the full counts
   and warnings. For a warning outside the page, pass its zero-based `mappingIndex` as
   `targetOffset` and `objectIndex` as `targetObjectOffset` under the same filters. An unassigned
