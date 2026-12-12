@@ -63,7 +63,8 @@ public class Profile : Entity
   public double EndingStation { get; set; } = 200;
   public Func<double, double> Elevations { get; set; } = _ => 90;
   public double ElevationAt(double station) => Elevations(station);
-  public double GradeAt(double station) => 0.015;
+  public double Grade { get; set; } = 0.015;
+  public double GradeAt(double station) => Grade;
 }
 public enum ProfileEntityType { None, Tangent, ParabolaSymmetric, Circular }
 public record ProfilePVI(double RawStation, double Elevation, ProfileEntityType PVIType = ProfileEntityType.None,

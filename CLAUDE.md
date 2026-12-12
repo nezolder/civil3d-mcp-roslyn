@@ -15,7 +15,7 @@ assistant --stdio--> Node MCP server (src/) --TCP JSON-RPC--> Civil 3D plugin (p
 
 - Exactly three public tools: `civil3d_query` (read; its transaction is never committed),
   `civil3d_execute` (write; optional preview, clean check, backup, save, receipt) and
-  `civil3d_skills` (recipe catalog, `api_lookup`, `status`, `guide`). Do not add tools; new
+  `civil3d_skills` (recipe catalog, `api_lookup`, `status`, `guide`, `result`). Do not add tools; new
   capability goes into recipes.
 - Recipes ("skills") are reviewed C# templates in `skills/<category>/<name>.skill.md`, run by name
   with bound parameters or fetched and adapted.
@@ -53,6 +53,7 @@ short: `npm ci`, then
 ```bash
 node --test tests/errors/*.test.mjs tests/skills/*.test.mjs tests/transport/*.test.mjs tests/plugin/*.test.mjs tests/benchmark/*.test.mjs
 npm run test:plugin
+npm run test:road      # real MCP binding and Roslyn execution on a synthetic road
 npm run test:transport
 npm run test:skills    # builds, then compiles every recipe against the Civil 3D 2025 DLLs
 npm run test:mcp

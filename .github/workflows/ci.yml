@@ -46,6 +46,8 @@ jobs:
         run: npm run test:transport
       - name: Plugin core and Roslyn tests
         run: npm run test:plugin
+      - name: Synthetic road via MCP and Roslyn
+        run: npm run test:road
       - name: Benchmark tests
         run: npm run test:benchmark
       - name: Skill catalogue tests (Node part)

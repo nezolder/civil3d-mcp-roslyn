@@ -23,7 +23,8 @@ tests are in [docs/validation/](docs/validation/README.md).
 - **Checks:** every pull request runs the Node and plugin tests on Windows under hu-HU, builds the
   plugin, compiles every recipe against Autodesk's public Civil 3D 2025 reference assemblies and
   builds the release package. The plugin core (test doubles) and all benchmark tests also run
-  offline on Linux. Benchmark retry counts use ordered compilation outcomes. The
+  offline on Linux. The [road workflow](tests/road/README.md) connects MCP, Roslyn and
+  the result reader to one synthetic drawing. Benchmark retry counts use ordered compilation outcomes. The
   optional v2 operation index separates independent steps in one task.
 
 ## Current catalogue

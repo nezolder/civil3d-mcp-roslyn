@@ -30,6 +30,8 @@ the regional setting hu-HU, so text built from numbers must use `CultureInfo.Inv
 
 - `node --test tests/errors/*.test.mjs tests/skills/*.test.mjs tests/transport/*.test.mjs tests/plugin/*.test.mjs tests/benchmark/*.test.mjs`
 - `npm run test:plugin` and `npm run test:transport` include the .NET tests
+- `npm run test:road` runs the [offline road workflow](tests/road/README.md)
+  through the MCP server and Roslyn without Autodesk assemblies
 - `npm run test:skills` compiles every recipe against the Civil 3D 2025 reference assemblies
   (see [C_References/README.md](C_References/README.md); without Civil 3D,
   `node scripts/fetch-autodesk-references.mjs` fetches them). CI runs it on every pull request too.

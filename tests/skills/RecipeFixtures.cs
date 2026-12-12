@@ -111,6 +111,7 @@ public readonly record struct ObjectId(Handle Handle)
 {
   public static ObjectId Null => default;
   public bool IsNull => this == Null;
+  public bool IsValid => !IsNull;
   public bool IsErased => false;
 }
 public enum OpenMode { ForRead, ForWrite }

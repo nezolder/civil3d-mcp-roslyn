@@ -1,0 +1,30 @@
+# Offline road workflow
+
+Run `npm run test:road` from the repository root with Node dependencies installed and .NET 8.
+No Autodesk installation or reference package is required. After building, `node tests/road/run.mjs --json`
+prints one JSON object per successful call with its inputs and reply. File paths in those replies
+are temporary. The child process removes its output directory on exit.
+
+## What the test checks
+
+1. Read a one-kilometre tangent at 10-unit intervals. Start from the corridor handle, resolve
+   the baseline and design profile, inspect the target slot and intersect its polyline. Both
+   edges are 3.5 units from the axis.
+2. Read transition controls and feed their raw station keys into a link check. Confirm the
+   compact and named records agree over stations 500–700. Filter the archived points by
+   side and station without reading the corridor again.
+3. Check both outward slopes against −2.5% with a tolerance of 0.2 percentage points.
+   The right edge is at −0.8% at 570, 580 and 590. A large detail request reaches the inline
+   limit. Only complete sections are visible. Read the last section from the complete file.
+4. Re-run the same compiled query after a simulated repair and again with a stale corridor.
+   Compare the stored observations. Require three corrections, 199 unchanged measurements and
+   unknown coverage for all 202 stale observations. Replace the reference to an otherwise
+   identical target and require its mapping key to change.
+5. Archive a three-offset grid. Feed selected XY positions back into station projection.
+   Compare typed and literal inputs for identical readings.
+
+`run.mjs` uses the real MCP client and tools. Its loopback listener forwards the expected read to
+a private .NET child that uses the production Roslyn executor, serializer, file store and page
+reader. `Drawing.cs` reconstructs each observation with stable identities. The fixture supplies the
+host, drawing state, dispatcher and geometry responses. It never writes a DWG. Run the separate
+[Civil 3D smoke test](../../docs/LIVE_SMOKE.md) to check native behavior.

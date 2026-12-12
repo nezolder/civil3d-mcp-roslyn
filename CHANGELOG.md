@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Exercise a road investigation through MCP and Roslyn
+
+`npm run test:road` follows a kilometre of synthetic road through the TypeScript tools, loopback
+transport, C# compilation, measurement and result paging. It checks transition controls, code
+coverage, the first and last out-of-tolerance station, a repaired state, a stale build and a
+replacement target with unchanged geometry. CI runs it alongside the plugin tests.
+
+**Offline evidence.** The 26 calls passed on Linux with hu-HU. The named and compact views
+agreed on all 84 points. Exactly three of 202 observations changed. The host objects, request
+dispatcher and document state are doubles. Native Civil measurements and updates still need
+the [live smoke test](docs/LIVE_SMOKE.md).
+
 ## 2026-12-12 · Sample the coverage of an offset target
 
 `corridor_offset_check` relates a specific region's Offset slot to the
