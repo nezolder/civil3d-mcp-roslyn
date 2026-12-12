@@ -23,7 +23,7 @@ internal static partial class Cases
     var side = new Baseline { FeatureBased = true, FeatureLine = feature };
     corridor.Baselines.AddRange([main, side]);
     var a = new BaselineRegion { EndStation = 50, AssemblyId = assembly };
-    var b = new BaselineRegion { StartStation = 50, AssemblyId = assembly, NeedsProcessing = true };
+    var b = new BaselineRegion { StartStation = 50, AssemblyId = assembly, NeedsProcessing = false };
     var c = new BaselineRegion { AssemblyId = assembly };
     main.BaselineRegions.AddRange([a, b]);
     side.BaselineRegions.Add(c);
@@ -49,6 +49,15 @@ internal static partial class Cases
       && (int?)result["shared"]?["otherUseCount"] == 2 && (bool?)result["shared"]?["detailsComplete"] == false,
       "both links, self surface and reverse assembly use survive a one-item sample");
 
+    Check((bool?)result["regions"]?[0]?["rebuildEnabled"] == true &&
+      (bool?)result["regions"]?[1]?["rebuildEnabled"] == false && (int?)result["coverage"]?["rebuildDisabled"] == 1,
+      "distinguish selected and excluded regions on the same baseline");
+    main.NeedsProcessing = false;
+    var disabled = model.Read();
+    Check((int?)disabled["coverage"]?["rebuildDisabled"] == 2 &&
+      (bool?)disabled["baselines"]?[0]?["needsProcessing"] == false && (bool?)disabled["corridor"]?["outOfDate"] == false,
+      "baseline switch excludes its selected region without changing corridor freshness");
+    main.NeedsProcessing = true;
     var expected = result["regions"]!.AsArray().Select(r => ((string)r!["regionGuid"]!, (string)r["mapping"]!["targetKey"]!)).ToArray();
     model.Inputs["expectedTargetKeys"] = expected;
     model.Inputs["detailLimit"] = 25;

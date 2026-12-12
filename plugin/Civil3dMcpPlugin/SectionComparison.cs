@@ -19,7 +19,7 @@ internal static class SectionComparison
     internal bool Stale => CorridorOutOfDate == true || ReferenceStale == true;
   }
   private sealed record Observation(int RequestIndex, string RequestedKey, string? StationKey, string Side, string Status,
-    Guid[]? RegionGuids, bool? Pending, string? AssemblyHandle, string? Subassembly, bool? Direct,
+    Guid[]? RegionGuids, bool? RebuildEnabled, string? AssemblyHandle, string? Subassembly, bool? Direct,
     string[]? Exact, Scope? SectionScope)
   {
     internal bool Measured => Status is "within" or "outside" or "measured";
@@ -47,7 +47,9 @@ internal static class SectionComparison
       if (rows.Count == 0)
       {
         scope = row.SectionScope ?? throw Invalid();
-        if (scope.Format != "road-section-v2" || scope.ScopeKey is not { Length: 64 } ||
+        // Version 2 conflated rebuild selection and stale geometry. An old
+        // "pending: false" cannot certify that a region took part in a rebuild.
+        if (scope.Format != "road-section-v3" || scope.ScopeKey is not { Length: 64 } ||
           scope.BaselineGuid == Guid.Empty || string.IsNullOrEmpty(scope.CorridorHandle)
           || scope.Side is not ("both" or "left" or "right") || !scope.CorridorOutOfDate.HasValue
           || !scope.ReferenceUnavailable.HasValue || scope.StartIndex < 0
@@ -78,9 +80,10 @@ internal static class SectionComparison
     if (!before.Measured || !after.Measured) return "unmeasured";
     if (before.StationKey != after.StationKey) return "differentStation";
     if (stale) return "stale";
-    if (before.Pending != false || after.Pending != false) return "pending";
     if (before.RegionGuids is not [var prior] || after.RegionGuids is not [var current] ||
       prior == Guid.Empty || current == Guid.Empty) return "uncertainRegion";
+    if (before.RebuildEnabled == null || after.RebuildEnabled == null) return "unknownRebuildState";
+    if (before.RebuildEnabled == false || after.RebuildEnabled == false) return "rebuildDisabled";
     if (string.IsNullOrEmpty(before.AssemblyHandle) || string.IsNullOrEmpty(after.AssemblyHandle) ||
       string.IsNullOrEmpty(before.Subassembly) || string.IsNullOrEmpty(after.Subassembly) ||
       !before.Direct.HasValue || !after.Direct.HasValue) return "uncertainIdentity";

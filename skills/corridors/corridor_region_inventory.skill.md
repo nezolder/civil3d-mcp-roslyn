@@ -164,6 +164,8 @@ foreach (var corridorId in corridorIds)
                     assembly = NameOf(region.AssemblyId),
                     isProcessed = region.IsProcessed,
                     needsProcessing = region.NeedsProcessing,
+                    baselineNeedsProcessing = baseline.NeedsProcessing,
+                    rebuildEnabled = baseline.NeedsProcessing && region.NeedsProcessing,
                     frequency = new
                     {
                         tangents = setting.FrequencyAlongTangents,
@@ -297,7 +299,7 @@ return new
 
 ## Usage Notes
 
-- Read-only. It reads the corridor as last built; with `isOutOfDate` or `needsProcessing` true the stations describe the old build. It does not rebuild.
+- Read-only. Check `isOutOfDate` for a stale corridor. `needsProcessing` and `baselineNeedsProcessing` select what participates in a rebuild. Both must be enabled (`rebuildEnabled`) for the region to follow source changes. The legacy `isProcessed` flag alone does not establish freshness.
 - `frequency` holds the region's Frequency to Apply Assemblies settings: spacing along tangents, curves, spirals and profile curves (drawing units), the curve option and mid-ordinate distance, and whether stations are added at geometry, superelevation and profile points. `builtStationCount` and `largestStationSpacing` come from the stations the region was built at; a spacing far above the tangent frequency points to a region that was not rebuilt or a setting that differs from what was intended.
 - `addedStations` are the stations added by hand or by a recipe such as `add_sample_line_stations_to_corridor`, with their descriptions.
 - `targets` lists each target of the region with the objects it points to (first 30); `targetsWithoutObject` counts targets with no object set, which is often intended (an optional target) and is not reported as an error. `corridor_target_audit` goes deeper.

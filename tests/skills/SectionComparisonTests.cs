@@ -120,10 +120,25 @@ internal static partial class Cases
     Check((int?)summary["reviewed"] == 0 && (int?)summary["reasons"]!["stale"] == 202 &&
       (string?)summary["coverage"] == "unknown", "matching values do not verify an out-of-date corridor");
     corridor.IsOutOfDate = false;
-    region.NeedsProcessing = true;
-    summary = Summary(SectionComparison.Between(corrected, Capture(), 0, 0));
-    Check((int?)summary["reasons"]!["pending"] == 202, "processing status is independent of geometry");
-    region.NeedsProcessing = false;
+    // A current, selected Civil 2025 region reports both switches true.
+    Check((int?)Summary(SectionComparison.Between(corrected, Capture(), 0, 0))["reviewed"] == 202,
+      "enabled baseline and region are eligible even with NeedsProcessing true");
+    foreach (var switches in new[] { (false, true), (true, false), (false, false) })
+    {
+      (baseline.NeedsProcessing, region.NeedsProcessing) = switches;
+      var disabled = Capture();
+      var page = model.Read();
+      Check((int?)page["rebuildDisabledStations"] == 101 && (bool?)page["corridorOutOfDate"] == false,
+        "an excluded region is independent of freshness");
+      foreach (var result in new[] { SectionComparison.Between(corrected, disabled, 0, 0),
+        SectionComparison.Between(disabled, corrected, 0, 0) })
+      {
+        summary = Summary(result);
+        Check((int?)summary["reviewed"] == 0 && (int?)summary["reasons"]!["rebuildDisabled"] == 202,
+          "an excluded region or baseline on either read cannot establish unchanged geometry");
+      }
+    }
+    baseline.NeedsProcessing = region.NeedsProcessing = true;
     Set(565);
     baseline.Built = baseline.Built.Where(s => s != 580).Append(565d).Order().ToArray();
     summary = Summary(SectionComparison.Between(corrected, Capture(), 0, 0));
@@ -149,6 +164,50 @@ internal static partial class Cases
       try { SectionComparison.Between(corrected, incompatible, 0, 0); throw new Exception("incompatible definition"); }
       catch (ArgumentException) { }
     }
+    // Reconstruct the Hungarian stock-lane control from the independently
+    // observed point and link geometry at 0+025. Include the lower layer so
+    // that a prefix match would measure the wrong surface or be ambiguous.
+    input.Clear();
+    input["corridorHandle"] = corridor.Handle.ToString();
+    input["view"] = "archive";
+    input["innerCode"] = "Tető";
+    input["outerCode"] = "FSSz";
+    input["linkCode"] = "Tető";
+    input["leftTargetPercent"] = -2.0;
+    input["rightTargetPercent"] = -1.0;
+    input["tolerancePoints"] = 0.03;
+    baseline.Built = [25.0];
+    var builtSection = new AppliedAssembly { AssemblyId = assembly };
+    foreach (var direction in new[] { -1, 1 })
+    {
+      var lane = new AppliedSubassembly { SubassemblyId = direction < 0 ? left : right };
+      var crown = new CalculatedPoint(0, 101.2589732 - 90, "Tető") { East = 1044.550161, North = 2004.721185 };
+      var edge = new CalculatedPoint(direction * 3.6, 101.1869732 - 90, "FSSz")
+      {
+        East = direction < 0 ? 1043.870311 : 1045.230012,
+        North = direction < 0 ? 2008.256408 : 2001.185962,
+      };
+      lane.Points.AddRange([crown, edge, new(0, 11, "Tető_Ágyazat"), new(direction * 3.6, 10.928, "FSSz_Ágyazat")]);
+      lane.Links.Add(new("Tető", edge, crown));
+      lane.Links[0].CorridorCodes.Add("Burkolat");
+      builtSection.Subs.Add(lane);
+    }
+    baseline.Applied[25] = builtSection;
+    var hu = Capture();
+    var repeat = Capture();
+    summary = Summary(SectionComparison.Between(hu, repeat, 1e-6, 1e-6));
+    Check((int?)summary["reviewed"] == 2 && (int?)summary["stillOutside"] == 1 &&
+      (int?)summary["unknown"] == 0 && (double?)summary["maxPlanShift"] == 0 &&
+      hu[1].GetProperty("side").GetString() == "right" && hu[1].GetProperty("status").GetString() == "outside" &&
+      Math.Abs(hu[1].GetProperty("deltaPoints").GetDouble() + 1) < 1e-8, "Hungarian control, both switches on");
+    baseline.BaselineRegions.Clear();
+    summary = Summary(SectionComparison.Between(hu, Capture(), 0, 0));
+    Check((int?)summary["reasons"]!["uncertainRegion"] == 2, "missing region cannot establish unchanged geometry");
+    baseline.BaselineRegions.Add(region);
+    baseline.BaselineRegions.Add(new BaselineRegion { StartStation = 25.0 });
+    summary = Summary(SectionComparison.Between(hu, Capture(), 0, 0));
+    Check((int?)summary["reasons"]!["uncertainRegion"] == 2, "ambiguous region cannot establish unchanged geometry");
+    Console.WriteLine("PASS Hungarian BasicLane comparison, disabled and uncertain region controls");
     Console.WriteLine("PASS 202 side measurements before/after, adjacent change, stale and moved controls, incomplete coverage");
   }
 }

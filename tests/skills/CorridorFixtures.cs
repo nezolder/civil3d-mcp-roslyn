@@ -42,6 +42,7 @@ public sealed record CorridorSurface(string Name, ObjectId SurfaceId);
 public sealed partial class Baseline
 {
   public string Name { get; init; } = "Main";
+  public bool NeedsProcessing { get; set; } = true;
   public Guid BaselineGuid { get; init; } = Guid.NewGuid();
   public List<BaselineRegion> BaselineRegions { get; } = new();
   public bool FeatureBased { get; init; }
@@ -65,8 +66,8 @@ public sealed partial class BaselineRegion
   public double StartStation { get; init; }
   public double EndStation { get; init; } = 100;
   public ObjectId AssemblyId { get; set; }
-  public bool IsProcessed => true;
-  public bool NeedsProcessing { get; set; }
+  public bool IsProcessed => NeedsProcessing;
+  public bool NeedsProcessing { get; set; } = true;
   public List<OffsetBaseline> OffsetBaselines { get; } = new();
   public AssemblySettings AppliedAssemblySetting { get; } = new();
   public AppliedAssemblyCollection AppliedAssemblies { get; } = new();

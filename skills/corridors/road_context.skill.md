@@ -247,7 +247,7 @@ var baselines = new List<object>();
 var regions = new List<object>();
 var assemblies = new HashSet<ObjectId>();
 var onPage = new HashSet<(Guid baseline, Guid region)>();
-int matched = 0, intersecting = 0, needsProcessing = 0;
+int matched = 0, intersecting = 0, needsProcessing = 0, rebuildDisabled = 0;
 foreach (Baseline b in corridor.Baselines)
 {
     try
@@ -283,15 +283,16 @@ foreach (Baseline b in corridor.Baselines)
                     }
                     catch (System.Exception ex) when (ex is not OperationCanceledException)
                     { Unknown("source", guid, ex.GetType().Name); }
-                    baselines.Add(new { baselineGuid = guid, name = b.Name, alignment, profile, featureLine });
+                    baselines.Add(new { baselineGuid = guid, name = b.Name, alignment, profile, featureLine, needsProcessing = b.NeedsProcessing });
                 }
                 var assemblyId = r.AssemblyId;
                 if (assemblyId.IsNull) Unknown("assembly", regionId, "none");
                 else assemblies.Add(assemblyId);
                 var assembly = Inspect(assemblyId);
-                var processed = r.IsProcessed;
-                var pending = r.NeedsProcessing;
-                if (!processed || pending) needsProcessing++;
+                var selectedForRebuild = r.NeedsProcessing;
+                var rebuildEnabled = b.NeedsProcessing && selectedForRebuild;
+                if (selectedForRebuild) needsProcessing++;
+                if (!rebuildEnabled) rebuildDisabled++;
                 var row = regions.Count;
                 var name = r.Name;
                 var built = BuiltState(r, regionId, lo, hi);
@@ -299,7 +300,7 @@ foreach (Baseline b in corridor.Baselines)
                 ReadOffsets(r, regionId, row);
                 onPage.Add((guid, regionId));
                 regions.Add(new { row, baselineIndex, regionGuid = regionId, name, from = Raw(lo), to = Raw(hi),
-                    assembly, processed, needsProcessing = pending, built, mapping });
+                    assembly, processed = r.IsProcessed, needsProcessing = selectedForRebuild, rebuildEnabled, built, mapping });
             }
             catch (System.Exception ex) when (ex is not OperationCanceledException)
             { Unknown("region", guid, ex.GetType().Name); }
@@ -368,7 +369,7 @@ return new
         storage = DrawingFile == null ? "active" : "saved", units = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString() },
     corridor = new { handle = corridorKey, name = corridor.Name, outOfDate = corridor.IsOutOfDate, reference = corridor.IsReferenceObject },
     coverage = new { startKey = Raw(from), endKey = Raw(to), matchedBaselines = matched, intersectingRegions = intersecting,
-        regionOffset, returnedRegions = regions.Count, nextRegionOffset = nextOffset, readErrors, needsProcessing, referenceWarnings },
+        regionOffset, returnedRegions = regions.Count, nextRegionOffset = nextOffset, readErrors, needsProcessing, rebuildDisabled, referenceWarnings },
     assignments = new { assigned, unassigned = empty, unreadableRegions = unreadableTargets,
         selfSurfaceTargets = outputsKnown && unreadableTargets == 0 && regions.Count > 0 ? selfTargets : (int?)null,
         detailComplete = assigned == targets.Count && !targetsCut && unreadableTargets == 0 },
@@ -387,6 +388,7 @@ return new
 ## Usage Notes
 
 - Start with a corridor handle in the identified drawing. Supply a baseline GUID to disambiguate stationing. Equal bounds keep both regions at a common endpoint. A gap can legitimately return no region. The same number on another baseline may refer to another location.
+- Check `corridor.outOfDate` for current build state. `needsProcessing` is the native inclusion switch on each baseline and region. `coverage.needsProcessing` counts selected regions on the page. A region participates only with both switches on (`rebuildEnabled`). `coverage.rebuildDisabled` counts exclusions. The legacy `processed` field does not prove freshness.
 - The window selects overlapping main regions. Region ranges and mappings refer to each whole selected region. Built counts and first/last keys are clipped to the window. `baselineIndex` and `row` are zero-based page links. Use GUIDs to reconnect pages. A surface listed under outputs belongs to the corridor as a whole.
 - Every handle belongs to the drawing identity in this result. `storage` separates active memory from a saved-file read. Reference flags reflect what this drawing knows. `sourceAtOpen` records availability on open. The recipe does not open source drawings or check that they remain accessible.
 - Each target row is a configured assignment. Actual target hits, the applied assembly and measured slopes require separate inspection. Empty slots may be optional. Counts are for the returned region page. Use `corridor_target_audit` for full mapping detail and `corridor_region_inventory` for gaps and overlaps.

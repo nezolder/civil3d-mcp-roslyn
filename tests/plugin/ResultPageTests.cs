@@ -25,7 +25,7 @@ internal static partial class PluginCoreTests
     var baselineGuid = Guid.NewGuid();
     var region = Guid.NewGuid();
     source = source with { Call = "read" };
-    (string Ref, string File) Store(ResultSource call, bool fixedGrade, char scope = 'B')
+    (string Ref, string File) Store(ResultSource call, bool fixedGrade, char scope = 'B', string format = "road-section-v3")
     {
       var rows = Enumerable.Range(0, 100).Select(i =>
       {
@@ -34,13 +34,13 @@ internal static partial class PluginCoreTests
         return new
         {
           requestIndex = i, requestedKey = station, stationKey = station, side = "right",
-          status = correct ? "within" : "outside", pending = false, regionGuids = new[] { region },
+          status = correct ? "within" : "outside", rebuildEnabled = true, regionGuids = new[] { region },
           assemblyHandle = "10", subassembly = "21", direct = true,
           exact = new[] { "0", "100", "3", correct ? "99.925" : "99.976", "3", correct ? "-2.5" : "-0.8",
             station, "0", station, "-3" },
           sectionScope = i != 0 ? null : new
           {
-            format = "road-section-v2", scopeKey = new string(scope, 64), corridorHandle = "A", referenceUnavailable = false,
+            format, scopeKey = new string(scope, 64), corridorHandle = "A", referenceUnavailable = false,
             baselineGuid, units = "Meters", innerCode = "Crown", outerCode = "ETW", side = "right",
             corridorOutOfDate = false, referenceStale = (bool?)null, requests = 100, startIndex = 0, endExclusive = 100,
           }
@@ -68,7 +68,8 @@ internal static partial class PluginCoreTests
     {
       first.Ref, Store(source with { DatabaseFilename = "Other.dwg" }, true).Ref,
       Store(source with { FingerprintGuid = Guid.NewGuid().ToString("D") }, true).Ref,
-      Store(source with { Call = "preview" }, true).Ref, Store(source, true, 'C').Ref
+      Store(source with { Call = "preview" }, true).Ref, Store(source, true, 'C').Ref,
+      Store(source, true, format: "road-section-v2").Ref
     })
       AssertError(await SendAsync(PageRequest(new { resultRef = other, compareTo })), "CIVIL3D.INVALID_INPUT");
     AssertError(await SendAsync(PageRequest(new { resultRef, compareTo, distanceTolerance = -1 })), "CIVIL3D.INVALID_INPUT");

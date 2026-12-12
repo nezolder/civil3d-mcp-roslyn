@@ -265,7 +265,8 @@ var first = Math.Min(requested.Length, stationOffset);
 var last = first + Math.Min(requested.Length - first, maxStations);
 var otherRanges = baseline.BaselineRegions.Cast<BaselineRegion>().Where(r => r.RegionGUID != guid)
     .Select(r => (lo: r.StartStation, hi: r.EndStation)).ToArray();
-var stale = corridor.IsOutOfDate || !region.IsProcessed || region.NeedsProcessing ||
+var rebuildEnabled = baseline.NeedsProcessing && region.NeedsProcessing;
+var stale = corridor.IsOutOfDate ||
     (corridor.IsReferenceObject && (corridor.IsReferenceStale || !corridor.IsReferenceValid)) ||
     (axis.IsReferenceObject && (axis.IsReferenceStale || !axis.IsReferenceValid));
 var summaries = new int[assigned, 5];
@@ -405,10 +406,10 @@ var inspected = last - first;
 return new
 {
     success = true, status = inspected == 0 ? "empty" : unknown > 0 || unreadable > 0 || optionError != null
-        || inspected < requested.Length || stale ? "partial" : "complete",
+        || inspected < requested.Length || stale || !rebuildEnabled ? "partial" : "complete",
     identity, drawing = new { databaseFilename = Database.Filename, fingerprintGuid = Database.FingerprintGuid,
         storage = DrawingFile == null ? "active" : "saved" },
-    units = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString(), stale,
+    units = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString(), stale, rebuildEnabled,
     subassemblyHandle = part.Handle.ToString(), side, choice, useSameSideTarget = sameSide, optionError,
     assigned, unreadable, targetsComplete = assigned <= limit,
     targets = sources.Take(limit).Select((s, j) => new { index = j, handle = s.handle, error = s.error,
@@ -432,5 +433,5 @@ return new
 - At each built station the positive direction comes from two alignment points at offsets 0 and 1. Offsets are signed along the infinite normal. Left and right for the subassembly are relative to its applied attachment point, which may be well away from the alignment. A missing Side parameter leaves side counts null. `oppositeOnly` reports geometry, not a design failure. See the [2025 target selection rules](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-1D60B4B8-622F-4889-98A4-4B5EE82B1658), including the possible first-target fallback.
 - `gap` means all supported paths missed this sampled normal. `multiple` means several intersections, including repeated hits on a single path. `overlap` marks a target running along the section. Duplicate endpoints are merged per object within 1e-8 drawing units. Closed regions can have shared endpoints. The check leaves ambiguous region membership, changed assemblies, unreadable sources and missing or repeated applied instances unresolved.
 - Optional `edgeCode` must identify a unique offset in that applied subassembly. The comparison uses the observed offset minus each target offset in drawing units. `agrees` means one geometric match. A match, a gap or multiple hits cannot establish which target Civil selected, whether it extrapolated, or whether the corridor is acceptable. Compare with `road_section` and `corridor_transition_audit` before editing.
-- Supports horizontal 2D polylines with bulges, simple 3D polylines, feature lines with reproducible PI, length and curve counts, and connected target alignments of lines and circular arcs. A spiral or a failed geometry check leaves the target unresolved. No terrain, profile or pipe targets are evaluated. A stale baseline or corridor leaves a partial result. There is no interpolation between built stations.
+- Supports horizontal 2D polylines with bulges, simple 3D polylines, feature lines with reproducible PI, length and curve counts, and connected target alignments of lines and circular arcs. A spiral or a failed geometry check leaves the target unresolved. No terrain, profile or pipe targets are evaluated. A stale baseline or corridor leaves a partial result. An excluded baseline or region also leaves a partial result (`rebuildEnabled: false`), even if the corridor reports a current build. There is no interpolation between built stations.
 - Counts include every visited station on this page. `limit` only shortens the summaries, runs and rows. Each detail row lists the first 20 isolated hits. For more detail, request `view: "rows"` on a smaller range. Keep selection inputs fixed with `nextStationOffset`. Inspect `status`, `unknown`, `stale`, `optionError`, `unreadable`, row and hit limits and the serializer's truncation flags separately.

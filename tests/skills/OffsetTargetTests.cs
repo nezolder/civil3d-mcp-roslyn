@@ -49,6 +49,19 @@ internal static partial class Cases
       (double?)data["rows"]?[3]?["detail"]?["hits"]?[0]?[2] == -2 &&
       (string?)data["runs"]?[0]?["firstKey"] == "40" && (string?)data["runs"]?[0]?["lastKey"] == "50",
       "a positive offset can be on the wrong side of an attachment three units right of the axis");
+    foreach (var pair in new[] { (false, true), (true, false) })
+    {
+      (baseline.NeedsProcessing, region.NeedsProcessing) = pair;
+      var excluded = model.Read();
+      Check((string?)excluded["status"] == "partial" && (bool?)excluded["rebuildEnabled"] == false &&
+        (bool?)excluded["stale"] == false, "excluded offset region may retain old geometry");
+    }
+    baseline.NeedsProcessing = region.NeedsProcessing = true;
+    corridor.IsOutOfDate = true;
+    var staleRegion = model.Read();
+    Check((string?)staleRegion["status"] == "partial" && (bool?)staleRegion["stale"] == true &&
+      (bool?)staleRegion["rebuildEnabled"] == true, "stale offset region with both switches on");
+    corridor.IsOutOfDate = false;
     input["view"] = "exceptions";
     input["limit"] = 1;
     data = model.Read();

@@ -239,8 +239,11 @@ var requests = stations.Length > 0 ? stations.OrderBy(s => s).ToArray()
     : built.Between(double.IsNaN(startStation) ? double.NegativeInfinity : startStation,
         double.IsNaN(endStation) ? double.PositiveInfinity : endStation).ToArray();
 var selectedSides = side == "both" ? new[] { "left", "right" } : new[] { side };
+// NeedsProcessing selects participation in a rebuild. A selected region on
+// a selected baseline can be up to date. IsOutOfDate describes freshness.
+var baselineRebuildEnabled = baseline.NeedsProcessing;
 var regions = baseline.BaselineRegions.Cast<BaselineRegion>()
-    .Select(r => (id: r.RegionGUID, start: r.StartStation, end: r.EndStation, pending: r.NeedsProcessing || !r.IsProcessed)).ToList();
+    .Select(r => (id: r.RegionGUID, start: r.StartStation, end: r.EndStation, enabled: r.NeedsProcessing)).ToList();
 var featureBased = baseline.IsFeatureLineBased();
 var detail = view == "detail";
 var withRows = detail || view == "table";
@@ -336,14 +339,14 @@ object ArchiveHeader()
     if (records.Count > 0) return null;
     string Scalar(double x) => double.IsFinite(x) ? Road.StationKey(x) : "";
     var handle = corridor.Handle.ToString();
-    var definition = new[] { "section-v2", handle, baseline.BaselineGuid.ToString(), units,
+    var definition = new[] { "section-v3", handle, baseline.BaselineGuid.ToString(), units,
         innerCode, outerCode, linkCode, subKey.ToString("X", culture), allowChord.ToString(), side,
         Scalar(stationSnapTolerance), Scalar(leftTargetPercent), Scalar(rightTargetPercent), Scalar(tolerancePoints),
         Scalar(startStation), Scalar(endStation), stationOffset.ToString(culture), maxStations.ToString(culture),
         stations.Length > 0 ? "explicit" : "range" };
     var fields = stations.Length > 0 ? definition.Concat(requests.Select(Scalar)) : definition;
     var scopeKey = Road.ComparisonKey(varying ? fields.Append("slope-spans-v1").Concat(schedule.Definition()) : fields);
-    return new { format = "road-section-v2", scopeKey, corridorHandle = handle, baselineGuid = baseline.BaselineGuid,
+    return new { format = "road-section-v3", scopeKey, corridorHandle = handle, baselineGuid = baseline.BaselineGuid,
         units, innerCode, outerCode, side, corridorOutOfDate, referenceStale, referenceUnavailable, requests = requests.Length,
         startIndex = start, endExclusive = end };
 }
@@ -362,7 +365,7 @@ var duplicateRequests = 0;
 var read = 0;
 var missed = 0;
 var uncertainRegions = 0;
-var pendingRegions = 0;
+var rebuildDisabledStations = 0;
 var snaps = 0;
 void Issue(string status, object data)
 {
@@ -440,8 +443,9 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
         continue;
     }
     read++;
+    bool? rebuildEnabled = regionId == null ? null : baselineRebuildEnabled && candidates[0].enabled;
     if (regionId == null) uncertainRegions++;
-    if (candidates.Any(r => r.pending)) pendingRegions++;
+    if (rebuildEnabled == false) rebuildDisabledStations++;
     var sides = new List<object>();
     foreach (var which in selectedSides)
     {
@@ -462,7 +466,7 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
         var status = outside ? "outside" : delta.HasValue ? "within" : m.Status;
         if (archive)
             records.Add(new { requestIndex = pos, stationKey = key, requestedKey = Road.StationKey(requested),
-                stationDelta = raw - requested, regionGuids = regionIds, pending = candidates.Any(r => r.pending),
+                stationDelta = raw - requested, regionGuids = regionIds, rebuildEnabled,
                 assemblyHandle, side = which, status, subassembly = m.SubassemblyHandle, direct = m.Direct,
                 innerX = m.Inner?.X, innerY = m.Inner?.Y, outerX = m.Outer?.X, outerY = m.Outer?.Y,
                 innerOffset = m.Inner?.Offset, innerElevation = m.Inner?.Z, outerOffset = m.Outer?.Offset, outerElevation = m.Outer?.Z,
@@ -487,7 +491,7 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
     {
         var source = requested == raw ? null : Road.StationKey(requested);
         rows.Add(detail ? new { stationKey = key, requestedKey = source, stationDelta = raw - requested, regionGuids = regionIds,
-                assemblyHandle, sides, design = Design(raw) }
+                assemblyHandle, rebuildEnabled, sides, design = Design(raw) }
             : new object[] { key, source, regionIds, assemblyHandle, sides });
     }
 }
@@ -522,7 +526,7 @@ return new
     coverage = requests.Length == 0 ? "empty" : expected == 0 || measured.Count == 0 ? "unknown"
         : measured.Count < expected || requests.Length > end - start ? "partial" : "complete",
     requests = requests.Length, stationOffset = start, processed = end - start, duplicateRequests, snaps,
-    stationsRead = read, unavailableStations = missed, uncertainRegions, pendingRegions,
+    stationsRead = read, unavailableStations = missed, uncertainRegions, baselineRebuildEnabled, rebuildDisabledStations,
     expectedMeasurements = expected, measured = measured.Count,
     nextStationOffset = end < requests.Length ? end : (int?)null,
     statistics = selectedSides.Select(Summary).ToList(),
@@ -552,4 +556,4 @@ return new
 - Civil transition parameters can use different units, sign conventions, or an entirely different quantity. Confirm the intended outward percentage and the interpolation type. Never infer the required design from an observed transition alone.
 - Without targets only measurements, issues and extrema are reported. Grouped deviations require consecutive built station indices, the same region, side, subassembly and measurement method. Unavailable places, ties and shared boundaries break runs. No interpolation. Duplicate snapped requests contribute once.
 - `detail` adds exact request keys, coordinates in the section plane, the display station, horizontal entity and profile information on alignment-based baselines. Symmetric parabola PVI elevation is the tangent intersection. Profile elevation is evaluated on the profile. `gradeRaw` is the native Profile.GradeAt output. Display stations can repeat. The recipe never reads applied parameter overrides or recalculates superelevation.
-- Check station coverage, unknown regions, read errors, missing design context, reference and rebuild state before design use. Coverage counts measured sides on the requested page. Pending geometry needs independent confirmation. Page inputs must be unchanged. For detail and table views the smaller of limit and maxStations caps a page. For exceptions, narrow the window or raise limit if issues or runs are incomplete.
+- Check station coverage, unknown regions, read errors, missing design context, reference and rebuild state before design use. Coverage counts measured sides on the requested page. Inspect `corridorOutOfDate` independently of `baselineRebuildEnabled`. `rebuildDisabledStations` counts stations with exactly one region excluded by either rebuild switch. An excluded region can retain old geometry even in a current corridor. Comparisons cannot verify these stations or an ambiguous region. Re-capture both archives after upgrading from section format v2. Page inputs must be unchanged. For detail and table views the smaller of limit and maxStations caps a page. For exceptions, narrow the window or raise limit if issues or runs are incomplete.
