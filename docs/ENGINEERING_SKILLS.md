@@ -4,7 +4,7 @@ The whole catalogue is listed in [RECIPES.md](RECIPES.md).
 
 Use these recipes by name or adapt the C# for the task. Retrieve their parameter cards with
 `civil3d_skills`, then use `civil3d_query` for reads or `civil3d_execute` for approved writes.
-Keep the server and plugin together for the `roadMath` and `rejectWrite` features.
+Keep the server and plugin together for the `roadMath`, `corridorCodes` and `rejectWrite` features.
 
 The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags, and the short version/validation fields returned before loading code. A version or keyword match does not expand the scoped evidence below.
 
@@ -14,11 +14,12 @@ The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags,
 | Sample one axis, profile and several TINs | `road_samples` | List XY points, raw or reported stations, or a closed interval with a step. Axis profile Z is independent of offset. Check ambiguous station numbers and source warnings. See [Station Control](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-C3527BE0-3B6A-419A-A638-8BA618DB5B77). |
 | Estimate which objects an edit could affect | `change_impact` | Start at drawing-local handles. Inspect direct links, reachable corridors, manual checks and cycles. Use the suggested local order only within the scanned scope. Re-read state after each rebuild. |
 | Map a station range and check other assembly uses | `road_context` | One corridor handle, optional baseline GUID and closed raw range. Return source and output handles, build state, reference flags and assignment keys. Use the same region GUIDs and keys after an edit. |
-| Compare built crossfall and width | `road_section` | Two project point codes, optional side-specific reference slopes and a tolerance in percentage points. Default output groups deviations and reports coverage. The detailed view adds section and profile evidence. |
+| Find [project codes](CORRIDOR_CODES.md) | `code_set_style_inventory`, `corridor_code_inventory` | Check visible style entries, layout, surface inputs and built geometry separately. Preserve exact labels in each kind with `exactCodes: true` in the measurement recipes. |
+| Compare built crossfall and width | `road_section` | Two project point codes or a single unambiguous two-vertex link code, optional side-specific reference slopes and a tolerance in percentage points. Default output groups deviations and reports coverage. The detailed view adds section and profile evidence. |
 | Inspect transition configuration | `corridor_transition_audit` | Read a baseline's raw intervals, side, logical parameter, native values and nearest built controls. Candidate overlaps can be intentional. Verify priority in the [Civil 3D 2025 Corridor Transition Panorama](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-9F5EE4D5-10B2-4C0E-8A4C-DC1FB0A87BFD). |
 | Create a design profile from approved breakpoints | `create_design_profile_from_pvis` | One local alignment, explicit PVI stations/elevations/symmetric curve lengths, named existing styles. Creates a new profile. |
 | Verify the active or saved design | `profile_design_check` | Pass the same PVI tuples and length or K mode. Compare curve extents and actual heights at the tangent intersections, curve ends, extrema and extra raw stations. Examine both deviations and missing evidence. |
-| Verify sample crossings after a rebuild | `add_sample_line_stations_to_corridor` → `corridor_section_check` | Match the target drawing and corridor, then pass the nonempty `stationPlan` and the same snap tolerance to the check. Source handles belong to the sample drawing. Review projection failures and unmatched GUIDs. |
+| Verify sample crossings after a rebuild | `add_sample_line_stations_to_corridor` → `corridor_section_check` | Match the target drawing and corridor, then pass the nonempty `stationPlan` and the same snap tolerance to the check. Source handles belong to the sample drawing. Supply `overlapLinkCodes` to check overlaps and `requiredShapeCodes` for expected layers. Review projection failures and unmatched GUIDs. |
 | Inspect applied geometry | `corridor_points_by_code`, `corridor_applied_section` | Start with `view: "summary"` for point-code coverage, then `"table"` for geometry or a single applied section for link and shape details. Check raw keys, the full set of region GUIDs and the applied assembly handle. |
 | Place individual cross-section views (for group editing and sheets prefer `create_section_view_group`) | `create_section_views` | One existing sampled group, station window, named view/band styles, origin and grid gaps. Creates at most 50 views; existing views refuse the selected batch. |
 | Find material lists | `material_list_inventory` | Supply a sample-line group handle from `section_inventory`. Select a list by GUID. |
@@ -127,7 +128,8 @@ The recipe interpolates only the supplied reference. It observes built geometry 
 
 ## Verify a lane change with neighbouring controls
 
-Select one baseline and the actual inner and outer codes. Include the affected
+Select one baseline and a verified point pair or unique link. Preserve the
+measurement method and `exactCodes` setting. Include the affected
 stations, both sides and controls before and after the change. Capture a
 `road_section` archive before the edit and another after rebuilding. Use the
 same inputs. For example, on a metric drawing where the project accepts a

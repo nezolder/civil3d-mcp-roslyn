@@ -15,7 +15,7 @@ const { registerSkillsTool } = await import("../../build/tools/skillsTool.js");
 const { registerQueryTool } = await import("../../build/tools/queryTool.js");
 
 const instanceId = "abcdef01020304050607080901020304";
-const features = ["drawingFile", "roadMath", "resultFiles", "resultPages", "queryParameters", "sectionComparison", "compactTables"];
+const features = ["drawingFile", "roadMath", "resultFiles", "resultPages", "queryParameters", "sectionComparison", "compactTables", "corridorCodes"];
 
 async function fixture() {
   const child = spawn("dotnet", ["tests/road/bin/Release/net8.0/RoadWorkflow.dll"], { stdio: ["pipe", "pipe", "inherit"] });
@@ -78,7 +78,7 @@ async function fixture() {
       const names = args.params && Object.keys(args.params).sort();
       active = args.skill
         ? { label, phase, method: "executeCode", code: resolveScriptCode(args, name),
-          names: process.env.CIVIL3D_MCP_QUERY_CACHE === "literal" ? undefined : names }
+          names: !names?.length || process.env.CIVIL3D_MCP_QUERY_CACHE === "literal" ? undefined : names }
         : { label, phase, method: "readResultPage", ref: args.resultRef };
       const response = await client.callTool({ name, arguments: args });
       const text = response.content[0].text;
@@ -294,8 +294,8 @@ async function inspect(host) {
   assert.deepEqual(stationKeys.map(Number), samples.stations);
   assert.equal(stationKeys[0], "1.234E-05");
   // Reuse the live runner itself through the actual query binder and result
-  // reader. The controls must agree on the exact Hungarian top-link code even
-  // with a second link label, a lower layer and reversed endpoint order.
+  // reader. Both labels on the same Hungarian surface link must be verified
+  // even with a lower layer and reversed endpoint order.
   const steps = [];
   await inspectBuiltLanes({
     state: { baseline: baselineGuid, alignment: { startStation: 0 }, expectedDrawing: context.drawing,
@@ -307,15 +307,113 @@ async function inspect(host) {
       steps.push(id);
       if (id === "R15") {
         assert.equal(details.stationKey, "25");
-        assert.deepEqual([details.innerCode, details.outerCode, details.linkCode], ["Tető", "FSSz", "Tető"]);
+        assert.deepEqual([details.innerCode, details.outerCode], ["Tető", "FSSz"]);
+        assert.deepEqual(details.linkCodes, ["Burkolat", "Tető"]);
+        assert.deepEqual(details.shapeCodes, ["Tető", "層-α"]);
+        assert.equal(details.codeInventory.built.items, 14);
       }
+      if (id === "R16") assert.equal(details.linkOnly.measured, 2);
       if (id === "R18") assert.equal(details.stillOutside, 1);
+      if (id === "R19") assert.deepEqual(details.visibleKinds, ["link"]);
     },
-    read: (skill, params) => query("stock-" + skill + (params.view ? "-" + params.view : ""), skill, params, "hungarian"),
+    read: (skill, params) => query("stock-" + skill + (params.view ? "-" + params.view : "") +
+      (skill === "road_section" && !params.innerCode ? "-link" : params.styleHandle ? "-items" : ""), skill, params, "hungarian"),
     page: (ref, slice, limit) => page("stock-comparison", ref, slice, limit),
   });
-  assert.deepEqual(steps, ["R15", "R16", "R16a", "R17", "R18"]);
+  assert.deepEqual(steps, ["R15", "R16", "R16a", "R17", "R18", "R19"]);
+  // Identify two different label systems from one surface definition. An
+  // English stock label belongs to the lower layer of this custom fixture.
+  const custom = (label, skill, params) => query("custom-" + label, skill, params, "custom");
+  const inventory = (label, params) => custom(label, "corridor_code_inventory", params);
+  const styles = await custom("styles", "code_set_style_inventory", {});
+  assert.deepEqual(styles.rows, [["71", "記号 / θ"]]);
+  const entries = await custom("style", "code_set_style_inventory", { styleHandle: styles.rows[0][0] });
+  assert.equal(entries.coverage, "visibleOnly");
+  assert.deepEqual(entries.rows.slice(0, 3).map(r => r.slice(0, 2)), [["point", "R"], ["link", "R"], ["shape", "R"]]);
+  assert.deepEqual(entries.rows[1].slice(3), ["right", "design"]);
+  assert.deepEqual(entries.rows.slice(4).map(r => r[1]), [null, null]);
+  const declared = await inventory("catalog", { corridorHandle });
+  assert.equal(declared.rows.some(r => r[1] === "unused"), false);
+  const targetsByCode = declared.rows.filter(([kind, , , refs]) => kind === "link" && refs.includes(0)).map(r => r[1]);
+  assert.deepEqual(targetsByCode, ["R", "左/0"]);
+  const layout = await inventory("layout", { assemblyHandle: context.regions[0].assembly });
+  assert.equal(layout.partsRead, 2);
+  assert.equal(layout.rows.length, 8);
+  const scope = { corridorHandle, baselineGuid, startStation: "500", endStation: "700" };
+  const observations = await inventory("built", scope);
+  assert.equal(observations.coverage, "complete");
+  assert.equal(observations.stationsRead, 21);
+  assert.equal(observations.items, 378);
+  assert.equal(observations.uncoded, 84);
+  assert.equal(observations.rows.length, 18);
+  assert.equal(observations.rowsComplete, true);
+  // Check the grouped inventory against separate complete section reads.
+  // Never rely on label order, and count a multi-coded object only once.
+  const keyOf = (handle, kind, codes) => JSON.stringify([handle, kind, [...codes].sort()]);
+  const independent = new Map(), grouped = new Map();
+  function add(map, key, n) { map.set(key, (map.get(key) ?? 0) + n); }
+  for (const [kind, codes, index, , stations, items] of observations.rows) {
+    assert.equal(stations, 21);
+    add(grouped, keyOf(observations.contexts[index].subassemblyHandle, kind, codes), items);
+  }
+  for (let station = 500; station <= 700; station += 10) {
+    const full = await custom("section-" + station, "corridor_applied_section", {
+      corridorHandle, baselineGuid, station: String(station), stationSnapTolerance: 0, includeUncoded: true, exactCodes: true,
+    });
+    assert.equal(full.geometryComplete, true);
+    assert.equal(full.stationKey, String(station));
+    assert.deepEqual(full.sharedCodes.map(row => [row.code, row.points, row.links, row.shapes]),
+      [["R", 1, 1, 1], ["左/0", 1, 1, 1]]);
+    for (const part of full.subassemblies) for (const kind of ["point", "link", "shape"]) {
+      for (const item of part[kind + "s"]) add(independent, keyOf(part.handle, kind, item.codes), 1);
+    }
+  }
+  assert.deepEqual(independent, grouped);
+  const lower = await custom("misleading-name", "road_section", { ...scope, linkCode: "Top", exactCodes: true });
+  assert.equal(lower.measured, 42);
+  assert.deepEqual(lower.statistics.map(row => row.minSlope.percent), [0.5, 0.5]);
+  const edgesBySide = observations.rows.filter(([kind, codes]) => kind === "link" && codes.some(c => targetsByCode.includes(c)));
+  assert.equal(edgesBySide.length, 2);
+  for (const [, codes, index, side, n, items, peak, first, last, , geometry] of edgesBySide) {
+    const { subassemblyHandle } = observations.contexts[index];
+    const innerCode = geometry.firstPointCodes[0], outerCode = geometry.lastPointCodes[0];
+    const linkCode = codes.find(c => targetsByCode.includes(c));
+    assert.deepEqual([n, items, peak, first, last], [21, 21, 1, "500", "700"]);
+    assert.equal(outerCode, side === "left" ? " B-ή,左 " : "r");
+    const measured = await custom("grade-" + side, "road_section", {
+      ...scope, innerCode, outerCode, linkCode, side, subassemblyHandle, exactCodes: true,
+    });
+    assert.equal(measured.coverage, "complete");
+    assert.equal(measured.measured, 21);
+    assert.equal(measured.statistics[0].minSlope.percent, -2);
+    const byLink = await custom("link-" + side, "road_section", { ...scope, linkCode, side, subassemblyHandle, exactCodes: true });
+    assert.equal(byLink.linkOnly, true);
+    assert.deepEqual(byLink.statistics, measured.statistics);
+  }
+  const shapes = await inventory("shape", { ...scope, kind: "shape", codes: ["層-α"] });
+  assert.equal(shapes.items, 42);
+  assert.ok(shapes.rows.every(row => row[10].uncodedLinks === 2 && row[10].area[1] === 0.558 &&
+    row[10].boundaryCodes.some(set => set.includes("Top")) && row[10].boundaryCodes.some(set => set.includes("∑ P"))));
+  const exact = await custom("shape-items", "corridor_points_by_code", {
+    ...scope, exactCodes: true, pointCodes: [" B-ή,左 "], shapeCodes: ["層-α"], view: "table",
+  });
+  assert.equal(exact.itemsListed, 63);
+  assert.equal(exact.stationsByShapeCode["層-α"], 21);
+  assert.equal(exact.stationsByPointCode[" B-ή,左 "], 21);
+  const checkCustom = await custom("audit", "corridor_section_check", {
+    corridorHandle, startStation: 500, endStation: 700, exactCodes: true,
+    overlapLinkCodes: targetsByCode, requiredShapeCodes: ["層-α"], minLinkLength: 0,
+  });
+  assert.equal(checkCustom.coverage, "complete");
+  assert.ok(checkCustom.ruleCoverage.every(r => r.stationsEvaluated === 21));
+  assert.equal(checkCustom.findingCount, 0);
   process.env.CIVIL3D_MCP_QUERY_CACHE = "literal";
+  const literalEdge = await inventory("quoted", { ...scope, kind: "point", codes: ['层边 "A,B"\\1'] });
+  assert.equal(literalEdge.items, 42);
+  assert.deepEqual(literalEdge.rows[0][1], ['层边 "A,B"\\1']);
+  const codeLiteral = await inventory("verbatim", { ...scope, kind: "point", codes: [" B-ή,左 "] });
+  assert.equal(codeLiteral.items, 21);
+  assert.deepEqual(codeLiteral.rows[0][1], [" B-ή,左 "]);
   const literal = await query("samples-literal", "road_samples", { ...samples, stations: stationKeys });
   assert.deepEqual(typed, literal, "binding must preserve the complete reply");
   assert.equal(typed.totalRows, 6);

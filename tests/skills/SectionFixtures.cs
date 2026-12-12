@@ -44,6 +44,7 @@ public sealed class CalculatedShape(double area, params string[] codes)
 {
   public CorridorCodeCollection CorridorCodes { get; } = new(codes);
   public double Area => area;
+  public List<CalculatedLink> CalculatedLinks { get; } = new();
 }
 public sealed class AppliedSubassembly
 {

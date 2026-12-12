@@ -5,6 +5,9 @@ global using Point2d = RecipeFixtures.Point2d;
 global using Point3d = RecipeFixtures.Point3d;
 using RecipeFixtures;
 using Autodesk.Civil.DatabaseServices;
+using Autodesk.Civil.DatabaseServices.Styles;
+using static Autodesk.Civil.DatabaseServices.Styles.SubassemblySubentityStyleType;
+using static Autodesk.Civil.DatabaseServices.Styles.CodeSetStyleItemType;
 
 // Roslyn imports these namespaces. The simulated Civil types themselves
 // come from the same project that executes individual recipe fixtures.
@@ -50,6 +53,25 @@ namespace Civil3DMcpPlugin
       Database.FingerprintGuid = "22222222-2222-2222-2222-222222222222";
       Transaction = new(Database);
       var stock = phase == "hungarian";
+      var custom = phase == "custom";
+      if (stock)
+        CivilDoc.CodeSetStyles.Add(Database.Add(0x71, new CodeSetStyle { Name = "Codes", Items = {
+          new(LinkType, DefaultItemType, "<default>"), new(LinkType, NormalItemType, "Burkolat"),
+        } }));
+      if (custom)
+      {
+        CivilDoc.CodeSetStyles.Add(Database.Add(0x71, new CodeSetStyle { Name = "記号 / θ", Items = {
+          new(MarkerType, NormalItemType, "R"), new(LinkType, NormalItemType, "R", "right", "design"),
+          new(ShapeType, NormalItemType, "R"), new(ShapeType, NormalItemType, "unused"),
+          new(LinkType, DefaultItemType, "<default>"), new(LinkType, NoCodeItemType, "<none>"),
+        } }));
+      }
+      string AxisCode(int direction) => !custom ? "Tető" : direction < 0 ? "左/0" : "R";
+      string EdgeCode(int direction) => !custom ? "FSSz" : direction < 0 ? " B-ή,左 " : "r";
+      string SurfaceCode(int direction) => custom ? AxisCode(direction) : "Burkolat";
+      var lower = custom ? "Top" : "Datum";
+      var lowerAxis = custom ? "ø / «a»" : "Tető_Ágyazat";
+      var lowerEdge = custom ? "层边 \"A,B\"\\1" : "FSSz_Ágyazat";
       var main = new Corridor { Name = "Road A", IsOutOfDate = phase == "stale" };
       var alignment = new Alignment {
         Name = "Axis", EndingStation = 1000, EndingStationWithEquations = 1000, Length = 1000,
@@ -66,6 +88,20 @@ namespace Civil3DMcpPlugin
       var assembly = Database.Add(0x25, new Assembly { Name = "Standard", Groups = {
         new("Left", [left]), new("Right", [right]),
       } });
+      if (stock || custom)
+      {
+        main.PointLabels = [AxisCode(-1), EdgeCode(-1), AxisCode(1), EdgeCode(1), lowerAxis, lowerEdge];
+        main.LinkLabels = [SurfaceCode(-1), SurfaceCode(1), lower, "∑ P"];
+        main.ShapeLabels = [AxisCode(-1), AxisCode(1), "層-α"];
+        main.CorridorSurfaces.Add(new("Surface A", ObjectId.Null) { LinkLabels = [SurfaceCode(-1), SurfaceCode(1)] });
+        foreach (var direction in new[] { -1, 1 })
+        {
+          var part = (Subassembly)Transaction.GetObject(direction < 0 ? left : right, OpenMode.ForRead);
+          part.Points.AddRange([new(AxisCode(direction)), new(EdgeCode(direction))]);
+          part.Links.Add(new(SurfaceCode(direction)));
+          part.Shapes.Add(new(AxisCode(direction), "層-α"));
+        }
+      }
       var target = Database.Add(phase == "retargeted" ? 0x27 : 0x26,
         new Polyline(new(0, -3.5, 0), new(1000, -3.5, 0)) { Closed = false });
       CivilDoc.CorridorCollection.Add(Database.Add(0x10, main));
@@ -108,14 +144,26 @@ namespace Civil3DMcpPlugin
         foreach (var dir in new[] { -1, 1 })
         {
           var sub = new AppliedSubassembly { SubassemblyId = dir < 0 ? left : right };
-          if (stock)
+          if (stock || custom)
           {
-            sub.Points.AddRange([new(0, -0.2, "Tető_Ágyazat"), new(dir * 3.6, -0.272, "FSSz_Ágyazat"),
-              new(0, 0, "Tető") { East = station, North = 0 },
-              new(dir * 3.6, -0.072, "FSSz") { East = station, North = -dir * 3.6 }]);
-            sub.Links.Add(new("Datum", sub.Points[0], sub.Points[1]));
-            sub.Links.Add(new("Burkolat", sub.Points[3], sub.Points[2]));
-            sub.Links[1].CorridorCodes.Add("Tető");
+            // The custom lower link rises 0.5% and is named "Top". Following
+            // that name instead of the selected surface reverses the sign.
+            sub.Points.AddRange([
+              new(0, -0.2, lowerAxis) { East = station, North = 0 },
+              new(dir * 3.6, custom ? -0.182 : -0.272, lowerEdge) { East = station, North = -dir * 3.6 },
+              new(0, 0, AxisCode(dir)) { East = station, North = 0 },
+              new(dir * 3.6, -0.072, EdgeCode(dir)) { East = station, North = -dir * 3.6 }]);
+            sub.Links.Add(new(lower, sub.Points[0], sub.Points[1]));
+            sub.Links.Add(new(SurfaceCode(dir), sub.Points[3], sub.Points[2]));
+            sub.Links[1].CorridorCodes.Add(custom ? "∑ P" : AxisCode(dir));
+            var outside = new CalculatedLink("", sub.Points[1], sub.Points[3]);
+            var inside = new CalculatedLink("", sub.Points[2], sub.Points[0]);
+            if (custom) sub.Links.AddRange([outside, inside]);
+            // Area = mean edge thickness times horizontal width.
+            sub.Shapes.Add(new(custom ? 0.558 : 0.72, AxisCode(dir), "層-α")
+            {
+              CalculatedLinks = { sub.Links[0], outside, sub.Links[1], inside }
+            });
             applied.Subs.Add(sub);
             continue;
           }

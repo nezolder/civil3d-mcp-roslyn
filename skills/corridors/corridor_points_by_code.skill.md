@@ -24,6 +24,10 @@ parameters:
     type: array
     required: false
     description: Point codes to list; empty lists every coded point (default none)
+  - name: exactCodes
+    type: bool
+    required: false
+    description: Match project codes verbatim, including case and spaces. Use true with corridor_code_inventory (default false for existing clients).
   - name: stations
     type: array
     required: false
@@ -50,7 +54,7 @@ parameters:
   - name: shapeCodes
     type: array
     required: false
-    description: Shape codes to list with includeShapes; empty lists every coded shape (default none)
+    description: Shape codes to list. A nonempty filter enables shape reads. Empty with includeShapes lists every coded shape.
   - name: stationSnapTolerance
     type: double
     required: false
@@ -80,6 +84,7 @@ var corridorHandle = "CORRIDOR_HANDLE";
 var baselineName = "";
 var baselineGuid = "";
 var pointCodes = new string[] { };
+var exactCodes = false;
 var stations = new double[] { };
 var startStation = double.NaN;
 var endStation = double.NaN;
@@ -104,6 +109,8 @@ if (double.IsInfinity(startStation) || double.IsInfinity(endStation))
 
 pointCodes ??= new string[] { };
 shapeCodes ??= new string[] { };
+includeShapes = includeShapes || shapeCodes.Length > 0;
+var codeComparer = exactCodes ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 stations ??= new double[] { };
 var sideKey = (side ?? "").Trim().ToLowerInvariant();
 if (sideKey != "both" && sideKey != "left" && sideKey != "right")
@@ -171,7 +178,7 @@ List<string> Codes(CorridorCodeCollection codes)
     return list;
 }
 bool Wanted(List<string> codes, string[] filter) =>
-    codes.Count > 0 && (filter.Length == 0 || codes.Any(c => filter.Any(f => string.Equals(f, c, StringComparison.OrdinalIgnoreCase))));
+    codes.Count > 0 && (filter.Length == 0 || codes.Any(c => filter.Any(f => codeComparer.Equals(f, c))));
 bool OnSide(double offset) =>
     sideKey == "both" || (sideKey == "left" ? offset <= 1e-6 : offset >= -1e-6);
 
@@ -184,9 +191,9 @@ var noShapeMatch = 0;
 var notBuilt = new List<object>();
 var notApplied = new List<double>();
 var issues = new List<object>();
-var codesFound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-var matchedCodes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-var matchedShapes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+var codesFound = new HashSet<string>(codeComparer);
+var matchedCodes = new Dictionary<string, int>(codeComparer);
+var matchedShapes = new Dictionary<string, int>(codeComparer);
 void Count(Dictionary<string, int> counts, HashSet<string> present)
 {
     foreach (var key in present) counts[key] = counts.TryGetValue(key, out var n) ? n + 1 : 1;
@@ -231,9 +238,9 @@ for (; position < end; position++)
                 stationKey, status = "noAssembly" });
             continue;
         }
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var pointMatches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var shapeMatches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(codeComparer);
+        var pointMatches = new HashSet<string>(codeComparer);
+        var shapeMatches = new HashSet<string>(codeComparer);
         var points = new List<object>();
         var shapes = new List<object>();
         var pending = archive ? new List<(List<string> codes, string handle, string side,
@@ -367,11 +374,11 @@ return new
     nextStationOffset = hasMore && !oversized ? position : (int?)null,
     retryStationOffset = oversized ? position : (int?)null,
     hint = oversized ? "One station exceeds maxItems. Narrow the codes or raise maxItems before retrying." : null,
-    pointCodes, side = sideKey, stationsWithoutMatchingPoints = noPointMatch,
+    pointCodes, exactCodes, side = sideKey, stationsWithoutMatchingPoints = noPointMatch,
     stationsWithoutMatchingShapes = includeShapes ? noShapeMatch : (int?)null,
     stationsNotBuilt = notBuilt, ambiguousStations = ambiguous,
     stationsWithoutAssembly = notApplied, issues,
-    pointCodesFound = codesFound.OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToList(),
+    pointCodesFound = codesFound.OrderBy(c => c, codeComparer).ToList(),
     stationsByPointCode = matchedCodes, stationsByShapeCode = includeShapes ? matchedShapes : null,
     profileStatus = featureBased ? "featureLine" : profile == null ? "unavailable" : profileErrors > 0 ? "partial" : "readable",
     profileErrors,
@@ -389,6 +396,8 @@ return new
 ```
 
 ## Usage Notes
+
+- Discover the project's point, link and shape labels in `corridor_code_inventory`. Use `exactCodes: true` to reuse them verbatim. `pointCodes` and `shapeCodes` are independent. Matching one label returns the whole physical item with all its labels. A shape with two codes contributes its area once. A nonempty `shapeCodes` enables shape reads.
 
 - `view: "archive"` stores this page with one `kind: "station"` row per processed request, including misses, followed by its matching `point` and `shape` records. Check `archive.complete` and `nextStationOffset`. The table has `stationsProcessed + itemsListed` rows when complete. Use `civil3d_skills` action `result` with `archive.resultRef`. Filter on `kind`, `stationKey`, `codes` or `side` (left, right, axis for points). Use `requestIndex` for repeated requests. The page respects `maxStations` and `maxItems`. Each file stores the rows measured in that call.
 - `rows` preserves named fields. `table` returns the same station geometry in arrays with column headers. `summary` scans the page for code presence without listing points and ignores the item budget. Use a short range or a small page when exploring.

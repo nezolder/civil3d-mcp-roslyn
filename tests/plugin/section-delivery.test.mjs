@@ -119,3 +119,34 @@ test("free scripts, uncut pages, unrelated recipes and independent fields keep t
   assert.equal(deliverSections("corridor_points_by_code", normal), normal);
   assert.equal(deliverSections("corridor_points_by_code", fields), fields);
 });
+
+test("code labels and their local reference tables survive only as whole rows", () => {
+  const skill = "corridor_code_inventory";
+  const data = { total: 14, rowOffset: 3, stationOffset: 50, contexts: [{}, {}], nextStationOffset: 100,
+    nextRowOffset: 5, columns: ["kind", "codes", "context"], rows: [["point", ["f"], 0], ["link", ["f", "F"], 1]] };
+  for (const field of ["contexts", "parts", "surfaces", "columns"]) {
+    const reply = page({ ...data, [field]: [{}, {}] }, "$." + field + "[1]");
+    const result = deliverSections(skill, reply).result;
+    assert.deepEqual(result.rows, []);
+    assert.deepEqual(result[field], []);
+    assert.equal(result.rowsComplete, false);
+    assert.equal(result.retryRowOffset, 3);
+    assert.equal(result.retryStationOffset, 50);
+    assert.equal(result.nextRowOffset, null);
+    assert.equal(result.nextStationOffset, null);
+  }
+  const visible = deliverSections(skill, page(data, "$.rows[1][1][1]")).result;
+  assert.deepEqual(visible.rows, [data.rows[0]]);
+  assert.equal(visible.total, 14);
+  assert.equal(visible.rowsComplete, false);
+  assert.deepEqual(deliverSections(skill, page(data, "$")).result.rows, []);
+});
+
+test("a truncated style row cannot invent a shorter project code", () => {
+  const data = { total: 4, rowOffset: 1, nextRowOffset: 3, rows: [["point", "道"], ["link", "same"]] };
+  const pageData = deliverSections("code_set_style_inventory", page(data, "$.rows[1][1]")).result;
+  assert.deepEqual(pageData.rows, [data.rows[0]]);
+  assert.equal(pageData.rowsComplete, false);
+  assert.equal(pageData.retryRowOffset, 1);
+  assert.equal(pageData.nextRowOffset, null);
+});

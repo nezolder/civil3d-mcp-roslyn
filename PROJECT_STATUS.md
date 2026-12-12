@@ -16,6 +16,12 @@ identified localized codes and incorrect handling of rebuild switches in R18.
 The new code has offline coverage. An intermittent volume creation failure and
 a separate unsaved boundary commit remain unexplained.
 
+The [project code workflow](docs/CORRIDOR_CODES.md) adds two read recipes
+for styles, assemblies, corridor definitions and physical labels. Its 2025
+API compilation and synthetic tests are offline. The current generated test
+has 23 controls, or 29 with earthwork, including independent style enumeration.
+Legacy Windows counts above refer to the earlier runner.
+
 ## At a glance
 
 - **Target:** Autodesk Civil 3D 2025 on Windows. The live tests ran on Civil 3D 2025 with a
@@ -39,7 +45,7 @@ a separate unsaved boundary commit remain unexplained.
 
 ## Current catalogue
 
-The catalogue contains **66 skills** with **66 C# templates**; **66** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **68 skills** with **68 C# templates**; **68** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.

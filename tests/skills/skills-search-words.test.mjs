@@ -94,6 +94,13 @@ test("search without a normalized word does not return the whole catalog", async
 
 test("plural queries, inflected engineering terms and read/write intent guide the ranking", async () => {
   for (const [query, expected] of [
+    ["kódkészletstílusok listája", "code_set_style_inventory"],
+    ["List code set styles in a drawing template", "code_set_style_inventory"],
+    ["milyen kódokat használ a nyomterv?", "corridor_code_inventory"],
+    ["pontkódok, kapcsolódáskódok és alakkódok", "corridor_code_inventory"],
+    ["nyomterv alakzatkódok", "corridor_code_inventory"],
+    ["discover custom subassembly codes in a template", "corridor_code_inventory"],
+    ["which codes define a corridor surface", "corridor_code_inventory"],
     ["corridor targets", "corridor_target_audit"],
     ["Get the heights of a profile at chainage 432.5", "profile_elevation_at_station"],
     ["Hossz-szelvények listázása végszelvénnyel", "list_profiles"],

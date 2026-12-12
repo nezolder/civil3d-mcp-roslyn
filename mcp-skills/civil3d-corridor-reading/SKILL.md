@@ -25,6 +25,8 @@ Use `civil3d_query` for these reads.
 | What controls this section, and where else is its assembly used? | `road_context` |
 | Which objects depend on a source, and in what order? | `change_impact` |
 | Where does crossfall differ from the design? | `road_section` |
+| What style entries are visible in a template with no assembly? | `code_set_style_inventory` |
+| Which point, link and shape codes does this project actually use? | `corridor_code_inventory` |
 | Offsets and elevations of coded points | `corridor_points_by_code` |
 | Subassemblies, links and shapes at one station | `corridor_applied_section` |
 | Region ranges, frequency, gaps and overlaps | `corridor_region_inventory` |
@@ -52,7 +54,7 @@ Use `civil3d_query` for these reads.
   rebuild. A region with `rebuildEnabled: false` can retain old geometry even in a
   current corridor. Rebuild only with authorization. Label interpolation between built stations.
 - Offsets are measured from the baseline, negative to the left.
-- Choose project point codes for the intended strip. `road_section` measures outward
+- Select the strip by point pair or one unambiguous link. `road_section` measures outward
   grade on both sides. A negative slope falls outwards. Give references per side
   with `tolerancePoints` only for intervals where those values apply. For varying
   crossfall, `slopeSpans` override side constants on closed raw intervals. Check
@@ -66,12 +68,23 @@ Use `civil3d_query` for these reads.
   optional target can be intentional. For an Offset slot, pass `regionGuid`,
   `regionSlot` and an edge code to `corridor_offset_check`. Side is relative
   to the attachment. Intersections are candidates. Check what actually built.
-- Point codes differ by drawing. Use `corridor_points_by_code` with `view: "summary"` and
-  no filter to discover them, then `view: "table"` to get whole sections. Watch `truncated`,
-  station coverage and code counts separately. Check direct links at one exact
-  station with `corridor_applied_section`. In Hungarian BasicLane, `Tető` can name
-  both the inner point and top link, `FSSz` the outer point. Confirm which layer
-  you need before using those labels elsewhere.
+- For a template with no assembly, `code_set_style_inventory` lists styles.
+  Read one by `styleHandle`. `visibleOnly` can describe a single kind.
+  Style descriptions are clues. Verify the layer in actual geometry.
+- Start with `corridor_code_inventory`. A corridor handle lists separate point,
+  link and shape codes plus surface inputs. An assembly handle alone reads its
+  layout. With `view: "built"`, select a baseline and inspect a range or exact
+  station keys. Read `contexts` and `columns` with each page. Match the intended
+  layer using the side, offsets, relative heights, endpoints and boundary links.
+  Zero matches, overlapping regions and repeated codes need closer inspection.
+- Keep exact labels, including spaces, with `exactCodes: true`. A name can occur
+  on several kinds. Check `corridor_applied_section` at a representative key.
+  Split measurements by side, region or subassembly. A single two-vertex
+  `linkCode` can give width and slope without point labels. Set overlap
+  codes via `overlapLinkCodes` and expected layers via `requiredShapeCodes`
+  in `corridor_section_check`. Verify `ruleCoverage`. For `corridor_points_by_code`
+  use `view: "summary"` for coverage or `"table"` for individual measurements.
+  Count each shape once even if several labels match it.
 - For later inspection of the same observations, `road_section` and
   `corridor_points_by_code` accept `view: "archive"`. Check `archive.complete` and
   `nextStationOffset`. Filter the stored page using `civil3d_skills` action `result`

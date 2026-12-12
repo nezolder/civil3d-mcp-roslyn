@@ -31,6 +31,13 @@ public sealed partial class Corridor : Entity
   public CorridorSurfaces CorridorSurfaces { get; } = new();
   public bool IsOutOfDate { get; set; }
   public string CodeSetStyleName => "Codes";
+  public string[] PointLabels { get; set; } = [];
+  public string[] LinkLabels { get; set; } = [];
+  public string[] ShapeLabels { get; set; } = [];
+  public Exception? ShapeCodeError { get; set; }
+  public string[] GetPointCodes() => PointLabels;
+  public string[] GetLinkCodes() => LinkLabels;
+  public string[] GetShapeCodes() => ShapeCodeError == null ? ShapeLabels : throw ShapeCodeError;
   public SubassemblyTargetInfoCollection GetTargets() => new();
   public void Rebuild() => IsOutOfDate = false;
 }
@@ -38,7 +45,16 @@ public sealed class CorridorSurfaces : List<CorridorSurface>
 {
   public string[] SurfaceNames() => this.Select(s => s.Name).ToArray();
 }
-public sealed record CorridorSurface(string Name, ObjectId SurfaceId);
+public sealed record CorridorSurface(string Name, ObjectId SurfaceId)
+{
+  public string[] PointLabels { get; init; } = [];
+  public string[] LinkLabels { get; init; } = [];
+  public bool IsBuild { get; init; } = true;
+  public string[] FeatureLabels { get; init; } = [];
+  public string[] PointCodes() => PointLabels;
+  public string[] LinkCodes() => LinkLabels;
+  public string[] FeatureLineCodes() => FeatureLabels;
+}
 public sealed partial class Baseline
 {
   public string Name { get; init; } = "Main";

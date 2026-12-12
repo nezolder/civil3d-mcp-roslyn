@@ -24,12 +24,17 @@ function stockParts(civil) {
         { ...edge, codes: [outer + "_Ágyazat"], elevation: 101.6613 },
         edge, crown,
       ],
-      links: [{ codes: [pave, top], pointCount: 2, startOffset: a.offset, startElevation: a.elevation,
+      shapes: [{ codes: [inner, "Layer 1"], area: 0.72 }],
+      links: [{ codes: dir < 0 ? [pave, top] : [top, pave], pointCount: 2, startOffset: a.offset, startElevation: a.elevation,
         endOffset: b.offset, endElevation: b.elevation },
-      { codes: ["Datum"], pointCount: 2, startOffset: 0, startElevation: 101.7333,
+      { codes: civil.lowerLabels ?? ["Datum"], pointCount: 2, startOffset: 0, startElevation: 101.7333,
         endOffset: edge.offset, endElevation: 101.6613 }],
     };
   });
+}
+
+function expectedLinks(civil) {
+  return (civil.codes?.slice(2) ?? ["Top", "Pave"]).filter(c => !(civil.lowerLabels ?? ["Datum"]).includes(c)).sort();
 }
 
 export function roadData(civil, args) {
@@ -154,6 +159,45 @@ export function roadData(civil, args) {
     case "corridor_transition_audit":
       return make({ status: "noMatch", readErrors: 0, inspected: 0, baselineGuid: baseline });
 
+    case "code_set_style_inventory": {
+      if (!params.styleHandle) return make({ view: "styles", coverage: "complete", errors: 0,
+        total: 2, rows: [["A74", "名称"]] });
+      assert.equal(params.styleHandle, "A74");
+      return make({ view: "visibleItems", styleHandle: "A74", name: "名称", errors: 0, coverage: "visibleOnly",
+        visibleKinds: ["shape"], total: 2, rows: [["shape", null, "DefaultItemType"], ["shape", "α", "NormalItemType"]] });
+    }
+
+    case "corridor_code_inventory": {
+      assert.equal(civil.rebuilt, true);
+      const parts = stockParts(civil);
+      const [inner, outer, top, pave] = civil.codes ?? ["Crown", "ETW", "Top", "Pave"];
+      const page = { view: params.view, coverage: "complete", rowsComplete: true, issueCount: 0 };
+      if (params.view === "catalog") {
+        assert.equal(params.corridorHandle, corridor);
+        return make({ ...page, corridorHandle: corridor, corridorOutOfDate: false, total: 4,
+          rows: [["point", inner, true], ["point", outer, true], ["link", top, true], ["link", pave, true]] });
+      }
+      if (params.view === "layout") {
+        assert.equal(params.assemblyHandle, assembly);
+        return make({ ...page, assemblyHandle: assembly, partsRead: 2, total: 0, rows: [] });
+      }
+      assert.equal(params.view, "built");
+      assert.equal(params.baselineGuid, baseline);
+      assert.deepEqual(params.stations, ["50"]);
+      const rows = [];
+      const contexts = parts.map((part, i) => {
+        for (const kind of ["point", "link", "shape"]) {
+          for (const item of part[kind + "s"]) {
+            const geometry = kind === "point" ? null : kind === "shape" ? { area: [item.area, item.area] } :
+              { vertices: 2, firstPointCodes: [inner], lastPointCodes: [outer] };
+            rows.push([kind, item.codes, i, i ? "right" : "left", 1, 1, 1, "50", "50", null, geometry]);
+          }
+        }
+        return { subassemblyHandle: part.handle, assemblyHandle: assembly, regionGuids: [region], rebuildEnabled: true };
+      });
+      return make({ ...page, ...fresh, corridorHandle: corridor, baselineGuid: baseline, stationsRead: 1,
+        missingHandles: 0, contexts, rows, items: rows.length, total: rows.length, uncoded: 0 });
+    }
     case "corridor_points_by_code": {
       assert.equal(civil.rebuilt, true);
       assert.equal(params.baselineGuid, baseline);
@@ -171,8 +215,12 @@ export function roadData(civil, args) {
         assemblyHandle: assembly, regions: [{ regionGuid: region }], subassemblies: stockParts(civil) });
 
     case "road_section":
-      assert.deepEqual([params.innerCode, params.outerCode, params.linkCode],
-        civil.codes?.slice(0, 3) ?? ["Crown", "ETW", "Top"]);
+      assert.equal(params.linkCode, expectedLinks(civil)[0]);
+      if (params.innerCode == null) {
+        assert.equal(params.view, "detail");
+        assert.equal(params.outerCode, undefined);
+      } else assert.deepEqual([params.innerCode, params.outerCode], (civil.codes ?? ["Crown", "ETW"]).slice(0, 2));
+      assert.equal(params.exactCodes, true);
       assert.equal(params.baselineGuid, baseline);
       assert.deepEqual(params.stations, ["50"]);
       assert.ok(Math.abs(params.rightTargetPercent + 1) < 1e-8);
@@ -192,17 +240,21 @@ export function roadData(civil, args) {
         civil.sectionArchive = { key, drawing };
         return make({ ...fresh, archive: { complete: true, rows: 2, resultRef: key } });
       }
-      return make({ ...fresh, coverage: "complete", measured: 2, runCount: 1, deviations: [{ side: "right" }],
+      return make({ ...fresh, linkOnly: params.innerCode == null, coverage: "complete", measured: 2, runCount: 1, deviations: [{ side: "right" }],
         rows: [{ stationKey: "50", sides: [
-          { side: "left", direct: true, width: 3.6, slopePercent: -2, deltaPoints: 0 },
-          { side: "right", direct: true, width: 3.6, slopePercent: -2, deltaPoints: -1 },
+          { side: "left", subassembly: "91", direct: true, width: 3.6, slopePercent: -2, deltaPoints: 0 },
+          { side: "right", subassembly: "92", direct: true, width: 3.6, slopePercent: -2, deltaPoints: -1 },
         ] }] });
 
     case "corridor_section_check":
       assert.deepEqual(params.stationPlan, [[baseline, "50"]]);
       assert.equal(params.stationSnapTolerance, 0);
-      assert.deepEqual(params.overlapLinkCodes, [civil.codes?.[2] ?? "Top"]);
-      return make({ corridorOutOfDate: false, ruleCoverage: [{ rule: "overlap", code: params.overlapLinkCodes[0], stationsEvaluated: 1 }],
+      assert.equal(params.exactCodes, true);
+      assert.deepEqual(params.overlapLinkCodes, expectedLinks(civil));
+      assert.deepEqual(params.requiredShapeCodes, [civil.codes?.[0] ?? "Crown", "Layer 1"].sort());
+      const ruleCoverage = [...params.overlapLinkCodes.map(code => ({ rule: "overlap", code, stationsEvaluated: 1 })),
+        ...params.requiredShapeCodes.map(code => ({ rule: "shape", code, stationsEvaluated: 1 }))];
+      return make({ corridorOutOfDate: false, ruleCoverage,
         stationSource: "stationPlan", stationsChecked: 1, stationsEligible: 1, stationReadErrors: 0,
         notCorridorStationCount: 0, unmatchedPlan: [], coverage: "complete", findingCount: 0 });
   }

@@ -427,6 +427,11 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
 
 ### Corridors
 
+- Discover project labels with `corridor_code_inventory`. Point, link and shape
+  codes can share a name. Check surface inputs and built geometry by region,
+  side and part. Keep `exactCodes: true` for follow-up measurements. Supply
+  `overlapLinkCodes` to check overlaps. `code_set_style_inventory` shows visible
+  display rules even without an assembly. Their presence cannot prove actual use.
 - After a profile was swapped and the corridor rebuilt, target mappings have come back empty
   (64 at once), and 3D polylines are not taken as targets by themselves. After such a change
   run `corridor_target_audit` and compare the targets with the state before.

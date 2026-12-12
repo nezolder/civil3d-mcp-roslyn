@@ -32,6 +32,10 @@ parameters:
     type: string
     required: false
     description: Compare all offset intersections with this unique point on the same applied subassembly
+  - name: exactCodes
+    type: bool
+    required: false
+    description: Match project codes verbatim, including case and spaces. Use true with corridor_code_inventory (default false for existing clients).
   - name: edgeTolerance
     type: double
     required: false
@@ -73,6 +77,7 @@ var regionSlot = -1;
 var expectedLogicalName = "";
 var subassemblyHandle = "";
 var edgeCode = "";
+var exactCodes = false;
 var edgeTolerance = 0.001;
 var startStation = double.NaN;
 var endStation = double.NaN;
@@ -84,7 +89,7 @@ var limit = 20;
 var culture = System.Globalization.CultureInfo.InvariantCulture;
 var compare = StringComparer.OrdinalIgnoreCase;
 view = (view ?? "").Trim().ToLowerInvariant();
-edgeCode = (edgeCode ?? "").Trim();
+edgeCode = exactCodes ? edgeCode ?? "" : (edgeCode ?? "").Trim();
 var compareEdge = edgeCode.Length > 0;
 if (view != "exceptions" && view != "rows")
     return new { success = false, error = "Choose exceptions or rows." };
@@ -332,7 +337,7 @@ for (int i = first; i < last; i++)
             {
                 var codes = p.CorridorCodes;
                 for (var c = 0; c < codes.Count; c++)
-                    if (compare.Equals(codes[c], edgeCode)) edgeOffsets.Add(p.StationOffsetElevationToBaseline.Y);
+                    if (string.Equals(codes[c], edgeCode, exactCodes ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)) edgeOffsets.Add(p.StationOffsetElevationToBaseline.Y);
             }
         }
         double? observed = edgeOffsets.Count == 1 ? edgeOffsets.Single() : null;
@@ -417,7 +422,7 @@ return new
         sameSideStations = sign == 0 ? (int?)null : summaries[j, 3], edgeMatches = !compareEdge ? (int?)null : summaries[j, 4] }).ToList(),
     builtInWindow = requested.Length, stationOffset = first, inspected, unknown,
     nextStationOffset = last < requested.Length ? (int?)last : null,
-    counts, edgeCode, edgeTolerance, edgeCounts, exceptions, hitDetailsCut,
+    counts, edgeCode, exactCodes, edgeTolerance, edgeCounts, exceptions, hitDetailsCut,
     hitColumns = new[] { "targetIndex", "baselineOffset", "fromAttachment", "edgeMinusTarget" },
     runsComplete = runs.Count <= limit, runCount = runs.Count,
     runs = runs.Take(limit).Select(r => new { r.firstKey, r.lastKey, r.count, r.status, r.edge }).ToList(),

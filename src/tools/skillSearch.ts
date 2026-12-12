@@ -18,6 +18,7 @@ function normalize(text: string): string {
     .replace(/\bterepmodell[a-z]*\b/g, "terrain surface")
     .replace(/\b(terep|palya)szint[a-z]*\b/g, "$1 elevation")
     .replace(/\bmagassagkulonbseg[a-z]*\b/g, "elevation difference")
+    .replace(/\b(nyomterv|korridor|pont|kapcsolodas|csatolas|link|alakzat|alak|shape)(kod[a-z]*)/g, "$1 $2")
     .replace(/\b(nyomterv|korridor)(atmenet|regio|cel|alapvonal)/g, "$1 $2")
     .replace(/\b(terep|nyomterv|korridor)(felulet|modell|magassag)/g, "$1 $2")
     .replace(/\b(kereszt|oldal)eses[a-z]*\b|\bcross (?:fall|slope)s?\b/g, "crossfall")
@@ -106,7 +107,9 @@ const families: [RegExp, string][] = [
   [/^hatar(vonal|ok|on|a|$)/, "boundary"],
   [/^(?:atfed|overlap)/, "overlap"],
   [/^hezag/, "gap"],
-  [/^link(je|ek|et)/, "link"],
+  [/^link(je|ek|et)|^(?:kapcsolodas|csatolas)/, "link"],
+  [/^(?:alakzat|alak(?:ok|ja|ot|$))/, "shape"],
+  [/^kod(?:ok|jai|ja|ot|dal|nak|kent|bol|$)/, "code"],
   [/^pont(ok|ot|jai|ja|ban|hoz|nal|kent|bol|$)/, "point"],
   [/^(ellenoriz|ellenorz|audit)/, "audit"],
   [/^adathivatkoz/, "dref"],

@@ -29,14 +29,22 @@ parameters:
     type: double
     required: false
     description: The nearest built corridor station is read when it is this close to the given station, in drawing units (default 0.02)
+  - name: kind
+    type: string
+    required: false
+    description: Limit geometry and codeFilter to point, link or shape. All three are read by default (all).
   - name: codeFilter
     type: array
     required: false
-    description: Point, link and shape codes to list; empty lists every item (default none)
+    description: Codes to list in the chosen kind. Empty lists every coded item (default none).
+  - name: exactCodes
+    type: bool
+    required: false
+    description: Match project codes verbatim, including case and spaces. Use true with corridor_code_inventory (default false for existing clients).
   - name: includeUncoded
     type: bool
     required: false
-    description: Also list points and links that carry no code (default false)
+    description: With empty codeFilter, also list items that carry no code (default false)
   - name: maxItems
     type: int
     required: false
@@ -51,11 +59,17 @@ var baselineName = "";
 var baselineGuid = "";
 var station = double.NaN;
 var stationSnapTolerance = 0.02;
+var kind = "all";
 var codeFilter = new string[] { };
+var exactCodes = false;
 var includeUncoded = false;
 var maxItems = 400;
 
 codeFilter ??= new string[] { };
+kind = (kind ?? "").Trim().ToLowerInvariant();
+if (kind != "all" && kind != "point" && kind != "link" && kind != "shape")
+    return new { success = false, error = "Use all, point, link or shape." };
+var codeComparer = exactCodes ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 if (!double.IsFinite(station)) return new { success = false, error = "station must be a finite number." };
 if (!double.IsFinite(stationSnapTolerance) || stationSnapTolerance < 0 || stationSnapTolerance > 10)
     return new { success = false, error = "stationSnapTolerance must be between 0 and 10." };
@@ -148,15 +162,22 @@ List<string> Codes(CorridorCodeCollection codes)
 bool Wanted(List<string> codes)
 {
     if (codes.Count == 0) return includeUncoded && codeFilter.Length == 0;
-    return codeFilter.Length == 0 || codes.Any(c => codeFilter.Any(f => string.Equals(f, c, StringComparison.OrdinalIgnoreCase)));
+    return codeFilter.Length == 0 || codes.Any(c => codeFilter.Any(f => codeComparer.Equals(f, c)));
 }
 
 var matchedItems = 0;
 var incompleteLinks = 0;
 var invalidPoints = 0;
 var invalidShapes = 0;
-var codeCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-void Count(List<string> codes) { foreach (var c in codes) codeCounts[c] = codeCounts.TryGetValue(c, out var n) ? n + 1 : 1; }
+var codeCounts = new Dictionary<string, int[]>(codeComparer);
+void Count(List<string> codes, int type)
+{
+    foreach (var code in codes.Distinct(codeComparer))
+    {
+        if (!codeCounts.TryGetValue(code, out var counts)) codeCounts.Add(code, counts = new int[3]);
+        counts[type]++;
+    }
+}
 bool Room() => ++matchedItems <= maxItems;
 
 var subassemblies = new List<object>();
@@ -167,10 +188,11 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
     catch (System.Exception ex) when (ex is not OperationCanceledException) { subName = null; }
 
     var points = new List<object>();
+    if (kind == "all" || kind == "point")
     foreach (CalculatedPoint point in sub.Points)
     {
         var codes = Codes(point.CorridorCodes);
-        Count(codes);
+        Count(codes, 0);
         if (!Wanted(codes) || !Room()) continue;
         var soe = point.StationOffsetElevationToBaseline;
         var xyz = point.XYZ;
@@ -188,10 +210,11 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
     }
 
     var links = new List<object>();
+    if (kind == "all" || kind == "link")
     foreach (CalculatedLink link in sub.Links)
     {
         var codes = Codes(link.CorridorCodes);
-        Count(codes);
+        Count(codes, 1);
         if (!Wanted(codes)) continue;
         var pts = new List<Point3d>();
         var absolute = new List<double>();
@@ -223,10 +246,11 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
     }
 
     var shapes = new List<object>();
+    if (kind == "all" || kind == "shape")
     foreach (CalculatedShape shape in sub.Shapes)
     {
         var codes = Codes(shape.CorridorCodes);
-        Count(codes);
+        Count(codes, 2);
         if (!Wanted(codes) || !Room()) continue;
         var area = shape.Area;
         if (!double.IsFinite(area)) { invalidShapes++; continue; }
@@ -250,6 +274,7 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
 var cut = matchedItems > maxItems;
 var geometryComplete = !cut && incompleteLinks + invalidPoints + invalidShapes == 0;
 if (!geometryComplete) subassemblies.Clear();
+var orderedCodes = codeCounts.OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
 return new
 {
     success = true,
@@ -268,14 +293,16 @@ return new
     assembly = assemblyName,
     assemblyHandle,
     adjustedElevation,
-    codeFilter,
+    kind, codeFilter, exactCodes,
     itemsMatched = matchedItems,
     itemsListed = geometryComplete ? matchedItems : 0,
     geometryComplete,
     incompleteLinks, invalidPoints, invalidShapes,
     hint = cut ? "Narrow codeFilter or increase maxItems to include the whole section." : null,
     itemLimitReached = cut,
-    codesAtStation = codeCounts.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value),
+    codesAtStation = orderedCodes.ToDictionary(p => p.Key, p => p.Value.Sum()),
+    sharedCodes = orderedCodes.Where(p => p.Value.Count(n => n > 0) > 1)
+        .Select(p => new { code = p.Key, points = p.Value[0], links = p.Value[1], shapes = p.Value[2] }).ToArray(),
     subassemblies
 };
 ```
@@ -288,6 +315,6 @@ return new
 - The section is read at a built corridor station. A station within `stationSnapTolerance` of one is read there (`snapped: true`); otherwise the reply names the built stations before and after. `add_sample_line_stations_to_corridor` adds a station to the regions.
 - `offset` is measured from the baseline: negative is left. `elevation`, `startElevation` and `endElevation` are drawing elevations (from the point's XYZ); `elevationToBaseline` and `originElevationToBaseline` are relative to the baseline's profile point at that station. `x` and `y` of a point are drawing coordinates. A link's `slopeOutwardPercent` runs from its end nearer the baseline to the end farther out, so a negative value falls away from the baseline; a vertical link has none.
 - `adjustedElevation` is `null` where Civil 3D cannot give it ("Cannot get adjusted elevation", seen live on a plain corridor along a design profile).
-- `codesAtStation` counts every code at the station, also those left out by `codeFilter`; run once without a filter to learn the drawing's codes. Uncoded points and links are left out unless `includeUncoded` is true.
+- `codesAtStation` is a legacy total across the requested kinds, including codes omitted by `codeFilter`. `sharedCodes` splits names that occur on multiple kinds into physical item counts. Use `kind` to isolate point, link or shape and `exactCodes: true` for verbatim labels. Use `corridor_code_inventory` for separate namespaces, co-occurring codes and their geometry across stations. Uncoded items are omitted unless `includeUncoded` is true.
 - The parameter values applied at the station (`AppliedSubassembly.Parameters`) are deliberately not read: reading them where a parameter is overridden for a station range has crashed Civil 3D in field use. The geometry here is what those values produced.
 - `corridor_section_check` checks many stations for repeated codes, overlaps, missing shapes and short links; this recipe shows one station in full.

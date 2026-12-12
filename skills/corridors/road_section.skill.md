@@ -1,7 +1,7 @@
 ---
 name: road_section
 category: corridors
-description: Measure outward crossfall and width between coded corridor points on one or both sides over a station range, with optional design context and grouped slope deviations
+description: Measure outward crossfall and width on a coded point pair or one two-vertex link per side, with optional design context and grouped slope deviations
 requires_write: false
 aliases: ["út keresztesés oldalesés mérése sávonként", "jobb oldali sáv hibás esése hol változik", "burkolatszél koronapont lejtés és sávszélesség", "road section lane cross slope and width", "crossfall outliers along the corridor", "measure superelevation from built pavement points"]
 workflow_tags: ["geometry_query", "audit", "source_state"]
@@ -14,12 +14,12 @@ parameters:
     description: Corridor handle in this drawing
   - name: innerCode
     type: string
-    required: true
-    description: Inner point code from the applied section (e.g. Crown or Tető on a stock lane)
+    required: false
+    description: Inner point from corridor_code_inventory. Supply both point codes or omit both to measure by linkCode alone.
   - name: outerCode
     type: string
-    required: true
-    description: Outer point code from the same strip (e.g. ETW or FSSz)
+    required: false
+    description: Outer point code from that same strip
   - name: baselineGuid
     type: string
     required: false
@@ -35,7 +35,11 @@ parameters:
   - name: linkCode
     type: string
     required: false
-    description: Optional code required on the connecting link (default "")
+    description: Require this direct link code. Without point codes, measure only a unique two-vertex link per side.
+  - name: exactCodes
+    type: bool
+    required: false
+    description: Match project codes verbatim, including case and spaces. Use true with corridor_code_inventory (default false for existing clients).
   - name: allowChord
     type: bool
     required: false
@@ -101,12 +105,13 @@ parameters:
 
 ```csharp
 var corridorHandle = "CORRIDOR_HANDLE";
-var innerCode = "INNER_CODE";
-var outerCode = "OUTER_CODE";
+var innerCode = "";
+var outerCode = "";
 var baselineGuid = "";
 var baselineName = "";
 var subassemblyHandle = "";
 var linkCode = "";
+var exactCodes = false;
 var allowChord = false;
 var stations = new double[] { };
 var startStation = double.NaN;
@@ -123,20 +128,22 @@ var maxStations = 200;
 var limit = 40;
 
 var culture = System.Globalization.CultureInfo.InvariantCulture;
-var comparison = StringComparison.OrdinalIgnoreCase;
+var comparison = exactCodes ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 view = (view ?? "").Trim().ToLowerInvariant();
 side = (side ?? "").Trim().ToLowerInvariant();
-innerCode = (innerCode ?? "").Trim();
-outerCode = (outerCode ?? "").Trim();
-linkCode = (linkCode ?? "").Trim();
+innerCode = exactCodes ? innerCode ?? "" : (innerCode ?? "").Trim();
+outerCode = exactCodes ? outerCode ?? "" : (outerCode ?? "").Trim();
+linkCode = exactCodes ? linkCode ?? "" : (linkCode ?? "").Trim();
 stations ??= Array.Empty<double>();
 var archive = view == "archive";
 if (archive && !ResultFilesEnabled) return new { success = false, error = "Result files are disabled. Use exceptions, table or detail." };
 if (view != "exceptions" && view != "table" && view != "detail" && !archive)
     return new { success = false, error = "Use exceptions, table, detail or archive." };
 if (side != "both" && side != "left" && side != "right") return new { success = false, error = "Use both, left or right." };
-if (innerCode.Length == 0 || outerCode.Length == 0 || string.Equals(innerCode, outerCode, comparison))
-    return new { success = false, error = "Choose two distinct project point codes from corridor_points_by_code." };
+var linkOnly = innerCode.Length == 0 && outerCode.Length == 0 && !string.IsNullOrWhiteSpace(linkCode);
+if (!linkOnly && (string.IsNullOrWhiteSpace(innerCode) || string.IsNullOrWhiteSpace(outerCode)
+    || string.Equals(innerCode, outerCode, comparison)))
+    return new { success = false, error = "Supply two distinct project point codes or just linkCode from corridor_code_inventory." };
 if (allowChord && linkCode.Length > 0) return new { success = false, error = "A specified link code requires a direct segment." };
 Civil3DMcpPlugin.SlopeSchedule schedule;
 try { schedule = Road.Slopes(slopeSpans); }
@@ -208,8 +215,9 @@ Civil3DMcpPlugin.SectionGeometry Observe(AppliedAssembly applied)
     foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
     {
         var handle = sub.SubassemblyId.IsNull ? null : sub.SubassemblyId.Handle.ToString();
-        if (subKey != 0 && !string.Equals(handle, subKey.ToString("X", culture), comparison)) continue;
+        if (subKey != 0 && !string.Equals(handle, subKey.ToString("X", culture), StringComparison.OrdinalIgnoreCase)) continue;
         var part = geometry.AddPart(handle);
+        if (!linkOnly)
         foreach (CalculatedPoint point in sub.Points)
         {
             var codes = point.CorridorCodes;
@@ -223,6 +231,13 @@ Civil3DMcpPlugin.SectionGeometry Observe(AppliedAssembly applied)
         foreach (CalculatedLink link in sub.Links)
         {
             if (linkCode.Length > 0 && !Has(link.CorridorCodes, linkCode)) continue;
+            if (linkOnly)
+            {
+                var vertices = new List<Civil3DMcpPlugin.SectionGeometry.Point>();
+                foreach (CalculatedPoint p in link.CalculatedPoints) vertices.Add(Position(p));
+                part.CodedLink(vertices);
+                continue;
+            }
             Civil3DMcpPlugin.SectionGeometry.Point? last = null;
             foreach (CalculatedPoint point in link.CalculatedPoints)
             {
@@ -345,9 +360,11 @@ object ArchiveHeader()
         Scalar(startStation), Scalar(endStation), stationOffset.ToString(culture), maxStations.ToString(culture),
         stations.Length > 0 ? "explicit" : "range" };
     var fields = stations.Length > 0 ? definition.Concat(requests.Select(Scalar)) : definition;
+    if (exactCodes) fields = fields.Append("ordinal-codes-v1");
+    if (linkOnly) fields = fields.Append("single-link-v1");
     var scopeKey = Road.ComparisonKey(varying ? fields.Append("slope-spans-v1").Concat(schedule.Definition()) : fields);
     return new { format = "road-section-v3", scopeKey, corridorHandle = handle, baselineGuid = baseline.BaselineGuid,
-        units, innerCode, outerCode, side, corridorOutOfDate, referenceStale, referenceUnavailable, requests = requests.Length,
+        units, innerCode, outerCode, linkCode, exactCodes, side, corridorOutOfDate, referenceStale, referenceUnavailable, requests = requests.Length,
         startIndex = start, endExclusive = end };
 }
 void Unavailable(int requestIndex, Civil3DMcpPlugin.StationMatch hit, string status, string reason = null)
@@ -449,7 +466,7 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
     var sides = new List<object>();
     foreach (var which in selectedSides)
     {
-        var m = geometry.Measure(which, allowChord);
+        var m = linkOnly ? geometry.MeasureLink(which) : geometry.Measure(which, allowChord);
         var target = schedule.At(which, raw) ?? Target(which);
         var delta = m.SlopePercent - target;
         var outside = delta.HasValue && Math.Abs(delta.Value) > tolerancePoints + 1e-10;
@@ -521,7 +538,7 @@ return new
     corridorOutOfDate, referenceStale, referenceUnavailable,
     baseline = baseline.Name, baselineGuid = baseline.BaselineGuid, featureBased,
     units,
-    innerCode, outerCode, linkCode, allowChord,
+    innerCode, outerCode, linkCode, exactCodes, linkOnly, allowChord,
     tolerancePoints = double.IsFinite(tolerancePoints) ? tolerancePoints : (double?)null,
     coverage = requests.Length == 0 ? "empty" : expected == 0 || measured.Count == 0 ? "unknown"
         : measured.Count < expected || requests.Length > end - start ? "partial" : "complete",
@@ -545,7 +562,8 @@ return new
 
 ## Usage Notes
 
-- For unknown project codes, inspect `corridor_points_by_code` with an empty filter, then `corridor_applied_section` at one exact built station. Check the intended surface and direct connection. Hungarian BasicLane can use `Tető` for both a point and a link, `FSSz` for the outer point, and separate `_Ágyazat` labels for the lower course. These examples are drawing-dependent.
+- Start with `corridor_code_inventory` in built view. Verify a direct segment, its layer and its endpoints at an exact key using `corridor_applied_section`. Point and link names belong to separate namespaces. Use `exactCodes: true` to keep case and spaces in labels. Use the same mode for both snapshots. Split calls by side, region or subassembly if codes differ.
+- With only `linkCode`, a unique two-vertex link on each requested side supplies both endpoints. Point labels can be absent or equal. A second candidate, a crossing, a multi-segment link, missing vertices or zero width leaves that side unmeasured. Use `subassemblyHandle`, `side` and an appropriate range to isolate a strip. Supplying a point pair always uses the point method, even if it fails.
 - The archive records both endpoints in world XY. In a comparison, `moved` checks each endpoint's plan distance against the distance tolerance. Inspect `delta.innerShift` and `delta.outerShift`. Unavailable or stale corridor references cannot establish an unchanged section.
 - For before/after verification, capture this same archive again in a fresh query after rebuilding. Call `civil3d_skills` with `action: "result"`, the later `archive.resultRef` as `resultRef` and the earlier one as `slice.compareTo`. Inspect `snapshot.comparison` and both source stamps. Guide topic `results` explains tolerances and filters. Target assignments need their own `road_context` check.
 

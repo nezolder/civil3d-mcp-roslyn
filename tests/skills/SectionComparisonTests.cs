@@ -45,6 +45,22 @@ internal static partial class Cases
       return model.StoredRows!.Select(item => JsonSerializer.SerializeToElement(item)).ToArray();
     }
     var prior = Capture();
+    input["exactCodes"] = true;
+    try { SectionComparison.Between(prior, Capture(), 0, 0); throw new Exception("incompatible code matching"); }
+    catch (ArgumentException) { }
+    input.Remove("exactCodes");
+    input.Remove("innerCode");
+    input.Remove("outerCode");
+    input["linkCode"] = "Top";
+    var singleLink = Capture();
+    var linkSummary = JsonSerializer.SerializeToNode(SectionComparison.Between(singleLink, Capture(), 0, 0).Summary);
+    Check((int?)linkSummary!["reviewed"] == 202 && (string?)linkSummary["linkCode"] == "Top",
+      "independent captures of whole links are comparable");
+    try { SectionComparison.Between(prior, singleLink, 0, 0); throw new Exception("incompatible measurement mode"); }
+    catch (ArgumentException) { }
+    input.Remove("linkCode");
+    input["innerCode"] = "Crown";
+    input["outerCode"] = "ETW";
     var initial = model.Read();
     input["slopeSpans"] = new[] { ("right", 560d, 570d, -2.5, -0.8, "Linear"),
       ("right", 570d, 590d, -0.8, -0.8, "Linear"), ("right", 590d, 600d, -0.8, -2.5, "Linear") };

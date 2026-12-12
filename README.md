@@ -6,7 +6,7 @@ run by name with parameters, or code it writes for the task. A plugin inside Civ
 code with Roslyn and runs it with full access to the Civil 3D and AutoCAD .NET API.
 
 - **Three tools only:** read, write, and a recipe catalogue with API lookup.
-- **66 reviewed recipes** for surfaces, alignments, profiles, sample lines and section views,
+- **68 reviewed recipes** for surfaces, alignments, profiles, sample lines and section views,
   corridors, data shortcuts, plotting, GIS file exchange and more.
 - **Writes are guarded:** the target drawing is checked by path and fingerprint, a write can be
   previewed, backed up and saved, and every write returns a receipt of what it changed.
@@ -83,8 +83,8 @@ Other clients, updating, building from source, settings and several Civil 3D ins
 
 ## Recipes
 
-The catalog contains **66 skills**. A recipe ("skill") is a reviewed, documented C# template in
-`skills/<category>/`. Recipes marked `run_by_name` (66 of 66, every recipe) can run directly with
+The catalog contains **68 skills**. A recipe ("skill") is a reviewed, documented C# template in
+`skills/<category>/`. Recipes marked `run_by_name` (68 of 68, every recipe) can run directly with
 `skill` and `params` instead of `code`, so the template is not sent back and forth; an assistant can
 also fetch a recipe and adapt its code. The full list is in **[docs/RECIPES.md](docs/RECIPES.md)**.
 
@@ -95,8 +95,11 @@ also fetch a recipe and adapt its code. The full list is in **[docs/RECIPES.md](
 | Alignments | Create from a polyline or from PIs with arcs and clothoids, dynamic offset alignments, station and offset conversion, geometry audit |
 | Profiles | Design profile from explicit PVIs (curves by length or K-value), ground profile with a profile view, elevation at a station |
 | Sample lines and section views | Sample lines at stations or on surveyed cross rows, section view groups sized to sheets, section sources, material quantities |
-| Corridors and assemblies | Inventory of assemblies and regions, built sections and coded points, target audit, rebuild, extra stations at sample lines |
+| Corridors and assemblies | Point, link and shape codes from assemblies and built sections, surface inputs, regions, target audit, rebuild, extra stations at sample lines |
 | Data shortcuts, pipes, points | Audit a shortcut folder and reference state, gravity pipe network check, COGO points |
+
+Use the [corridor code guide](docs/CORRIDOR_CODES.md) to find point, link and shape
+labels in any language, check which ones build a surface and measure the selected strip.
 
 Search understands English and Hungarian task words. Next to the recipes the server ships four short
 task guides (MCP Skills extension) that tell an assistant which recipes answer which kind of

@@ -210,7 +210,7 @@ test("a script that calls SaveTable is not sent to a plugin without it", async (
 
 test("archive-capable recipes need the compact overload even for inline views", async () => {
   for (const supported of [false, true]) {
-    const features = ["resultFiles", "resultPages", "roadMath", "drawingFile"];
+    const features = ["resultFiles", "resultPages", "roadMath", "drawingFile", "corridorCodes"];
     if (supported) features.push("compactTables");
     await withTools({ features }, async (client, requests) => {
       for (const [skill, params] of [
@@ -313,4 +313,28 @@ test("a station recipe checks for roadMath before dispatch, on either tool", asy
       assert.notEqual(plain.isError, true);
     });
   }
+});
+
+test("older plugins report the missing corridor helpers before sending a named query", async () => {
+  const features = ["roadMath", "resultFiles", "resultPages", "drawingFile", "compactTables"];
+  await withTools({ features }, async (client, requests) => {
+    const query = (skill, params) => client.callTool({ name: "civil3d_query", arguments: { skill, params } });
+    for (const [skill, params] of [
+      ["corridor_code_inventory", { corridorHandle: "AC" }],
+      ["road_section", { corridorHandle: "AC", linkCode: "Lane" }],
+      ["road_section", { corridorHandle: "AC", innerCode: "Origin", outerCode: "Edge" }],
+    ]) {
+      const reply = await query(skill, params);
+      assert.equal(reply.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED");
+      assert.equal(reply.structuredContent.error.outcome, "not_started");
+      assert.match(reply.content[0].text, /corridorCodes/);
+    }
+    assert.equal(requests.filter(r => r.method === "executeCode").length, 0);
+    const plain = await query("corridor_section_check", {
+      corridorHandle: "AC", requiredShapeCodes: ["Road.Codes()", "part.CodedLink(", "geometry.MeasureLink("],
+    });
+    assert.notEqual(plain.isError, true);
+    assert.notEqual((await query("code_set_style_inventory", {})).isError, true);
+    assert.equal(requests.filter(r => r.method === "executeCode").length, 2);
+  });
 });

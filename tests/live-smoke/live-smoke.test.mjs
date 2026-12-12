@@ -55,7 +55,7 @@ function param(code, name) {
 
 /** A simulated Civil 3D with just enough behaviour for the smoke run. */
 const NEW_FEATURES = ["activeDrawing", "writeSafety", "drawingFile", "drawingSwitch", "openDrawings",
-  "roadMath", "resultFiles", "resultPages", "rejectWrite", "writeStatus", "sectionComparison", "compactTables", "queryParameters"];
+  "roadMath", "resultFiles", "resultPages", "rejectWrite", "writeStatus", "sectionComparison", "compactTables", "queryParameters", "corridorCodes"];
 
 function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = null, pluginCommit = "abc", previewLeft = null, profileViewDbmod = 0, features = NEW_FEATURES } = {}) {
   const civil = {
@@ -434,14 +434,14 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.deepEqual(failed.map((step) => [step.id, step.status]), [["W2b", "warn"]], JSON.stringify(failed, null, 2));
   assert.equal(report.ok, true);
   assert.deepEqual(report.roadChecks, {
-    total: 22, passed: 22, complete: true, missing: [], skipped: [], warnings: [], failed: [],
+    total: 23, passed: 23, complete: true, missing: [], skipped: [], warnings: [], failed: [],
   });
   assert.deepEqual(
     report.steps.map((step) => step.id),
     ["S1", "S1b", "S2", "S3", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
       "R10", "R11", "R11a", "R12", "R12a", "R13", "R14",
       "W0", "W0a", "W0b", "W1", "W2", "W2b", "W2c", "D1", "D2", "D3", "D4", "W3", "W4", "W5", "W6", "W6a",
-      "W7", "W7b", "W8", "W9", "R15", "R16", "R16a", "R17", "R18", "W10", "G1", "G2", "E1",
+      "W7", "W7b", "W8", "W9", "R15", "R16", "R16a", "R17", "R18", "R19", "W10", "G1", "G2", "E1",
       "X1", "X2", "X3", "X4"]
   );
   // The fixture steps do not ask for a clean drawing, so a drawing Civil 3D
@@ -472,7 +472,7 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.equal(repeated.length, 1);
   assert.match(repeated[0], /idempotencyKey/);
   const markdown = renderMarkdown(report, { "MCP server": "abc" });
-  assert.match(markdown, /Generated road controls 22\/22 passed \(complete\)/);
+  assert.match(markdown, /Generated road controls 23\/23 passed \(complete\)/);
   assert.match(markdown, /Result: \*\*pass\*\*/);
   assert.match(markdown, /\| W1 \| Preview/);
 });
@@ -554,7 +554,7 @@ test("the actual named-recipe binder accepts the complete generated smoke run", 
   }
   for (const skill of ["profile_design_check", "road_context", "road_samples", "change_impact", "material_list_inventory", "road_locator",
     "create_tin_volume_surface", "surface_volume", "bounded_volumes", "compare_surface_elevations",
-    "corridor_target_audit", "corridor_transition_audit", "corridor_points_by_code", "corridor_applied_section", "road_section", "corridor_section_check"])
+    "corridor_target_audit", "corridor_transition_audit", "code_set_style_inventory", "corridor_code_inventory", "corridor_points_by_code", "corridor_applied_section", "road_section", "corridor_section_check"])
     assert.ok(named.has(skill), skill);
   const status = civil.calls.filter(c => c.args.action === "status" && c.args.idempotencyKey);
   assert.equal(status.length, 2);
@@ -565,8 +565,8 @@ test("the actual named-recipe binder accepts the complete generated smoke run", 
 test("the optional earthwork controls agree with independent cell integration on the generated grids", async () => {
   const civil = simulatedCivil();
   const report = await run(civil, { earthwork: true });
-  assert.equal(report.roadChecks.total, 28);
-  assert.equal(report.roadChecks.passed, 28);
+  assert.equal(report.roadChecks.total, 29);
+  assert.equal(report.roadChecks.passed, 29);
   assert.equal(report.roadChecks.complete, true);
   const calls = civil.calls.map(c => c.args);
   const details = id => report.steps.find(step => step.id === id).details;
@@ -736,16 +736,22 @@ test("Hungarian BasicLane codes are discovered from the fresh upper links after 
   const report = await run(civil, { earthwork: true });
   const details = id => report.steps.find(step => step.id === id).details;
   assert.equal(report.ok, true, JSON.stringify(report.steps.filter(step => step.status === "fail")));
-  assert.equal(report.roadChecks.passed, 28);
+  assert.equal(report.roadChecks.passed, 29);
   assert.equal(details("F7").outOfDate, false);
   assert.equal(details("R9").outOfDate, true);
   assert.equal(details("R12").outOfDate, true);
   assert.equal(details("R15").corridorOutOfDate, false);
-  assert.deepEqual([details("R15").innerCode, details("R15").outerCode, details("R15").linkCode], civil.codes.slice(0, 3));
+  assert.deepEqual([details("R15").innerCode, details("R15").outerCode], civil.codes.slice(0, 2));
+  assert.deepEqual(details("R15").linkCodes, ["Burkolat", "Tető"]);
+  assert.equal(details("R15").codeInventory.built.items, 14);
   assert.deepEqual(details("R15").sides.map(s => s.width), [3.6, 3.6]);
   assert.equal(details("R16").sides[1].deltaPoints, -1);
   assert.equal(details("R16a").expected, -2);
-  assert.equal(details("R17").rules[0].code, "Tető");
+  assert.deepEqual(details("R17").rules.map(r => [r.rule, r.code]), [
+    ["overlap", "Burkolat"], ["overlap", "Tető"], ["shape", "Layer 1"], ["shape", "Tető"],
+  ]);
+  assert.equal(details("R16").linkOnly.mode, true);
+  assert.deepEqual(details("R19").visibleKinds, ["shape"]);
   assert.equal(details("R18").unknown, 0);
   assert.equal(details("R18").maxPlanShift, 0);
   assert.equal(details("R18").stillOutside, 1);
@@ -755,13 +761,28 @@ test("Hungarian BasicLane codes are discovered from the fresh upper links after 
   }
 });
 
-test("stock controls refuse ambiguous shared link labels instead of guessing the first", async () => {
+test("the stock proof follows physical membership, including aliases and misleading familiar names", async () => {
+  for (const codes of [["A", "a", "C3", "C4"], ["Ú/角", " край ", "Tető", "上下,→"], ["a", "b", "Top", "k"]]) {
+    const civil = simulatedCivil();
+    civil.codes = codes;
+    civil.lowerLabels = [codes[2]];
+    const report = await run(civil);
+    assert.equal(report.ok, true, JSON.stringify(report.steps.filter(s => s.status === "fail")));
+    const measured = report.steps.find(s => s.id === "R15").details;
+    assert.deepEqual(measured.linkCodes, [codes[3]]);
+    assert.equal(measured.innerCode, codes[0]);
+    assert.equal(measured.outerCode, codes[1]);
+  }
+});
+
+test("stock controls refuse labels shared with a different physical layer", async () => {
   const civil = simulatedCivil();
   civil.codes = ["C1", "C2", "C3", "C4"];
+  civil.lowerLabels = ["C4", "C3"];
   const report = await run(civil);
   const failed = report.steps.find(step => step.id === "R15");
   assert.equal(failed.status, "fail");
-  assert.match(failed.problems[0], /unique common top link/);
+  assert.match(failed.problems[0], /unambiguous common top link/);
   assert.equal(failed.details.laneCandidates.length, 2);
   assert.deepEqual(report.roadChecks.missing, ["R16", "R16a", "R17", "R18"]);
   assert.equal(report.roadChecks.complete, false);
@@ -781,6 +802,16 @@ test("the runner catches wrong engineering values even in successful tool replie
     ["R12a", a => a.skill === "road_locator", d => { d.candidates[0].nearBuiltKey = "75"; }],
     ["R13", a => a.skill === "change_impact", d => { d.edges[0].source = "AB"; }],
     ["R14", a => a.skill === "corridor_transition_audit", d => { d.readErrors = 1; }],
+    ["R15", a => a.skill === "corridor_code_inventory" && a.params.view === "catalog", d => { d.coverage = "partial"; }],
+    ["R15", a => a.skill === "corridor_code_inventory" && a.params.view === "layout", d => { d.partsRead = 0; }],
+    ["R15", a => a.skill === "corridor_code_inventory" && a.params.view === "built", d => { d.contexts[0].regionGuids = []; }],
+    ["R15", a => a.skill === "corridor_code_inventory" && a.params.view === "built", d => { d.rowsComplete = false; }],
+    ["R15", a => a.skill === "corridor_code_inventory" && a.params.view === "built", d => { d.rows[0][0] = "shape"; }],
+    ["R15", a => a.skill === "corridor_code_inventory" && a.params.view === "built", d => {
+      d.rows.find(r => r[0] === "link")[10].lastPointCodes = []; }],
+    ["R15", a => a.skill === "corridor_code_inventory" && a.params.view === "built", d => {
+      d.rows.find(r => r[0] === "shape")[10].area = [-1,0]; }],
+    ["R17", a => a.skill === "corridor_section_check", d => { d.ruleCoverage.pop(); }],
     ["R15", a => a.skill === "corridor_points_by_code", d => { d.rows[0].profileElevation = null; }],
     ["R15", a => a.skill === "corridor_points_by_code", d => { d.corridorOutOfDate = true; }],
     ["R15", a => a.skill === "corridor_points_by_code", d => { d.rows[0].points = []; }],
@@ -792,6 +823,11 @@ test("the runner catches wrong engineering values even in successful tool replie
     ["R15", a => a.skill === "corridor_applied_section", d => { d.subassemblies[0].links.push(d.subassemblies[0].links[0]); }],
     ["R15", a => a.skill === "corridor_applied_section", d => { d.subassemblies[1].links[0].codes = ["Unrelated"]; }],
     ["R16", a => a.skill === "road_section" && a.params.view === "detail", d => { d.rebuildDisabledStations = 1; }],
+    ["R16", a => a.skill === "road_section" && !a.params.innerCode, d => { d.linkOnly = false; }],
+    ["R16", a => a.skill === "road_section" && !a.params.innerCode, d => { d.rows[0].sides[0].width += 0.1; }],
+    ["R16", a => a.skill === "road_section" && !a.params.innerCode, d => { d.rows[0].sides[0].subassembly = "73"; }],
+    ["R19", a => a.skill === "code_set_style_inventory" && a.params.styleHandle, d => { d.rows[0][1] = "fake"; }],
+    ["R19", a => a.skill === "code_set_style_inventory" && a.params.styleHandle, d => { d.coverage = "complete"; }],
     ["R16a", a => a.params?.slopeSpans, d => { d.corridorOutOfDate = true; }],
     ["R17", a => a.skill === "corridor_section_check", d => { d.ruleCoverage[0].stationsEvaluated = 0; }],
     ["R18", a => a.action === "result" && a.slice.compareTo, d => { d.snapshot.comparison.maxPlanShift = null; }],
@@ -972,7 +1008,7 @@ test("the road feature check includes compact tables and prepared queries", asyn
   const report = await run(simulatedCivil({ features: NEW_FEATURES.filter(f => !["compactTables", "queryParameters"].includes(f)) }));
   assert.deepEqual(report.steps.find(s => s.id === "S1b").details.missingFeatures, ["compactTables", "queryParameters"]);
   assert.deepEqual(report.roadChecks.warnings, ["S1b"]);
-  assert.equal(report.roadChecks.passed, 21);
+  assert.equal(report.roadChecks.passed, report.roadChecks.total - 1);
   assert.equal(report.roadChecks.complete, false);
 });
 

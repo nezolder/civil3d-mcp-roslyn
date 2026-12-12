@@ -42,6 +42,11 @@ internal static partial class Cases
     ids.Add(main);
     var data = model.Read();
     var counts = data["counts"]!;
+    input["edgeCode"] = "etw";
+    input["exactCodes"] = true;
+    Check((int?)model.Read()["edgeCounts"]?["missingCode"] == 7, "exact point labels in offset checks");
+    input.Remove("exactCodes");
+    input["edgeCode"] = "ETW";
     Check((string?)data["status"] == "complete" && (int?)counts["single"] == 3 && (int?)counts["oppositeOnly"] == 2 &&
       (int?)counts["gap"] == 2 && (int?)data["edgeCounts"]?["agrees"] == 3 && (int?)data["runCount"] == 2,
       "offset coverage, edge correspondence and two grouped exceptions");

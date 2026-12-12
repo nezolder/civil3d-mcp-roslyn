@@ -66,6 +66,21 @@ export function deliverSections(skill: string | undefined, reply: unknown): unkn
         hint: "Totals cover the requested samples. Repeat this page with a smaller limit or inspect a complete fullResult.",
       } };
     }
+    case "code_set_style_inventory":
+    case "corridor_code_inventory": {
+      // A context index, part number or surface reference alone is meaningless.
+      // Even a cut inside a single label can change the identity of the item.
+      const indices = ["contexts", "parts", "surfaces"].filter(field => field in result || cut(field));
+      const brokenIndex = cut("columns") || indices.some(cut);
+      const rows = !brokenIndex && Array.isArray(result.rows) ? whole("rows", result.rows) : [];
+      return { ...reply, result: {
+        ...result, rows, rowsComplete: false, nextStationOffset: null, nextRowOffset: null,
+        ...Object.fromEntries(indices.filter(cut).map(field => [field, []])),
+        ...(cut("columns") ? { columns: [] } : {}),
+        retryRowOffset: result.rowOffset ?? 0, retryStationOffset: result.stationOffset ?? 0,
+        hint: "Code evidence cut. Narrow kind, codes or subassembly, reduce limit, or inspect a complete fullResult.",
+      } };
+    }
     case "corridor_applied_section":
       if (!cut("subassemblies")) break;
       return { ...reply, result: {

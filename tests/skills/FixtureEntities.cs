@@ -151,8 +151,12 @@ public sealed record AssemblyGroup(string Name, ObjectId[] Ids)
 {
   public ObjectId[] GetSubassemblyIds() => Ids;
 }
+public sealed record LayoutItem(params string[] Codes);
 public sealed class Subassembly : Entity
 {
+  public List<LayoutItem> Points { get; } = new();
+  public List<LayoutItem> Links { get; } = new();
+  public List<LayoutItem> Shapes { get; } = new();
   public sealed record Parameter(string Key, string DisplayName, object Value, int DisplayOrder);
   public List<Parameter> ParamsDouble { get; } = new();
   public List<Parameter> ParamsLong { get; } = new();

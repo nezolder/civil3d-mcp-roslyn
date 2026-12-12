@@ -59,6 +59,9 @@ export function resolveScript(
     const source = extractCodeTemplate(skill.content)!;
     const recipeFeatures = [
       ...(/\bRoad\s*\./.test(source) ? ["roadMath"] : []),
+      // Catalog and point-pair views compile the entire recipe, including
+      // the built inventory or the link-only measurement branch.
+      ...(/\bRoad\s*\.\s*Codes\s*\(|\.\s*(?:CodedLink|MeasureLink)\s*\(/.test(source) ? ["corridorCodes"] : []),
       ...(/\bDrawingFile\b/.test(source) ? ["drawingFile"] : []),
       // The public ResultFilesEnabled global and the compact SaveTable overload
       // arrived together. Roslyn resolves both even when the archive branch is off.

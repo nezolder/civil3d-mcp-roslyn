@@ -28,10 +28,17 @@ are temporary. The child process removes its output directory on exit.
 6. Look up the group on the selected axis, then read one page of lines and resolve
    a material list by GUID. Distinguish the five increments ending at 560–600
    from the four intervals inside that window. Reconcile against a 101-row archive.
-7. Run the five built-lane controls R15–R18 (including R16a) on a separate synthetic
+7. Run the six generated controls R15–R19 (including R16a) on a separate synthetic
    Hungarian BasicLane case. The upper links have two codes and reversed endpoints.
    Each half is 3.60 units wide at −2%. The independent comparison must evaluate
-   both sides and preserve just the deliberate right-side discrepancy.
+   both sides and preserve just the deliberate right-side discrepancy. Measure again with
+   the link code alone and check the visible style rules separately.
+8. Inspect a synthetic assembly with unrelated left and right labels, case-sensitive points
+   and one label reused on all three kinds. Check the style list, layout, surface inputs,
+   endpoints and shape boundaries. The design surface falls outward at 2% while the lower
+   link named `Top` rises at 0.5%. Verify 42 measurements by both methods. Check 18 groups
+   against all 378 occurrences (including 84 uncoded links) from 21 independent section reads.
+   Test non-Latin characters, whitespace, commas, quotes and a backslash in code labels.
 
 `run.mjs` uses the real MCP client and tools. Its loopback listener forwards the expected read to
 a private .NET child that uses the production Roslyn executor, serializer, file store and page

@@ -25,7 +25,7 @@ Code executed via `civil3d_execute` or `civil3d_query` has access to:
 | `ResultFilesEnabled` | bool | Whether this call can write a table or full-result file. Read only. |
 | `ActivateDrawingAfterCall(path, openReadOnly)` | function | Write only: opens or activates a `.dwg` once the call has ended (read-only by default); used by the `switch_drawing` recipe |
 | `RejectWrite(reason, details)` | function | Return this value directly to end a write before commit, save and drawing switch. The second argument is optional. |
-| `Road` | `RoadMath` | Index built stations and preserve raw coordinates. Available with the `roadMath` plugin feature. |
+| `Road` | `RoadMath` | Index built stations and preserve raw coordinates with `roadMath`. The `corridorCodes` feature adds `Road.Codes()` and link-only measurements. See [project codes](CORRIDOR_CODES.md). |
 
 `QueryInput<T>(index)` is reserved for the plugin's [named query cache](SKILL_CATALOG.md#repeated-reads-with-different-inputs).
 Write recipe parameters as ordinary declarations. Free C# receives no argument array.

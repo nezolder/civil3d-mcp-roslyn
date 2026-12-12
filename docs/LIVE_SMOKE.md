@@ -109,7 +109,7 @@ Civil 3D (order, checks and stop rules only; that is not evidence of Civil 3D be
 The road checks use the same pinned instance as the rest of the run. The report
 records measurements and counts. Check that the cases ran as well as their status.
 
-The console and Markdown include `Generated road controls 22/22 passed (complete)`
+The console and Markdown include `Generated road controls 23/23 passed (complete)`
 or a lower count with the affected IDs. The JSON `roadChecks` object records
 `passed`, `total`, `complete` and separate lists for cases omitted (`missing`),
 skipped after a stop (`skipped`), flagged (`warnings`) and failed (`failed`).
@@ -127,9 +127,12 @@ in the full report. Coverage describes this generated fixture only.
 | R12, D4 | One baseline, the design profile, the assembly and one built region match the handles from creation. The saved baseline GUID and ordered assignment key agree. |
 | R12a | An XY point 50 units along the first tangent and three to the right identifies the same baseline, region, alignment and design profile. If projection differs from a built key by roundoff, check the separate `nearBuiltKey` hint. |
 | R13, R14 | The profile reaches the corridor. Its targets can be inspected and the generated stock lanes have no configured transitions. |
-| R15–R17 | After W8 and W9, confirm the corridor is current. Resolve the two stock lanes at a built station from top links at the profile elevation. Match their point and link labels, including Hungarian Tető, FSSz and Tető. Compute outward grades independently from the point inventory. Change the right comparison by one percentage point and expect one right-side difference of −1 point. Check the discovered upper link by baseline GUID and raw key with zero snap tolerance. |
+| R15 | After W8 and W9, confirm the corridor is current. Resolve the two stock lanes at a built station from direct links at profile elevation. Check catalogue and assembly layout separately. Reconcile physical points, links, shapes, co-labels and endpoints with the built inventory. |
+| R16 | Compare the width, grade and subassembly from point pairs with the link-only measurement. Raise the right reference by one percentage point and expect one difference of −1 point. |
 | R16a | At the same station, override the right reference with an independent CubicOut span. The midpoint must use one eighth of the total grade change. Expect no deviation and complete comparison coverage. |
+| R17 | Check all equivalent upper link codes and the observed shape codes by baseline GUID and exact raw key. Verify each rule actually ran. |
 | R18 | With result files and section comparison enabled, archive the same station twice. Check both drawing identities, two unchanged sides, no endpoint movement in XY and the persistent deliberate deviation on the right. |
+| R19 | List code set styles and inspect visible entries of one style without changing its selector. Default and no-code rules have no named label. |
 | W0a | A single-PVI creation with save requested returns `WRITE_REJECTED`, no commit, no save, no new profile, unchanged DBMOD, file time and size, and a released key. Any discrepancy stops the run. |
 | W0b | With the baseline identified in R12, read a sample crossing plan in preview. Recheck its key on a second page. A changed description prefix must give `WRITE_REJECTED` with no commit or save. An incomplete projection gets a warning and no reusable key. |
 | W6a | The retained status of W6 identifies the same drawing and write ID with commit and save both successful. A discrepancy stops the run before W7. |
@@ -137,11 +140,13 @@ in the full report. Coverage describes this generated fixture only.
 
 R9, R12 and R12a can observe an out-of-date corridor even after F7 rebuilt it
 inside its transaction. The R12 and D4 identity comparisons check configuration.
-R15 through R18 run only after the existing explicit W8 rebuild and W9 save
+R15 through R19 run only after the existing explicit W8 rebuild and W9 save
 check. They read the active drawing again. Missing geometry, ambiguous code
 choices and disabled rebuild participation cannot establish a passing section.
 When R15 fails, R16, R16a, R17 and R18 remain missing from the control set.
-The code discovery assumes only the two mirrored stock lanes of this fixture.
+R19 can still check style enumeration when lane labels are ambiguous.
+The shared-label check assumes two mirrored stock lanes in this fixture.
+For [project codes](CORRIDOR_CODES.md), a user can measure each side separately.
 
 D2–D4 read the W2 backup of the generated drawing. With result files disabled,
 D3 uses inline samples and S1b reports the missed page check. An empty transition
@@ -151,7 +156,7 @@ real references and complex target dependencies for separate checks.
 
 ### Optional earthwork controls
 
-With `--earthwork` the expected count rises to **28/28**. After F1 the test
+With `--earthwork` the expected count rises to **29/29**. After F1 the test
 adds four saved writes to its own fixture. V1 creates a second plane on the
 same grid with elevation difference `(x − 1220) / 100`. V2 makes a TIN
 volume surface using F1 as base and V1 as comparison. V3 and V4 create two

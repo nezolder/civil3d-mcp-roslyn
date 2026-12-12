@@ -41,7 +41,7 @@ parameters:
   - name: overlapLinkCodes
     type: array
     required: false
-    description: Link codes whose links must not overlap across the offset, within one subassembly or between subassemblies (default Top)
+    description: Link codes whose links must not overlap across the offset, within one subassembly or between subassemblies (default none, select project link codes explicitly)
   - name: requiredShapeCodes
     type: array
     required: false
@@ -50,6 +50,10 @@ parameters:
     type: array
     required: false
     description: Link codes checked for a minimum length; empty checks every coded link (default none)
+  - name: exactCodes
+    type: bool
+    required: false
+    description: Match project codes verbatim, including case and spaces. Use true with corridor_code_inventory (default false for existing clients).
   - name: minLinkLength
     type: double
     required: false
@@ -90,9 +94,10 @@ var stationPlan = new (string baselineGuid, string stationKey)[] { };
 var startStation = double.NaN;
 var endStation = double.NaN;
 var uniqueLinkCodes = new string[] { };
-var overlapLinkCodes = new string[] { "Top" };
+var overlapLinkCodes = new string[] { };
 var requiredShapeCodes = new string[] { };
 var shortLinkCodes = new string[] { };
+var exactCodes = false;
 var minLinkLength = 0.30;
 var overlapTolerance = 0.01;
 var stationSnapTolerance = 0.02;
@@ -101,8 +106,9 @@ var stationOffset = 0;
 var findingOffset = 0;
 var limit = 200;
 
+var codeComparer = exactCodes ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 string[] Unique(string[] codes) => (codes ?? Array.Empty<string>()).Where(c => !string.IsNullOrWhiteSpace(c))
-    .Select(c => c.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    .Select(c => exactCodes ? c : c.Trim()).Distinct(codeComparer).ToArray();
 uniqueLinkCodes = Unique(uniqueLinkCodes);
 overlapLinkCodes = Unique(overlapLinkCodes);
 requiredShapeCodes = Unique(requiredShapeCodes);
@@ -206,7 +212,8 @@ string SubassemblyName(ObjectId id)
     return name;
 }
 
-var codesSeen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+var codesSeen = new Dictionary<string, int>(codeComparer);
+var shapesSeen = new Dictionary<string, int>(codeComparer);
 var rules = new List<(string rule, string code)>();
 foreach (var code in uniqueLinkCodes) rules.Add(("unique", code));
 foreach (var code in overlapLinkCodes) rules.Add(("overlap", code));
@@ -221,8 +228,8 @@ var evaluated = new int[rules.Count];
 void Inspect(AppliedAssembly applied, string name, Guid guid, double station)
 {
     // Stage every Civil read before contributing any counts for this station.
-    var shapeCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    var linkCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var shapeCodes = new HashSet<string>(codeComparer);
+    var linkCodes = new HashSet<string>(codeComparer);
     var links = new List<(string sub, ObjectId subId, List<string> codes, double minOffset, double maxOffset, double length, double midOffset, Point2d first, Point2d last)>();
     foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
     {
@@ -246,8 +253,9 @@ void Inspect(AppliedAssembly applied, string name, Guid guid, double station)
         foreach (CalculatedShape shape in applied.Shapes)
             shapeCodes.UnionWith(CodesOf(shape.CorridorCodes));
 
+    foreach (var c in shapeCodes) shapesSeen[c] = shapesSeen.TryGetValue(c, out var count) ? count + 1 : 1;
     foreach (var l in links)
-        foreach (var c in l.codes) codesSeen[c] = codesSeen.TryGetValue(c, out var seen) ? seen + 1 : 1;
+        foreach (var c in l.codes.Distinct(codeComparer)) codesSeen[c] = codesSeen.TryGetValue(c, out var seen) ? seen + 1 : 1;
     for (var i = 0; i < rules.Count; i++)
         if (rules[i].rule == "shape" || (rules[i].code == null ? linkCodes.Count > 0 : linkCodes.Contains(rules[i].code)))
             evaluated[i]++;
@@ -257,7 +265,7 @@ void Inspect(AppliedAssembly applied, string name, Guid guid, double station)
     // (for example a second curb) are reported, whether they come from one subassembly or several.
     foreach (var code in uniqueLinkCodes)
     {
-        var coded = links.Where(l => l.codes.Any(c => string.Equals(c, code, StringComparison.OrdinalIgnoreCase))).ToList();
+        var coded = links.Where(l => l.codes.Any(c => codeComparer.Equals(c, code))).ToList();
         var parent = Enumerable.Range(0, coded.Count).ToArray();
         int Find(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
         bool Touch(Point2d a, Point2d b) => a.GetDistanceTo(b) <= Math.Max(overlapTolerance, 1e-4);
@@ -278,7 +286,7 @@ void Inspect(AppliedAssembly applied, string name, Guid guid, double station)
     // Links with the same code whose offset ranges overlap by more than the tolerance, within one subassembly or across.
     foreach (var code in overlapLinkCodes)
     {
-        var coded = links.Where(l => l.codes.Any(c => string.Equals(c, code, StringComparison.OrdinalIgnoreCase))).OrderBy(l => l.minOffset).ToList();
+        var coded = links.Where(l => l.codes.Any(c => codeComparer.Equals(c, code))).OrderBy(l => l.minOffset).ToList();
         for (var i = 0; i < coded.Count; i++)
             for (var j = i + 1; j < coded.Count; j++)
             {
@@ -297,8 +305,8 @@ void Inspect(AppliedAssembly applied, string name, Guid guid, double station)
     if (minLinkLength > 0)
     {
         foreach (var l in links.Where(l => l.codes.Count > 0 && l.length < minLinkLength
-            && (shortLinkCodes.Length == 0 || l.codes.Any(c => shortLinkCodes.Any(s => string.Equals(s, c, StringComparison.OrdinalIgnoreCase))))))
-            Report("SHORT_LINK", name, guid, station, Side(l.midOffset), l.midOffset, string.Join(",", l.codes), l.sub, new { length = Math.Round(l.length, 4) });
+            && (shortLinkCodes.Length == 0 || l.codes.Any(c => shortLinkCodes.Any(s => codeComparer.Equals(s, c))))))
+            Report("SHORT_LINK", name, guid, station, Side(l.midOffset), l.midOffset, string.Join(",", l.codes), l.sub, new { codes = l.codes, length = Math.Round(l.length, 4) });
     }
 }
 
@@ -456,10 +464,15 @@ return new
     findingsListed = findings.Count,
     findingsComplete = findings.Count == findingCount,
     nextFindingOffset = findingOffset < findingCount - findings.Count ? findingOffset + findings.Count : (int?)null,
+    exactCodes, overlapEnabled = overlapLinkCodes.Length > 0,
+    shapeCodesNotSeen = requiredShapeCodes.Length == 0 ? null : requiredShapeCodes.Where(c => !shapesSeen.ContainsKey(c)).ToArray(),
+    stationsByShapeCode = requiredShapeCodes.Length == 0 ? null : shapesSeen.OrderByDescending(p => p.Value)
+        .ThenBy(p => p.Key, StringComparer.Ordinal).Take(40).ToDictionary(p => p.Key, p => p.Value),
+    shapeCodeCount = requiredShapeCodes.Length == 0 ? (int?)null : shapesSeen.Count,
     ruleCoverage = rules.Select((r, i) => new { r.rule, r.code, stationsEvaluated = evaluated[i] }).ToList(),
     codesNotSeen = rules.Where(r => r.rule != "shape" && r.code != null && !codesSeen.ContainsKey(r.code))
-        .Select(r => r.code).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-    linkCodesSeen = codesSeen.OrderByDescending(p => p.Value).Take(40).ToDictionary(p => p.Key, p => p.Value),
+        .Select(r => r.code).Distinct(codeComparer).ToList(),
+    linkCodesSeen = codesSeen.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Take(40).ToDictionary(p => p.Key, p => p.Value),
     linkCodeCount = codesSeen.Count,
     issuesComplete = issues.Count == issueCount,
     notBuiltComplete = notCorridorStations.Count == notCorridorStationCount,
@@ -480,6 +493,7 @@ return new
 - Checks, each switched on by its input: `uniqueLinkCodes` (links with a code, such as a curb's, that form two or more separate runs on the same side; links sharing an end point are one run: `REPEATED_CODE_ON_ONE_SIDE`), `overlapLinkCodes` (links with the code covering the same offsets, also inside one subassembly; `sameSubassembly` in the detail tells which: `OVERLAPPING_LINKS`), `requiredShapeCodes` (`MISSING_SHAPE_CODE` at a station without such a shape), `minLinkLength` with `shortLinkCodes` (`SHORT_LINK`; a short link often gives an unreadable label).
 - `GetAppliedAssemblyAtStation` receives the exact built station. Listed requests within `stationSnapTolerance` can snap to a unique nearest match inside the range. Equal candidates are ambiguous. Missing stations include neighbouring keys. A listed built station can still lack an applied assembly. Data references use the regions' applied station lists.
 - Side is by offset sign: negative is left. A link is placed by the middle of its offset range; length is measured along its points in the section plane (offset and elevation).
-- Codes and lengths are the caller's: the recipe holds no office or standard values, and the default `Top` is only the stock subassemblies' code. `linkCodesSeen` lists the codes of the checked links with counts and `codesNotSeen` the given codes that no link carries; a check whose code is not seen found nothing because it had nothing to look at, so run once, read `linkCodesSeen` and run again with the drawing's own codes. Which findings matter is an engineering decision; the result lists where to look.
+- Choose `overlapLinkCodes` explicitly. The previous implicit English overlap rule is now off. `overlapEnabled` and `ruleCoverage` identify the checks actually run. Short links are still checked by default. To reproduce an older overlap check, pass its actual link code.
+- Use `corridor_code_inventory` first. Pass `exactCodes: true` for verbatim labels. `linkCodesSeen` counts links, `stationsByShapeCode` counts checked stations with each shape when the shape rule is active. Each lists at most 40 entries. `codesNotSeen` concerns links only. `shapeCodesNotSeen` concerns required shapes only. For short links use `detail.codes`, since a single label can itself contain a comma.
 - One assembly built from a single Subassembly Composer subassembly with all links (seen live: 8 to 42 links per station) is checked the same way as one built from several stock subassemblies.
 - Found in field use (Civil 3D 2025): duplicated curbs, overlapping links, missing layers and short labelled links had to be found by ad hoc scripts on every review round.

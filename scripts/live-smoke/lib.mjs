@@ -262,7 +262,7 @@ function writeEvidence(args, result, startedAtUtc, durationMs) {
 // early stop. A successful smoke run can cover only part of this set.
 const ROAD_CONTROLS = [
   "S1b", "F7", "R5", "R10", "R11", "R11a", "R12", "R12a", "R13", "R14", "R15", "R16", "R16a",
-  "R17", "R18", "W0a", "W0b", "D2", "D3", "D4", "W6a", "W8",
+  "R17", "R18", "R19", "W0a", "W0b", "D2", "D3", "D4", "W6a", "W8",
 ];
 
 function roadCoverage(steps, earthwork) {
@@ -503,7 +503,7 @@ export async function runSmoke(deps) {
       details.pluginCommit = state.instance?.pluginBuild?.commit;
       check(state.instance?.buildMatchesServer === true, "plugin and server builds differ", problems);
       details.missingFeatures = ["roadMath", "drawingFile", "rejectWrite", "writeStatus", "resultPages",
-        "sectionComparison", "compactTables", "queryParameters"]
+        "sectionComparison", "compactTables", "queryParameters", "corridorCodes"]
         .filter(feature => !state.instance?.features?.includes(feature));
       if (details.missingFeatures.length) warnings.push("Missing for full coverage " + details.missingFeatures.join(", "));
       if (!state.pages) warnings.push("Stored-row checks unavailable, using inline samples");
@@ -1161,7 +1161,7 @@ export async function runSmoke(deps) {
 
   if (state.corridor) await settle("W9", "Saved and still clean after the corridor rebuild");
 
-  if (state.corridor && state.stockLanes) await checkRoad(false, inspectBuiltLanes);
+  if (state.corridor && state.stockLanes && hasFeature("corridorCodes")) await checkRoad(false, inspectBuiltLanes);
 
   // A 3D polyline brings parts the drawing makes by itself (vertices, an end
   // marker). A field test saw a preview of such polylines reported as not

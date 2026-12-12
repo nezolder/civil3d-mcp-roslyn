@@ -10,6 +10,26 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Read project point, link and shape codes without a fixed vocabulary
+
+[Project code discovery](docs/CORRIDOR_CODES.md) separates visible style rules,
+layout, surface inputs and observations on a main baseline. The catalogue
+now contains 68 recipes. The server and plugin share the `corridorCodes`
+feature for grouped observations and link-only measurement. Use `exactCodes`
+to preserve case and spaces in follow-up queries. Keep the same method for
+both archived section reads.
+
+**Migration.** `corridor_section_check` now requires `overlapLinkCodes` to
+enable an overlap check. Supply `["Top"]` explicitly where that code has the
+intended meaning. Inspect `ruleCoverage`. A nonempty `shapeCodes` filter in
+`corridor_points_by_code` now enables shape reads by itself.
+
+**Offline evidence.** The 2025 API references compile all recipes. The MCP
+road workflow reconciles 378 observations across 21 sections and checks 42
+side measurements on a synthetic, multilingual assembly. A separate test checks
+380 ordered pairs of replacement labels on fixed geometry. R19 exercises style
+enumeration in the generated runner. These changes still need live verification.
+
 ## 2026-12-12 · Separate corridor freshness from rebuild participation
 
 [Three Windows runs on d67e5bc](docs/validation/live-smoke-d67e5bc-2026-12-12.md)
