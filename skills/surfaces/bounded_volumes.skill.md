@@ -3,7 +3,7 @@ name: bounded_volumes
 category: surfaces
 description: Read cut, fill and net volumes of an existing TIN volume surface inside labelled closed polyline boundaries, such as one per structure
 requires_write: false
-aliases: ["határolt térfogat építményenként", "bounded volumes inside closed polylines on a volume surface", "földmunka mennyiség zárt határvonalon belül", "térfogat kiosztása építményekre"]
+aliases: ["határolt térfogat építményenként", "bounded volumes inside closed polylines on a volume surface", "földmunka mennyiség zárt határvonalon belül", "térfogat kiosztása építményekre", "bevágás és töltés zárt határokon belül", "earthwork volumes by closed boundary"]
 workflow_tags: ["quantity_read"]
 tested_civil_version: "2025"
 validation_summary: "Live 2025: raw cut/fill matched the native Bounded Volumes dashboard and whole-surface unadjusted totals; adjusted = raw x factor. Arc boundary converged with 64 chords. Stale flag and rebuild readback checked. Polyline3d boundaries untested."

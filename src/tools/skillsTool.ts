@@ -11,6 +11,7 @@ import { Civil3dMcpError, createStructuredToolErrorResult } from "../errors/stru
 import { instanceIdSchema } from "./instanceSelection.js";
 import { describeParameters, isRunnableByName, omitCodeTemplate } from "./skillBinding.js";
 import { compactStatus, groupApiLookup } from "./compactReplies.js";
+import { searchSkills } from "./skillSearch.js";
 import { resultFilesEnabled } from "./resultFiles.js";
 import { GUIDE_POINTER, GUIDE_TOPICS, GUIDE_UNAVAILABLE_TEXT, type GuideTopic, usageGuideText } from "../usageGuide.js";
 
@@ -20,6 +21,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const SKILLS_DIR = path.resolve(__dirname, "..", "..", "skills");
 const DEFAULT_PAGE_LIMIT = 20;
+const DEFAULT_SEARCH_LIMIT = 5;
 const MAX_PAGE_LIMIT = 50;
 const MAX_CURSOR_LENGTH = 256;
 const CURSOR_VERSION = 2;
@@ -254,15 +256,15 @@ function findSkillFiles(dir: string): string[] {
 
 /** Find one skill by case-insensitive name. */
 export function findSkill(name: string, skillsDirectory = SKILLS_DIR): SkillFile | undefined {
-  return getSkills(undefined, undefined, skillsDirectory).find(
+  return getSkills(undefined, skillsDirectory).find(
     (skill) => skill.metadata.name.toLowerCase() === name.toLowerCase()
   );
 }
 
 /**
- * Get all available skills, optionally filtered by category or search query.
+ * Get all available skills, optionally filtered by category.
  */
-function getSkills(category?: string, query?: string, skillsDirectory = SKILLS_DIR): SkillFile[] {
+function getSkills(category?: string, skillsDirectory = SKILLS_DIR): SkillFile[] {
   const files = findSkillFiles(skillsDirectory);
   let skills = files.map(parseSkillFile).filter((s): s is SkillFile => s !== null);
 
@@ -272,81 +274,10 @@ function getSkills(category?: string, query?: string, skillsDirectory = SKILLS_D
     );
   }
 
-  if (query) return searchSkills(skills, query).skills;
-
-  return skills;
-}
-
-/** Shorter words are too likely to match inside unrelated words to rank a partial match. */
-const MIN_PARTIAL_WORD_LENGTH = 3;
-
-interface SkillSearchResult {
-  skills: SkillFile[];
-  /** Set when no skill contains every word and the closest matches are returned instead. */
-  partial?: { matchedWords: number; queryWords: number };
-}
-
-/**
- * Every whitespace-separated word must occur somewhere in the skill's
- * metadata. Underscores count as spaces so "surface volume" finds
- * surface_volume, and word order does not matter. When no skill has every
- * word, the closest skills are returned and flagged as partial, so one extra
- * or unknown word does not hide the whole catalog. Closeness is the total
- * length of the matched words: a long domain word outweighs short filler
- * words, which match by accident inside other words.
- */
-function searchSkills(skills: SkillFile[], query: string): SkillSearchResult {
-  const tokens = [...new Set(normalizeSearchText(query).split(" ").filter(Boolean))];
-  if (tokens.length === 0) return { skills: [] };
-
-  const scored = skills.map((skill) => {
-    const haystack = normalizeSearchText(
-      [
-        skill.metadata.name,
-        skill.metadata.category,
-        skill.metadata.description,
-        ...skill.metadata.aliases,
-        ...skill.metadata.workflow_tags,
-        ...skill.metadata.parameters.map((p) => `${p.name} ${p.description ?? ""}`),
-      ].join(" ")
-    );
-    const matched = tokens.filter((token) => haystack.includes(token));
-    return {
-      skill,
-      matched: matched.length,
-      weight: matched.reduce(
-        (sum, token) => sum + (token.length >= MIN_PARTIAL_WORD_LENGTH ? token.length : 0),
-        0
-      ),
-    };
-  });
-
-  const complete = scored.filter((entry) => entry.matched === tokens.length);
-  if (complete.length > 0) return { skills: complete.map((entry) => entry.skill) };
-
-  const bestWeight = Math.max(0, ...scored.map((entry) => entry.weight));
-  if (bestWeight === 0) return { skills: [] };
-  const closest = scored.filter((entry) => entry.weight === bestWeight);
-  return {
-    skills: closest.map((entry) => entry.skill),
-    partial: {
-      matchedWords: Math.max(...closest.map((entry) => entry.matched)),
-      queryWords: tokens.length,
-    },
-  };
-}
-
-function normalizeSearchText(value: string): string {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
-    .replace(/[_\s\-\u2010-\u2015]+/g, " ").trim();
-}
-
-function sortSkills(skills: SkillFile[]): SkillFile[] {
-  return [...skills].sort((left, right) => {
-    const leftJson = JSON.stringify(left.metadata);
-    const rightJson = JSON.stringify(right.metadata);
-    const leftKey = `${leftJson.toLowerCase()}\0${leftJson}`;
-    const rightKey = `${rightJson.toLowerCase()}\0${rightJson}`;
+  // Unique stable names define list order and the final search tie-break.
+  return skills.sort((left, right) => {
+    const leftKey = left.metadata.name.toLowerCase();
+    const rightKey = right.metadata.name.toLowerCase();
     return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
   });
 }
@@ -399,8 +330,8 @@ function decodeCursor(cursor: string, keys: ReturnType<typeof cursorKeys>): numb
   return payload.offset;
 }
 
-function getPageLimit(limit: number | undefined): number {
-  if (limit === undefined) return DEFAULT_PAGE_LIMIT;
+function getPageLimit(options: PaginationOptions): number {
+  const limit = options.limit ?? (options.action === "search" ? DEFAULT_SEARCH_LIMIT : DEFAULT_PAGE_LIMIT);
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_LIMIT) {
     throw new Error(
       `Parameter 'limit' must be an integer between 1 and ${MAX_PAGE_LIMIT}.`
@@ -409,9 +340,8 @@ function getPageLimit(limit: number | undefined): number {
   return limit;
 }
 
-function paginateSkills(skills: SkillFile[], options: PaginationOptions) {
-  const sortedSkills = sortSkills(skills);
-  const limit = getPageLimit(options.limit);
+function paginateSkills(sortedSkills: SkillFile[], options: PaginationOptions) {
+  const limit = getPageLimit(options);
   const keys = cursorKeys(options, sortedSkills);
   const offset = options.cursor !== undefined ? decodeCursor(options.cursor, keys) : 0;
 
@@ -440,7 +370,7 @@ const shortCommit = (commit: string) => (commit === UNKNOWN_COMMIT ? commit : co
  * it can reach with which plugin build. Reads health replies only.
  */
 function buildStatus(instances: InstanceStatus[], skillsDirectory: string) {
-  const skills = getSkills(undefined, undefined, skillsDirectory);
+  const skills = getSkills(undefined, skillsDirectory);
   const warnings: string[] = [];
   if (SERVER_BUILD.commit === UNKNOWN_COMMIT) {
     warnings.push("The MCP server does not know which commit it was built from.");
@@ -529,8 +459,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       "other open drawings, running operation and whether its plugin build matches (runs no command in Civil 3D), " +
       "or 'guide' to read how to work with this server: the working order, and with a topic the details on " +
       "identifying the target drawing, writing, errors and C# scripts. Read the guide before the first write. " +
-      "Search matches every word across metadata, Hungarian/English aliases and workflow tags, ignoring accents and hyphens; " +
-      "when no skill has every word it returns the closest ones with partial=true. " +
+      "Search ranks Hungarian/English terms across names, aliases and metadata, flagging partial matches. " +
       "List/search give name, category, description, write scope and run_by_name; the card adds the tested Civil version " +
       "and the scoped validation summary (null when there is no evidence). " +
       "Skills are pre-built C# patterns you can adapt and execute via civil3d_execute or civil3d_query. " +
@@ -570,7 +499,8 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
         .optional()
         .describe(
           "For 'get': card = only what is needed to run the skill by name (each parameter's type, default, " +
-            "row fields and one-line description); full = the whole skill (default). For 'status', 'list', " +
+            "row fields and one-line description); full = the whole skill (default). Search with card adds " +
+            "the first result's parameters on this page. For 'status', 'list', " +
             "'search' and 'api_lookup': full = every field (default: the compact form)."
         ),
       assembly: z.string().optional().describe("Allowlisted loaded host assembly filter for api_lookup"),
@@ -580,7 +510,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
         .number()
         .optional()
         .describe(
-          `Maximum list/search/api_lookup results to return (integer 1-${MAX_PAGE_LIMIT}; default ${DEFAULT_PAGE_LIMIT})`
+          `Maximum list/search/api_lookup results to return (integer 1-${MAX_PAGE_LIMIT}; default ${DEFAULT_SEARCH_LIMIT} for search, ${DEFAULT_PAGE_LIMIT} otherwise)`
         ),
       cursor: z
         .string()
@@ -593,7 +523,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       try {
         switch (args.action) {
           case "list": {
-            const page = paginateSkills(getSkills(args.category, undefined, skillsDirectory), {
+            const page = paginateSkills(getSkills(args.category, skillsDirectory), {
               action: "list",
               category: args.category,
               limit: args.limit,
@@ -640,7 +570,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
             }
 
             const found = searchSkills(
-              getSkills(args.category, undefined, skillsDirectory),
+              getSkills(args.category, skillsDirectory),
               args.query
             );
             const page = paginateSkills(found.skills, {
@@ -650,18 +580,22 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
               limit: args.limit,
               cursor: args.cursor,
             });
-            const results = page.items.map((s) =>
-              args.view === "full"
+            const results = page.items.map((s, index) => {
+              const guides = guidesFor(s.metadata.name);
+              if (args.view === "card" && index === 0) {
+                return { ...parameterCard(s), category: s.metadata.category, ...guides };
+              }
+              return args.view === "full"
                 ? {
                     name: s.metadata.name,
                     category: s.metadata.category,
                     description: s.metadata.description,
                     requires_write: s.metadata.requires_write,
                     ...discoverySummary(s),
-                    ...guidesFor(s.metadata.name),
+                    ...guides,
                   }
-                : { ...compactSummary(s), ...guidesFor(s.metadata.name) }
-            );
+                : { ...compactSummary(s), ...guides };
+            });
 
             return {
               content: [
@@ -696,7 +630,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
               };
             }
 
-            const allSkills = getSkills(undefined, undefined, skillsDirectory);
+            const allSkills = getSkills(undefined, skillsDirectory);
             const skill = allSkills.find(
               (s) => s.metadata.name.toLowerCase() === args.skillName!.toLowerCase()
             );

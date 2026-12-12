@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Rank recipe searches and optionally include a card
+
+Search now ranks exact names, aliases and engineering terminology before slicing pages. It
+recognizes common Hungarian inflections and English plurals. Read/write intent influences
+rank only. The first page defaults to five suggestions. `view: "card"` adds parameters,
+defaults and evidence to the page's first result. List stays alphabetical with twenty per page.
+
+**Offline** — All 57 recipe names with spaces ranked first, up from 38. MCP tests check aliases,
+inflected terms, read/write pairs, partial matches, page continuity and card parity.
+**Unverified** — Choice of recipe, token cost and end result on unseen engineering assignments.
+
 ## 2026-12-12 · Keep catalogue pages usable with long queries
 
 List and search cursors now bind the offset to short fingerprints of the filters and the ordered

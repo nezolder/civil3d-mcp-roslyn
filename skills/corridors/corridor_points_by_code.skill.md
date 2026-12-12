@@ -3,7 +3,7 @@ name: corridor_points_by_code
 category: corridors
 description: Read the coded points of the built corridor sections along one baseline, over a station range or at listed stations - per station the offset and elevation of each point with the given codes, the baseline profile elevation, and optionally shape areas by code
 requires_write: false
-aliases: ["korridor pontkódok eltolása és magassága több szelvényen", "corridor point codes offset elevation along stations", "nyomterv szelvénypontjai kód szerint szelvénytartományban", "corridor feature points by code over a station range"]
+aliases: ["korridor pontkódok eltolása és magassága több szelvényen", "corridor point codes offset elevation along stations", "nyomterv szelvénypontjai kód szerint szelvénytartományban", "corridor feature points by code over a station range", "burkolatszél pontok magassága szelvényenként", "ETW point offsets and elevations"]
 workflow_tags: ["geometry_query", "source_state"]
 tested_civil_version: "2025"
 validation_summary: "Live 2025 on a generated BasicLane corridor: all stations, code filter and side, listed stations with snap and not-built report, shape areas, same points as an independent read, drawing left unmodified."

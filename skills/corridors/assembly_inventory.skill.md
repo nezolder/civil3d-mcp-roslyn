@@ -3,7 +3,7 @@ name: assembly_inventory
 category: corridors
 description: List assemblies with their groups and subassemblies (class or Composer package, side, attachment, input parameters by key) and the corridor regions that use each one
 requires_write: false
-aliases: ["szerelvények és alszerelvények listája paraméterekkel", "assembly and subassembly inventory with parameters", "melyik régió melyik szerelvényt használja", "assembly usage by corridor region"]
+aliases: ["szerelvények és alszerelvények listája paraméterekkel", "assembly and subassembly inventory with parameters", "melyik régió melyik szerelvényt használja", "assembly usage by corridor region", "mintakeresztszelvény használata", "where each subassembly is used"]
 workflow_tags: ["source_state", "audit"]
 tested_civil_version: "2025"
 validation_summary: "Live (Civil 3D 2025, generated smoke drawing): one assembly with two stock BasicLane subassemblies, parameters by key and the using region read, DBMOD unchanged. Composer subassemblies and several assemblies unverified."

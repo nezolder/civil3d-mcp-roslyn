@@ -6,13 +6,25 @@ The recipes themselves are listed in [RECIPES.md](RECIPES.md). This page describ
 
 ## Find the required operation
 
-Search matches every whitespace-separated word across the name, category, description, parameters, aliases and workflow tags. Word order does not matter. Case, accents, underscores and hyphens are normalized: `hossz-szelvény`, `hossz szelveny` and `HOSSZ–SZELVÉNY` find the same recipes. Category filtering and existing pagination still apply.
+Search ranks matches within the optional category. It ignores case, accents, separators,
+standalone station numbers and common filler words. It recognizes common plurals and Hungarian
+Civil terms with endings. For example, `hossz-szelvény`, `hossz szelveny` and `HOSSZ–SZELVÉNY`
+find the same recipes. Exact normalized names lead, followed by exact aliases. Matches in names
+and task phrases carry more weight than mentions in parameter descriptions. Read or edit intent
+influences ranking only. Nothing runs as part of search.
 
-When no recipe contains every word, `search` returns the closest recipes instead of an empty page and adds `partial: true`, `matchedWords` and `queryWords` to the response. Closeness is the total length of the matched words, so a long domain word outweighs short filler words; words shorter than three letters do not count toward it. A complete match never carries these fields, and a query without any matching word still returns nothing. Treat a partial page as suggestions and read the descriptions before choosing.
+When no recipe matches every search term, the page contains those matching the most terms
+and adds `partial: true`, `matchedWords` and `queryWords`. Counts refer to distinct normalized
+terms. A query without any matching term returns an empty page. Treat partial results as
+suggestions. Ranking is a lexical heuristic and cannot assess whether the task is feasible.
 
 Examples include `hossz-szelvény`, `keresztszelvény`, `cross section`, `közmű` and `mennyiség`. A match identifies a possible operation, not a complete engineering method: the pipe-network recipe is gravity QC, the quantity recipes read existing results, and profile/view creation has specific input and validation limits.
 
-Use a narrow search or category first, then `get` the chosen stable recipe name. Check inputs, write scope, prerequisites and detailed evidence before adapting its C# body. Missing catalogue coverage can require a separately developed operation; do not imply that a matching keyword supplies a network-design, hydraulic-sizing or complete drawing-production method.
+When the operation is familiar, use its stable name and parameters directly. For discovery,
+`{"action":"search","query":"corridor targets","view":"card","limit":3}` returns parameters,
+defaults and evidence on the first result of the page and short summaries for the rest. The
+default page size is five for search and twenty for list. Both support up to fifty. Use
+`get` for more detail or adapt C# directly when the available recipes do not fit.
 
 ## Response fields
 

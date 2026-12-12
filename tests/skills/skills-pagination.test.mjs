@@ -142,6 +142,54 @@ test("list/search keep compatible fields, deterministic order, and metadata-only
   });
 });
 
+test("the normalized recipe name always ranks first on the public search page", async () => {
+  await withSkillsClient(async client => {
+    const { skills } = await listEverySkill(client);
+    const missed = [];
+    for (const { name } of skills) {
+      const query = name.replaceAll("_", " ").toUpperCase();
+      const page = await callSkills(client, { action: "search", query, limit: 1 });
+      if (page.results[0]?.name !== name || page.partial) missed.push([name, page.results[0]?.name]);
+    }
+    assert.deepEqual(missed, []);
+  });
+});
+
+test("ranked search pages are slices of one stable order, independent of view and page size", async () => {
+  await withSkillsClient(async client => {
+    const args = { action: "search", query: "corridor" };
+    const all = await callSkills(client, { ...args, limit: 50 });
+    const first = await callSkills(client, args);
+    assert.equal(first.returned, 5);
+    assert.ok(first.total > first.returned);
+    let cursor = first.nextCursor;
+    const names = first.results.map(result => result.name);
+    while (cursor) {
+      const page = await callSkills(client, { ...args, cursor, limit: 3, view: "full" });
+      names.push(...page.results.map(result => result.name));
+      cursor = page.nextCursor;
+    }
+    assert.deepEqual(names, all.results.map(result => result.name));
+    assert.equal(new Set(names).size, all.total);
+  });
+});
+
+test("search can include a single parameter card without an extra round trip", async () => {
+  await withSkillsClient(async client => {
+    const args = { action: "search", query: "corridor targets", limit: 3 };
+    const compact = await callSkills(client, args);
+    const withCard = await callSkills(client, { ...args, view: "card" });
+    const [top, ...rest] = withCard.results;
+    assert.equal(top.name, "corridor_target_audit");
+    const card = await callSkills(client, { action: "get", view: "card", skillName: top.name });
+    assert.deepEqual(top, { ...card, category: compact.results[0].category });
+    assert.ok(rest.length >= 1);
+    assert.deepEqual(rest, compact.results.slice(1));
+    assert.equal(withCard.nextCursor, compact.nextCursor);
+    assert.deepEqual((await callSkills(client, { ...args, query: "zzqqx", view: "card" })).results, []);
+  });
+});
+
 test("list cursor covers first, middle, and last pages without overlap or omission", async () => {
   await withSkillsClient(async (client) => {
     const inventory = await listEverySkill(client);
@@ -236,10 +284,11 @@ test("category and search filters are applied before pagination", async () => {
     assert.equal(searchFirst.total, expectedTotal);
     assert.equal(searchLast.total, expectedTotal);
     assert.equal(searchLast.truncated, false);
-    assert.deepEqual(
-      [...searchFirst.results, ...searchLast.results].map((result) => result.name),
-      [...first.skills, ...last.skills].map((skill) => skill.name)
-    );
+    const surfaceResults = [...searchFirst.results, ...searchLast.results].map((result) => result.name);
+    assert.equal(surfaceResults[0], "list_surfaces", "a broad noun leads with inventory");
+    const fullSearch = await callSkills(client, { action: "search", category: "surfaces", query: "surface", limit: 50 });
+    assert.deepEqual(surfaceResults, fullSearch.results.map(item => item.name), "pages preserve relevance");
+    assert.deepEqual([...surfaceResults].sort(), [...first.skills, ...last.skills].map(skill => skill.name));
 
     const intersection = await callSkills(client, {
       action: "search",
@@ -247,7 +296,8 @@ test("category and search filters are applied before pagination", async () => {
       query: "elevation",
     });
     assert.equal(intersection.total, 4);
-    assert.deepEqual(intersection.results.map(result => result.name), [
+    assert.equal(intersection.results[0].name, "surface_elevation", "the direct measurement beats indirect mentions");
+    assert.deepEqual(intersection.results.map(result => result.name).sort(), [
       "compare_surface_elevations", "create_breaklines_from_survey_strings", "delete_tin_surface_points", "surface_elevation",
     ]);
 

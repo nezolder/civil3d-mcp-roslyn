@@ -76,3 +76,40 @@ test("search without a normalized word does not return the whole catalog", async
     assert.equal(body.nextCursor, null);
   }
 });
+
+test("plural queries, inflected engineering terms and read/write intent guide the ranking", async () => {
+  for (const [query, expected] of [
+    ["corridor targets", "corridor_target_audit"],
+    ["STATION / OFFSET?", "station_offset"],
+    ["Mutasd a nyomterv célhozzárendeléseit!", "corridor_target_audit"],
+    ["Mennyi a pályaszint a 0+250 szelvényben?", "profile_elevation_at_station"],
+    ["Melyik szelvényre esik ez az XY pont?", "station_offset"],
+    ["Melyik mintakeresztszelvényt hol használjuk?", "assembly_inventory"],
+    ["Melyik nyomterv szorul újraépítésre?", "corridor_summary"],
+    ["Építsd újra az elavult nyomterveket", "rebuild_corridors"],
+    ["Számold meg a mintavonalakat és a nézeteket", "section_inventory"],
+    ["Szükséges a modellben szereplő korridorok frissítése?", "corridor_summary"],
+    ["Egy nyomvonal sugarai és klotoidjai", "alignment_geometry_audit"],
+    ["Mennyi a töltés és bevágás az egyes zárt határokon belül?", "bounded_volumes"],
+  ]) {
+    const { body } = await search(query);
+    assert.equal(body.results[0]?.name, expected, query + " -> " + body.results.map(r => r.name).join(", "));
+  }
+});
+
+test("exact recipe and alias outrank incidental parameters and never force execution", async () => {
+  const { searchSkills } = await import("../../build/tools/skillSearch.js");
+  const fixture = (name, aliases, parameter = "") => ({
+    metadata: {
+      name, aliases, description: "Independent check", requires_write: false,
+      category: "other", workflow_tags: [], parameters: [{ name: parameter, type: "string" }],
+    },
+  });
+  const weak = fixture("a_parameter", [], "ovalMarker");
+  const direct = fixture("oval_marker", []);
+  const alias = fixture("z_test", ["oval marker"]);
+  const ranked = searchSkills([weak, alias, direct], "ÓVAL–marker!");
+  assert.deepEqual(ranked.skills, [direct, alias, weak]);
+  assert.equal(ranked.partial, undefined);
+  assert.deepEqual(searchSkills([weak, alias], "oval marker").skills, [alias, weak]);
+});
