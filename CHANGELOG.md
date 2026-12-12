@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Let callers narrow discovery to reads or writes
+
+`requiresWrite` is optional on catalogue lists and searches. It filters by
+recipe metadata before scoring and paging, including partial results and the
+first parameter card. Omitting it keeps the original mixed search order.
+
+**Offline evidence.** The regression originally returned 66 recipes for a
+read-only list. MCP tests check exact read and write partitions, combined
+category filters, cursor mismatch, partial coverage and unfiltered results.
+Real agents' use of this option remains unmeasured.
+
 ## 2026-12-12 · Add known earthwork quantities to the generated drawing
 
 The optional `--earthwork` run adds a second plane, a volume TIN and two

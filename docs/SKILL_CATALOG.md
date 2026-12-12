@@ -18,6 +18,13 @@ find the same recipes. Exact normalized names lead, followed by exact aliases. M
 and task phrases carry more weight than mentions in parameter descriptions. Read or edit intent
 influences ranking only. Nothing runs as part of search.
 
+On `list` and `search`, set `requiresWrite: false` for read recipes or
+`requiresWrite: true` for write recipes. Omit the field for both. The filter
+applies before ranking and paging, so a matching write cannot displace a partial
+read match in a read-only search. For example,
+`{"action":"search","query":"surface elevation","requiresWrite":false,"view":"card"}`.
+This filters catalogue metadata only. It has no effect on tool permissions.
+
 When no recipe matches every search term, the page adds `partial: true`, `matchedWords` and
 `queryWords`. Counts refer to distinct normalized terms. The page-level `matchedWords` is the
 best coverage across the search. A strong match on one fewer term can appear as well, even

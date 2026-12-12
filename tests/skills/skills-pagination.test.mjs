@@ -236,6 +236,47 @@ test("list cursor covers first, middle, and last pages without overlap or omissi
   });
 });
 
+test("the optional write filter partitions the catalogue before search, cards and pagination", async () => {
+  await withSkillsClient(async client => {
+    const { skills } = await listEverySkill(client);
+    for (const requiresWrite of [false, true]) {
+      const expected = skills.filter(s => s.requires_write === requiresWrite);
+      assert.ok(expected.length > 1);
+      const args = { action: "list", requiresWrite, limit: 1 };
+      const first = await callSkills(client, args);
+      assert.equal(first.total, expected.length);
+      const actual = [...first.skills];
+      let cursor = first.nextCursor;
+      while (cursor) {
+        const next = await callSkills(client, { ...args, limit: 10, cursor });
+        actual.push(...next.skills);
+        cursor = next.nextCursor;
+      }
+      assert.deepEqual(actual, expected);
+      await callSkillsError(client, { action: "list", cursor: first.nextCursor }, /filters/);
+      const query = { action: "search", category: "surfaces", query: "elevation", requiresWrite, limit: 1, view: "card" };
+      const top = await callSkills(client, query);
+      assert.equal(top.total, 2);
+      assert.equal(top.results[0].requires_write, requiresWrite);
+      assert.ok(top.results[0].parameters.length > 0);
+      const last = await callSkills(client, { ...query, cursor: top.nextCursor, view: "full" });
+      assert.equal(last.results[0].requires_write, requiresWrite);
+      assert.notEqual(last.results[0].name, top.results[0].name);
+      await callSkillsError(client, { ...query, cursor: top.nextCursor, requiresWrite: !requiresWrite }, /filters/);
+    }
+
+    // A perfect write match must not suppress a partial match among reads.
+    const exact = { action: "search", category: "surfaces", query: "delete_tin_surface_points" };
+    const unfiltered = await callSkills(client, exact);
+    assert.equal(unfiltered.results[0].name, exact.query);
+    const reads = await callSkills(client, { ...exact, requiresWrite: false });
+    assert.ok(reads.total > 0);
+    assert.equal(reads.partial, true);
+    assert.ok(reads.results.every(s => s.requires_write === false));
+    assert.deepEqual(await callSkills(client, exact), unfiltered);
+  });
+});
+
 test("category and search filters are applied before pagination", async () => {
   await withSkillsClient(async (client) => {
     const filtered = await callSkills(client, {

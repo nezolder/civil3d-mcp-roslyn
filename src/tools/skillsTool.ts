@@ -73,6 +73,7 @@ type PaginatedAction = "list" | "search";
 interface PaginationOptions {
   action: PaginatedAction;
   category?: string;
+  requiresWrite?: boolean;
   query?: string;
   limit?: number;
   cursor?: string;
@@ -280,14 +281,17 @@ export function findSkill(name: string, skillsDirectory = SKILLS_DIR): SkillFile
 }
 
 /**
- * Get all available skills, optionally filtered by category.
+ * Narrow the catalogue before scoring complete and partial matches.
  */
-function getSkills(category?: string, skillsDirectory = SKILLS_DIR): SkillFile[] {
+function getSkills(category?: string, skillsDirectory = SKILLS_DIR, requiresWrite?: boolean): SkillFile[] {
   const files = findSkillFiles(skillsDirectory);
   const scan = new Map<string, ParsedFile>();
   let skills = files.map(file => parseSkillFile(file, scan)).filter((s): s is SkillFile => s !== null);
   previousScan = scan;
 
+  if (requiresWrite !== undefined) {
+    skills = skills.filter(s => s.metadata.requires_write === requiresWrite);
+  }
   if (category) {
     skills = skills.filter(
       (s) => s.metadata.category.toLowerCase() === category.toLowerCase()
@@ -315,7 +319,8 @@ function digest(value: unknown): string {
 function cursorKeys(options: PaginationOptions, sorted: SkillFile[]) {
   return {
     f: digest([options.action, normalizeCursorFilter(options.category),
-      options.action === "search" ? normalizeCursorFilter(options.query) : null]),
+      options.action === "search" ? normalizeCursorFilter(options.query) : null,
+      ...(options.requiresWrite === undefined ? [] : [options.requiresWrite])]),
     c: digest(sorted.map((skill) => skill.metadata)),
   };
 }
@@ -479,6 +484,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       action: z.enum(["list", "search", "get", "api_lookup", "status", "guide", "result"]),
       topic: z.enum(topics).optional().describe("Guide topic or task guide name. Omit for core instructions."),
       category: z.string().optional().describe("Recipe category filter."),
+      requiresWrite: z.boolean().optional().describe("Filter list/search by requires_write."),
       query: z.string().optional().describe("Terms for search or api_lookup."),
       skillName: z.string().optional().describe("Recipe name for get."),
       includeCode: z.boolean().optional().describe("For get, false returns notes without code."),
@@ -508,9 +514,10 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       try {
         switch (args.action) {
           case "list": {
-            const page = paginateSkills(getSkills(args.category, skillsDirectory), {
+            const page = paginateSkills(getSkills(args.category, skillsDirectory, args.requiresWrite), {
               action: "list",
               category: args.category,
+              requiresWrite: args.requiresWrite,
               limit: args.limit,
               cursor: args.cursor,
             });
@@ -555,12 +562,13 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
             }
 
             const found = searchSkills(
-              getSkills(args.category, skillsDirectory),
+              getSkills(args.category, skillsDirectory, args.requiresWrite),
               args.query
             );
             const page = paginateSkills(found.skills, {
               action: "search",
               category: args.category,
+              requiresWrite: args.requiresWrite,
               query: args.query,
               limit: args.limit,
               cursor: args.cursor,
