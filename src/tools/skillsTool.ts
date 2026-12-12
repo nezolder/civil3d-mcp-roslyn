@@ -566,9 +566,13 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
               cursor: args.cursor,
             });
             const results = page.items.map((s, index) => {
-              const guides = guidesFor(s.metadata.name);
+              const matched = found.partial?.matches.get(s);
+              const details = {
+                ...guidesFor(s.metadata.name),
+                ...(matched !== found.partial?.matchedWords ? { matchedWords: matched } : {}),
+              };
               if (args.view === "card" && index === 0) {
-                return { ...parameterCard(s), category: s.metadata.category, ...guides };
+                return { ...parameterCard(s), category: s.metadata.category, ...details };
               }
               return args.view === "full"
                 ? {
@@ -577,9 +581,9 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
                     description: s.metadata.description,
                     requires_write: s.metadata.requires_write,
                     ...discoverySummary(s),
-                    ...guides,
+                    ...details,
                   }
-                : { ...compactSummary(s), ...guides };
+                : { ...compactSummary(s), ...details };
             });
 
             return {

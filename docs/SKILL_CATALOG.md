@@ -18,10 +18,12 @@ find the same recipes. Exact normalized names lead, followed by exact aliases. M
 and task phrases carry more weight than mentions in parameter descriptions. Read or edit intent
 influences ranking only. Nothing runs as part of search.
 
-When no recipe matches every search term, the page contains those matching the most terms
-and adds `partial: true`, `matchedWords` and `queryWords`. Counts refer to distinct normalized
-terms. A query without any matching term returns an empty page. Treat partial results as
-suggestions. Ranking is a lexical heuristic and cannot assess whether the task is feasible.
+When no recipe matches every search term, the page adds `partial: true`, `matchedWords` and
+`queryWords`. Counts refer to distinct normalized terms. The page-level `matchedWords` is the
+best coverage across the search. A strong match on one fewer term can appear as well, even
+in first place. Such a result has its own `matchedWords`. This lets a name or task phrase
+outrank a passing mention in several parameter notes. Without any match the page is empty.
+Search ranks text and cannot assess whether a task is feasible.
 
 Examples include `hossz-szelvény`, `keresztszelvény`, `cross section`, `közmű` and `mennyiség`. A match identifies a possible operation, not a complete engineering method: the pipe-network recipe is gravity QC, the quantity recipes read existing results, and profile/view creation has specific input and validation limits.
 

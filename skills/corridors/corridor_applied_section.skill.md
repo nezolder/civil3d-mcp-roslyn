@@ -3,7 +3,7 @@ name: corridor_applied_section
 category: corridors
 description: Read the built corridor section at one station of a baseline - region, assembly, and per applied subassembly its coded points, links with slope and length, and shapes with area, by offset and elevation
 requires_write: false
-aliases: ["korridor keresztszelvény pontjai linkjei egy szelvényben", "applied corridor section at a station points links shapes", "beépített szerelvény adott szelvényben", "corridor section geometry by code at station", "megépült keresztszelvény alakzatokkal", "built cross section at one chainage"]
+aliases: ["korridor keresztszelvény pontjai linkjei egy szelvényben", "applied corridor section at a station points links shapes", "beépített szerelvény adott szelvényben", "corridor section geometry by code at station", "megépült keresztszelvény alakzatokkal", "built cross section at one chainage", "épített rétegek területe szelvényben", "section areas by shape code"]
 workflow_tags: ["geometry_query", "source_state"]
 tested_civil_version: "2025"
 validation_summary: "Earlier live 2025 generated corridor at station 50 with crown, slopes, areas and neighbour report. GUID selection, shared boundaries, exact keys, DREF path and whole-section limits tested offline. Live retest pending."

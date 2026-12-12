@@ -2,7 +2,7 @@ import type { SkillFile } from "./skillsTool.js";
 
 interface SearchResult {
   skills: SkillFile[];
-  partial?: { matchedWords: number; queryWords: number };
+  partial?: { matchedWords: number; queryWords: number; matches: ReadonlyMap<SkillFile, number> };
 }
 
 function normalize(text: string): string {
@@ -11,13 +11,22 @@ function normalize(text: string): string {
     .replace(/\b\d+\+\d{2,}(?:[.,]\d+)?\b/g, " station ")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim()
     .replace(/\bhossz szelveny/g, "hosszszelveny")
+    .replace(/\blong sections?\b/g, "profile")
     .replace(/\bkereszt szelveny/g, "keresztszelveny")
+    .replace(/\b(?:kereszt)?szelvenynezet[a-z]*\b/g, "section view")
+    .replace(/\b(?:kezdo|veg)szelveny[a-z]*\b/g, "station")
+    .replace(/\bterepmodell[a-z]*\b/g, "terrain surface")
+    .replace(/\b(terep|palya)szint[a-z]*\b/g, "$1 elevation")
+    .replace(/\bmagassagkulonbseg[a-z]*\b/g, "elevation difference")
     .replace(/\b(nyomterv|korridor)(atmenet|regio|cel|alapvonal)/g, "$1 $2")
     .replace(/\b(terep|nyomterv|korridor)(felulet|modell|magassag)/g, "$1 $2")
     .replace(/\b(kereszt|oldal)eses[a-z]*\b|\bcross (?:fall|slope)s?\b/g, "crossfall")
     .replace(/\b(mintakeresztszelveny|alkotoelem|nyomvonal|tengely)(nev|tipus|stilus|hossz|magassag)/g, "$1 $2")
     .replace(/\b(?:sample lines?|mintavonal[a-z]*)\b/g, "sampleline")
     .replace(/\b(?:center|centre) lines?\b/g, "centerline")
+    .replace(/\b(?:model space|modellter[a-z]*)\b/g, "modelspace")
+    .replace(/\bworld files?\b/g, "worldfile")
+    .replace(/\bepul(?:nek)? ujra\b|\bujra epul(?:nek)?\b/g, "rebuild")
     .replace(/\bfed(?:i|ik|nek)? at\b/g, "overlap")
     .replace(/\b(?:hozz(?:al)? letre|keszits(?:el)?)\b/g, "create")
     // Keep both concepts in compounds like "szélességcél". Splitting
@@ -36,10 +45,22 @@ const families: [RegExp, string][] = [
   [/^(?:terrain|terep)$/, "terrain"],
   [/^(?:alapvonal|baseline)/, "baseline"],
   [/^(?:atmenetiiv|clothoid)/, "spiral"],
+  [/^erinto/, "tangent"],
+  [/^iv(?:e|ek|et|vel|bol|$)/, "arc"],
   [/^(?:atmenet|transition)/, "transition"],
   [/^(?:tervezett|design)$/, "design"],
   [/^(?:meglevo|existing)$/, "existing"],
   [/^(?:elavult|stale|outdated)$/, "stale"],
+  [/^(?:listaz|felsorol)/, "list"],
+  [/^(?:felepitett|megepult|epitett|built)/, "built"],
+  [/^(?:bemert|felmert|geodez|foldmero|survey)/, "survey"],
+  [/^keresztsor/, "row"],
+  [/^torespont/, "pi"],
+  [/^toresvonal/, "breakline"],
+  [/^ablak/, "window"],
+  [/^kep(?:et|ek|en|rol|p|e|$)/, "image"],
+  [/^vilagfajl/, "worldfile"],
+  [/^ortofoto/, "orthophoto"],
   [/^(?:kivalaszt|kijelol)|^(picked|selected|selection)$/, "selected"],
   [/^(?:object|objektum)/, "object"],
   [/^(?:entity|entities)$/, "object"],
@@ -50,8 +71,12 @@ const families: [RegExp, string][] = [
   [/^(?:length|hossz(?:a|u|ak|at|$))/, "length"],
   [/^(?:utmodell|utszakasz|road)/, "road"],
   [/^(?:szakasz|interval)/, "range"],
-  [/^(?:nev|nevei|neveket|neveit|neve|names?)$/, "name"],
-  [/^levels?$/, "elevation"],
+  [/^nev(?:e|re|rol|vel|et|$)|^names?$/, "name"],
+  [/^(?:levels?|ordinates?)$/, "elevation"],
+  [/^koordinata/, "coordinate"],
+  [/^terulet/, "area"],
+  [/^reteg/, "layer"],
+  [/^racs/, "grid"],
   [/^(nyomterv|korridor)/, "corridor"],
   [/^(nyomvonal|tengely)/, "alignment"],
   [/^(hosszszelveny|profil)/, "profile"],
@@ -62,12 +87,12 @@ const families: [RegExp, string][] = [
   [/^keresztszelveny/, "section"],
   [/^(szelveny|chainage)/, "station"],
   [/^(kulpont|eltolas)/, "offset"],
-  [/^(celhozzarendel|celkioszt|celobjektum|celpont|target)/, "target"],
+  [/^(celhozzarendel|celkioszt|celobjektum|celpont|target)|^cel(ok|ja|nak|t|$)/, "target"],
   [/^regio/, "region"],
   [/^ujraepit/, "rebuild"],
   [/^frissit/, "refresh"],
   [/^forras/, "source"],
-  [/^szamol|^darabszam/, "count"],
+  [/^szamol|^darabszam|^szama$/, "count"],
   [/^klotoid/, "spiral"],
   [/^sugar(a|u|ak|at|$)|^ivsugar|^radii$/, "radius"],
   [/^hasznal/, "usage"],
@@ -107,7 +132,8 @@ const filler = new Set((
   "get show including include includes me can you give " +
   "am could would should will have has be been my these those their we it its tell between every " +
   "az es egy ezen ez azt van vannak hol hogy milyen melyik melyek mennyi hany osszes kerem mutasd " +
-  "egyik egyes megadott adott meg fel le e mi mely mik ha ebben ennel szerint"
+  "egyik egyes megadott adott meg fel le e mi mely mik ha ebben ennel szerint szerinti " +
+  "kerek kernek kell altal kozott szeretnem vagy most s"
 ).split(" "));
 
 function terms(normalized: string): string[] {
@@ -118,7 +144,7 @@ function terms(normalized: string): string[] {
 
 // Intent breaks close calls. It never removes a read or a write from a page.
 function preferredScope(query: string): boolean | undefined {
-  if (/\b(mennyi|melyik|melyek|milyen|hol|hany|szukseges|szamold|ellenorizd|mutasd|list|which|read|check|show|count|find|what|where|tell)\b/.test(query)) return false;
+  if (/\b(mennyi|melyik|melyek|milyen|hol|hany|szukseges|szamold|ellenorizd|mutasd|listazd|list|which|read|check|show|count|find|what|where|tell)\b/.test(query)) return false;
   if (/^(create|build|make|add|replace|delete|rename|rebuild|insert|epitsd|frissitsd|nevezd|torold)\b/.test(query)) return true;
   return undefined;
 }
@@ -185,10 +211,22 @@ export function searchSkills(skills: SkillFile[], text: string): SearchResult {
   const scored = skills.map(skill => score(skill, query, words, intent));
   const matched = scored.reduce((best, item) => Math.max(best, item.matched), 0);
   if (!matched) return { skills: [] };
-  const closest = scored.filter(item => item.matched === matched)
-    .sort((a, b) => b.exact - a.exact || b.relevance - a.relevance);
+  const partial = matched < words.length;
+  // Keep the all-terms contract when possible. For a natural-language
+  // question, one extra word buried in a parameter description should
+  // not hide a strong name or alias. Include hits one word short when
+  // they score at least half as much as the strongest maximum-word hit.
+  const leading = scored.reduce((best, item) =>
+    item.matched === matched ? Math.max(best, item.relevance) : best, 0);
+  const closest = scored
+    .filter(item => item.matched === matched ||
+      (partial && item.matched > 0 && item.matched + 1 === matched && 2 * item.relevance >= leading))
+    .sort((a, b) => b.exact - a.exact || b.relevance + b.matched - (a.relevance + a.matched));
   return {
     skills: closest.map(item => item.skill),
-    ...(matched < words.length ? { partial: { matchedWords: matched, queryWords: words.length } } : {}),
+    ...(partial ? { partial: {
+      matchedWords: matched, queryWords: words.length,
+      matches: new Map(closest.map(item => [item.skill, item.matched])),
+    } } : {}),
   };
 }

@@ -58,6 +58,21 @@ test("an unknown extra word returns the closest skills flagged as partial", asyn
   );
 });
 
+test("a recipe name survives incidental extra words in other recipes' parameter help", async () => {
+  const { searchSkills } = await import("../../build/tools/skillSearch.js");
+  const fixture = (name, description) => ({ metadata: {
+    name, description: "", aliases: [], requires_write: false, category: "other", workflow_tags: [],
+    parameters: [{ name: "option", type: "string", description }],
+  } });
+  const named = fixture("survey_boundary", "");
+  const incidental = fixture("another", "Use a survey boundary in the current drawing");
+  const results = searchSkills([incidental, named], "survey boundary drawing copy");
+  assert.deepEqual(results.skills, [named, incidental]);
+  assert.equal(results.partial.matchedWords, 3);
+  assert.equal(results.partial.matches.get(named), 2);
+  assert.deepEqual(searchSkills([incidental, named], "survey boundary drawing").skills, [incidental]);
+});
+
 test("skill listings are returned as compact single-line JSON", async () => {
   const { text } = await search("surface");
   assert.equal(text.includes("\n"), false);
@@ -81,6 +96,14 @@ test("plural queries, inflected engineering terms and read/write intent guide th
   for (const [query, expected] of [
     ["corridor targets", "corridor_target_audit"],
     ["Get the heights of a profile at chainage 432.5", "profile_elevation_at_station"],
+    ["Hossz-szelvények listázása végszelvénnyel", "list_profiles"],
+    ["Nyomvonal ívei és érintői", "alignment_geometry_audit"],
+    ["Melyik adathivatkozás igényel szinkronizálást?", "data_reference_audit"],
+    ["Kép a modelltér ablakáról", "plot_view_image"],
+    ["Szelvénynézetek száma mintavonalanként", "section_inventory"],
+    ["Compare heights on two terrain surfaces", "compare_surface_elevations"],
+    ["Count TIN boundary and breakline definitions", "surface_definition_summary"],
+    ["Read a material list quantity by sample line", "material_quantity_report"],
     ["Design profile level at 1+850", "profile_elevation_at_station"],
     ["Hol fedik át egymást a nyomtervátmenetek?", "corridor_transition_audit"],
     ["Which corridors would be affected by changing this surface?", "change_impact"],

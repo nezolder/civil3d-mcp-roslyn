@@ -3,7 +3,7 @@ name: road_samples
 category: alignments
 description: Sample a batch of alignment stations, offsets or XY points together with profile heights and TIN surfaces, resolving repeated station numbers and reporting per-source coverage
 requires_write: false
-aliases: ["kötegelt szelvény külpont terep és pályaszint", "több szelvény magasság és koordináta keresztszelvényi pontok", "hibaszelvény ismétlődő szelvényszám feloldása", "station equation back and ahead ambiguous chainage", "batch XY station offset elevation on terrain profile and surfaces", "surface levels along alignment at interval", "szelvényenkénti magasságmérés tengelyben és mindkét oldalon"]
+aliases: ["kötegelt szelvény külpont terep és pályaszint", "több szelvény magasság és koordináta keresztszelvényi pontok", "hibaszelvény ismétlődő szelvényszám feloldása", "station equation back and ahead ambiguous chainage", "batch XY station offset elevation on terrain profile and surfaces", "surface levels along alignment at interval", "szelvényenkénti magasságmérés tengelyben és mindkét oldalon", "terrain and profile levels on a station grid"]
 workflow_tags: ["geometry_query", "coordinate_conversion", "quality_control"]
 tested_civil_version: "2025"
 validation_summary: "Offline only. Civil 3D 2025 compilation. Generated station equation checks and synthetic projection, range, profile, TIN and missing-value tests. Native projections, references, equation labels and levels unverified."

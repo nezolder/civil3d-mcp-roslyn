@@ -3,7 +3,7 @@ name: saved_drawing_readback
 category: drawing
 description: Read the saved DWG file itself in a separate database, without opening it in the editor, and compare chosen objects and counts with the open drawing; the independent readback after a save
 requires_write: false
-aliases: ["mentett rajzfájl független visszaolvasása megnyitás nélkül", "read back the saved DWG file in a side database", "mentés utáni ellenőrzés a lemezen lévő fájlból", "saved file readback compare with open drawing"]
+aliases: ["mentett rajzfájl független visszaolvasása megnyitás nélkül", "read back the saved DWG file in a side database", "mentés utáni ellenőrzés a lemezen lévő fájlból", "saved file readback compare with open drawing", "compare saved DWG with the in-memory version"]
 workflow_tags: ["source_state", "readback"]
 tested_civil_version: "2025"
 validation_summary: "Live (Civil 3D 2025, throwaway copy, 2026-11-24): after saved writes no difference; after an unsaved write the surface flagged (points, operations); a backup file read via filePath; DBMOD stayed 0. Large drawings untested."

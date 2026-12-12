@@ -3,7 +3,7 @@ name: corridor_region_inventory
 category: corridors
 description: List the regions of one or all corridors with station range, assembly, applied frequency settings, built and added stations, targets and offset baselines, and report gaps and overlaps between regions of a baseline
 requires_write: false
-aliases: ["korridor régiók szerelvény és gyakoriság listája", "corridor regions with assembly frequency and stations", "régiók közötti hézag és átfedés ellenőrzése", "corridor region gap and overlap check"]
+aliases: ["korridor régiók szerelvény és gyakoriság listája", "corridor regions with assembly frequency and stations", "régiók közötti hézag és átfedés ellenőrzése", "corridor region gap and overlap check", "régiók lefedettsége és üres részek"]
 workflow_tags: ["source_state", "audit"]
 tested_civil_version: "2025"
 validation_summary: "Live (Civil 3D 2025, generated smoke drawing): one region, 21 built stations, frequency and spacing read, no gap finding, DBMOD unchanged. Several regions, gaps, targets and offset baselines unverified."

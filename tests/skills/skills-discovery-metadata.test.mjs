@@ -97,6 +97,28 @@ test("the search index and bound C# follow file content despite equal timestamps
   });
 });
 
+test("partial search distinguishes the best coverage from each suggestion on every view", async () => {
+  await withFixtures({
+    survey_boundary: fixture("survey_boundary"),
+    another: fixture("another").replace("Detail cap", "survey boundary drawing"),
+  }, async (call) => {
+    const args = { action: "search", query: "survey boundary drawing copy", limit: 1 };
+    for (const view of [undefined, "full", "card"]) {
+      const first = await call({ ...args, view });
+      assert.equal(first.partial, true);
+      assert.equal(first.queryWords, 4);
+      assert.equal(first.matchedWords, 3);
+      assert.equal(first.results[0].name, "survey_boundary");
+      assert.equal(first.results[0].matchedWords, 2);
+      const last = await call({ ...args, view, cursor: first.nextCursor });
+      assert.equal(last.results[0].name, "another");
+      assert.equal(last.matchedWords, 3);
+      assert.equal(last.results[0].matchedWords, undefined);
+      assert.equal(last.nextCursor, null);
+    }
+  });
+});
+
 test("legacy recipes keep parameters/body and unknown validation defaults", async () => {
   await withFixtures({ legacy: fixture("legacy") }, async (call) => {
     const recipe = await call({ action: "get", skillName: "legacy" });

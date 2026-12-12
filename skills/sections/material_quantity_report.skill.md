@@ -3,7 +3,7 @@ name: material_quantity_report
 category: sections
 description: Read bounded station-based cut/fill/usable quantities from one explicitly selected existing Civil material list
 requires_write: false
-aliases: ["meglévő QTO anyaglista mennyiségei szelvényenként", "mintavonalankénti bevágás és töltés", "meglévő földmunka mennyiségek két mintavonal között", "existing material list cut fill quantities by station", "Civil 3D kész mennyiségi eredmény lekérdezése", "earthwork report from an existing sample line group material list"]
+aliases: ["meglévő QTO anyaglista mennyiségei szelvényenként", "mintavonalankénti bevágás és töltés", "meglévő földmunka mennyiségek két mintavonal között", "existing material list cut fill quantities by station", "Civil 3D kész mennyiségi eredmény lekérdezése", "earthwork report from an existing sample line group material list", "read quantity by sample line from an existing material list"]
 workflow_tags: ["quantity_read"]
 tested_civil_version: "2025"
 validation_summary: "Earlier live three-section AverageEndArea QTO. Window checks, paging, empty selections and archives tested offline only. Check sources and factors in Civil."

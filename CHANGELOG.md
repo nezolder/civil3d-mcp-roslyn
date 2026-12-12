@@ -10,6 +10,19 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Keep relevant recipes in partial search results
+
+When no recipe covers the full question, strong matches on one fewer term
+stay visible with a per-result term count. A weak parameter mention could
+previously remove the recipe whose name matched the main task. Added Civil
+vocabulary for survey, TIN and profile queries and distinguished Hungarian
+terms for tangents and affected objects.
+
+**Offline evidence.** The extra-parameter case previously omitted the named
+recipe. MCP tests check partial counts across pages and views, exact names
+and bilingual examples. Examples used for tuning cannot establish success
+on new requests.
+
 ## 2026-12-12 · Select sample groups and page their lines independently
 
 `section_inventory` accepts alignment and group handles, separate offsets
