@@ -57,9 +57,11 @@ var platform = trustedPlatformAssemblies
   .Select(path => MetadataReference.CreateFromFile(path))
   .ToArray();
 // Expose the actual script helper without referencing the assembly containing Civil doubles.
-var helper = Path.Combine(repositoryRoot, "plugin", "Civil3dMcpPlugin", "RoadMath.cs");
+var helperTrees = new[] { "RoadMath.cs", "SectionGeometry.cs" }
+  .Select(name => Path.Combine(repositoryRoot, "plugin", "Civil3dMcpPlugin", name))
+  .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: path));
 var support = CSharpCompilation.Create("Civil3dRecipeSupport",
-  new[] { CSharpSyntaxTree.ParseText(File.ReadAllText(helper), path: helper) },
+  helperTrees,
   platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 using var image = new MemoryStream();
 var emitted = support.Emit(image);

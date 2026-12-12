@@ -11,6 +11,9 @@ namespace Civil3DMcpPlugin;
 /// <summary>Road calculations for scripts. No drawing or station state survives a call.</summary>
 public sealed class RoadMath
 {
+  /// <summary>A single measured section. Keep one part per applied subassembly occurrence.</summary>
+  public SectionGeometry Section() => new();
+
   /// <summary>A raw station that survives the result serializer's significant-digit limit.</summary>
   public string StationKey(double station)
   {
@@ -50,6 +53,11 @@ public sealed class BuiltStationIndex
   private readonly double[] _stations;
   public IReadOnlyList<double> Values { get; }
   public int Count => _stations.Length;
+  public int IndexOf(double station)
+  {
+    var index = Array.BinarySearch(_stations, station);
+    return index < 0 ? -1 : index;
+  }
 
   internal BuiltStationIndex(IEnumerable<double> values)
   {

@@ -17,6 +17,9 @@ public class Entity : DbObject
 public class Alignment : Entity
 {
   public double Origin { get; init; }
+  public Alignment Entities => this;
+  public string GetStationStringWithEquations(double raw) => "display-" + raw.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+  public AlignmentEntity EntityAtStation(double raw) => new AlignmentArc();
   public void StationOffset(double x, double y, ref double station, ref double offset)
   {
     station = Origin + x;
@@ -25,7 +28,30 @@ public class Alignment : Entity
 }
 public class Profile : Entity
 {
+  public List<ProfileEntity> Entities { get; } = new();
   public double ElevationAt(double station) => 90;
+  public double GradeAt(double station) => 0.015;
+}
+public class AlignmentEntity
+{
+  public string EntityType => "Arc";
+  public int EntityId => 4;
+}
+public class AlignmentArc : AlignmentEntity
+{
+  public double Radius => 320;
+}
+public class ProfileEntity
+{
+  public double StartStation => 20;
+  public double EndStation => 40;
+  public string EntityType => "Symmetric";
+}
+public class ProfileParabolaSymmetric : ProfileEntity
+{
+  public double PVIStation => 30;
+  public double PVIElevation => 90.5;
+  public double K => 22;
 }
 public class FeatureLine : Entity { }
 public class Surface : Entity

@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptSandbox.cs" Link="ScriptSandbox.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\RoadMath.cs" Link="RoadMath.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\SectionGeometry.cs" Link="SectionGeometry.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNote.cs" Link="ApiNote.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNotes.cs" Link="ApiNotes.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptInstrumentation.cs" Link="ScriptInstrumentation.cs" />

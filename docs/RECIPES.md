@@ -102,6 +102,7 @@ Folder `skills/corridors/`.
 | `corridor_target_audit` | read | Audit target mappings for one corridor handle with optional baseline and region name filters |
 | `rebuild_corridors` | write | Rebuild corridors of the drawing - those that are out of date, or the listed ones - and optionally out-of-date surfaces, and report for each whether it was out of date before and after |
 | `road_context` | read | Map a corridor station range to baseline sources, regions, assemblies, target assignments, offset bases, surfaces and other drawing uses of the same assembly |
+| `road_section` | read | Measure outward crossfall and width between coded corridor points on one or both sides over a station range, with optional design context and grouped slope deviations |
 
 ## Data shortcuts and references
 

@@ -1,0 +1,457 @@
+---
+name: road_section
+category: corridors
+description: Measure outward crossfall and width between coded corridor points on one or both sides over a station range, with optional design context and grouped slope deviations
+requires_write: false
+aliases: ["út keresztesés oldalesés mérése sávonként", "jobb oldali sáv hibás esése hol változik", "burkolatszél koronapont lejtés és sávszélesség", "road section lane cross slope and width", "crossfall outliers along the corridor", "measure superelevation from built pavement points"]
+workflow_tags: ["geometry_query", "audit", "source_state"]
+tested_civil_version: "2025"
+validation_summary: "Offline only. Civil 3D 2025 metadata compilation and synthetic sections including asymmetric grades, duplicate codes, region changes, unbuilt samples and broken links. Native geometry and design reads unverified."
+parameters:
+  - name: corridorHandle
+    type: string
+    required: true
+    description: Corridor handle in this drawing
+  - name: innerCode
+    type: string
+    required: true
+    description: Inner point code for the intended strip, such as Crown for a single lane
+  - name: outerCode
+    type: string
+    required: true
+    description: Outer point code for the same strip, such as ETW
+  - name: baselineGuid
+    type: string
+    required: false
+    description: Main baseline GUID for exact selection (default "")
+  - name: baselineName
+    type: string
+    required: false
+    description: Unique baseline name, optional on a single baseline (default "")
+  - name: subassemblyHandle
+    type: string
+    required: false
+    description: Restrict the point pair to one subassembly handle (default "")
+  - name: linkCode
+    type: string
+    required: false
+    description: Optional code required on the connecting link (default "")
+  - name: allowChord
+    type: bool
+    required: false
+    description: Allow an endpoint chord without a direct segment, inside one applied subassembly only. Incompatible with linkCode (default false)
+  - name: stations
+    type: array
+    required: false
+    description: Raw station list in drawing units instead of a range, sorted for analysis (default empty)
+  - name: startStation
+    type: double
+    required: false
+    description: Inclusive raw start, omit for all earlier stations (default NaN)
+  - name: endStation
+    type: double
+    required: false
+    description: Inclusive raw end, omit for all later stations (default NaN)
+  - name: stationSnapTolerance
+    type: double
+    required: false
+    description: For listed stations only, maximum distance to a unique nearest built station (default 0.02)
+  - name: side
+    type: string
+    required: false
+    description: both (default), left or right by offset sign
+  - name: leftTargetPercent
+    type: double
+    required: false
+    description: Optional reference slope in percent, negative falling outwards. Omit for measurement only.
+  - name: rightTargetPercent
+    type: double
+    required: false
+    description: Optional reference slope in percent, negative falling outwards. Omit for measurement only.
+  - name: tolerancePoints
+    type: double
+    required: false
+    description: Required with any reference slope, absolute tolerance in percentage points
+  - name: view
+    type: string
+    required: false
+    description: exceptions (default) reports ranges, extrema and unavailable measurements. table gives all measurements. detail adds source geometry and design context.
+  - name: stationOffset
+    type: int
+    required: false
+    description: Zero-based position in ordered station requests for this page (default 0)
+  - name: maxStations
+    type: int
+    required: false
+    description: Maximum requests to examine on this page, 1 to 2000 (default 200)
+  - name: limit
+    type: int
+    required: false
+    description: Maximum detail rows or runs per list, 1 to 500 (default 40)
+---
+
+## Code Template
+
+```csharp
+var corridorHandle = "CORRIDOR_HANDLE";
+var innerCode = "INNER_CODE";
+var outerCode = "OUTER_CODE";
+var baselineGuid = "";
+var baselineName = "";
+var subassemblyHandle = "";
+var linkCode = "";
+var allowChord = false;
+var stations = new double[] { };
+var startStation = double.NaN;
+var endStation = double.NaN;
+var stationSnapTolerance = 0.02;
+var side = "both";
+var leftTargetPercent = double.NaN;
+var rightTargetPercent = double.NaN;
+var tolerancePoints = double.NaN;
+var view = "exceptions";
+var stationOffset = 0;
+var maxStations = 200;
+var limit = 40;
+
+var culture = System.Globalization.CultureInfo.InvariantCulture;
+var comparison = StringComparison.OrdinalIgnoreCase;
+view = (view ?? "").Trim().ToLowerInvariant();
+side = (side ?? "").Trim().ToLowerInvariant();
+innerCode = (innerCode ?? "").Trim();
+outerCode = (outerCode ?? "").Trim();
+linkCode = (linkCode ?? "").Trim();
+stations ??= Array.Empty<double>();
+if (view != "exceptions" && view != "table" && view != "detail") return new { success = false, error = "Use exceptions, table or detail." };
+if (side != "both" && side != "left" && side != "right") return new { success = false, error = "Use both, left or right." };
+if (innerCode.Length == 0 || outerCode.Length == 0 || string.Equals(innerCode, outerCode, comparison))
+    return new { success = false, error = "Choose two distinct project point codes from corridor_points_by_code." };
+if (allowChord && linkCode.Length > 0) return new { success = false, error = "A specified link code requires a direct segment." };
+if (double.IsInfinity(leftTargetPercent) || double.IsInfinity(rightTargetPercent) || double.IsInfinity(tolerancePoints)
+    || tolerancePoints < 0 || ((double.IsFinite(leftTargetPercent) || double.IsFinite(rightTargetPercent)) && !double.IsFinite(tolerancePoints)))
+    return new { success = false, error = "Use finite slopes and specify a nonnegative tolerancePoints for comparison." };
+if ((side == "left" && double.IsFinite(rightTargetPercent)) || (side == "right" && double.IsFinite(leftTargetPercent)))
+    return new { success = false, error = "The target must be on the selected side." };
+if (!double.IsFinite(stationSnapTolerance) || stationSnapTolerance < 0 || stations.Any(s => !double.IsFinite(s))
+    || double.IsInfinity(startStation) || double.IsInfinity(endStation) || startStation > endStation
+    || (stations.Length > 0 && (double.IsFinite(startStation) || double.IsFinite(endStation))))
+    return new { success = false, error = "Select finite stations or a closed range, with a nonnegative snap tolerance." };
+if (stationOffset < 0 || maxStations < 1 || maxStations > 2000 || limit < 1 || limit > 500)
+    return new { success = false, error = "Use nonnegative stationOffset, maxStations 1 to 2000 and limit 1 to 500." };
+long subKey = 0;
+if (!string.IsNullOrWhiteSpace(subassemblyHandle) &&
+    (!long.TryParse(subassemblyHandle.Trim(), System.Globalization.NumberStyles.HexNumber, culture, out subKey) || subKey <= 0))
+    return new { success = false, error = "Use a hexadecimal subassembly handle." };
+if (!long.TryParse((corridorHandle ?? "").Trim(), System.Globalization.NumberStyles.HexNumber, culture, out var value)
+    || value <= 0 || !Database.TryGetObjectId(new Handle(value), out var corridorId) || corridorId.IsErased
+    || !(Transaction.GetObject(corridorId, OpenMode.ForRead) is Corridor corridor))
+    return new { success = false, error = "Use a corridor handle in this drawing." };
+
+var guid = Guid.Empty;
+var byGuid = !string.IsNullOrWhiteSpace(baselineGuid);
+if (byGuid && (!Guid.TryParse(baselineGuid, out guid) || guid == Guid.Empty))
+    return new { success = false, error = "baselineGuid must be a non-empty GUID." };
+var choices = corridor.Baselines.Cast<Baseline>().Select(b => new { baseline = b, name = b.Name, id = b.BaselineGuid }).ToList();
+var matching = choices.Where(b => (!byGuid || b.id == guid)
+    && (string.IsNullOrWhiteSpace(baselineName) || string.Equals(b.name, baselineName.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
+if (matching.Count != 1)
+    return new
+    {
+        success = false, error = matching.Count == 0 ? "No matching baseline." : "Several baselines match. Select one by baselineGuid.",
+        baselines = choices.Select(b => b.name).ToList(),
+        baselineChoices = choices.Select(b => new { b.name, baselineGuid = b.id }).ToList()
+    };
+var baseline = matching[0].baseline;
+Civil3DMcpPlugin.BuiltStationIndex built;
+try
+{
+    built = Road.Stations(corridor.IsReferenceObject
+        ? baseline.BaselineRegions.Cast<BaselineRegion>().SelectMany(r => r.AppliedAssemblies.Stations())
+        : baseline.SortedStations());
+}
+catch (System.Exception ex) when (ex is not OperationCanceledException)
+{
+    return new { success = false, error = "Cannot read the built stations.", readError = ex.Message, baselineGuid = baseline.BaselineGuid };
+}
+if (built.Count == 0) return new { success = false, error = "The baseline has no built stations.", corridorOutOfDate = corridor.IsOutOfDate };
+
+bool Has(CorridorCodeCollection codes, string code)
+{
+    for (var i = 0; i < codes.Count; i++)
+        if (string.Equals(codes[i], code, comparison)) return true;
+    return false;
+}
+Civil3DMcpPlugin.SectionGeometry Observe(AppliedAssembly applied)
+{
+    var geometry = Road.Section();
+    foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
+    {
+        var handle = sub.SubassemblyId.IsNull ? null : sub.SubassemblyId.Handle.ToString();
+        if (subKey != 0 && !string.Equals(handle, subKey.ToString("X", culture), comparison)) continue;
+        var part = geometry.AddPart(handle);
+        foreach (CalculatedPoint point in sub.Points)
+        {
+            var codes = point.CorridorCodes;
+            if (Has(codes, innerCode)) part.Inner(point.StationOffsetElevationToBaseline.Y, point.XYZ.Z);
+            if (Has(codes, outerCode)) part.Outer(point.StationOffsetElevationToBaseline.Y, point.XYZ.Z);
+        }
+        foreach (CalculatedLink link in sub.Links)
+        {
+            if (linkCode.Length > 0 && !Has(link.CorridorCodes, linkCode)) continue;
+            double? offset = null;
+            double elevation = 0;
+            foreach (CalculatedPoint point in link.CalculatedPoints)
+            {
+                var y = point.StationOffsetElevationToBaseline.Y;
+                var z = point.XYZ.Z;
+                if (offset.HasValue) part.Link(offset.Value, elevation, y, z);
+                offset = y;
+                elevation = z;
+            }
+        }
+    }
+    return geometry;
+}
+
+var requests = stations.Length > 0 ? stations.OrderBy(s => s).ToArray()
+    : built.Between(double.IsNaN(startStation) ? double.NegativeInfinity : startStation,
+        double.IsNaN(endStation) ? double.PositiveInfinity : endStation).ToArray();
+var selectedSides = side == "both" ? new[] { "left", "right" } : new[] { side };
+var regions = baseline.BaselineRegions.Cast<BaselineRegion>()
+    .Select(r => (id: r.RegionGUID, start: r.StartStation, end: r.EndStation, pending: r.NeedsProcessing || !r.IsProcessed)).ToList();
+var featureBased = baseline.IsFeatureLineBased();
+var detail = view == "detail";
+var withRows = view != "exceptions";
+var designErrors = new List<string>();
+Alignment alignment = null;
+Profile profile = null;
+var vertical = new List<(double start, double end, object data)>();
+if (detail && !featureBased)
+{
+    try { alignment = Transaction.GetObject(baseline.AlignmentId, OpenMode.ForRead) as Alignment; }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { designErrors.Add("alignment"); }
+    try { profile = Transaction.GetObject(baseline.ProfileId, OpenMode.ForRead) as Profile; }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { designErrors.Add("profile"); }
+    if (profile != null)
+    {
+        try
+        {
+            foreach (ProfileEntity item in profile.Entities)
+            {
+                var lo = item.StartStation;
+                var hi = item.EndStation;
+                if (requests.Length == 0 || hi < requests[0] - stationSnapTolerance || lo > requests.Last() + stationSnapTolerance) continue;
+                var parabola = item as ProfileParabolaSymmetric;
+                vertical.Add((lo, hi, new { type = item.EntityType.ToString(), from = Road.StationKey(lo), to = Road.StationKey(hi),
+                    pviStation = parabola == null ? null : Road.StationKey(parabola.PVIStation),
+                    pviElevation = parabola?.PVIElevation, k = parabola?.K }));
+            }
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { designErrors.Add("profileEntities"); }
+    }
+}
+object Design(double raw)
+{
+    if (featureBased) return null;
+    string display = null;
+    object horizontal = null;
+    double? elevation = null, grade = null;
+    var unavailable = new List<string>();
+    if (alignment != null)
+    {
+        try { display = alignment.GetStationStringWithEquations(raw); }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { unavailable.Add("display"); }
+        try
+        {
+            var entity = alignment.Entities.EntityAtStation(raw);
+            horizontal = new { type = entity.EntityType.ToString(), id = entity.EntityId, radius = (entity as AlignmentArc)?.Radius };
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { unavailable.Add("horizontal"); }
+    }
+    if (profile != null)
+    {
+        try { elevation = profile.ElevationAt(raw); }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { unavailable.Add("profileElevation"); }
+        try { grade = profile.GradeAt(raw); }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { unavailable.Add("grade"); }
+    }
+    return new { display, horizontal, profileElevation = elevation, gradeRaw = grade, unavailable,
+        profileEntities = vertical.Where(p => raw >= p.start && raw <= p.end).Select(p => p.data).ToList() };
+}
+
+double? Target(string which)
+{
+    var t = which == "left" ? leftTargetPercent : rightTargetPercent;
+    return double.IsFinite(t) ? t : null;
+}
+var measured = new List<(string side, string key, double width, double slope, bool chord, bool outside)>();
+var runs = new List<(string side, string first, string last, string sub, Guid? region, int count,
+    int index, string worst, double slope, double delta, bool direct)>();
+var previous = new Dictionary<string, int>();
+var issues = new List<object>();
+var counts = new Dictionary<string, int>();
+var rows = new List<object>();
+var unique = new HashSet<double>();
+var duplicateRequests = 0;
+var read = 0;
+var missed = 0;
+var uncertainRegions = 0;
+var pendingRegions = 0;
+var snaps = 0;
+void Issue(string status, object data)
+{
+    counts[status] = counts.TryGetValue(status, out var n) ? n + 1 : 1;
+    if (issues.Count < limit) issues.Add(data);
+}
+void RecordRun(string which, int index, Guid? region, string sub, bool direct, string key, double slope, double delta)
+{
+    if (region != null && sub != null && previous.TryGetValue(which, out var i))
+    {
+        var run = runs[i];
+        if (run.index + 1 == index && run.sub == sub && run.region == region && run.direct == direct)
+        {
+            run.last = key;
+            run.count++;
+            run.index = index;
+            if (Math.Abs(delta) > Math.Abs(run.delta)) { run.delta = delta; run.worst = key; run.slope = slope; }
+            runs[i] = run;
+            return;
+        }
+    }
+    previous[which] = runs.Count;
+    runs.Add((which, key, key, sub, region, 1, index, key, slope, delta, direct));
+}
+
+var start = Math.Min(stationOffset, requests.Length);
+var end = start + Math.Min(requests.Length - start, withRows ? Math.Min(maxStations, limit) : maxStations);
+for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
+{
+    var requested = requests[pos];
+    var hit = built.Locate(requested, stations.Length > 0 ? stationSnapTolerance : 0);
+    var first = hit.Built.HasValue && unique.Add(hit.Built.Value);
+    if (pos < start) continue;
+    if (!hit.Built.HasValue)
+    {
+        previous.Clear();
+        missed++;
+        Issue(hit.Status, new { status = hit.Status, requested = Road.StationKey(requested),
+            before = hit.Before.HasValue ? Road.StationKey(hit.Before.Value) : null,
+            after = hit.After.HasValue ? Road.StationKey(hit.After.Value) : null });
+        continue;
+    }
+    if (!first) { duplicateRequests++; continue; }
+    var raw = hit.Built.Value;
+    var key = Road.StationKey(raw);
+    if (hit.Status == "snapped") snaps++;
+    var index = built.IndexOf(raw);
+    var candidates = regions.Where(r => raw >= r.start && raw <= r.end).ToArray();
+    var regionIds = candidates.Select(r => r.id).ToArray();
+    var regionId = candidates.Length == 1 ? candidates[0].id : (Guid?)null;
+    Civil3DMcpPlugin.SectionGeometry geometry;
+    string assemblyHandle = null;
+    try
+    {
+        AppliedAssembly applied;
+        try { applied = baseline.GetAppliedAssemblyAtStation(raw); }
+        catch (System.ArgumentException ex) when (ex is not ArgumentOutOfRangeException) { applied = null; }
+        if (applied == null)
+        {
+            previous.Clear();
+            missed++;
+            Issue("noAssembly", new { status = "noAssembly", stationKey = key });
+            continue;
+        }
+        var id = applied.AssemblyId;
+        if (!id.IsNull) assemblyHandle = id.Handle.ToString();
+        geometry = Observe(applied);
+    }
+    catch (System.Exception ex) when (ex is not OperationCanceledException)
+    {
+        previous.Clear();
+        missed++;
+        Issue("readError", new { status = "readError", stationKey = key, reason = ex.Message });
+        continue;
+    }
+    read++;
+    if (regionId == null) uncertainRegions++;
+    if (candidates.Any(r => r.pending)) pendingRegions++;
+    var sides = new List<object>();
+    foreach (var which in selectedSides)
+    {
+        var m = geometry.Measure(which, allowChord);
+        var target = Target(which);
+        var delta = m.SlopePercent - target;
+        var outside = delta.HasValue && Math.Abs(delta.Value) > tolerancePoints + 1e-10;
+        if (m.SlopePercent.HasValue)
+        {
+            measured.Add((which, key, m.Width.Value, m.SlopePercent.Value, m.Direct == false, outside));
+            if (outside)
+                RecordRun(which, index, regionId, m.SubassemblyHandle, m.Direct.Value, key, m.SlopePercent.Value, delta.Value);
+        }
+        else Issue(m.Status, new { status = m.Status, stationKey = key, side = which });
+        if (!outside) previous.Remove(which);
+        if (!withRows) continue;
+        var status = outside ? "outside" : delta.HasValue ? "within" : m.Status;
+        if (detail)
+            sides.Add(new { side = which, status, subassembly = m.SubassemblyHandle, direct = m.Direct,
+                innerOffset = m.Inner?.Offset, innerElevation = m.Inner?.Z, outerOffset = m.Outer?.Offset, outerElevation = m.Outer?.Z,
+                width = m.Width, slopePercent = m.SlopePercent, targetPercent = target, deltaPoints = delta });
+        else sides.Add(new object[] { which, status, m.SubassemblyHandle, m.Direct, m.Width, m.SlopePercent, delta });
+    }
+    if (withRows)
+    {
+        var source = requested == raw ? null : Road.StationKey(requested);
+        rows.Add(detail ? new { stationKey = key, requestedKey = source, stationDelta = raw - requested, regionGuids = regionIds,
+                assemblyHandle, sides, design = Design(raw) }
+            : new object[] { key, source, regionIds, assemblyHandle, sides });
+    }
+}
+
+object Summary(string which)
+{
+    var hits = measured.Where(p => p.side == which).ToList();
+    var target = Target(which);
+    var min = hits.OrderBy(h => h.slope).FirstOrDefault();
+    var max = hits.OrderByDescending(h => h.slope).FirstOrDefault();
+    return new { side = which, targetPercent = target, measurements = hits.Count, chords = hits.Count(h => h.chord),
+        outside = target.HasValue ? hits.Count(h => h.outside) : (int?)null,
+        minWidth = hits.Select(h => (double?)h.width).Min(), maxWidth = hits.Select(h => (double?)h.width).Max(),
+        minSlope = hits.Count > 0 ? new { stationKey = min.key, percent = min.slope } : null,
+        maxSlope = hits.Count > 0 ? new { stationKey = max.key, percent = max.slope } : null };
+}
+var issueCount = counts.Values.Sum();
+var expected = (end - start - duplicateRequests) * selectedSides.Length;
+return new
+{
+    success = true, view, corridor = corridor.Name, corridorHandle = corridor.Handle.ToString(),
+    corridorOutOfDate = corridor.IsOutOfDate, referenceStale = corridor.IsReferenceObject ? (bool?)corridor.IsReferenceStale : null,
+    baseline = baseline.Name, baselineGuid = baseline.BaselineGuid, featureBased,
+    units = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString(),
+    innerCode, outerCode, linkCode, allowChord,
+    tolerancePoints = double.IsFinite(tolerancePoints) ? tolerancePoints : (double?)null,
+    coverage = requests.Length == 0 ? "empty" : expected == 0 || measured.Count == 0 ? "unknown"
+        : measured.Count < expected || requests.Length > end - start ? "partial" : "complete",
+    requests = requests.Length, stationOffset = start, processed = end - start, duplicateRequests, snaps,
+    stationsRead = read, unavailableStations = missed, uncertainRegions, pendingRegions,
+    expectedMeasurements = expected, measured = measured.Count,
+    nextStationOffset = end < requests.Length ? end : (int?)null,
+    statistics = selectedSides.Select(Summary).ToList(),
+    designErrors, issueCount, issueCounts = counts, issuesComplete = issueCount == issues.Count,
+    runCount = runs.Count, runsComplete = runs.Count <= limit,
+    deviations = runs.Take(limit).Select(r => new { r.side, r.first, r.last, r.count, subassembly = r.sub, regionGuid = r.region, r.direct,
+        worstKey = r.worst, slopePercent = r.slope, deltaPoints = r.delta }).ToList(),
+    issues,
+    columns = view == "table" ? new { rows = new[] { "stationKey", "requestedKey", "regionGuids", "assemblyHandle", "sides" },
+        sides = new[] { "side", "status", "subassembly", "direct", "width", "slopePercent", "deltaPoints" } } : null,
+    rows
+};
+```
+
+## Usage Notes
+
+- Select point codes with `corridor_points_by_code` or `corridor_applied_section`. Confirm that they represent the intended strip. Each measurement uses two points from a single applied subassembly occurrence. Negative offsets are left. A point on the axis can be the inner point on either side.
+- The default needs one unique outward pair joined by a direct segment. A specified link code filters eligible segments. Coincident copies of the same point in one occurrence are counted once. Endpoint matching uses 1e-8 drawing units. Width must exceed 1e-9. With `allowChord`, the result can describe an average across breaks. Review `direct` and the chord count.
+- Slope is 100 times outer minus inner drawing elevation divided by the positive horizontal offset difference. Negative means falling outwards. A target is a constant for this call and side. Delta in percentage points is measured minus target. A comparison uses a 1e-10 point numeric allowance. Varying design, transitions, targets and overrides can explain differences. A deviation is evidence to inspect.
+- Without targets only measurements, issues and extrema are reported. Grouped deviations require consecutive built station indices, the same region, side, subassembly and measurement method. Unavailable places, ties and shared boundaries break runs. No interpolation. Duplicate snapped requests contribute once.
+- `detail` adds exact request keys, coordinates in the section plane, the display station, horizontal entity and profile information on alignment-based baselines. Symmetric parabola PVI elevation is the tangent intersection. Profile elevation is evaluated on the profile. `gradeRaw` is the native Profile.GradeAt output. Display stations can repeat. The recipe never reads applied parameter overrides or recalculates superelevation.
+- Check station coverage, unknown regions, read errors, missing design context, reference and rebuild state before design use. Coverage counts measured sides on the requested page. Pending geometry needs independent confirmation. Page inputs must be unchanged. For detail and table views the smaller of limit and maxStations caps a page. For exceptions, narrow the window or raise limit if issues or runs are incomplete.

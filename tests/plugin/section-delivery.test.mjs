@@ -34,6 +34,9 @@ test("a short table retains complete rows only with usable columns", () => {
   assert.deepEqual(view("$.rows").rows, rows);
   assert.deepEqual(view("$.columns.points").rows, []);
   assert.deepEqual(view("$").rows, []);
+  const section = deliverSections("road_section", page({ rows: [{ sides: ["left"] }] }, "$.rows[0].sides"));
+  assert.deepEqual(section.result.rows, []);
+  assert.equal("itemsListed" in section.result, false);
 });
 
 test("one section is withheld as a unit and a plan keeps its twin lists aligned", () => {

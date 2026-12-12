@@ -51,6 +51,13 @@ Null and empty fields are distinct. Order and case matter. Use invariant text fo
 Keep the same field selection for both observations. For example, `road_context` compares
 configured target assignments independently of measured geometry.
 
+Use `Road.Section()` for a single built cross section. Create a part with
+`AddPart(handle)` for each applied subassembly occurrence. On that part call `Inner`
+and `Outer` with signed offset and world Z for the chosen point codes, then
+`Link(offsetA, zA, offsetB, zB)` for each eligible segment. The section's
+`Measure("left")` or `Measure("right")` returns the status and the unique outward
+pair if available. See `road_section` for ambiguity handling and the optional chord.
+
 ## Type names
 
 All Civil 3D namespaces are auto-imported. A few type names exist in two of them and would otherwise be rejected as ambiguous (CS0104); they have a default meaning:

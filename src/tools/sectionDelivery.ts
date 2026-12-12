@@ -32,6 +32,7 @@ export function deliverSections(skill: string | undefined, reply: unknown): unkn
         ...result, geometryComplete: false, itemsListed: 0, subassemblies: [],
         hint: "Section geometry exceeded the reply limit. Narrow codeFilter or inspect a complete fullResult.",
       } };
+    case "road_section":
     case "corridor_points_by_code": {
       if (!cut("rows") && !cut("columns")) break;
       const rows = !cut("columns") && Array.isArray(result.rows) ? whole("rows", result.rows) : [];
@@ -40,7 +41,8 @@ export function deliverSections(skill: string | undefined, reply: unknown): unkn
         return record(row) ? total + count(row.points) + count(row.shapes) : total;
       }, 0);
       return { ...reply, result: {
-        ...result, rows, itemsListed: items, rowsDelivered: rows.length, rowsComplete: false,
+        ...result, rows, ...(skill.toLowerCase() === "corridor_points_by_code" ? { itemsListed: items } : {}),
+        rowsDelivered: rows.length, rowsComplete: false,
         nextStationOffset: null, retryStationOffset: result.stationOffset ?? 0,
         hint: "Scan totals include withheld rows. Repeat this page with fewer stations or codes, or inspect a complete fullResult.",
       } };

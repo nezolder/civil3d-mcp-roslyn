@@ -38,6 +38,7 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptImage.cs" Link="ScriptImage.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptContext.cs" Link="ScriptContext.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\RoadMath.cs" Link="RoadMath.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\SectionGeometry.cs" Link="SectionGeometry.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\SerializedOperationGate.cs" Link="SerializedOperationGate.cs" />
     <Compile Include="AutodeskStubs.cs" />
     <Compile Include="PluginTestDoubles.cs" />

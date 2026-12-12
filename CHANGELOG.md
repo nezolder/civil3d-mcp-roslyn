@@ -10,6 +10,21 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Measure crossfall by side and localize exceptions
+
+`road_section` pairs project-selected point codes within one applied subassembly occurrence.
+It checks direct segments by default, reports ties and can identify a caller-selected
+chord. Measured outward slope and optional deviations in percentage points are separate.
+Runs break at missed stations, changes of region, subassembly or evidence, and shared
+boundaries. Detailed reads include the alignment display station, horizontal entity and
+profile information, separating symmetric parabola PVIs from profile elevations.
+
+**Offline** — Verified 1000 known grades and synthetic sections including a right-hand
+six-point deviation, reversed links, duplicate codes and incomplete coverage. All 60
+templates compiled with the 2025 API.
+**Unverified** — Native results, project-specific code meanings, profile and station-equation
+behavior, offset and complex assemblies. No design standard or automatic cause is inferred.
+
 ## 2026-12-12 · Map the dependencies of a bounded road section
 
 The read-only `road_context` recipe relates a corridor, main and offset sources, regions,

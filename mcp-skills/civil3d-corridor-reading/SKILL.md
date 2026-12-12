@@ -20,6 +20,7 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 | Question | Recipe | Tool |
 | --- | --- | --- |
 | What controls a road section and where else a change could matter | `road_context` | `civil3d_query` |
+| Measured crossfall, width and grouped deviations on either side | `road_section` | `civil3d_query` |
 | Offset and elevation of points with given codes at many stations (edges, crown, daylight, ditch) | `corridor_points_by_code` | `civil3d_query` |
 | Everything at one station: subassemblies, links with slope, shapes | `corridor_applied_section` | `civil3d_query` |
 | Regions, their station ranges, frequency, gaps and overlaps | `corridor_region_inventory` | `civil3d_query` |
@@ -42,6 +43,11 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 - A corridor has sections only at its built stations. A station between two of them is reported as
   not built, with the built stations before and after; do not interpolate without saying so.
 - Offsets are measured from the baseline, negative to the left.
+- Choose project point codes for the intended strip. `road_section` measures outward
+  grade on both sides. A negative slope falls outwards. Give references per side
+  with `tolerancePoints` only for intervals where those values apply. Use the worst
+  raw key in a deviation to retrieve one detail row. Review regional and target
+  changes before attributing a cause.
 - In `corridor_target_audit` the limits affect detail pages only. Use `status`, the full counts
   and warnings. For a warning outside the page, pass its zero-based `mappingIndex` as
   `targetOffset` and `objectIndex` as `targetObjectOffset` under the same filters. An unassigned
