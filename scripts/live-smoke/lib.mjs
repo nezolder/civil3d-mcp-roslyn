@@ -238,6 +238,32 @@ function check(condition, message, problems) {
 // ---------------------------------------------------------------------------
 // The run
 
+// Several sections are deliberately omitted when the installed build or stock
+// subassemblies do not support them. Count against a fixed set, even after an
+// early stop. A successful smoke run can cover only part of this set.
+const ROAD_CONTROLS = [
+  "S1b", "F7", "R5", "R10", "R11", "R11a", "R12", "R12a", "R13", "R14", "R15", "R16", "R16a",
+  "R17", "R18", "W0a", "W0b", "D2", "D3", "D4", "W6a", "W8",
+];
+
+function roadCoverage(steps) {
+  const statuses = new Map(steps.map(({ id, status }) => [id, status]));
+  const cases = status => ROAD_CONTROLS.filter(id => statuses.get(id) === status);
+  const passed = cases("pass").length;
+  return {
+    total: ROAD_CONTROLS.length, passed, complete: passed === ROAD_CONTROLS.length,
+    missing: cases(undefined), skipped: cases("skip"), warnings: cases("warn"), failed: cases("fail"),
+  };
+}
+
+export function roadCoverageText(coverage) {
+  const lines = [`Generated road controls ${coverage.passed}/${coverage.total} passed (${coverage.complete ? "complete" : "incomplete"})`];
+  for (const key of ["missing", "skipped", "warnings", "failed"]) {
+    if (coverage[key].length) lines.push(`${key} ${coverage[key].join(", ")}`);
+  }
+  return lines.join(" · ");
+}
+
 /**
  * Runs the fixture build and the cases in a fixed order and returns the report.
  *
@@ -424,7 +450,8 @@ export async function runSmoke(deps) {
     async ({ problems, details, warnings }) => {
       details.pluginCommit = state.instance?.pluginBuild?.commit;
       check(state.instance?.buildMatchesServer === true, "plugin and server builds differ", problems);
-      details.missingFeatures = ["roadMath", "drawingFile", "rejectWrite", "writeStatus", "resultPages", "sectionComparison"]
+      details.missingFeatures = ["roadMath", "drawingFile", "rejectWrite", "writeStatus", "resultPages",
+        "sectionComparison", "compactTables", "queryParameters"]
         .filter(feature => !state.instance?.features?.includes(feature));
       if (details.missingFeatures.length) warnings.push("Missing for full coverage " + details.missingFeatures.join(", "));
       if (!state.pages) warnings.push("Stored-row checks unavailable, using inline samples");
@@ -1183,6 +1210,7 @@ export async function runSmoke(deps) {
     ok: counts.fail === 0 && counts.skip === 0 && !stopReason,
     stopped: stopReason,
     counts,
+    roadChecks: roadCoverage(steps),
     steps,
   };
 }
@@ -1197,6 +1225,7 @@ export function renderMarkdown(report, extra = {}) {
   lines.push("# MCP live smoke test");
   lines.push("");
   lines.push(`- Result: **${report.ok ? "pass" : "FAIL"}** (${report.counts.pass} pass, ${report.counts.warn} warning, ${report.counts.fail} fail, ${report.counts.skip} skipped)`);
+  if (report.roadChecks) lines.push(`- ${roadCoverageText(report.roadChecks)}`);
   if (report.stopped) lines.push(`- Stopped: ${report.stopped}`);
   lines.push(`- Drawing: \`${report.drawing ?? "-"}\``);
   lines.push(`- Port: ${report.port}; started: ${report.startedAtUtc}; duration: ${(report.durationMs / 1000).toFixed(1)} s`);

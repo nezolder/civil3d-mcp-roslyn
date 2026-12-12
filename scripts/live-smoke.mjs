@@ -23,6 +23,7 @@ import {
   pickStartedInstance,
   readToolResult,
   renderMarkdown,
+  roadCoverageText,
   runSmoke,
   samePath,
   startupScript,
@@ -257,6 +258,7 @@ async function main() {
   fs.writeFileSync(path.join(outDir, "smoke-report.json"), `${JSON.stringify({ ...report, extra }, null, 2)}\n`, "utf8");
   fs.writeFileSync(path.join(outDir, "smoke-report.md"), renderMarkdown(report, extra), "utf8");
   console.log(`\n${report.ok ? "PASS" : "FAIL"}: ${report.counts.pass} pass, ${report.counts.warn} warning, ${report.counts.fail} fail, ${report.counts.skip} skipped`);
+  console.log(roadCoverageText(report.roadChecks));
   console.log(`Report: ${path.join(outDir, "smoke-report.md")}`);
   console.log("Civil 3D stays open. The test drawing and its folder can be deleted by hand when no longer needed.");
   return report.ok ? 0 : 1;

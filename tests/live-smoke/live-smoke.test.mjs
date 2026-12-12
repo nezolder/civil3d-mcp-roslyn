@@ -55,7 +55,7 @@ function param(code, name) {
 
 /** A simulated Civil 3D with just enough behaviour for the smoke run. */
 const NEW_FEATURES = ["activeDrawing", "writeSafety", "drawingFile", "drawingSwitch", "openDrawings",
-  "roadMath", "resultFiles", "resultPages", "rejectWrite", "writeStatus", "sectionComparison"];
+  "roadMath", "resultFiles", "resultPages", "rejectWrite", "writeStatus", "sectionComparison", "compactTables", "queryParameters"];
 
 function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = null, pluginCommit = "abc", previewLeft = null, profileViewDbmod = 0, features = NEW_FEATURES } = {}) {
   const civil = {
@@ -411,6 +411,9 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   // after the save; everything else passes.
   assert.deepEqual(failed.map((step) => [step.id, step.status]), [["W2b", "warn"]], JSON.stringify(failed, null, 2));
   assert.equal(report.ok, true);
+  assert.deepEqual(report.roadChecks, {
+    total: 22, passed: 22, complete: true, missing: [], skipped: [], warnings: [], failed: [],
+  });
   assert.deepEqual(
     report.steps.map((step) => step.id),
     ["S1", "S1b", "S2", "S3", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
@@ -447,6 +450,7 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.equal(repeated.length, 1);
   assert.match(repeated[0], /idempotencyKey/);
   const markdown = renderMarkdown(report, { "MCP server": "abc" });
+  assert.match(markdown, /Generated road controls 22\/22 passed \(complete\)/);
   assert.match(markdown, /Result: \*\*pass\*\*/);
   assert.match(markdown, /\| W1 \| Preview/);
 });
@@ -472,6 +476,7 @@ test("the actual named-recipe binder accepts the complete generated smoke run", 
 
 test("the runner catches wrong engineering values even in successful tool replies", async () => {
   const cases = [
+    ["R5", a => a.skill === "section_inventory", d => { d.sampleLines[0].sectionCount = 0; }],
     ["R10", a => a.skill === "profile_design_check" && !a.drawingFile, d => { d.heights[0].actual = 104.2; }],
     ["R11", a => a.skill === "road_samples" && !a.drawingFile, d => { d.rows[0][5] += 0.02; }],
     ["R11", a => a.skill === "road_samples" && !a.drawingFile, d => { d.rows[3][6] -= 0.01; }],
@@ -488,6 +493,7 @@ test("the runner catches wrong engineering values even in successful tool replie
     ["R16a", a => a.params?.slopeSpans, d => { d.statistics[0].schedule.compared = 0; }],
     ["R17", a => a.skill === "corridor_section_check", d => { d.coverage = "partial"; }],
     ["R18", a => a.action === "result" && a.slice.compareTo, d => { d.snapshot.comparison.changed = 1; }],
+    ["R18", a => a.action === "result" && a.slice.compareTo, d => { d.snapshot.comparison.maxPlanShift = 0.05; }],
     ["R18", a => a.action === "result" && a.slice.compareTo, d => { d.rows[0].status = "within"; }],
     ["D2", a => a.skill === "profile_design_check" && a.drawingFile, d => { d.keyStatus = "changed"; }],
     ["D3", a => a.action === "result" && a.slice.where, d => { d.indices = [0, 1, 2]; }],
@@ -514,6 +520,8 @@ test("the runner catches wrong engineering values even in successful tool replie
     } });
     assert.equal(report.steps.find(s => s.id === id)?.status, "fail", id);
     assert.equal(report.ok, false, id);
+    assert.equal(report.roadChecks.complete, false, id);
+    assert.ok(report.roadChecks.failed.includes(id), id);
     if (id === "W6a") assert.equal(report.steps.find(s => s.id === "W7").status, "skip");
     else if (id === "W0b") assert.equal(report.steps.find(s => s.id === "W1").status, "skip");
     else assert.equal(report.stopped, null, id);
@@ -527,6 +535,9 @@ test("incomplete crossings give a warning and accepting a changed plan stops fur
     civil.acceptChanged = !partialCrossings;
     const report = await run(civil);
     assert.equal(report.steps.find(s => s.id === "W0b").status, partialCrossings ? "warn" : "fail");
+    assert.equal(report.roadChecks.complete, false);
+    if (partialCrossings) assert.deepEqual(report.roadChecks.warnings, ["W0b"]);
+    else assert.ok(report.roadChecks.skipped.includes("W6a"));
     assert.equal(report.steps.find(s => s.id === "W1").status, partialCrossings ? "pass" : "skip");
     assert.equal(civil.calls.filter(c => c.args.skill === "add_sample_line_stations_to_corridor").length,
       partialCrossings ? 2 : 3);
@@ -565,6 +576,9 @@ test("the saved grid also works with inline rows on a server with files disabled
     },
   } });
   assert.equal(report.steps.find(s => s.id === "D3")?.status, "pass");
+  assert.equal(report.roadChecks.complete, false);
+  assert.deepEqual(report.roadChecks.missing, ["R18"]);
+  assert.deepEqual(report.roadChecks.warnings, ["S1b"]);
   assert.ok(!civil.calls.some(c => c.args.action === "result" || c.args.params?.view === "archive"));
 });
 
@@ -632,8 +646,21 @@ test("a corridor without the stock subassembly is a warning, not a failure", asy
   const civil = simulatedCivil({ corridorWarning: "Exception: not found" });
   const report = await run(civil);
   assert.equal(report.steps.find((step) => step.id === "F7").status, "warn");
+  assert.equal(report.roadChecks.complete, false);
+  assert.ok(report.roadChecks.missing.includes("R16"));
+  assert.ok(report.roadChecks.missing.includes("D4"));
+  assert.deepEqual(report.roadChecks.warnings, ["F7"]);
+  assert.match(renderMarkdown(report), /incomplete.*missing .*R16.*warnings F7/);
   assert.equal(report.counts.fail, 0);
   assert.equal(report.ok, true);
+});
+
+test("the road feature check includes compact tables and prepared queries", async () => {
+  const report = await run(simulatedCivil({ features: NEW_FEATURES.filter(f => !["compactTables", "queryParameters"].includes(f)) }));
+  assert.deepEqual(report.steps.find(s => s.id === "S1b").details.missingFeatures, ["compactTables", "queryParameters"]);
+  assert.deepEqual(report.roadChecks.warnings, ["S1b"]);
+  assert.equal(report.roadChecks.passed, 21);
+  assert.equal(report.roadChecks.complete, false);
 });
 
 test("a plugin without the drawing abilities skips those cases with a warning", async () => {

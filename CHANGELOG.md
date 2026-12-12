@@ -10,6 +10,16 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Report generated road coverage alongside the smoke result
+
+The CLI, Markdown and JSON report show how many of 22 road controls passed.
+Warnings, failed steps, skips and cases omitted for lack of features or
+stock subassemblies have separate lists. The exit code stays compatible.
+
+**Offline evidence.** The 21 runner tests include a complete simulation,
+missing lanes, disabled files, an older plugin, a stopped run and injected
+errors in measured values. The checks still need the Windows host.
+
 ## 2026-12-12 · Keep relevant recipes in partial search results
 
 When no recipe covers the full question, strong matches on one fewer term

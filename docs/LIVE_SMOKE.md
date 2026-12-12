@@ -79,8 +79,17 @@ Civil 3D (order, checks and stop rules only; that is not evidence of Civil 3D be
 The road checks use the same pinned instance as the rest of the run. The report
 records measurements and counts. Check that the cases ran as well as their status.
 
+The console and Markdown include `Generated road controls 22/22 passed (complete)`
+or a lower count with the affected IDs. The JSON `roadChecks` object records
+`passed`, `total`, `complete` and separate lists for cases omitted (`missing`),
+skipped after a stop (`skipped`), flagged (`warnings`) and failed (`failed`).
+A run can exit successfully with partial coverage. Look for both `ok` and
+`roadChecks.complete`. A warning outside this group, such as W2b, remains visible
+in the full report. Coverage describes this generated fixture only.
+
 | Case | Expected observation |
 | --- | --- |
+| S1b, F7 | Matching builds and features, result pages enabled and two stock lanes built. The feature list alone cannot establish query cache performance. |
 | R5 | Read the final line created in F6 using both the axis and group handles. Check the group total, exact station key and ground section. |
 | R10, D2 | The three-PVI profile matches its parent and all controls. The curve midpoint matches a separate calculation using both grades. The backup has the same geometry key. |
 | R11, D3 | At distances 25, 50 and 75 along the first tangent, both three-unit offsets have known XY and terrain Z. Profile Z stays on the axis. The saved source returns the same grid through two snapshot pages. Filtering right offsets retains original indices 1, 3 and 5. |
@@ -94,6 +103,7 @@ records measurements and counts. Check that the cases ran as well as their statu
 | W0a | A single-PVI creation with save requested returns `WRITE_REJECTED`, no commit, no save, no new profile, unchanged DBMOD, file time and size, and a released key. Any discrepancy stops the run. |
 | W0b | With the baseline identified in R12, read a sample crossing plan in preview. Recheck its key on a second page. A changed description prefix must give `WRITE_REJECTED` with no commit or save. An incomplete projection gets a warning and no reusable key. |
 | W6a | The retained status of W6 identifies the same drawing and write ID with commit and save both successful. A discrepancy stops the run before W7. |
+| W8 | Rebuild and save the generated corridor. |
 
 D2–D4 read the W2 backup of the generated drawing. With result files disabled,
 D3 uses inline samples and S1b reports the missed page check. An empty transition
