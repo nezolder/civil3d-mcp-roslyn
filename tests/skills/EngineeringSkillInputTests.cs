@@ -104,6 +104,8 @@ internal static class EngineeringSkillInputTests
         Add(target,"over-limit mapped objects refused",false,Change(targetValues,"targetObjectLimit","26"));
         Add(target,"negative mapping offset refused",false,Change(targetValues,"targetOffset","-1"));
         Add(target,"negative object offset refused",false,Change(targetValues,"targetObjectOffset","-1"));
+        Add(target,"malformed baseline guid refused",false,Change(targetValues,"baselineGuid","\"Main\""));
+        Add(target,"empty region guid refused",false,Change(targetValues,"regionGuid","\"00000000-0000-0000-0000-000000000000\""));
 
         var dref="references/data_reference_audit.skill.md";
         Add(dref,"default bounded reference audit accepted",true,new());

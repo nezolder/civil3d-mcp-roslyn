@@ -56,6 +56,12 @@ internal static partial class Cases
     var same = model.Read();
     Check((int?)same["verification"]?["unchanged"] == 2 && (string?)same["drawing"]?["storage"] == "saved",
       "changing only detail or storage does not change ordered assignments");
+    info.SameSide = false;
+    Check((int?)model.Read()["verification"]?["changed"] == 1, "side selection can change without changing the assigned IDs");
+    info.SameSide = true;
+    info.FailOptions = true;
+    Check((int?)model.Read()["verification"]?["uncheckedCount"] == 1, "unreadable selection cannot be considered unchanged");
+    info.FailOptions = false;
     info.TargetIds![1] = axis;
     var changed = model.Read();
     Check((int?)changed["verification"]?["changed"] == 1 && (int?)changed["verification"]?["unchanged"] == 1

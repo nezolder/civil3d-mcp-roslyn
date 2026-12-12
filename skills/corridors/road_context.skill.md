@@ -149,7 +149,7 @@ var duplicateRegions = new HashSet<Guid>();
 
 object TargetState(BaselineRegion region, Guid baselineId, Guid regionId, int row)
 {
-    var fields = new List<string> { "targets-v1", Database.FingerprintGuid, corridorKey, baselineId.ToString(), regionId.ToString() };
+    var fields = new List<string> { "targets-v2", Database.FingerprintGuid, corridorKey, baselineId.ToString(), regionId.ToString() };
     int count = 0, unassigned = 0;
     string key = null;
     try
@@ -162,8 +162,9 @@ object TargetState(BaselineRegion region, Guid baselineId, Guid regionId, int ro
             var group = info.AssemblyGroupName;
             var parameter = info.LogicalName;
             var type = info.TargetType.ToString();
-            var choice = info.TargetToOption.ToString();
-            fields.AddRange(new[] { sub, group, parameter, type, choice, ids.Count.ToString(culture) });
+            var choice = ids.Count >= 2 ? info.TargetToOption.ToString() : null;
+            bool? sameSide = ids.Count >= 2 && type == "Offset" ? info.UseSameSideTarget : null;
+            fields.AddRange(new[] { sub, group, parameter, type, choice, sameSide?.ToString(), ids.Count.ToString(culture) });
             var handles = new List<string>();
             var inspected = 0;
             foreach (ObjectId id in ids)
@@ -182,7 +183,8 @@ object TargetState(BaselineRegion region, Guid baselineId, Guid regionId, int ro
             {
                 assigned++;
                 if (targets.Count < detailLimit)
-                    targets.Add(new { row, slot = count, sub, group, parameter, type, choice, total = ids.Count, handles });
+                    targets.Add(new { row, slot = count, sub, group, parameter, type, choice, useSameSideTarget = sameSide,
+                        total = ids.Count, handles });
             }
             count++;
         }
@@ -386,5 +388,6 @@ return new
 - The window selects overlapping main regions. Region ranges and mappings refer to each whole selected region. Built counts and first/last keys are clipped to the window. `baselineIndex` and `row` are zero-based page links. Use GUIDs to reconnect pages. A surface listed under outputs belongs to the corridor as a whole.
 - Every handle belongs to the drawing identity in this result. `storage` separates active memory from a saved-file read. Reference flags reflect what this drawing knows. `sourceAtOpen` records availability on open. The recipe does not open source drawings or check that they remain accessible.
 - Each target row is a configured assignment. Actual target hits, the applied assembly and measured slopes require separate inspection. Empty slots may be optional. Counts are for the returned region page. Use `corridor_target_audit` for full mapping detail and `corridor_region_inventory` for gaps and overlaps.
+- The selection option applies only to multiple IDs. For multiple Offset targets the key also includes `useSameSideTarget`. A null field means the option was not read. Re-capture keys after updating to this version.
 - For a before/after comparison pass `[regionGuid, mapping.targetKey]` pairs back in `expectedTargetKeys` with the same drawing, corridor and region scope. The digest covers drawing fingerprint, corridor, baseline and region identities, slot order, subassembly and group names, logical parameter, target type, selection option and ordered IDs. A difference may be a reordering. The key cannot detect changed geometry behind an unchanged handle. Unknown and out-of-scope regions cannot pass verification.
 - `shared` counts direct uses of this page's assemblies by other main regions in this drawing, including in the same corridor outside the page. A failed scan leaves a lower bound. Counts and errors are independent of sample caps. Review `status`, reference warnings, build state and `truncated` separately. No rebuild or geometry edits are made.

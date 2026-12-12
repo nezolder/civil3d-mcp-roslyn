@@ -14,8 +14,13 @@ public sealed class SubassemblyTargetInfo
 {
   public string LogicalName { get; set; } = "TargetWidth";
   public string DisplayName => LogicalName;
-  public string TargetType => "Offset";
-  public string TargetToOption => "Nearest";
+  public string TargetType { get; set; } = "Offset";
+  public bool SameSide { get; set; } = true;
+  public bool FailOptions { get; set; }
+  public string TargetToOption => TargetIds?.Count >= 2 && !FailOptions ? "Nearest" :
+    throw new InvalidOperationException("Multiple-target policy unavailable");
+  public bool UseSameSideTarget => TargetIds?.Count >= 2 && TargetType == "Offset" && !FailOptions ? SameSide :
+    throw new InvalidOperationException("Only offset with multiple targets");
   public string SubassemblyName => "Lane";
   public string AssemblyGroupName => "Right";
   public ObjectIdCollection? TargetIds { get; set; } = new();
@@ -225,9 +230,37 @@ internal static partial class Cases
     var last = model.Read();
     var detail = last["targetMappings"]![0]!;
     Check((string?)detail["parameterLogicalName"] == "Late" && (int?)detail["targetObjectsInspected"] == 2
+      && (string?)detail["targetToOption"] == "Nearest" && (bool?)detail["useSameSideTarget"] == true
+      && (int?)detail["regionSlot"] == 100
       && (string?)detail["targets"]![0]!["handle"] == "20"
       && (string?)detail["regionGuid"] == region.RegionGUID.ToString(),
       "paging can locate the last warning with its region and target identity");
+    targets.Last().TargetType = "Elevation";
+    detail = model.Read()["targetMappings"]![0]!;
+    Check((string?)detail["targetToOption"] == "Nearest" && detail["useSameSideTarget"] == null, "no offset rule on elevation");
+    targets.Last().TargetType = "OffsetPipe";
+    detail = model.Read()["targetMappings"]![0]!;
+    Check(detail["useSameSideTarget"] == null, "no offset-side getter on pipe targets");
+    targets.Last().FailOptions = true;
+    model.Inputs["targetOffset"] = 0;
+    var uncertain = model.Read();
+    Check((string?)uncertain["status"] == "partial" && (int?)uncertain["optionReadErrors"] == 1
+      && (int?)uncertain["targetIdsInspected"] == 102 && (bool?)uncertain["targetEnumerationComplete"] == true,
+      "an option read error outside the detail page cannot hide ID coverage or produce a clean audit");
+    targets.Last().FailOptions = false;
+    var similarlyNamed = new Baseline();
+    similarlyNamed.BaselineRegions.Add(new());
+    corridor.Baselines.Add(similarlyNamed);
+    model.Inputs["baselineGuid"] = baseline.BaselineGuid.ToString();
+    model.Inputs["regionGuid"] = region.RegionGUID.ToString();
+    var exact = model.Read();
+    Check((int?)exact["baselineMatched"] == 1 && (int?)exact["regionMatched"] == 1
+      && (int?)exact["targetMappingTotal"] == 101, "same names are separable by GUID");
+    model.Inputs["baselineGuid"] = similarlyNamed.BaselineGuid.ToString();
+    Check((string?)model.Read()["status"] == "noMatch", "guid filters do not fall back to a name");
+    model.Inputs.Remove("baselineGuid");
+    model.Inputs.Remove("regionGuid");
+    corridor.Baselines.Remove(similarlyNamed);
     model.Inputs["regionNameFilter"] = "not here";
     var none = model.Read();
     Check((string?)none["status"] == "noMatch" && (bool?)none["allMatchedTargetsInspected"] == false,
@@ -240,7 +273,9 @@ internal static partial class Cases
     Check((string?)empty["status"] == "noMappings" && (bool?)empty["allMatchedTargetsInspected"] == false,
       "a matched empty region is distinguishable");
     targets.Add(new());
-    Check((int?)model.Read()["unassignedMappings"] == 1, "an empty optional target is recorded");
+    var noId = model.Read();
+    Check((int?)noId["unassignedMappings"] == 1 && (string?)noId["status"] == "unassigned"
+      && noId["targetMappings"]![0]!["targetToOption"] == null, "empty targets need no choice");
     targets.Add(new() { TargetIds = null });
     targets.Add(new() { TargetIds = new() { ObjectId.Null, model.Database.Add(0x22, new DbObject { IsErased = true }) } });
     baseline.BaselineRegions.Add(new() { Targets = null });

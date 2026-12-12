@@ -23,7 +23,7 @@ The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags,
 | Read Civil's material quantities | `material_quantity_report` | Exact sample-line group, existing material-list GUID and station window. Reads native cumulative/incremental results; does not calculate or replace material lists. |
 | Compare elevations at specified XY locations | `compare_surface_elevations` | Two TIN handles, at most 2000 explicit points and a tolerance. Reports signed B−A statistics, coverage and missing/error counts. |
 | Inspect data-reference state | `data_reference_audit` | One category or all seven declared categories. Reports reference problems and unknown/unscanned counts separately from capped detail rows. |
-| Inspect corridor target assignments | `corridor_target_audit` | One corridor handle, optional exact baseline/region names. Reports assignments and potential self-surface dependencies within the declared scan scope. |
+| Inspect corridor target assignments | `corridor_target_audit` | One corridor handle with optional baseline and region GUIDs or names. Inspect ordered targets and the [selection rule](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-1D60B4B8-622F-4889-98A4-4B5EE82B1658) where applicable. |
 
 ## Routine use
 

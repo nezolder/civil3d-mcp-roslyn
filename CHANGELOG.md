@@ -10,6 +10,20 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Respect target selection property availability
+
+The target audit and road context read the multiple-target choice only with
+at least two IDs. They read the same-side option only on multi-ID Offset slots.
+The option now participates in the assignment key. Re-capture older keys.
+The audit can filter by baseline and region GUIDs and reports region-local
+positions. Option failures leave ID coverage visible.
+
+**Offline** — The previous audit failed with the documented exceptions on
+empty and single-ID slots. Fixtures now cover those cases, multiple offset,
+elevation and pipe targets, an unreadable option beyond the first page, two
+same-name branches and a side change with identical assigned objects.
+**Unverified** — Actual getter behavior and selection on a populated corridor.
+
 ## 2026-12-12 · Compare lane observations before and after an edit
 
 Two independent `road_section` archives can be compared through the existing
