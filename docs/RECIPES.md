@@ -67,6 +67,7 @@ Folder `skills/profiles/`.
 | `create_design_profile_from_pvis` | write | Create one local design profile from explicit ordered PVIs and optional symmetric parabolic curves, each set by its length or by a K-value that keeps its radius when a tangent moves |
 | `create_surface_profile_view` | write | Create one full-length dynamic TIN surface profile and one ordinary profile view from explicitly identified local sources |
 | `list_profiles` | read | List existing profiles with alignment, station range, elevation range, and reference state |
+| `profile_design_check` | read | Verify a design profile against expected PVI stations, elevations and symmetric curves, comparing actual profile heights with independent design calculations at controls and extrema |
 | `profile_elevation_at_station` | read | Read the elevation of an existing profile at one station |
 
 ## Sample lines, sections and section views

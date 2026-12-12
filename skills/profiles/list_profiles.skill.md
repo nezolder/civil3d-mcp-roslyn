@@ -47,11 +47,14 @@ foreach (ObjectId alignmentId in CivilDoc.GetAlignmentIds())
 
         profiles.Add(new {
             alignmentName = alignment.Name,
+            alignmentHandle = alignment.Handle.ToString(),
             name = profile.Name,
             handle = profile.Handle.ToString(),
             type = profile.ProfileType.ToString(),
             startStation = profile.StartingStation,
             endStation = profile.EndingStation,
+            startKey = profile.StartingStation.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            endKey = profile.EndingStation.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
             minElevation = profile.ElevationMin,
             maxElevation = profile.ElevationMax,
             style = profile.StyleName,

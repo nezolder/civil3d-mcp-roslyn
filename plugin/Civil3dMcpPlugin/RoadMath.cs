@@ -17,6 +17,10 @@ public sealed class RoadMath
   /// <summary>A fresh, drawing-local dependency graph for a single call.</summary>
   public DrawingDependencies Dependencies() => new();
 
+  /// <summary>Tangent intersections and symmetric parabolas in drawing units.</summary>
+  public VerticalDesign ProfileDesign(IEnumerable<(double station, double elevation, double curveLength)> pvis, bool useK = false)
+    => new(pvis, useK);
+
   /// <summary>A raw station that survives the result serializer's significant-digit limit.</summary>
   public string StationKey(double station)
   {

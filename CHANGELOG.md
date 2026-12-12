@@ -10,6 +10,20 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Verify a design profile independently
+
+`profile_design_check` accepts the ordered inputs of the profile creation recipe.
+It compares parent, PVI coordinates, curve extents and actual elevations against a
+separate tangent and parabola calculation. It also supports exact comparison of
+observed PVI fields and reports missing measurements separately. `list_profiles`
+returns alignment handles and round-trip station strings.
+
+**Offline** — Compiled against Civil 3D 2025. Compared 1000 generated elevations
+with a quadratic Bézier construction and checked changed and incomplete reads,
+including an incorrect elevation between unchanged intersections.
+**Unverified** — Native PVI types and extents, DREFs, saved comparisons and station
+equations. This read covers tangents and symmetric parabolas.
+
 ## 2026-12-12 · Estimate downstream effects before an edit
 
 `change_impact` traces drawing-local links between selected handles, assemblies,

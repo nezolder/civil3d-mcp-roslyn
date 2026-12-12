@@ -195,6 +195,8 @@ return new {
 
 ## Usage Notes
 
+- Read back the returned handle with `profile_design_check`, the parent handle and the same `pviData` and `curveMode`. Check its coverage and actual profile elevations as well as style and save state.
+
 - This is a configured recipe, not a design generator: the caller supplies the approved station/elevation/curve-length data in the verified drawing units and vertical datum. There are no invented default PVIs, grade limits, K-values, or road-standard assumptions.
 - Read the exact alignment handle, styles, full `Database.Filename` and `FingerprintGuid` with `civil3d_query` first. Follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`) for the named clean drawing and the backup. Execute once with the matching `expectedDrawing` and `saveDrawing: true`.
 - The first scope is a new local FG profile, with straight grades and optional symmetric parabolas. Endpoint curves, coincident grades with curves, touching/overlapping curves and station equations are refused. This does not change an existing profile, corridor, profile view or source alignment.

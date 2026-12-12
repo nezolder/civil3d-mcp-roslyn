@@ -19,6 +19,7 @@ public enum ProfileType { EG, FG, Superimposed, CorridorFeature, OffsetProfile }
 public enum ProfileUpdateType { Static, Dynamic }
 public class Alignment : Entity
 {
+  public List<double> StationEquations { get; } = new();
   public AlignmentType AlignmentType { get; set; }
   public Alignment OffsetAlignmentInfo => this;
   public ObjectId ParentAlignmentId { get; set; }
@@ -42,9 +43,16 @@ public class Profile : Entity
   public ProfileUpdateType UpdateMode { get; set; } = ProfileUpdateType.Dynamic;
   public Profile OffsetParameters => ProfileType == ProfileType.OffsetProfile ? this : throw new InvalidOperationException();
   public List<ProfileEntity> Entities { get; } = new();
-  public double ElevationAt(double station) => 90;
+  public List<ProfilePVI> PVIs { get; } = new();
+  public double StartingStation { get; set; }
+  public double EndingStation { get; set; } = 200;
+  public Func<double, double> Elevations { get; set; } = _ => 90;
+  public double ElevationAt(double station) => Elevations(station);
   public double GradeAt(double station) => 0.015;
 }
+public enum ProfileEntityType { None, Tangent, ParabolaSymmetric, Circular }
+public record ProfilePVI(double RawStation, double Elevation, ProfileEntityType PVIType = ProfileEntityType.None,
+  ProfileEntity? VerticalCurve = null);
 public class AlignmentEntity
 {
   public string EntityType => "Arc";
@@ -56,15 +64,15 @@ public class AlignmentArc : AlignmentEntity
 }
 public class ProfileEntity
 {
-  public double StartStation => 20;
-  public double EndStation => 40;
+  public double StartStation { get; set; } = 20;
+  public double EndStation { get; set; } = 40;
   public string EntityType => "Symmetric";
 }
 public class ProfileParabolaSymmetric : ProfileEntity
 {
   public double PVIStation => 30;
   public double PVIElevation => 90.5;
-  public double K => 22;
+  public double K { get; set; } = 22;
 }
 public class FeatureLine : Entity { }
 public class Surface : Entity

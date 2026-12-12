@@ -64,6 +64,13 @@ dependency order. `Cycles` groups mutually reachable members, including self-loo
 `Blocked` names downstream handles whose prerequisites lie in a cycle. The graph has
 only the links supplied by the script. It does not read or rebuild a drawing.
 
+`Road.ProfileDesign(pviData, useK: true)` builds an independent vertical layout from
+ordered `(double station, double elevation, double curveLength)` tuples. The third
+value means K in length per percentage point when `useK` is true. Otherwise it is
+length. Endpoint values must be zero. `Points` describes tangent intersections
+and symmetric curves. Evaluate `ElevationAt(rawStation)` at `Controls` or any
+station in the design. Compare against native elevations with `profile_design_check`.
+
 ## Type names
 
 All Civil 3D namespaces are auto-imported. A few type names exist in two of them and would otherwise be rejected as ambiguous (CS0104); they have a default meaning:

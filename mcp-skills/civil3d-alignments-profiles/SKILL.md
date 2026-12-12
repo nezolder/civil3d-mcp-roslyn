@@ -28,6 +28,7 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 | An alignment rebuilt from planned lines, arcs and clothoids | `replace_alignment_with_fixed_primitives` | `civil3d_execute` |
 | Profiles of an alignment, their station and elevation range | `list_profiles` | `civil3d_query` |
 | Profile elevation at one station | `profile_elevation_at_station` | `civil3d_query` |
+| Inspect or verify a design profile and actual heights | `profile_design_check` | `civil3d_query` |
 | A new design profile from PVIs | `create_design_profile_from_pvis` | `civil3d_execute` |
 | Ground profile from a TIN surface, with a profile view | `create_surface_profile_view` | `civil3d_execute` |
 
@@ -49,6 +50,9 @@ before sending anything again.
   surface, so they need no re-creation after an edit. Do not replace them with fixed copies.
 - A profile curve set by its length keeps the length when a tangent moves, so its radius changes;
   set by K, it keeps the radius.
+- Reuse the intended `pviData` and `curveMode` in `profile_design_check` with the returned
+  profile and expected parent handles. At a curve, PVI height describes the tangent intersection.
+  Check heights on the actual profile too. Read the saved file separately after saving.
 - Changing an alignment or a profile leaves the corridors built on it out of date. Rebuild them
   only on the user's request (`rebuild_corridors`).
 - There is no recipe yet for editing the PVIs of an existing profile; adapting one means a write
