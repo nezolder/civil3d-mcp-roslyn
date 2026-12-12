@@ -46,6 +46,21 @@ test("a short table retains complete rows only with usable columns", () => {
   assert.equal(samples.retryRowOffset, 4);
 });
 
+test("quantity totals survive delivery cuts without advancing past an incomplete record", () => {
+  const report = deliverSections("material_quantity_report", page({ rows: [1, 2, 3], rowOffset: 3,
+    returned: 3, nextRowOffset: 6, window: { totals: { fill: 12 } } }, "$.rows[1].sampleLineName")).result;
+  assert.equal(report.window.totals.fill, 12);
+  assert.deepEqual(report.rows, [1]);
+  assert.equal(report.returned, 1);
+  assert.equal(report.retryRowOffset, 3);
+  assert.equal(report.nextRowOffset, null);
+  const lists = deliverSections("material_list_inventory", page({ materialLists: [1, 2], listOffset: 5,
+    nextListOffset: 7 }, "$.materialLists[0]")).result;
+  assert.equal(lists.returned, 0);
+  assert.equal(lists.nextListOffset, null);
+  assert.equal(lists.retryListOffset, 5);
+});
+
 test("one section is withheld as a unit and a plan keeps its twin lists aligned", () => {
   const cut = page({ geometryComplete: true, subassemblies: [{ links: [1] }], itemsListed: 2 }, "$.subassemblies[0].links");
   const result = deliverSections("corridor_applied_section", cut).result;

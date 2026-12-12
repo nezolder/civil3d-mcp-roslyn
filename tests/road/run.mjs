@@ -241,6 +241,28 @@ async function inspect(host) {
   });
   assert.equal(projection.mode, "nativeProjection");
   assert.deepEqual(projection.rows.map(row => [row[1], row[3]]), [["570", 3.5], ["580", 3.5], ["590", 3.5]]);
+  const lists = await query("quantities", "material_list_inventory", { groupHandle: "30" });
+  assert.equal(lists.sampleLines, 101);
+  assert.equal(lists.alignmentHandle, alignment);
+  const selection = { groupHandle: lists.groupHandle, materialListGuid: lists.materialLists[0].guid };
+  const volumes = await query("window", "material_quantity_report", {
+    ...selection, startStation: 560, endStation: 600, view: "summary",
+  });
+  assert.equal(volumes.coverage, "complete");
+  assert.equal(volumes.incrementalTotalsForSelectedEndingStations.fill, 500);
+  assert.equal(volumes.window.totals.fill, 400);
+  assert.equal(volumes.window.intervals, 4);
+  const report = await query("all-quantities", "material_quantity_report", {
+    ...selection, startStation: 0, endStation: 1000, limit: 1, view: "archive",
+  });
+  assert.equal(report.archive.complete, true);
+  assert.equal(report.archive.rows, 101);
+  assert.equal(report.window.totals.fill, 10000);
+  const increments = await page("quantity-rows", report.archive.resultRef, {
+    where: { stationKey: { min: 560, max: 600 } }, select: ["previousStationKey", "stationKey", "incrementalFill"],
+  });
+  assert.deepEqual(increments.rows[0], ["550", "560", 100]);
+  assert.equal(increments.rows.slice(1).reduce((sum, row) => sum + row[2], 0), volumes.window.totals.fill);
   const samples = { ...axis, stations: [560, 570, 600], offsets: [-3.5, 3.5] };
   const typed = await query("samples-typed", "road_samples", samples);
   process.env.CIVIL3D_MCP_QUERY_CACHE = "literal";

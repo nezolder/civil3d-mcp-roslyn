@@ -179,6 +179,7 @@ internal static partial class Cases
     StationMath();
     OffsetMath();
     Volumes(recipes);
+    Quantities(recipes);
     Targets(recipes);
     CheckOffsetTargets(recipes);
     Inventory(recipes);

@@ -20,7 +20,8 @@ The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags,
 | Verify sample crossings after a rebuild | `add_sample_line_stations_to_corridor` → `corridor_section_check` | Match the target drawing and corridor, then pass the nonempty `stationPlan` and the same snap tolerance to the check. Source handles belong to the sample drawing. Review projection failures and unmatched GUIDs. |
 | Inspect applied geometry | `corridor_points_by_code`, `corridor_applied_section` | Start with `view: "summary"` for point-code coverage, then `"table"` for geometry or a single applied section for link and shape details. Check raw keys, the full set of region GUIDs and the applied assembly handle. |
 | Place individual cross-section views (for group editing and sheets prefer `create_section_view_group`) | `create_section_views` | One existing sampled group, station window, named view/band styles, origin and grid gaps. Creates at most 50 views; existing views refuse the selected batch. |
-| Read Civil's material quantities | `material_quantity_report` | Exact sample-line group, existing material-list GUID and station window. Reads native cumulative/incremental results; does not calculate or replace material lists. |
+| Find material lists | `material_list_inventory` | Supply a sample-line group handle from `section_inventory`. Select a list by GUID. |
+| Read Civil's material quantities | `material_quantity_report` | Group, existing list GUID and raw station window. Reads the existing native report, including both cumulative and incremental results. |
 | Compare elevations at specified XY locations | `compare_surface_elevations` | Two TIN handles, at most 2000 explicit points and a tolerance. Reports signed B−A statistics, coverage and missing/error counts. |
 | Inspect data-reference state | `data_reference_audit` | One category or all seven declared categories. Reports reference problems and unknown/unscanned counts separately from capped detail rows. |
 | Inspect corridor target assignments | `corridor_target_audit` | One corridor handle with optional baseline and region GUIDs or names. Inspect ordered targets and the [selection rule](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-1D60B4B8-622F-4889-98A4-4B5EE82B1658) where applicable. |
@@ -34,6 +35,20 @@ The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags,
 4. In the readback, check the returned objects and the requested engineering values. For views, inspect bands, clipping and readability visually before delivery.
 
 Detail caps do not mean a full list was checked. Surface statistics include every supplied valid point, even when details are capped. Reference-state scans and corridor target-object scans explicitly report incomplete coverage. A material row represents the interval ending at its station; summing selected rows does not prove an exactly clipped volume at arbitrary range boundaries.
+
+## Quantities between two sample lines
+
+The [Civil 3D 2025 quantity exercise](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-80C7C059-EE1C-48AD-B5C0-4A11C7B8E24A)
+describes the accumulation of increments between successive sections. Consider a constant area of
+10 m² and a 10 m sample interval. The five rows ending at 560, 570, 580, 590 and 600
+include 100 m³ from 550–560. In a metric drawing the ending-station sum is 500 m³ and
+`window.totals.fill` for 560–600 is 400 m³.
+
+Try `view: "summary"` first. Use the requested window only if both boundaries match raw
+stations exactly and `window.totals` is present. Empty selections, missing samples and unmatched
+boundaries cannot supply a window. An incomplete ending-station subtotal is diagnostic only.
+Check units, factors, source freshness and material mapping in Civil. `view: "archive"`
+stores all selected numeric records, with predecessor and ending station keys, for reconciliation.
 
 ## Inspect a measurement without resampling
 

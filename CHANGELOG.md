@@ -10,6 +10,19 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Separate quantity windows from ending-station sums
+
+The former second snippet is now the named `material_list_inventory` query.
+`material_quantity_report` returns a native increment sum within exact sample-line
+boundaries separately from the original ending-station sum. Empty selections return
+null totals. Incomplete evidence withholds the window. Summary, paging and archive
+views make large lists accessible without repeating every detail in the reply.
+
+**Offline evidence.** All 65 named recipes compile against 2025 references. Tests cover
+missing, stale, moved and duplicate samples and delivery cuts. The MCP workflow reconciles
+a four-interval quantity against the 101-row archive. The earlier live QTO record predates
+these changes. Repeat it with this build to check native identities, increments and DBMOD.
+
 ## 2026-12-12 · Recognize more road engineering terms
 
 The ranker recognizes engineering station notation, additional Hungarian compounds and

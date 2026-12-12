@@ -93,6 +93,10 @@ internal static class EngineeringSkillInputTests
         Add(quantities,"zero quantity row limit refused",false,Change(quantity,"limit","0"));
         Add(quantities,"over-limit quantity report refused",false,Change(quantity,"limit","1001"));
         Add(quantities,"reversed quantity range refused",false,Change(quantity,"startStation","101.0"));
+        Add(quantities,"negative quantity page refused",false,Change(quantity,"rowOffset","-1"));
+        Add(quantities,"missing scan budget refused",false,Change(quantity,"scanLimit","0"));
+        Add(quantities,"unknown quantity view refused",false,Change(quantity,"view","\"csv\""));
+        Add(quantities,"archive offset refused",false,Change(Change(quantity,"view","\"archive\""),"rowOffset","2"));
 
         var target="corridors/corridor_target_audit.skill.md";
         var targetValues=new Dictionary<string,string>{["corridorHandle"]="\"AB12\""};

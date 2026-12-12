@@ -29,7 +29,7 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Current catalogue
 
-The catalogue contains **64 skills** with **65 C# templates**; **64** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **65 skills** with **65 C# templates**; **65** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.
@@ -68,11 +68,12 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | `change_impact` | Offline: 250 generated graphs, a chain of 10,000 blocked dependents, synthetic corridor, profile, offset, target and volume links | Native relationship availability, actual rebuild propagation and cross-drawing dependencies |
 | `profile_design_check` | Offline verification of 1000 quadratic samples, lengths, K, internal extrema, changed and partial profile reads | Civil PVI enumeration, references, native elevations and saved results |
 | `civil3d_skills` result pages | Offline tests of both host doubles and MCP routing, projections, expiry and changed files | Live plugin session, client delivery and actual drawing provenance |
-| Measurement archives | Offline tests of the three recipe bodies, retained misses, compact tables and file limits | Host performance and retained rows on project drawings |
+| Measurement archives | Offline tests of four recipes, retained misses in section and road samples, compact tables and file limits | Host performance and retained rows on project drawings |
+| Material list selection and quantities | Offline tests of GUID selection, exact window boundaries, sample-line and reference checks and 101 archived rows | Native ID and station correspondence, factors, source freshness and calculation methods with this revision |
 | Target selection | Offline, including throwing getters, same-side changes, GUID filters and counts beyond the displayed page | Reading multiple offset and elevation targets in Civil 3D |
 | `corridor_offset_check` | Offline, including 2000 circular controls, 10000 indexed line crossings, measured edges, same-side interpretation and missing geometry | Native paths, subassembly identity and application in a populated drawing |
 | Before and after section comparisons | Offline paired reads of 101 two-sided stations, isolated corrections, changed controls, stale, moved and pending observations, file identity, paging and simulated R18 | Native comparison of active measurements and fresh geometry after a rebuild |
-| Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Simulated MCP replies, real recipe binding and deliberately wrong values | R10–R17, D2–D4, W0a and W6a in Windows Civil 3D 2025 |
+| Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Simulated MCP replies, real recipe binding and deliberately wrong values | R10–R18, D2–D4, W0a, W0b and W6a in Windows Civil 3D 2025 |
 | `road_samples` | Offline inversion of 300 station equation sequences, interval grids, projection and elevation coverage in synthetic alignments | Native equation fields, ambiguous XY projection, station and grade conventions in project data |
 | Change list, preview, session token | Live: the right objects for plain entities, layers, alignments, profiles and TIN surfaces; a preview that leaves nothing, also after 3D polylines; requests without the token refused | Corridors and sample lines in the list; Undo after a preview; a failed commit; the two switches that turn the token and the notifications off |
 | Saving, and saving until the drawing stays clean | Live: a host-managed save with an independent readback, and one extra save when Civil 3D re-marked the drawing right after it | Re-marking that comes much later (section views after about 30 s) |

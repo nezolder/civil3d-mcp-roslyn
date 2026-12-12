@@ -68,6 +68,17 @@ namespace Civil3DMcpPlugin
         Built = Enumerable.Range(0, 101).Select(i => i * 10d).ToArray(),
       };
       main.Baselines.Add(baseline);
+      // Constant fill area 10 at 10-unit intervals, with a zero initial row.
+      var group = new SampleLineGroup { Name = "Sections", ParentAlignmentId = axis };
+      Database.Add(0x30, group);
+      var list = Guid.Parse("55555555-5555-5555-5555-555555555555");
+      group.MaterialLists.Add(new("Soil", list, 1));
+      group.Reports[list] = baseline.Built.Select((s, i) =>
+      {
+        var id = Database.Add(0x100 + i, new SampleLine(s));
+        group.Lines.Add(id);
+        return new QTOSectionalResult(id, "Line " + i, s, new(s * 10, i == 0 ? 0 : 100));
+      }).ToArray();
       if (phase == "before")
       {
         baseline.Transitions!.Add(new() { Items = {

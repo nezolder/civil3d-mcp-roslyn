@@ -78,6 +78,7 @@ Folder `skills/sections/`.
 | Recipe | Access | What it does |
 | --- | --- | --- |
 | `create_sample_lines` | write | Create perpendicular sample lines on an alignment at explicit stations, a regular interval and optionally geometry points, with set left and right widths, sampled sources and station-based names |
+| `material_list_inventory` | read | List existing quantity takeoff material lists of a sample line group with GUIDs, counts and volume method |
 | `create_section_view_group` | write | Create one native section view group for a sample line group, in draft grid or template-based production placement, with view style, band set, band data sources and station-based view names |
 | `create_section_views` | write | Create bounded individual section views from an existing local sample-line group with explicit styles and measured grid placement |
 | `material_quantity_report` | read | Read bounded station-based cut/fill/usable quantities from one explicitly selected existing Civil material list |

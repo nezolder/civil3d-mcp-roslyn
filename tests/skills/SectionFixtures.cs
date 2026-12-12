@@ -11,13 +11,13 @@ public sealed partial class Baseline
   }
 }
 
-public sealed partial class SampleLineGroup : DbObject
+public sealed partial class SampleLineGroup : Autodesk.Civil.DatabaseServices.Entity
 {
   public ObjectId ParentAlignmentId { get; set; }
   public List<ObjectId> Lines { get; } = new();
   public List<ObjectId> GetSampleLineIds() => Lines;
 }
-public sealed partial class SampleLine(double station) : DbObject
+public sealed partial class SampleLine(double station) : Autodesk.Civil.DatabaseServices.Entity
 {
   public double Station => station;
 }

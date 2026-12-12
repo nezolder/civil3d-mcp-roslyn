@@ -28,6 +28,7 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 | A few separate views that are not edited together | `create_section_views` | `civil3d_execute` |
 | Move the elevation window (datum) of the views | `shift_section_view_elevations` | `civil3d_execute` |
 | Names after the actual stations | `rename_sample_lines_by_station` | `civil3d_execute` |
+| List GUIDs and material counts for a sample line group | `material_list_inventory` | `civil3d_query` |
 | Cut and fill of an existing material list | `material_quantity_report` | `civil3d_query` |
 | Corridor sections exactly at the sample lines | `add_sample_line_stations_to_corridor` | `civil3d_execute` |
 
@@ -47,8 +48,9 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 
 - A sample line's station is the truth, not its name; names are labels.
 - Offsets are measured from the alignment, negative to the left in its stationing direction.
-- `material_quantity_report` gives Civil 3D's own values in cubic drawing units; its first
-  incremental row can hold volume from before the start station.
+- For `material_quantity_report`, select the existing GUID and check sources and units.
+  `view: "summary"` gives `window.totals` between exact sample lines in cubic drawing units.
+  Null means unavailable. The first incremental row can include volume before the start.
 - Template paths, layouts, styles, survey layers, block names and codes are the user's own
   conventions: take them from the user's instructions and pass them as parameters.
 
