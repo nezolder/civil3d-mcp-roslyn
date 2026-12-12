@@ -64,6 +64,19 @@ A template is runnable by name when every parameter in its frontmatter is declar
 
 `get` has three sizes. Without further input it returns the whole recipe with its template. `includeCode: false` leaves the template out and keeps the scope, limits and result notes. `view: "card"` returns only what a run by name needs: the name, description and write scope, and for each parameter its `type` (`string`, `int`, `long`, `double`, `bool`, a plain list such as `double[]`, or `rows`), `required`, the `default` of an optional parameter, the `fields` of a row, and its one-line description. Type, default and fields are read from the template itself, so the card states what binding accepts. Read the notes (`includeCode: false`) before the first write with a recipe; the card does not carry them.
 
+### Passing raw stations between reads
+
+When a parameter card says `accepts_station_key: true`, pass a number or copy a raw
+`stationKey`, `startKey` or `endKey` string unchanged. A list can mix the two.
+For example, `"stations": ["312.1234567890123", 330]` preserves the first station
+even when the inline numeric column was rounded. Use keys from the same axis and
+stationing. A displayed station such as `0+312.12` needs interpretation first.
+
+The optional frontmatter flag applies to `double` and `double[]` inputs. The binder
+checks the digits against a finite round-trip representation before generating the
+same numeric C# literal it would for a JSON number. Other fields, including tolerances
+and reported stations, keep their original types.
+
 ### Repeated reads with different inputs
 
 The server still sends and hashes the complete C# with its literal arguments.

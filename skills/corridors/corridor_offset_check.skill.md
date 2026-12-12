@@ -39,10 +39,12 @@ parameters:
   - name: startStation
     type: double
     required: false
+    accepts_station_key: true
     description: Inclusive raw start, default region start
   - name: endStation
     type: double
     required: false
+    accepts_station_key: true
     description: Inclusive raw end, default region end
   - name: stationOffset
     type: int

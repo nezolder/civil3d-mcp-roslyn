@@ -23,6 +23,7 @@ parameters:
   - name: stations
     type: array
     required: false
+    accepts_station_key: true
     description: Explicit raw stations. Supply only one of stations, reportedStations, samplePoints or a startStation/endStation/step range.
   - name: reportedStations
     type: array
@@ -35,10 +36,12 @@ parameters:
   - name: startStation
     type: double
     required: false
+    accepts_station_key: true
     description: Raw range start, requires endStation and step
   - name: endStation
     type: double
     required: false
+    accepts_station_key: true
     description: Raw range end included once
   - name: step
     type: double

@@ -27,10 +27,12 @@ parameters:
   - name: startStation
     type: double
     required: false
+    accepts_station_key: true
     description: First station to check; NaN means the baseline start (default NaN)
   - name: endStation
     type: double
     required: false
+    accepts_station_key: true
     description: Last station to check; NaN means the baseline end (default NaN)
   - name: uniqueLinkCodes
     type: array

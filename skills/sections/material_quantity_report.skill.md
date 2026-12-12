@@ -19,10 +19,12 @@ parameters:
   - name: startStation
     type: double
     required: true
+    accepts_station_key: true
     description: Inclusive first station to report
   - name: endStation
     type: double
     required: true
+    accepts_station_key: true
     description: Inclusive last station to report
   - name: limit
     type: int

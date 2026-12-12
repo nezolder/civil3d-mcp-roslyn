@@ -71,6 +71,7 @@ foreach (ObjectId alignmentId in CivilDoc.GetAlignmentIds())
                 name = sampleLine.Name,
                 handle = sampleLine.Handle.ToString(),
                 station = sampleLine.Station,
+                stationKey = sampleLine.Station.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
                 style = sampleLine.StyleName,
                 sectionCount = sampleLine.GetSectionIds().Count,
                 sectionViewCount = sampleLine.GetSectionViewIds().Count

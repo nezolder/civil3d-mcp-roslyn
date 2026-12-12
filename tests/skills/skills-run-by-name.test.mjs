@@ -235,6 +235,38 @@ test("every recipe runs by name", () => {
   }
 });
 
+test("raw station keys can move unchanged between opted-in read parameters", () => {
+  const keys = ["0", "-125.625", "1234.5678901234567", "1E-05", "-3.141592653589793E-06", "1E+17", "5E-324"];
+  const bindRead = (name, args) => {
+    const skill = findSkill(name);
+    return bindSkillCode(name, skill.content, skill.metadata.parameters, args);
+  };
+  const context = (startStation) => bindRead("road_context", { corridorHandle: "AB", startStation, endStation: startStation });
+  const samples = (stations) => bindRead("road_samples", { alignmentHandle: "CD", stations });
+  for (const key of keys) assert.equal(context(key), context(Number(key)), key);
+  assert.equal(samples([...keys, 4]), samples([...keys.map(Number), 4]));
+  for (const text of ["", " ", "12\n", "1+200", "12,5", "1.2000", "0x10", "1d", "1; return 2;",
+    "NaN", "Infinity", "1E+309", "1E-325", "9999999999999999999999", "1.0000000000000001"]) {
+    assert.throws(() => context(text), /startStation.*stationKey/, text);
+    assert.throws(() => samples([0, text]), /stations\[1\].*stationKey/, text);
+  }
+  assert.throws(() => bindRead("road_samples", { alignmentHandle: "CD", reportedStations: ["12"] }),
+    /reportedStations\[0\].*finite number/);
+  assert.throws(() => bindRead("road_samples", { alignmentHandle: "CD", step: "5" }), /step.*finite number/);
+  let count = 0;
+  for (const name of skillNames()) {
+    const { content, metadata } = findSkill(name);
+    for (const p of describeParameters(content, metadata.parameters)) {
+      if (!p.accepts_station_key) continue;
+      assert.equal(metadata.requires_write, false, name);
+      assert.ok(["station", "stations", "startStation", "endStation"].includes(p.name), name);
+      assert.equal(p.type, p.name === "stations" ? "double[]" : "double", name);
+      count++;
+    }
+  }
+  assert.ok(count >= 20, count);
+});
+
 test("the fixed-primitive replacement binds its audit and plan rows", () => {
   const name = "replace_alignment_with_fixed_primitives";
   const skill = findSkill(name);

@@ -19,10 +19,12 @@ parameters:
   - name: startStation
     type: double
     required: false
+    accepts_station_key: true
     description: Inclusive raw start, omit for all earlier stations (default NaN)
   - name: endStation
     type: double
     required: false
+    accepts_station_key: true
     description: Inclusive raw end, use the same value as startStation for a single station (default NaN)
   - name: regionOffset
     type: int

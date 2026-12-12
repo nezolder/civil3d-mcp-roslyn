@@ -55,10 +55,12 @@ parameters:
   - name: startStation
     type: double
     required: false
+    accepts_station_key: true
     description: First station of the sample lines to plan; NaN means no lower bound (default NaN)
   - name: endStation
     type: double
     required: false
+    accepts_station_key: true
     description: Last station of the sample lines to plan; NaN means no upper bound (default NaN)
 ---
 

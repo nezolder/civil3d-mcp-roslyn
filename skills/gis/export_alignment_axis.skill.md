@@ -27,10 +27,12 @@ parameters:
   - name: startStation
     type: double
     required: false
+    accepts_station_key: true
     description: Raw station to start at; NaN starts at the alignment start (default NaN)
   - name: endStation
     type: double
     required: false
+    accepts_station_key: true
     description: Raw station to end at; NaN ends at the alignment end (default NaN)
 ---
 

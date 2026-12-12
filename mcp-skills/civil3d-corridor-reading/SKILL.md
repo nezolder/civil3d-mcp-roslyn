@@ -41,7 +41,8 @@ Use `civil3d_query` for these reads.
   coverage partial. A nearest projected station can lie between two built sections.
 
 - For one section use a baseline GUID and equal raw bounds in `road_context`. Follow page
-  indices only inside that result. At boundaries keep both regions. For comparisons on the
+  indices only inside that result. Copy a raw `stationKey` string directly into inputs
+  marked `accepts_station_key: true`. At boundaries keep both regions. For comparisons on the
   same drawing, preserve region GUIDs and target keys. An unchanged mapping can still reach
   changed geometry. Check `shared` for direct assembly uses beyond the page.
 

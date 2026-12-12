@@ -96,7 +96,7 @@ export function roadData(civil, args) {
 
     case "road_section":
       assert.equal(params.baselineGuid, baseline);
-      assert.deepEqual(params.stations, [50]);
+      assert.deepEqual(params.stations, ["50"]);
       assert.ok(Math.abs(params.rightTargetPercent + 1) < 1e-8);
       assert.ok(Math.abs(params.leftTargetPercent + 2) < 1e-8);
       if (params.slopeSpans) {

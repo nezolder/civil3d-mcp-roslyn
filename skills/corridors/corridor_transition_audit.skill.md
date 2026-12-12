@@ -23,10 +23,12 @@ parameters:
   - name: startStation
     type: double
     required: false
+    accepts_station_key: true
     description: Inclusive raw start (default NaN for no lower bound)
   - name: endStation
     type: double
     required: false
+    accepts_station_key: true
     description: Inclusive raw end (default NaN for no upper bound)
   - name: transitionOffset
     type: int

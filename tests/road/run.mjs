@@ -268,10 +268,13 @@ async function inspect(host) {
   });
   assert.deepEqual(increments.rows[0], ["550", "560", 100]);
   assert.equal(increments.rows.slice(1).reduce((sum, row) => sum + row[2], 0), volumes.window.totals.fill);
-  const samples = { ...axis, stations: [560, 570, 600], offsets: [-3.5, 3.5] };
+  const samples = { ...axis, stations: [1.234e-5, 570.0000000000001, 600.0123456789012], offsets: [-3.5, 3.5] };
   const typed = await query("samples-typed", "road_samples", samples);
+  const stationKeys = typed.rows.filter((_, i) => i % 2 === 0).map(row => row[1]);
+  assert.deepEqual(stationKeys.map(Number), samples.stations);
+  assert.equal(stationKeys[0], "1.234E-05");
   process.env.CIVIL3D_MCP_QUERY_CACHE = "literal";
-  const literal = await query("samples-literal", "road_samples", samples);
+  const literal = await query("samples-literal", "road_samples", { ...samples, stations: stationKeys });
   assert.deepEqual(typed, literal, "binding must preserve the complete reply");
   assert.equal(typed.totalRows, 6);
 }

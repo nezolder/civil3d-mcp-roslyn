@@ -19,6 +19,7 @@ parameters:
   - name: station
     type: double
     required: true
+    accepts_station_key: true
     description: Station to evaluate in drawing units
 ---
 
@@ -69,7 +70,7 @@ return new {
     alignmentName,
     profileName,
     profileType = profile.ProfileType.ToString(),
-    station,
+    station, stationKey = station.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
     elevation = profile.ElevationAt(station),
     startStation = profile.StartingStation,
     endStation = profile.EndingStation

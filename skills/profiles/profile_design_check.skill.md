@@ -27,6 +27,7 @@ parameters:
   - name: stations
     type: array
     required: false
+    accepts_station_key: true
     description: Additional raw stations for actual heights and comparison inside the expected range (default empty)
   - name: tolerance
     type: double

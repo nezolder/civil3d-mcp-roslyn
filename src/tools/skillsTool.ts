@@ -11,7 +11,7 @@ import { SERVER_BUILD, SERVER_VERSION, UNKNOWN_COMMIT } from "../buildInfo.js";
 import { Civil3dMcpError, createStructuredToolErrorResult } from "../errors/structuredError.js";
 import { instanceIdSchema } from "./instanceSelection.js";
 import { idempotencyKeySchema } from "../utils/writeStatus.js";
-import { describeParameters, isRunnableByName, omitCodeTemplate } from "./skillBinding.js";
+import { describeParameters, isRunnableByName, omitCodeTemplate, type SkillParameter } from "./skillBinding.js";
 import { compactStatus, groupApiLookup } from "./compactReplies.js";
 import { searchSkills } from "./skillSearch.js";
 import { resultFilesEnabled } from "./resultFiles.js";
@@ -58,12 +58,7 @@ interface SkillMetadata {
   workflow_tags: string[];
   tested_civil_version: string | null;
   validation_summary: string | null;
-  parameters: Array<{
-    name: string;
-    type: string;
-    required: boolean;
-    description?: string;
-  }>;
+  parameters: SkillParameter[];
 }
 
 export interface SkillFile {
@@ -241,7 +236,9 @@ function extractYamlParameters(yaml: string): SkillMetadata["parameters"] {
     const required = extractYamlValue(lines, "required") === "true";
     const description = extractYamlValue(lines, "description");
     if (name) {
-      params.push({ name, type, required, description });
+      const param: SkillParameter = { name, type, required, description };
+      if (extractYamlValue(lines, "accepts_station_key") === "true") param.accepts_station_key = true;
+      params.push(param);
     }
   }
 

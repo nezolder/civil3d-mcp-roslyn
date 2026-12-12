@@ -38,7 +38,8 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 - Offsets are negative to the left of the alignment in its stationing direction.
 - A station number can occur twice after a station equation. In `road_samples`, give
   `reportedStations` for numeric values after equations and `stations` for raw values.
-  Inspect candidate keys before choosing a branch. Profile Z stays on the axis even
+  Inspect candidate keys before choosing a branch. Copy raw `stationKey` strings directly
+  into inputs marked `accepts_station_key: true`. Profile Z stays on the axis even
   for points sampled at an offset. Surface Z follows XY. With `view: "archive"`,
   check `archive.complete` and use `archive.resultRef` with `civil3d_skills` action
   `result` to inspect the same observations by station, offset or missing source.

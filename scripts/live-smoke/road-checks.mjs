@@ -213,7 +213,7 @@ export async function inspectRoad({
   if (!control) return;
   const [left, right] = control.sides;
   const sectionInputs = {
-    corridorHandle: corridor, baselineGuid: state.baseline, stations: [Number(control.stationKey)],
+    corridorHandle: corridor, baselineGuid: state.baseline, stations: [control.stationKey],
     innerCode: "Crown", outerCode: "ETW", leftTargetPercent: left.slope,
     rightTargetPercent: right.slope + 1, tolerancePoints: 0.03,
   };

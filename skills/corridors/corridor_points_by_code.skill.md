@@ -27,14 +27,17 @@ parameters:
   - name: stations
     type: array
     required: false
+    accepts_station_key: true
     description: Stations to read, in drawing units; when empty, every built corridor station from startStation to endStation is read (default none)
   - name: startStation
     type: double
     required: false
+    accepts_station_key: true
     description: First station of the range; NaN means the baseline start (default NaN)
   - name: endStation
     type: double
     required: false
+    accepts_station_key: true
     description: Last station of the range; NaN means the baseline end (default NaN)
   - name: side
     type: string

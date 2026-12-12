@@ -23,6 +23,7 @@ export interface SkillParameter {
   type: string;
   required: boolean;
   description?: string;
+  accepts_station_key?: true;
 }
 
 type ScalarKind = "string" | "int" | "long" | "double" | "bool";
@@ -59,6 +60,7 @@ export interface ParameterCard {
   /** For "rows": the fields of one row, in positional order. */
   fields?: Array<{ name: string; type: string }>;
   description?: string;
+  accepts_station_key?: true;
 }
 
 export class SkillBindingError extends Error {}
@@ -142,7 +144,7 @@ export function bindSkillCode(
     replacements.push({
       start: declaration.start,
       end: declaration.end,
-      literal: toLiteral(parameter.name, declaration, values[parameter.name]),
+      literal: toLiteral(parameter.name, declaration, values[parameter.name], parameter.accepts_station_key),
     });
   }
 
@@ -174,6 +176,8 @@ export function describeParameters(content: string, parameters: SkillParameter[]
     const defaultValue = declaration === null || parameter.required ? undefined : defaultOf(declaration);
     if (defaultValue !== undefined) card.default = defaultValue;
     if (parameter.description) card.description = parameter.description;
+    if (parameter.accepts_station_key && (card.type === "double" || card.type === "double[]"))
+      card.accepts_station_key = true;
     return card;
   });
 }
@@ -316,15 +320,15 @@ function inferScalarKind(initializer: string): ScalarKind | null {
   return null;
 }
 
-function toLiteral(name: string, declaration: Declaration, value: unknown): string {
+function toLiteral(name: string, declaration: Declaration, value: unknown, acceptKey = false): string {
   if (declaration.kind === "scalar-array") {
     if (!Array.isArray(value)) {
       throw new SkillBindingError(`Parameter '${name}' must be an array of ${declaration.itemKind} values.`);
     }
-    const items = value.map((item, index) => scalarLiteral(`${name}[${index}]`, declaration.itemKind!, item));
+    const items = value.map((item, index) => scalarLiteral(`${name}[${index}]`, declaration.itemKind!, item, acceptKey));
     return `new ${declaration.itemKind}[] { ${items.join(", ")} }`;
   }
-  if (declaration.kind !== "tuple-array") return scalarLiteral(name, declaration.kind, value);
+  if (declaration.kind !== "tuple-array") return scalarLiteral(name, declaration.kind, value, acceptKey);
 
   const elements = declaration.elements!;
   if (!Array.isArray(value)) {
@@ -355,7 +359,21 @@ function toLiteral(name: string, declaration: Declaration, value: unknown): stri
   return `new (${elementList})[] { ${rows.join(", ")} }`;
 }
 
-function scalarLiteral(name: string, kind: ScalarKind, value: unknown): string {
+// A key comes from .NET Double.ToString("R", InvariantCulture). .NET and
+// JavaScript use shortest round-trip digits but switch to scientific notation
+// at different powers. Compare both spellings to catch silent rounding,
+// underflow and display labels. Only the resulting number enters the literal.
+function stationNumber(name: string, key: string): number {
+  const number = key.length <= 32 ? Number(key) : NaN;
+  if (Number.isFinite(number)) {
+    if (key === String(number) || key === "-0") return number;
+    const [digits, power] = number.toExponential().split("e");
+    if (key === digits + "E" + power[0] + power.slice(1).padStart(2, "0")) return number;
+  }
+  throw new SkillBindingError(`Parameter '${name}' must be a finite number or an unchanged raw stationKey.`);
+}
+
+function scalarLiteral(name: string, kind: ScalarKind, value: unknown, acceptKey = false): string {
   switch (kind) {
     case "string":
       if (typeof value !== "string") throw new SkillBindingError(`Parameter '${name}' must be a string.`);
@@ -374,6 +392,7 @@ function scalarLiteral(name: string, kind: ScalarKind, value: unknown): string {
       }
       return `${value}L`;
     case "double":
+      if (acceptKey && typeof value === "string") value = stationNumber(name, value);
       if (typeof value !== "number" || !Number.isFinite(value)) {
         throw new SkillBindingError(`Parameter '${name}' must be a finite number.`);
       }

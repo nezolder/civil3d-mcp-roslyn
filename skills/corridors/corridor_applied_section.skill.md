@@ -23,6 +23,7 @@ parameters:
   - name: station
     type: double
     required: true
+    accepts_station_key: true
     description: Station on the baseline's alignment, in drawing units
   - name: stationSnapTolerance
     type: double

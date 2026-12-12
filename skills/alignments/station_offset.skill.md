@@ -15,6 +15,7 @@ parameters:
   - name: station
     type: double
     required: false
+    accepts_station_key: true
     description: Station to convert to a point; leave out when x and y are given
   - name: offset
     type: double
@@ -65,7 +66,8 @@ if (hasStation)
     alignment.PointLocation(station, offset, ref easting, ref northing);
     return new {
         alignmentName = alignment.Name, conversion = "stationToPoint",
-        station, offset, x = easting, y = northing
+        station, stationKey = station.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        offset, x = easting, y = northing
     };
 }
 
@@ -74,12 +76,13 @@ double foundStation = 0, foundOffset = 0;
 alignment.StationOffset(x, y, ref foundStation, ref foundOffset);
 return new {
     alignmentName = alignment.Name, conversion = "pointToStation",
-    x, y, station = foundStation, offset = foundOffset
+    x, y, station = foundStation, stationKey = foundStation.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+    offset = foundOffset
 };
 ```
 
 ## Usage Notes
-- For a batch, station equations, profiles or terrain on the same axis, see `road_samples`. A projected XY point alone need not identify a unique branch.
+- Use `road_locator` for several possible branches. For a batch, station equations, profiles or terrain on the same axis, see `road_samples`.
 - Give `station` (and optionally `offset`) to get a point, or `x` and `y` to get the station and offset; one call converts in one direction
 - Offset is negative to the left and positive to the right of the alignment
 - Coordinates are in the drawing's coordinate system, without conversion

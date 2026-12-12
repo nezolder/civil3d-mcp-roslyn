@@ -43,14 +43,17 @@ parameters:
   - name: stations
     type: array
     required: false
+    accepts_station_key: true
     description: Raw station list in drawing units instead of a range, sorted for analysis (default empty)
   - name: startStation
     type: double
     required: false
+    accepts_station_key: true
     description: Inclusive raw start, omit for all earlier stations (default NaN)
   - name: endStation
     type: double
     required: false
+    accepts_station_key: true
     description: Inclusive raw end, omit for all later stations (default NaN)
   - name: stationSnapTolerance
     type: double

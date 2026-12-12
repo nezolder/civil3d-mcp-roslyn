@@ -10,6 +10,16 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Preserve raw station precision across reads
+
+Cards mark 27 scalar and list inputs that also accept copied raw station keys.
+The binder regenerates the same numeric literal as for a JSON number. Station
+conversion, profile elevation and sample line inventory also return exact keys.
+
+**Offline evidence.** The binder rejected a copied key before this change. Tests cover
+exponents, long fractions, invalid labels and numeric overflow. The MCP workflow
+reuses the .NET keys in a second query. Native endpoint checks remain pending.
+
 ## 2026-12-12 · Check compact table compatibility before compiling a recipe
 
 Older plugins may provide the original `SaveTable` without its compact overload or the
