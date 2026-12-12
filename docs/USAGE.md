@@ -475,3 +475,16 @@ names the original Civil session. For example, to get two columns at selected st
   fresh query. The original process keeps at most 128 references for up to one hour.
   A changed or missing file, or an expired reference, returns `CIVIL3D.RESULT_UNAVAILABLE`.
   Never repeat a write to recover a missing result.
+
+To check a changed lane and adjacent controls, run `road_section` with
+`view: "archive"` twice with the same inputs, before and after the edit and
+rebuild. Use the later `archive.resultRef` as `resultRef` and the earlier
+one as `slice.compareTo`. Use the same drawing and Civil session. Optional
+`slice.distanceTolerance` (drawing units) and `slice.slopeTolerancePoints`
+(percentage points) default to zero. Read `snapshot.comparison` for coverage,
+changes, missing evidence and crossings of the requested design tolerance.
+By default the comparison shows changed, unresolved and still-outside rows.
+Supply `where` to replace this filter, e.g. `{"changed":false}` for controls.
+Offsets refer to the union of both observation pages. Inspect `beforeIndex`
+and `afterIndex` for original request numbers. This checks only the observed
+section geometry. Recheck target assignments separately with `road_context`.

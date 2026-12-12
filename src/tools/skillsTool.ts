@@ -473,7 +473,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       instanceId: instanceIdSchema,
       idempotencyKey: idempotencyKeySchema.describe("For status with the original instanceId. Inspect one write without replay."),
       resultRef: z.string().optional().describe("For result, from SaveTable or fullResult. Reads a snapshot without running Civil."),
-      slice: z.record(z.string(), z.unknown()).optional().describe("For result: collection, offset, select[], where with values or min/max. See guide results."),
+      slice: z.record(z.string(), z.unknown()).optional().describe("For result: collection, offset, select[], where with values or min/max. compareTo for road_section archives. See guide results."),
       limit: z
         .number()
         .optional()

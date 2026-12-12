@@ -410,6 +410,7 @@ export async function runSmoke(deps) {
     if (!instance) return;
     state.instance = instance;
     state.pages = status.server?.resultFiles !== false && instance.features?.includes("resultPages") === true;
+    state.compareSections = state.pages && instance.features.includes("sectionComparison");
     check(instance.authorized === true, "the plugin did not accept the server's token", problems);
     check(instance.tokenRequired === true, "the plugin runs requests without a token", problems);
     check(instance.operationInProgress !== true, "an operation is running in this instance", problems);
@@ -423,7 +424,7 @@ export async function runSmoke(deps) {
     async ({ problems, details, warnings }) => {
       details.pluginCommit = state.instance?.pluginBuild?.commit;
       check(state.instance?.buildMatchesServer === true, "plugin and server builds differ", problems);
-      details.missingFeatures = ["roadMath", "drawingFile", "rejectWrite", "writeStatus", "resultPages"]
+      details.missingFeatures = ["roadMath", "drawingFile", "rejectWrite", "writeStatus", "resultPages", "sectionComparison"]
         .filter(feature => !state.instance?.features?.includes(feature));
       if (details.missingFeatures.length) warnings.push("Missing for full coverage " + details.missingFeatures.join(", "));
       if (!state.pages) warnings.push("Stored-row checks unavailable, using inline samples");

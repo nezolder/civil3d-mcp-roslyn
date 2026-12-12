@@ -85,6 +85,11 @@ export function roadData(civil, args) {
       assert.deepEqual(params.stations, [50]);
       assert.ok(Math.abs(params.rightTargetPercent + 1) < 1e-8);
       assert.ok(Math.abs(params.leftTargetPercent + 2) < 1e-8);
+      if (params.view === "archive") {
+        const key = instanceId + "." + (civil.sectionArchive ? "2" : "1").repeat(32);
+        civil.sectionArchive = { key, drawing };
+        return make({ archive: { complete: true, rows: 2, resultRef: key } });
+      }
       return make({ coverage: "complete", measured: 2, runCount: 1, deviations: [{ side: "right" }],
         rows: [{ stationKey: "50", sides: [
           { side: "left", direct: true, width: 3.6, slopePercent: -2, deltaPoints: 0 },
@@ -100,6 +105,14 @@ export function roadData(civil, args) {
 }
 
 export function readTable(civil, args) {
+  if (args.slice.compareTo) {
+    assert.equal(args.resultRef, civil.sectionArchive.key);
+    assert.equal(args.slice.compareTo, instanceId + "." + "1".repeat(32));
+    const { drawing } = civil.sectionArchive;
+    return { snapshot: { before: drawing, after: drawing, comparison: {
+      coverage: "complete", reviewed: 2, changed: 0, stillOutside: 1,
+    } }, returned: 1, rows: [{ side: "right", changed: false, status: "outside" }] };
+  }
   assert.equal(args.resultRef, resultRef);
   const { rows, columns, drawing } = civil.table;
   const { select, offset = 0, where } = args.slice;

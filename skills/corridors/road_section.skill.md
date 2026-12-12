@@ -295,6 +295,28 @@ var issues = new List<object>();
 var counts = new Dictionary<string, int>();
 var rows = new List<object>();
 var records = new List<object>();
+var units = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString();
+var corridorOutOfDate = corridor.IsOutOfDate;
+var referenceStale = corridor.IsReferenceObject ? (bool?)corridor.IsReferenceStale : null;
+var start = Math.Min(stationOffset, requests.Length);
+var end = start + Math.Min(requests.Length - start, withRows ? Math.Min(maxStations, limit) : maxStations);
+// Keep the measurement definition once, even if the first station is missing.
+// The range is part of the definition. Its actual built stations may change.
+object ArchiveHeader()
+{
+    if (records.Count > 0) return null;
+    string Scalar(double x) => double.IsFinite(x) ? Road.StationKey(x) : "";
+    var handle = corridor.Handle.ToString();
+    var definition = new[] { "section-v1", handle, baseline.BaselineGuid.ToString(), units,
+        innerCode, outerCode, linkCode, subKey.ToString("X", culture), allowChord.ToString(), side,
+        Scalar(stationSnapTolerance), Scalar(leftTargetPercent), Scalar(rightTargetPercent), Scalar(tolerancePoints),
+        Scalar(startStation), Scalar(endStation), stationOffset.ToString(culture), maxStations.ToString(culture),
+        stations.Length > 0 ? "explicit" : "range" };
+    var scopeKey = Road.ComparisonKey(stations.Length > 0 ? definition.Concat(requests.Select(Scalar)) : definition);
+    return new { format = "road-section-v1", scopeKey, corridorHandle = handle, baselineGuid = baseline.BaselineGuid,
+        units, innerCode, outerCode, side, corridorOutOfDate, referenceStale, requests = requests.Length,
+        startIndex = start, endExclusive = end };
+}
 void Unavailable(int requestIndex, Civil3DMcpPlugin.StationMatch hit, string status, string reason = null)
 {
     if (!archive) return;
@@ -303,7 +325,7 @@ void Unavailable(int requestIndex, Civil3DMcpPlugin.StationMatch hit, string sta
             stationKey = hit.Built.HasValue ? Road.StationKey(hit.Built.Value) : null,
             beforeKey = hit.Before.HasValue ? Road.StationKey(hit.Before.Value) : null,
             afterKey = hit.After.HasValue ? Road.StationKey(hit.After.Value) : null,
-            side = which, status, reason });
+            side = which, status, reason, sectionScope = ArchiveHeader() });
 }
 var unique = new HashSet<double>();
 var duplicateRequests = 0;
@@ -336,8 +358,6 @@ void RecordRun(string which, int index, Guid? region, string sub, bool direct, s
     runs.Add((which, key, key, sub, region, 1, index, key, slope, delta, direct));
 }
 
-var start = Math.Min(stationOffset, requests.Length);
-var end = start + Math.Min(requests.Length - start, withRows ? Math.Min(maxStations, limit) : maxStations);
 for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
 {
     var requested = requests[pos];
@@ -413,7 +433,13 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
                 stationDelta = raw - requested, regionGuids = regionIds, pending = candidates.Any(r => r.pending),
                 assemblyHandle, side = which, status, subassembly = m.SubassemblyHandle, direct = m.Direct,
                 innerOffset = m.Inner?.Offset, innerElevation = m.Inner?.Z, outerOffset = m.Outer?.Offset, outerElevation = m.Outer?.Z,
-                width = m.Width, slopePercent = m.SlopePercent, targetPercent = target, deltaPoints = delta });
+                width = m.Width, slopePercent = m.SlopePercent, targetPercent = target, deltaPoints = delta,
+                sectionScope = ArchiveHeader(),
+                // Numeric result cells have ten significant digits. Retain the
+                // exact inputs to a later comparison, in drawing units and percent.
+                exact = !m.SlopePercent.HasValue ? null : new[] { m.Inner.Value.Offset, m.Inner.Value.Z,
+                    m.Outer.Value.Offset, m.Outer.Value.Z, m.Width.Value, m.SlopePercent.Value }
+                    .Select(v => v.ToString("R", culture)).ToArray() });
         if (!withRows) continue;
         if (detail)
             sides.Add(new { side = which, status, subassembly = m.SubassemblyHandle, direct = m.Direct,
@@ -447,9 +473,9 @@ var expected = (end - start - duplicateRequests) * selectedSides.Length;
 return new
 {
     success = true, view, corridor = corridor.Name, corridorHandle = corridor.Handle.ToString(),
-    corridorOutOfDate = corridor.IsOutOfDate, referenceStale = corridor.IsReferenceObject ? (bool?)corridor.IsReferenceStale : null,
+    corridorOutOfDate, referenceStale,
     baseline = baseline.Name, baselineGuid = baseline.BaselineGuid, featureBased,
-    units = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString(),
+    units,
     innerCode, outerCode, linkCode, allowChord,
     tolerancePoints = double.IsFinite(tolerancePoints) ? tolerancePoints : (double?)null,
     coverage = requests.Length == 0 ? "empty" : expected == 0 || measured.Count == 0 ? "unknown"
@@ -472,6 +498,8 @@ return new
 ```
 
 ## Usage Notes
+
+- For before/after verification, capture this same archive again in a fresh query after rebuilding. Call `civil3d_skills` with `action: "result"`, the later `archive.resultRef` as `resultRef` and the earlier one as `slice.compareTo`. Inspect `snapshot.comparison` and both source stamps. Guide topic `results` explains tolerances and filters. Target assignments need their own `road_context` check.
 
 - `view: "archive"` adds a table of both successful and unavailable observations, one per ordered request and selected side within the `maxStations` page. Duplicate requests are marked and never counted as new measurements. `limit` only shortens the inline issues and runs. Check `archive.complete`, then use `civil3d_skills` action `result` with `archive.resultRef`. Filter on `side`, `stationKey`, `status` (for example `outside`) or `subassembly`. Only measured rows have a slope.
 - Select point codes with `corridor_points_by_code` or `corridor_applied_section`. Confirm that they represent the intended strip. Each measurement uses two points from a single applied subassembly occurrence. Negative offsets are left. A point on the axis can be the inner point on either side.

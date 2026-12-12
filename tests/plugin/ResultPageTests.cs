@@ -19,6 +19,64 @@ internal static partial class PluginCoreTests
     return result;
   }
 
+  private static async Task CompareReadArchives(ResultSource source)
+  {
+    var beforeTransactions = CurrentDatabase.TransactionManager.StartedCount;
+    var baselineGuid = Guid.NewGuid();
+    var region = Guid.NewGuid();
+    source = source with { Call = "read" };
+    (string Ref, string File) Store(ResultSource call, bool fixedGrade, char scope = 'B')
+    {
+      var rows = Enumerable.Range(0, 100).Select(i =>
+      {
+        var correct = fixedGrade || i is < 57 or > 59;
+        var station = (10 * i).ToString(CultureInfo.InvariantCulture);
+        return new
+        {
+          requestIndex = i, requestedKey = station, stationKey = station, side = "right",
+          status = correct ? "within" : "outside", pending = false, regionGuids = new[] { region },
+          assemblyHandle = "10", subassembly = "21", direct = true,
+          exact = new[] { "0", "100", "3", correct ? "99.925" : "99.976", "3", correct ? "-2.5" : "-0.8" },
+          sectionScope = i != 0 ? null : new
+          {
+            format = "road-section-v1", scopeKey = new string(scope, 64), corridorHandle = "A",
+            baselineGuid, units = "Meters", innerCode = "Crown", outerCode = "ETW", side = "right",
+            corridorOutOfDate = false, referenceStale = (bool?)null, requests = 100, startIndex = 0, endExclusive = 100,
+          }
+        };
+      });
+      var archive = ResultFiles.SaveTable("road-section", rows, true, DateTime.Now, call, compact: true);
+      return ((string)archive["resultRef"]!, (string)archive["file"]!);
+    }
+
+    var first = Store(source, false);
+    var compareTo = first.Ref;
+    var resultRef = Store(source with { Storage = "saved" }, true).Ref;
+    var page = await PageAsync(new { resultRef, compareTo, limit = 2 });
+    var summary = page["snapshot"]!["comparison"]!;
+    Assert((int?)summary["reviewed"] == 100 && (int?)summary["changed"] == 3 && (int?)summary["nowWithin"] == 3 &&
+      (int?)page["nextOffset"] == 59 && (string?)page["rows"]?[0]?["stationKey"] == "570" &&
+      (string?)page["snapshot"]?["after"]?["storage"] == "saved", "summary scans both archives past the first detail page");
+    var rest = await PageAsync(new { resultRef, compareTo, offset = 59, select = new[] { "stationKey", "delta.slopePoints" } });
+    Assert((int?)rest["returned"] == 1 && (string?)rest["rows"]?[0]?[0] == "590"
+      && Math.Abs((double)rest["rows"]![0]![1]! + 1.7) < 1e-10 && rest["nextOffset"] == null, "signed delta and resume");
+    var controls = await PageAsync(new { resultRef, compareTo, where = new { changed = false }, offset = 57, limit = 1 });
+    Assert((string?)controls["rows"]?[0]?["stationKey"] == "600", "request the unchanged neighbour");
+    foreach (var other in new[]
+    {
+      first.Ref, Store(source with { DatabaseFilename = "Other.dwg" }, true).Ref,
+      Store(source with { FingerprintGuid = Guid.NewGuid().ToString("D") }, true).Ref,
+      Store(source with { Call = "preview" }, true).Ref, Store(source, true, 'C').Ref
+    })
+      AssertError(await SendAsync(PageRequest(new { resultRef = other, compareTo })), "CIVIL3D.INVALID_INPUT");
+    AssertError(await SendAsync(PageRequest(new { resultRef, compareTo, distanceTolerance = -1 })), "CIVIL3D.INVALID_INPUT");
+    AssertError(await SendAsync(PageRequest(new { resultRef, slopeTolerancePoints = 1 })), "CIVIL3D.INVALID_INPUT");
+    AssertError(await SendAsync(PageRequest(new { resultRef, compareTo, collection = "rows" })), "CIVIL3D.INVALID_INPUT");
+    File.AppendAllText(first.File, " ");
+    AssertError(await SendAsync(PageRequest(new { resultRef, compareTo })), "CIVIL3D.RESULT_UNAVAILABLE");
+    Assert(CurrentDatabase.TransactionManager.StartedCount == beforeTransactions, "comparing files cannot dispatch to Civil");
+  }
+
   private static async Task ResultPagesAsync()
   {
     ResetEnvironment();
@@ -106,6 +164,7 @@ internal static partial class PluginCoreTests
 
       var source = new ResultSource(PluginRuntime.InstanceId, ActualPath, ActualFingerprint.ToString("B"),
         "active", "preview", null);
+      await CompareReadArchives(source);
       string Store(IEnumerable<object> data)
       {
         var summary = ResultFiles.SaveTable("size", data, true, DateTime.Now, source);

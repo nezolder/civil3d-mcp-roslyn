@@ -60,6 +60,52 @@ these columns from `civil3d_skills` with the returned `archive.resultRef`.
 The [results guide](USAGE.md#reading-a-snapshot-without-another-drawing-call)
 explains page offsets, expiry and provenance. After an edit, measure again.
 
+## Verify a lane change with neighbouring controls
+
+Select one baseline and the actual inner and outer codes. Include the affected
+stations, both sides and controls before and after the change. Capture a
+`road_section` archive before the edit and another after rebuilding. Use the
+same inputs. For example, on a metric drawing where the project accepts a
+millimetre and 0.01 percentage points of measurement difference, call
+`civil3d_skills` with the following arguments.
+
+```json
+{
+  "action": "result",
+  "resultRef": "<later archive.resultRef>",
+  "slice": {
+    "compareTo": "<earlier archive.resultRef>",
+    "distanceTolerance": 0.001,
+    "slopeTolerancePoints": 0.01,
+    "select": ["stationKey", "side", "changed", "reason", "beforeStatus", "status", "delta.slopePoints", "delta.outerElevation"]
+  }
+}
+```
+
+Both tolerances default to zero. Deltas are later minus earlier at full
+precision. The distance tolerance covers both offsets, both elevations and the
+width. The slope tolerance covers outward grade. These thresholds describe
+the difference between observations. The separate `road_section` targets and
+`tolerancePoints` decide whether either observation meets the supplied design.
+
+The plugin checks both files, their source paths and fingerprints, and the
+sampling definition. It matches requested raw stations and sides, verifies
+the built key and requires the same unambiguous region, assembly, subassembly
+and measurement method. Unavailable, stale, pending and unpaired observations
+have `changed: null`. A partial station page cannot give complete coverage for
+the whole range. Offsets refer to the joined rows. The default detail filter
+includes unknowns, changes, target crossings and persistent deviations. To see
+unchanged controls pass `where: {"changed":false}` instead.
+
+Read both source stamps and `snapshot.comparison`. The latter reports
+`reviewed`, `changed`, `unknown`, `reasons`, `nowWithin`, `nowOutside` and
+`stillOutside` across the compared pages. Check whether each change was
+intended. Check assignment keys with `road_context` and relations with
+`change_impact`. A local cross-section comparison cannot establish absolute
+plan location, target selection, unsampled geometry or successful save.
+Use two distinct read archives in one session, up to 4000 rows and 32 MiB
+each. A copied drawing at a different path requires independent review.
+
 ## Evidence as of 2026-10-01
 
 - **Proven offline:** all six recipes compile against Civil 3D 2025 metadata. Host-free validation and mathematical cases exercise refused inputs, bounds and surface statistics. MCP list/search/get checks verify parameter metadata and write classification.

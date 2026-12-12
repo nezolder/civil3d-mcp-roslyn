@@ -188,13 +188,14 @@ export async function inspectRoad({
   });
 
   if (!control) return;
+  const [left, right] = control.sides;
+  const sectionInputs = {
+    corridorHandle: corridor, baselineGuid: state.baseline, stations: [Number(control.stationKey)],
+    innerCode: "Crown", outerCode: "ETW", leftTargetPercent: left.slope,
+    rightTargetPercent: right.slope + 1, tolerancePoints: 0.03,
+  };
   await step("R16", "Control crossfall and a deliberate right-side comparison difference", async ({ details }) => {
-    const [left, right] = control.sides;
-    const data = await read("road_section", {
-      corridorHandle: corridor, baselineGuid: state.baseline, stations: [Number(control.stationKey)],
-      innerCode: "Crown", outerCode: "ETW", leftTargetPercent: left.slope,
-      rightTargetPercent: right.slope + 1, tolerancePoints: 0.03, view: "detail",
-    });
+    const data = await read("road_section", { ...sectionInputs, view: "detail" });
     const row = data.rows?.[0];
     Object.assign(details, { coverage: data.coverage, station: row?.stationKey, measured: data.measured, runs: data.deviations });
     requireValue(data.coverage === "complete" && row?.stationKey === control.stationKey && data.measured === 2 &&
@@ -218,5 +219,23 @@ export async function inspectRoad({
     requireValue(check.stationSource === "stationPlan" && check.stationsChecked === 1 && check.stationsEligible === 1 &&
       check.stationReadErrors === 0 && check.notCorridorStationCount === 0 && check.unmatchedPlan?.length === 0 &&
       check.coverage === "complete" && check.findingCount === 0, "The top-link check missed or flagged the control section");
+  });
+  if (state.compareSections) await step("R18", "Compare two independent section reads", async ({ details }) => {
+    async function capture() {
+      const { archive } = await read("road_section", { ...sectionInputs, view: "archive" });
+      requireValue(archive?.complete && archive.rows === 2 && archive.resultRef, "No complete section archive");
+      return archive.resultRef;
+    }
+    const compareTo = await capture();
+    const resultRef = await capture();
+    requireValue(resultRef !== compareTo, "Expected distinct measurements");
+    const data = await page(resultRef, { compareTo, distanceTolerance: 1e-6, slopeTolerancePoints: 1e-6 }, 2);
+    source(data.snapshot?.before);
+    source(data.snapshot?.after);
+    const comparison = data.snapshot?.comparison;
+    Object.assign(details, { coverage: comparison?.coverage, reviewed: comparison?.reviewed, changed: comparison?.changed });
+    requireValue(comparison?.coverage === "complete" && comparison.reviewed === 2 && comparison.changed === 0 &&
+      comparison.stillOutside === 1 && data.returned === 1 && data.rows[0].side === "right" &&
+      data.rows[0].status === "outside" && data.rows[0].changed === false, "Different geometry or missing control deviation");
   });
 }

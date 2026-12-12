@@ -11,11 +11,15 @@ internal sealed class ResultSlice
   private const int MaxColumns = 64;
   private const int MaxFilters = 8;
   private const int MaxName = 128;
-  private static readonly string[] Fields = { "resultRef", "collection", "offset", "limit", "select", "where" };
+  private static readonly string[] Fields = { "resultRef", "collection", "offset", "limit", "select", "where",
+    "compareTo", "distanceTolerance", "slopeTolerancePoints" };
 
   private readonly List<(Column Field, Func<JsonElement, bool> Match)> _filters = new();
   private readonly List<Column> _select = new();
   internal string Reference { get; }
+  internal string? CompareTo { get; }
+  internal double DistanceTolerance { get; }
+  internal double SlopeTolerancePoints { get; }
   internal int Offset { get; }
   internal string? Collection { get; }
   private int Limit { get; }
@@ -28,12 +32,18 @@ internal sealed class ResultSlice
   private ResultSlice(JsonObject input)
   {
     if (input.Any(p => !Fields.Contains(p.Key, StringComparer.Ordinal)))
-      throw Invalid("Use only resultRef, collection, offset, limit, select and where.");
-    if (input["resultRef"] is not JsonValue id || !id.TryGetValue<string>(out var text) || text == null
-      || text.Length != 65 || text[32] != '.' || !Guid.TryParseExact(text[..32], "N", out _) ||
-      !Guid.TryParseExact(text[33..], "N", out _))
-      throw Invalid("Use an unchanged resultRef from a table or fullResult.");
-    Reference = text;
+      throw Invalid("Use only resultRef and documented result page or comparison fields.");
+    Reference = Ticket(input["resultRef"]);
+    if (input.ContainsKey("compareTo"))
+    {
+      CompareTo = Ticket(input["compareTo"]);
+      if (Reference == CompareTo || Reference[..32] != CompareTo[..32] || input.ContainsKey("collection"))
+        throw Invalid("Use two distinct road_section archive references from the same Civil session and omit collection.");
+      DistanceTolerance = Tolerance("distanceTolerance");
+      SlopeTolerancePoints = Tolerance("slopeTolerancePoints");
+    }
+    else if (input.ContainsKey("distanceTolerance") || input.ContainsKey("slopeTolerancePoints"))
+      throw Invalid("Comparison tolerances require compareTo.");
     Offset = ReadInt("offset", 0, 0, ResultFiles.MaxTableRows);
     Limit = ReadInt("limit", 20, 1, MaxLimit);
     if (input.ContainsKey("collection")) Collection = Name(input["collection"]);
@@ -54,6 +64,25 @@ internal sealed class ResultSlice
         if (string.IsNullOrWhiteSpace(name) || name.Length > MaxName) throw Invalid("Invalid filter name.");
         _filters.Add((new Column(name), Predicate(value)));
       }
+    }
+    else if (CompareTo != null)
+      _filters.Add((new Column("attention"), item => item.ValueKind == JsonValueKind.True));
+
+    static string Ticket(JsonNode? node)
+    {
+      if (node is not JsonValue id || !id.TryGetValue<string>(out var text) || text == null
+        || text.Length != 65 || text[32] != '.' || !Guid.TryParseExact(text[..32], "N", out _) ||
+        !Guid.TryParseExact(text[33..], "N", out _))
+        throw Invalid("Use an unchanged resultRef from a table or fullResult.");
+      return text;
+    }
+
+    double Tolerance(string name)
+    {
+      if (!input.ContainsKey(name)) return 0;
+      if (input[name] is JsonValue value && value.TryGetValue<double>(out var x) && double.IsFinite(x) && x >= 0)
+        return x;
+      throw Invalid($"Use a finite nonnegative {name}.");
     }
 
     int ReadInt(string name, int fallback, int min, int max)

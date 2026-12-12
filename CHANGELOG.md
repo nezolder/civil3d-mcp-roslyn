@@ -10,6 +10,22 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Compare lane observations before and after an edit
+
+Two independent `road_section` archives can be compared through the existing
+result action. The plugin checks drawing identity and observation scope, pairs
+raw stations and sides, and compares full-precision values. The default page
+shows differences, unknowns and persistent design deviations. Summary counts
+cover the paired pages even when the response is filtered.
+
+**Offline** — The recipe found three deliberately flat right-side stations.
+Their correction left 199 controls unchanged. Separate runs exercised an
+unintended change on the left, a changed subassembly, shifted or removed
+stations, tiny elevation changes, stale and incomplete reads. The file tests
+verify both sources and pagination. Simulated smoke step R18 checks two
+independent reads with an intentionally offset design reference.
+**Unverified** — Native sample identity and before/after data in Civil 3D.
+
 ## 2026-12-12 · Reuse the compiled body of a named query
 
 Different station numbers, handles, lists or tuple rows can share compiled C#.

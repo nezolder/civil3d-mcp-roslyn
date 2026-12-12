@@ -185,6 +185,7 @@ internal static partial class Cases
     SectionPages(recipes);
     RoadContext(recipes);
     RoadSections(recipes);
+    CompareSections(recipes);
     Transitions(recipes);
     Dependencies(recipes);
     VerticalChecks(recipes);

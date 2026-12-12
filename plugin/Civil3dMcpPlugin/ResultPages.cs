@@ -73,20 +73,10 @@ internal static class ResultPages
     try
     {
       var entry = Lookup(page.Reference);
-      if (!ScratchFiles.Matches(new FileInfo(entry.Path), entry.Stamp)) throw Unavailable();
-      using var file = new FileStream(entry.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,
-        FileOptions.Asynchronous | FileOptions.SequentialScan);
-      if (file.Length != entry.Stamp.Bytes) throw Unavailable();
-      var digest = await SHA256.HashDataAsync(file, cancellationToken).ConfigureAwait(false);
-      if (Convert.ToHexString(digest) != entry.Stamp.Sha256) throw Unavailable();
-      file.Position = 0;
-      var source = new
-      {
-        entry.Source.InstanceId, entry.Source.DatabaseFilename, entry.Source.FingerprintGuid,
-        entry.Source.Storage, entry.Source.Call, entry.Source.WriteId,
-        entry.CreatedAtUtc, entry.Ticket.ExpiresAtUtc, entry.Truncated, entry.NonFinite,
-        format = entry.TableRows.HasValue ? "jsonl" : "json",
-      };
+      if (page.CompareTo != null)
+        return await CompareAsync(page, Lookup(page.CompareTo), entry, cancellationToken).ConfigureAwait(false);
+      using var file = await OpenAsync(entry, cancellationToken).ConfigureAwait(false);
+      var source = Describe(entry);
       if (entry.TableRows is int rows)
       {
         if (page.Collection != null) throw ResultSlice.Invalid("A table already contains rows. Omit collection.");
@@ -102,6 +92,56 @@ internal static class ResultPages
       throw Unavailable();
     }
     finally { Reader.Release(); }
+  }
+
+  private static object Describe(Entry entry) => new
+  {
+    entry.Source.InstanceId, entry.Source.DatabaseFilename, entry.Source.FingerprintGuid,
+    entry.Source.Storage, entry.Source.Call, entry.Source.WriteId,
+    entry.CreatedAtUtc, entry.Ticket.ExpiresAtUtc, entry.Truncated, entry.NonFinite,
+    format = entry.TableRows.HasValue ? "jsonl" : "json",
+  };
+
+  private static async Task<FileStream> OpenAsync(Entry entry, CancellationToken token)
+  {
+    if (!ScratchFiles.Matches(new FileInfo(entry.Path), entry.Stamp)) throw Unavailable();
+    var file = new FileStream(entry.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,
+      FileOptions.Asynchronous | FileOptions.SequentialScan);
+    try
+    {
+      if (file.Length != entry.Stamp.Bytes) throw Unavailable();
+      var digest = await SHA256.HashDataAsync(file, token).ConfigureAwait(false);
+      if (Convert.ToHexString(digest) != entry.Stamp.Sha256) throw Unavailable();
+      file.Position = 0;
+      return file;
+    }
+    catch { file.Dispose(); throw; }
+  }
+
+  private static async Task<object> CompareAsync(ResultSlice page, Entry before, Entry after, CancellationToken token)
+  {
+    static bool Eligible(Entry e) => e.Source.Call == "read" && e.TableRows is > 0 and <= 4000 &&
+      e.Stamp.Bytes <= MaxDocumentBytes && !e.Truncated && e.NonFinite == 0;
+    if (!Eligible(before) || !Eligible(after) || before.CreatedAtUtc > after.CreatedAtUtc)
+      throw ResultSlice.Invalid("Use complete read archives. Set compareTo to the earlier road_section reference.");
+    if (string.IsNullOrWhiteSpace(before.Source.DatabaseFilename) ||
+      !string.Equals(before.Source.DatabaseFilename, after.Source.DatabaseFilename, StringComparison.OrdinalIgnoreCase) ||
+      !Guid.TryParse(before.Source.FingerprintGuid, out var a) || !Guid.TryParse(after.Source.FingerprintGuid, out var b)
+      || a == Guid.Empty || a != b)
+      throw ResultSlice.Invalid("The archives must have the same drawing path and fingerprint.");
+    using var first = await OpenAsync(before, token).ConfigureAwait(false);
+    using var last = await OpenAsync(after, token).ConfigureAwait(false);
+    SectionComparison.Output compared;
+    try
+    {
+      compared = SectionComparison.Between(ReadLines(first, 0, token), ReadLines(last, 0, token),
+        page.DistanceTolerance, page.SlopeTolerancePoints, token);
+    }
+    catch (ArgumentException ex) { throw ResultSlice.Invalid(ex.Message); }
+    catch (JsonException) { throw ResultSlice.Invalid("Select two road_section archive tables."); }
+    var source = new { before = Describe(before), after = Describe(after), comparison = compared.Summary };
+    var observations = compared.Rows.Skip(page.Offset).Select(row => JsonSerializer.SerializeToElement(row));
+    return page.Read(observations, compared.Rows.Count, source, null, token);
   }
 
   // The iterator holds one parsed line at a time. The page consumes each

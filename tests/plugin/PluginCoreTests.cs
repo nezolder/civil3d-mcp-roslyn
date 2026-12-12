@@ -3333,6 +3333,7 @@ internal static partial class PluginCoreTests
         "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
         "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus", "resultPages",
         "queryParameters",
+        "sectionComparison",
       }) == true,
       "health lists what this plugin build can do");
 

@@ -98,6 +98,31 @@ test("result files are on unless the setting says off", () => {
   assert.equal(usesSaveTable("var mySaveTables = 1; return mySaveTables;"), false);
 });
 
+test("a section comparison uses distinct archives in one session and requires plugin support", async () => {
+  const compareTo = session + "." + "a".repeat(32);
+  const args = slice => ({ name: "civil3d_skills", arguments: { action: "result", resultRef, slice } });
+  await withTools({ features: ["resultPages"] }, async (client, requests) => {
+    const reply = await client.callTool(args({ compareTo }));
+    assert.equal(reply.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED");
+    assert.equal(requests.length, 0);
+  });
+  await withTools({ features: ["resultPages", "sectionComparison"] }, async (client, requests) => {
+    for (const bad of [{ compareTo: resultRef }, { compareTo: "file.jsonl" },
+      { compareTo: "c".repeat(32) + "." + "a".repeat(32) }, { distanceTolerance: 0.1 },
+      { compareTo, slopeTolerancePoints: -1 }, { compareTo, collection: "rows" }]) {
+      const reply = await client.callTool(args(bad));
+      assert.equal(reply.structuredContent.error.code, "CIVIL3D.INVALID_INPUT");
+    }
+    const ok = { compareTo, distanceTolerance: 0.001, slopeTolerancePoints: 0.01,
+      where: { changed: true }, select: ["stationKey", "side", "delta.slopePoints"] };
+    const reply = await client.callTool(args(ok));
+    assert.notEqual(reply.isError, true);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].method, "readResultPage");
+    assert.deepEqual(requests[0].params, { ...ok, resultRef, limit: 20 });
+  });
+});
+
 test("a snapshot request routes to the source process, with a bounded slice and no script", async () => {
   const slice = {
     offset: 2, select: ["stationKey", "point.z"], where: { stationKey: { min: 20, max: 30 }, side: "right" },
