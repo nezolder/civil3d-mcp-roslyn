@@ -10,6 +10,22 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Make volume signs, sources and partial sums explicit
+
+The three TIN volume recipes retain native results and report explicit raw and adjusted
+fill-minus-cut balances, surface freshness, drawing units and ordered sources. A bounded
+calculation isolates unreadable and degenerate boundaries, rejects duplicate numeric handles,
+uses WCS vertices and leaves totals null when nothing was measured. Overlaps still count twice.
+The [earlier live record](docs/validation/volume-recipes-b7c09a3-2026-10-08.md) documents how
+the TIN results were compared to the Volumes Dashboard.
+
+**Offline** — New Roslyn fixtures run the actual whole and bounded recipe bodies against
+in-memory objects. Tests include 120 cut, 80 fill, deliberately conflicting native signs, zero,
+pure cut and fill, factors, stale flags, partial results and no coverage. Metadata compilation
+passed against Civil 3D 2025.
+**Unverified** — New outputs on live TIN surfaces, curved or tilted boundaries and upstream
+reference freshness. The fixtures supply volume values and do not simulate triangulation.
+
 ## 2026-12-12 · Reduce tool descriptions and allow direct execution of familiar recipes
 
 Short descriptions and the core guide leave the choice of a named recipe, an adapted template

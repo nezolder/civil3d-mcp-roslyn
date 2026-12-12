@@ -199,12 +199,13 @@ try
     trustedPlatformAssemblies.Select(path => MetadataReference.CreateFromFile(path)));
   EngineeringSkillInputTests.Run(repositoryRoot,
     trustedPlatformAssemblies.Select(path => MetadataReference.CreateFromFile(path)));
+  RecipeFixtures.Cases.Run(repositoryRoot, trustedPlatformAssemblies);
   SingleCodeCheck.SelfTest(references);
   SingleCodeCheck.CheckLiveSmokeScripts(repositoryRoot, references);
 }
 catch (Exception error)
 {
-  Console.Error.WriteLine(error.Message);
+  Console.Error.WriteLine(error);
   Environment.ExitCode = 1;
 }
 

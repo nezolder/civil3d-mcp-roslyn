@@ -136,14 +136,19 @@ return new {
     style = volumeSurface.StyleName,
     baseSurface = new { name = baseSurface.Name, handle = baseSurface.Handle.ToString() },
     comparisonSurface = new { name = comparisonSurface.Name, handle = comparisonSurface.Handle.ToString() },
+    drawingUnits = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString(),
+    volumeUnits = "drawing units cubed",
+    isOutOfDate = volumeSurface.IsOutOfDate,
     cutFactor = volumeSurface.CutFactor,
     fillFactor = volumeSurface.FillFactor,
     unadjustedCut = volumes.UnadjustedCutVolume,
     unadjustedFill = volumes.UnadjustedFillVolume,
     unadjustedNet = volumes.UnadjustedNetVolume,
+    fillMinusCut = volumes.UnadjustedFillVolume - volumes.UnadjustedCutVolume,
     adjustedCut = volumes.AdjustedCutVolume,
     adjustedFill = volumes.AdjustedFillVolume,
-    adjustedNet = volumes.AdjustedNetVolume
+    adjustedNet = volumes.AdjustedNetVolume,
+    adjustedFillMinusCut = volumes.AdjustedFillVolume - volumes.AdjustedCutVolume
 };
 ```
 
@@ -152,5 +157,5 @@ return new {
 - This is a write-capable template: confirm the full drawing identity first and run it with `civil3d_execute`; use `saveDrawing: true` only for an approved save.
 - The volume surface stays in the drawing. It references its base and comparison surfaces, so after the road model or ground changes it can be rebuilt and read again with `bounded_volumes` or `surface_volume` instead of being recreated. Until it is rebuilt, `isOutOfDate` is true and the old volumes are returned; with automatic rebuild off, rebuild it in Civil 3D first.
 - Base is subtracted from comparison: where the comparison surface is lower than the base, the volume is cut; where it is higher, fill. Choose the order deliberately (for example existing ground as base, corridor datum as comparison).
-- Volumes are in drawing units cubed (m³ in a metric drawing). Adjusted values apply the cut and fill factors; unadjusted values do not.
+- Volumes are in drawing units cubed (m³ in a metric drawing). Use `fillMinusCut` (raw) or `adjustedFillMinusCut` (after factors) for an explicit balance, positive for excess fill. The other net fields retain their native values.
 - Source surfaces may be data-shortcut references; they are not modified.

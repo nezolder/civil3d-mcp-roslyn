@@ -1,0 +1,120 @@
+namespace RecipeFixtures;
+
+public readonly record struct Point3d(double X, double Y, double Z)
+{
+  public double DistanceTo(Point3d other) =>
+    Math.Sqrt(Math.Pow(X - other.X, 2) + Math.Pow(Y - other.Y, 2) + Math.Pow(Z - other.Z, 2));
+}
+public readonly record struct Point2d(double X, double Y);
+public sealed class Point3dCollection(Point3d[] points) : List<Point3d>(points);
+public sealed class Polyline(params Point3d[] points) : DbObject
+{
+  public bool Closed { get; set; } = true;
+  public int NumberOfVertices => points.Length;
+  public Point2d GetPoint2dAt(int i) => new(points[i].X, points[i].Y);
+  public Point3d GetPoint3dAt(int i) => points[i];
+  public double GetBulgeAt(int i) => 0;
+  public Point3d GetPointAtParameter(double value) => throw new NotSupportedException();
+}
+public sealed class Polyline3d : DbObject
+{
+  public bool Closed => true;
+  public IEnumerator<ObjectId> GetEnumerator() => Enumerable.Empty<ObjectId>().GetEnumerator();
+}
+public sealed class PolylineVertex3d : DbObject
+{
+  public Point3d Position => throw new NotSupportedException();
+}
+public sealed record SurfaceVolumeInfo(double Cut, double Fill, double Net);
+public sealed class TinVolumeSurface : DbObject
+{
+  public double CutFactor { get; init; } = 1.2;
+  public double FillFactor { get; init; } = 0.9;
+  public bool IsOutOfDate { get; set; }
+  public ObjectId BaseSurface { get; init; }
+  public ObjectId ComparisonSurface { get; init; }
+  public SurfaceVolumeInfo Info { get; set; } = new(120, 80, -40);
+  public double UnadjustedCutVolume => Info.Cut;
+  public double UnadjustedFillVolume => Info.Fill;
+  public double UnadjustedNetVolume => Info.Net;
+  public double AdjustedCutVolume => Info.Cut * CutFactor;
+  public double AdjustedFillVolume => Info.Fill * FillFactor;
+  public double AdjustedNetVolume => AdjustedFillVolume - AdjustedCutVolume;
+  public TinVolumeSurface GetVolumeProperties() => this;
+  public int Calls { get; private set; }
+  public SurfaceVolumeInfo GetBoundedVolumes(Point3dCollection polygon)
+  {
+    Calls++;
+    if (polygon[0] != polygon[^1]) throw new InvalidOperationException("Open polygon");
+    return Info;
+  }
+}
+
+internal static partial class Cases
+{
+  private static void Volumes(Recipes recipes)
+  {
+    static TinVolumeSurface AddSurface(Model model)
+    {
+      var volume = new TinVolumeSurface {
+        Name = "Balance",
+        BaseSurface = model.Database.Add(0xB1, new DbObject { Name = "Ground" }),
+        ComparisonSurface = model.Database.Add(0xB2, new DbObject { Name = "Road" }),
+      };
+      model.CivilDoc.Surfaces.Add(model.Database.Add(0xAB, volume));
+      return volume;
+    }
+
+    var whole = recipes.Create("surfaces/surface_volume");
+    var surface = AddSurface(whole);
+    whole.Inputs["surfaceName"] = "balance";
+    foreach (var (cut, fill, balance) in new[] {
+      (120d, 80d, -40d), (40d, 0d, -40d), (0d, 50d, 50d), (0d, 0d, 0d),
+    })
+    {
+      // Deliberately conflicting native net. Never infer the sign convention.
+      surface.Info = new(cut, fill, -balance);
+      var data = whole.Read();
+      Check((double?)data["fillMinusCut"] == balance && (double?)data["netVolume"] == -balance,
+        "explicit fill minus cut and untouched native net");
+      Check((double?)data["adjustedFillMinusCut"] == fill * 0.9 - cut * 1.2, "independent adjusted balance");
+      Check((string?)data["baseSurfaceHandle"] == "B1" && (string?)data["comparisonSurfaceHandle"] == "B2"
+        && (string?)data["drawingUnits"] == "Meters", "ordered sources and drawing units");
+    }
+    surface.IsOutOfDate = true;
+    Check((bool?)whole.Read()["isOutOfDate"] == true, "stale quantities are marked on the whole surface");
+
+    var bounded = recipes.Create("surfaces/bounded_volumes");
+    var source = AddSurface(bounded);
+    source.IsOutOfDate = true;
+    source.Info = new(120, 80, 40);
+    bounded.Inputs["volumeSurfaceHandle"] = "AB";
+    var db = bounded.Database;
+    db.Add(0xC1, new Polyline(new(650000, 210000, 0), new(650020, 210000, 0), new(650020, 210010, 0)));
+    db.Add(0xC2, new Polyline { IsErased = true });
+    db.Add(0xC3, new Polyline(new(1, 0, 0), new(2, 0, 0), new(3, 0, 0)));
+    bounded.Inputs["boundaries"] = new[] { ("C2", "erased"), ("C1", "valid"), ("C3", "line") };
+    var page = bounded.Read();
+    Check((int?)page["measured"] == 1 && (int?)page["failed"] == 2 && (bool?)page["complete"] == false
+      && source.Calls == 1, "failed boundary isolated, zero area rejected, partial totals marked");
+    var row = page["boundaries"]![1]!;
+    Check((double?)row["boundaryArea"] == 100 && (double?)row["net"] == 40
+      && (double?)row["fillMinusCut"] == -40 && (double?)row["adjustedFillMinusCut"] == -72,
+      "bounded plan area, raw native field and explicit signs");
+    Check((double?)page["totals"]!["fillMinusCut"] == -40 && (bool?)page["volumeSurface"]!["isOutOfDate"] == true,
+      "partial sum and stale flag");
+    bounded.Inputs["boundaries"] = new[] { ("00C1", "alias"), ("c1", "same handle") };
+    Check((bool?)bounded.Read()["success"] == false && source.Calls == 1, "numeric duplicate handle rejected");
+    bounded.Inputs["boundaries"] = new[] { ("DD", "missing") };
+    var none = bounded.Read();
+    Check((bool?)none["success"] == false && none["totals"] == null, "no coverage is unknown, never zero");
+    source.Info = new(double.NaN, 20, 1);
+    bounded.Inputs["boundaries"] = new[] { ("C1", "bad data") };
+    Check(bounded.Read()["totals"] == null, "non-finite quantities cannot enter measured totals");
+    source.Info = new(0, 0, 0);
+    var flat = bounded.Read();
+    Check((bool?)flat["complete"] == true && (double?)flat["totals"]?["fillMinusCut"] == 0,
+      "zero on a measured, flat boundary stays zero");
+    Console.WriteLine("PASS whole and bounded TIN volume recipe fixtures");
+  }
+}

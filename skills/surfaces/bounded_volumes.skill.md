@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["határolt térfogat építményenként", "bounded volumes inside closed polylines on a volume surface", "földmunka mennyiség zárt határvonalon belül", "térfogat kiosztása építményekre", "bevágás és töltés zárt határokon belül", "earthwork volumes by closed boundary"]
 workflow_tags: ["quantity_read"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025: raw cut/fill matched the native Bounded Volumes dashboard and whole-surface unadjusted totals; adjusted = raw x factor. Arc boundary converged with 64 chords. Stale flag and rebuild readback checked. Polyline3d boundaries untested."
+validation_summary: "Live 2025: prior raw volumes matched straight native boundaries. Offline: explicit signs, coverage and error handling. Arcs are approximate. Verify complex and 3D boundaries in Civil."
 parameters:
   - name: volumeSurfaceHandle
     type: string
@@ -31,14 +31,15 @@ var arcSegments = 64;
 
 var isHandle = new Func<string, bool>(value =>
     !string.IsNullOrWhiteSpace(value)
-    && System.Text.RegularExpressions.Regex.IsMatch(value, "^[0-9A-Fa-f]{1,16}$"));
+    && System.Text.RegularExpressions.Regex.IsMatch(value, @"\A[0-9A-Fa-f]{1,16}\z")
+    && !value.All(c => c == '0'));
 if (!isHandle(volumeSurfaceHandle))
 {
     return new { success = false, error = "volumeSurfaceHandle must be a hexadecimal handle." };
 }
 if (boundaries == null || boundaries.Length < 1 || boundaries.Length > 200
     || boundaries.Any(b => !isHandle(b.handle) || b.label == null || b.label.Length > 255)
-    || boundaries.Select(b => b.handle.ToUpperInvariant()).Distinct().Count() != boundaries.Length)
+    || boundaries.Select(b => Convert.ToUInt64(b.handle, 16)).Distinct().Count() != boundaries.Length)
 {
     return new { success = false, error = "Supply 1..200 boundaries with distinct hexadecimal handles and labels of at most 255 characters." };
 }
@@ -73,7 +74,8 @@ if (volumeSurface == null || volumeSurface.IsErased)
         if (!polyline.Closed) return (null, "Polyline is not closed.");
         for (var i = 0; i < polyline.NumberOfVertices; i++)
         {
-            var vertex = polyline.GetPoint2dAt(i);
+            // Use WCS for vertices and for sampled arc points.
+            var vertex = polyline.GetPoint3dAt(i);
             points.Add(new Point3d(vertex.X, vertex.Y, 0));
             if (Math.Abs(polyline.GetBulgeAt(i)) > 1e-12)
             {
@@ -122,6 +124,11 @@ double BoundaryArea(List<Point3d> closed)
 
 var cutFactor = volumeSurface.CutFactor;
 var fillFactor = volumeSurface.FillFactor;
+var volumeProperties = volumeSurface.GetVolumeProperties();
+var baseId = volumeProperties.BaseSurface;
+var comparisonId = volumeProperties.ComparisonSurface;
+if (!double.IsFinite(cutFactor) || !double.IsFinite(fillFactor))
+    return new { success = false, error = "Volume factors are unavailable." };
 
 var rows = new List<object>();
 double totalCut = 0, totalFill = 0;
@@ -134,34 +141,49 @@ foreach (var boundary in boundaries)
         rows.Add(new { boundary.label, boundary.handle, error = "Handle does not resolve to an object in this drawing." });
         continue;
     }
-    var (polygon, polygonError) = Polygon(id.Value);
-    if (polygonError != null)
-    {
-        rows.Add(new { boundary.label, boundary.handle, error = polygonError });
-        continue;
-    }
-
     try
     {
+        var (polygon, polygonError) = Polygon(id.Value);
+        if (polygonError != null)
+        {
+            rows.Add(new { boundary.label, boundary.handle, error = polygonError });
+            continue;
+        }
+        var area = BoundaryArea(polygon);
+        if (!double.IsFinite(area) || area <= 0)
+        {
+            rows.Add(new { boundary.label, boundary.handle, error = "No finite, nonzero plan area." });
+            continue;
+        }
         var collection = new Point3dCollection(polygon.ToArray());
         var info = volumeSurface.GetBoundedVolumes(collection);
+        if (!double.IsFinite(info.Cut) || !double.IsFinite(info.Fill)
+            || !double.IsFinite((totalCut + info.Cut) * cutFactor)
+            || !double.IsFinite((totalFill + info.Fill) * fillFactor))
+        {
+            rows.Add(new { boundary.label, boundary.handle, error = "Non-finite volume." });
+            continue;
+        }
+        var adjustedFillMinusCut = info.Fill * fillFactor - info.Cut * cutFactor;
         rows.Add(new {
             boundary.label,
             boundary.handle,
-            boundaryArea = BoundaryArea(polygon),
+            boundaryArea = area,
             vertexCount = polygon.Count - 1,
             cut = info.Cut,
             fill = info.Fill,
             net = info.Net,
+            fillMinusCut = info.Fill - info.Cut,
             adjustedCut = info.Cut * cutFactor,
             adjustedFill = info.Fill * fillFactor,
-            adjustedNet = info.Fill * fillFactor - info.Cut * cutFactor
+            adjustedNet = adjustedFillMinusCut,
+            adjustedFillMinusCut
         });
         totalCut += info.Cut;
         totalFill += info.Fill;
         measured++;
     }
-    catch (System.Exception ex)
+    catch (System.Exception ex) when (ex is not OperationCanceledException)
     {
         rows.Add(new { boundary.label, boundary.handle, error = $"{ex.GetType().Name}: {ex.Message}" });
     }
@@ -169,22 +191,31 @@ foreach (var boundary in boundaries)
 
 return new {
     success = measured > 0,
+    complete = measured == boundaries.Length,
+    totalsBasis = "Sum of measured rows. Overlaps count multiple times. Covered area unknown.",
+    drawingUnits = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString(),
+    volumeUnits = "drawing units cubed",
+    arcSegments,
     volumeSurface = new {
         name = volumeSurface.Name,
         handle = volumeSurface.Handle.ToString(),
+        baseSurfaceHandle = baseId.IsNull ? null : baseId.Handle.ToString(),
+        comparisonSurfaceHandle = comparisonId.IsNull ? null : comparisonId.Handle.ToString(),
         isOutOfDate = volumeSurface.IsOutOfDate,
         cutFactor,
         fillFactor
     },
     measured,
     failed = boundaries.Length - measured,
-    totals = new {
+    totals = measured == 0 ? null : new {
         cut = totalCut,
         fill = totalFill,
         net = totalFill - totalCut,
+        fillMinusCut = totalFill - totalCut,
         adjustedCut = totalCut * cutFactor,
         adjustedFill = totalFill * fillFactor,
-        adjustedNet = totalFill * fillFactor - totalCut * cutFactor
+        adjustedNet = totalFill * fillFactor - totalCut * cutFactor,
+        adjustedFillMinusCut = totalFill * fillFactor - totalCut * cutFactor
     },
     boundaries = rows
 };
@@ -194,9 +225,13 @@ return new {
 
 - Run this template through `civil3d_query`; it only reads the volume surface and the boundaries.
 - Draw one closed polyline per structure or area, then pass each handle with a label, for example `[{"handle": "2F3", "label": "1. híd"}]`. A failing boundary is reported in its own row and does not stop the others.
-- Results come from Civil 3D's bounded-volume calculation (`GetBoundedVolumes`) in drawing units cubed. `cut`, `fill` and `net` are raw quantities: in Civil 3D 2025 they matched the surface's unadjusted volumes and the native Bounded Volumes rows with factors 1.0. `adjustedCut`, `adjustedFill` and `adjustedNet` apply the volume surface's cut and fill factors. `net` is signed, fill minus cut.
+- `cut`, `fill` and row `net` are raw values from `GetBoundedVolumes`. Use `fillMinusCut` for the
+  signed balance (positive for excess fill). `adjustedFillMinusCut` applies the surface factors
+  to each quantity before subtracting. The original totals and `adjustedNet` follow that convention.
 - Native Bounded Volumes rows in the Volumes Dashboard have their own factors (1.0 by default) and do not inherit the volume surface's factors; set them to match before comparing adjusted values.
-- Totals simply add the measured rows. Overlapping boundaries are counted twice; parts of a boundary outside the volume surface contribute nothing.
+- `success` means at least one measured row. `complete` means every row was measured. Totals
+  add only measured rows and are null if all failed. Overlaps count multiple times. A complete
+  set of rows does not establish full surface coverage or non-overlapping boundaries.
 - `boundaryArea` is the plan area of the boundary polygon. Where the boundary extends beyond the volume surface it is larger than the area actually measured.
 - If `isOutOfDate` is true the volume surface has not been rebuilt since its source surfaces changed. Rebuild it in Civil 3D, then read again.
 - Arc segments of a lightweight `Polyline` are approximated with `arcSegments` chords; `Polyline3d` vertices are used as they are, in plan only. The native dashboard uses a mid-ordinate distance instead, so curved boundaries agree only approximately: with 64 chords the cut differed by less than 0.001% from the native result at mid-ordinate 0.001. Raise `arcSegments` for long, large-radius arcs.

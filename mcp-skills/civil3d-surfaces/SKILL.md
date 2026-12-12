@@ -40,9 +40,11 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
   existing ground as base, the design surface as comparison).
 - Adjusted values apply the volume surface's cut and fill factors, unadjusted values do not. The
   native Bounded Volumes rows have their own factors (1.0 by default).
+- Use `fillMinusCut` for raw balance and `adjustedFillMinusCut` after factors. Positive means
+  excess fill. Keep the two source handles in order. Other displays can reverse the net sign.
 - `bounded_volumes` adds the rows as they are: overlapping boundaries count twice, and a boundary
   reaching beyond the surface adds nothing there while its `boundaryArea` is still the whole
-  polygon.
+  polygon. Totals cover only measured rows, and are null when every boundary failed.
 - When a volume surface reports `isOutOfDate`, its volumes are from before the last change of its
   source surfaces; rebuild it before reading again.
 - `compare_surface_elevations` reports `B - A`; a point outside either surface is counted apart,
