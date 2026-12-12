@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["mintavonalcsoport anyaglistái azonosítókkal", "meglévő QTO anyaglista GUID lekérdezése", "sample line group material list GUIDs", "inventory quantity takeoff lists"]
 workflow_tags: ["quantity_read", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline 2025 compilation and synthetic material lists with identical names, paging and no lists. Native material-list availability remains unverified."
+validation_summary: "Live 2025 on d67e5bc found zero lists in a new 20-line sample group. Populated selection, paging and duplicate names tested offline for this recipe."
 parameters:
   - name: groupHandle
     type: string

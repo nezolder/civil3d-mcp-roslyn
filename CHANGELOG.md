@@ -10,6 +10,28 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Separate corridor freshness from rebuild participation
+
+[Three Windows runs on d67e5bc](docs/validation/live-smoke-d67e5bc-2026-12-12.md)
+exposed a misleading section comparison. Both `NeedsProcessing` switches must
+be enabled for a region to participate. Check `IsOutOfDate` separately. The
+section archive now uses v3. Comparisons explain how to handle older archives.
+The section summary replaces `pendingRegions` with `rebuildDisabledStations`.
+`road_locator` offers a unique nearby built key when projection differs by
+roundoff, leaving the exact projected key intact.
+
+The generated test checks the two stock lanes after W8 and W9 and derives
+the labels from their upper links. It keeps compact write receipts on failure,
+stops on an unconfirmed save, measures both TINs before V2, rereads the active
+volume before V3 and records a second DBMOD observation after a dirty switch.
+The save diagnostic avoids attributing every `eFileAccessErr` to another writer.
+
+**Evidence.** The most complete Windows run passed 23/28 controls, including
+the two planar volume balances. Separate diagnostics identified the Hungarian
+labels and two incorrectly excluded sides. The fixes have offline tests with
+the MCP tools, Roslyn, generated geometry, result files and injected failures.
+A new live run is needed. The causes of V2, V3 and X4 remain open.
+
 ## 2026-12-12 · Let callers narrow discovery to reads or writes
 
 `requiresWrite` is optional on catalogue lists and searches. It filters by

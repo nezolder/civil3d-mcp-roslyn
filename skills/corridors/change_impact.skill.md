@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["mire hat a módosítás útmodell függőségek", "melyik nyomtervet kell újraépíteni milyen sorrendben", "hossz-szelvény változás hatásvizsgálata", "change impact dependency graph", "corridor rebuild order and cycles", "downstream effects of profile or surface edits", "módosítás által érintett objektumok és újraépítésük sorrendje"]
 workflow_tags: ["audit", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline only. Compiled with Civil 3D 2025 metadata. Synthetic profile, assembly, target, offset and volume dependencies, reference checks and cycles. Native dependency completeness and rebuild behavior unverified."
+validation_summary: "Civil 2025 on d67e5bc mapped one profile to one generated corridor. Synthetic graph and cycle tests offline. Completeness and actual propagation across drawings remain unverified."
 parameters:
   - name: sourceHandles
     type: array

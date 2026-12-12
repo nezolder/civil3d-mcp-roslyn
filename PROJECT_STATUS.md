@@ -6,6 +6,16 @@ What this repository contains today and how far each part is proven. The dated h
 evidence boundaries of every change, is in [CHANGELOG.md](CHANGELOG.md); the records of the live
 tests are in [docs/validation/](docs/validation/README.md).
 
+## Latest live result
+
+**Further live testing is needed before merging.** [Three local runs on d67e5bc](docs/validation/live-smoke-d67e5bc-2026-12-12.md)
+passed 2, 23 and 3 of 28 generated controls respectively. The second run
+verified the profile, road sample grid, whole volumes and two bounded volumes.
+Its official section controls stopped at R15. Later diagnostic measurements
+identified localized codes and incorrect handling of rebuild switches in R18.
+The new code has offline coverage. An intermittent volume creation failure and
+a separate unsaved boundary commit remain unexplained.
+
 ## At a glance
 
 - **Target:** Autodesk Civil 3D 2025 on Windows. The live tests ran on Civil 3D 2025 with a
@@ -52,33 +62,33 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 
 | Area | Proven | Still unverified |
 | --- | --- | --- |
-| Sample group and line inventory | Offline paging, exact handles and stations, unreadable lines and simulated R5 | Native view counts and section membership across pages |
+| Sample group and line inventory | Live on d67e5bc, the last of 20 lines by group handle with a ground section. Offline paging and unreadable lines | Native view counts and section membership across pages |
 | Compiled named queries with changing inputs | Offline Roslyn executions and 2025 API compilation, with an [optional measurement](CONTRIBUTING.md#checks-before-a-pull-request) | Real Civil 3D timing, assembly changes in a long-lived session and native readback |
 | Running C# in Civil 3D: compilation, script cache, error diagnostics, results and their size limits | Offline tests; live checks of the cache, the diagnostics, lazy sequences and tuples, rounding, enum names and the cut of long results | General speed gains; memory in very long sessions |
 | Time limit, cancel, a call that cannot start | Live: per-call limits on looping and loop-free scripts, a client cancel without commit, the 15-second start refusal, one Undo step per write and none for queries | A raised limit on a real long Civil 3D operation; Stop pressed in a desktop client; `C3DMCPRESET` on a really stuck operation (core tests only) |
 | Target drawing guard and several Civil 3D instances | Live with two instances: routing by `expectedDrawing` without a command in either, refusal without a target | Three or more instances; an older plugin next to a new one |
 | Write inputs, receipt and journal | Live: `requireClean`, backup of an open drawing, the receipt on success, refusal and failure, the journal from two instances | A very large drawing; two instances writing the journal at the same moment |
 | Write idempotency | Offline: duplicate prevention after save failure, interrupted commit and native command completion failure | Host failures on an actual drawing and reconciliation of its dependent objects |
-| Write status and operation progress | Offline: read a keyed outcome while busy and after commit, save error, rejection or eviction. Loopback routing, native and modal doubles | An actual disconnect with subsequent lookup on the original instance |
-| Catalogue write validation | Offline: explicit rejection before commit, no save or drawing switch, receipt and journal, both execution backends | A rejected recipe in the current plugin on a test drawing. Previous live records predate `RejectWrite`. |
+| Write status and operation progress | Live W6a matched a save receipt. Offline keyed reads during a call and after commit, save error, rejection or eviction | An actual disconnect with subsequent lookup on the original instance |
+| Catalogue write validation | Live W0a and W0b rejected invalid profile and crossing inputs before commit or save. Offline both execution backends | Declined writes with unusual proxies or reference errors |
 | Raw station matching and section checks | Offline: 2000 reference comparisons, script execution, feature negotiation, complete synthetic section reads with ties, errors and paging | Real sample groups, DREF stations, shared boundaries and native exception types with this build |
 | Raw station keys as query inputs | Offline checks of finite .NET round-trip text and MCP query results with fractional and exponential keys | Matching exact native endpoints after reopening a drawing |
 | Sample-line verification plan | Offline: two drawing fixtures, colliding handles, same-name baselines, changed source or target refused with an optional plan key and readback after simulated additions | Current GUID, plan guard and crossing logic with two DWGs and an actual rebuild |
 | Applied sections and point-code tables | Offline: exact endpoints, shared boundaries, lookup by GUID, whole station pages and transport cuts | Actual applied assembly IDs at shared boundaries and code semantics in project drawings |
-| `road_locator` | Offline tests of station and offset recovery, same-name and returning axes, ambiguous centres, endpoint identity and checks against XY | Native projection and station values on real tangent and curve assemblies. Feature-line branches and full spiral search remain outside scope. |
-| `road_context` | Offline: scoped dependencies and build state, offset branches, target comparison, self-surface references and shared assemblies | Active and saved DWG passes, references, populated targets and real assembly sharing |
-| `road_section` | Offline: 1000 known grades, 7 reference curves, conflicting designs, equal and ambiguous candidates, chord versus direct link, deviation runs, PVI and profile detail | Native application geometry, varying crossfall, overlapping regions, profile types and station equations with actual codes |
-| `corridor_transition_audit` | Offline: transition sets, absent starts, ends and sides, pages, all-pairs overlap comparison | Actual 2025 transition order, priority and effects in a model containing native transitions |
-| `change_impact` | Offline: 250 generated graphs, a chain of 10,000 blocked dependents, synthetic corridor, profile, offset, target and volume links | Native relationship availability, actual rebuild propagation and cross-drawing dependencies |
-| `profile_design_check` | Offline verification of 1000 quadratic samples, lengths, K, internal extrema, changed and partial profile reads | Civil PVI enumeration, references, native elevations and saved results |
-| `civil3d_skills` result pages | Offline tests of both host doubles and MCP routing, projections, expiry and changed files | Live plugin session, client delivery and actual drawing provenance |
-| Measurement archives | Offline tests of four recipes, retained misses in section and road samples, compact tables, plugin compatibility and file limits | Host performance and retained rows on project drawings |
-| Material list selection and quantities | Offline tests of GUID selection, exact window boundaries, sample-line and reference checks and 101 archived rows | Native ID and station correspondence, factors, source freshness and calculation methods with this revision |
+| `road_locator` | Live tangent at 50 m and offset +3 m. Synthetic curves, multiple branches, precise keys and roundoff hints | Native curves and `nearBuiltKey`. Feature-line branches and full spiral search remain outside scope. |
+| `road_context` | Live active and W2 backup identities on one baseline and 21 stations. Offline offset branches, target changes and shared assemblies | New rebuild switches, references and populated targets in Civil |
+| `road_section` | Separate live diagnostics on d67e5bc at 25 m with Hungarian labels and one varying reference. Offline 1000 known grades, seven reference curves and ambiguous geometry | Retest after W8, overlapping regions, native station equations and project codes |
+| `corridor_transition_audit` | Live empty stock corridor transition set. Offline gaps, priority inputs, paging and overlap comparisons | Actual transition order and effects in a populated model |
+| `change_impact` | Live profile to corridor link. Offline 250 graphs, 10,000 blocked dependents, synthetic corridor, profile, offset, target and volume links | Actual rebuild propagation and cross-drawing dependencies |
+| `profile_design_check` | Live generated profile and midpoint on active drawing and saved backup. Offline 1000 quadratic samples and changed or partial reads | References and other native profile geometries |
+| `civil3d_skills` result pages | Live D3 read two saved grid pages and filtered right offsets. Offline projection, expiry and changed files | Project drawings, long-running sessions and native section comparisons |
+| Measurement archives | Live saved grid on d67e5bc. Offline retained misses in section and road samples, compact tables and file limits | Host performance and retained rows on project drawings |
+| Material list selection and quantities | Live new group with zero lists. Offline GUID selection, exact window boundaries, sample-line and reference checks and 101 archived rows | Native ID and station correspondence on populated lists, factors and calculation methods with this revision |
 | Target selection | Offline, including throwing getters, same-side changes, GUID filters and counts beyond the displayed page | Reading multiple offset and elevation targets in Civil 3D |
 | `corridor_offset_check` | Offline, including 2000 circular controls, 10000 indexed line crossings, measured edges, same-side interpretation and missing geometry | Native paths, subassembly identity and application in a populated drawing |
-| Before and after section comparisons | Offline paired reads of 101 two-sided stations, isolated corrections, XY shifts with unchanged slopes, missing references, stale and pending observations, file identity, paging and simulated R18 | Native comparison of active measurements and fresh geometry after a rebuild |
-| Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Simulated replies, recipe binding, injected errors, coverage counts and independent integration of two planar TIN grids | 22 generated controls plus 6 with `--earthwork` in Windows Civil 3D 2025 |
-| `road_samples` | Offline inversion of 300 station equation sequences, interval grids, projection and elevation coverage in synthetic alignments | Native equation fields, ambiguous XY projection, station and grade conventions in project data |
+| Before and after section comparisons | Offline v3 paired reads, plan shifts, stale and excluded geometry, uncertain regions, Hungarian stock lanes and archive compatibility checks | The d67e5bc comparison returned two unknown sides. R18 needs a live v3 retest. |
+| Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Three incomplete d67e5bc runs. Current runner tested offline with injected failures and independent plane integration | 22/22 then a separate 28/28 with `--earthwork` on the revised Windows build |
+| `road_samples` | Live active and saved grid at three stations by two offsets. Offline 300 station equation sequences, interval grids and incomplete coverage | Native equation fields, ambiguous XY projection and grade conventions in project data |
 | Change list, preview, session token | Live: the right objects for plain entities, layers, alignments, profiles and TIN surfaces; a preview that leaves nothing, also after 3D polylines; requests without the token refused | Corridors and sample lines in the list; Undo after a preview; a failed commit; the two switches that turn the token and the notifications off |
 | Saving, and saving until the drawing stays clean | Live: a host-managed save with an independent readback, and one extra save when Civil 3D re-marked the drawing right after it | Re-marking that comes much later (section views after about 30 s) |
 | Backup reuse and thinning | Live with a rule set for the test: reuse, thinning in the default and a requested folder, a hand-made file left alone, a UNC path | The default rule's day arithmetic in Civil 3D; the size limit; a real network drive; two instances at once |
@@ -105,9 +115,9 @@ recipe to recipe and is stated in each recipe file. In short:
 | Group | Live evidence so far | Open |
 | --- | --- | --- |
 | Alignments | From a polyline and from PIs, dynamic offset alignments (with station lock), the geometry audit, and the fixed-primitive replacement run by name; the writes were saved and read back | Other baselines for the replacement; standards are never evaluated |
-| Profiles | A design profile from explicit PVIs with save and reopen; curves set by K-value on a copy of a real project | The surface profile with profile view (`create_surface_profile_view`) is **experimental**: offline only |
+| Profiles | A design profile from explicit PVIs with save and reopen, K-value curves on a project copy, generated surface profile and view created and saved at F4 | Independent saved view, bands and reopen checks for `create_surface_profile_view` |
 | Sample lines and section views | Sample lines, a native section view group in draft and template placement, the elevation shift, the sheet fit plan, renaming by station, survey row candidates with heights and slopes, section sources | Views made through the .NET API do not show code set labels (a limit of the API); print quality of sheets |
-| Surfaces and volumes | A persistent volume surface and bounded volumes, TIN point deletion, breaklines from survey strings, the sampled comparison of two surfaces. Offline fixtures for explicit signs and partial totals. | New balance fields, tilted boundaries and coverage on real surfaces. The weeding-angle unit of the breakline recipe |
+| Surfaces and volumes | A persistent volume surface, bounded volumes, TIN point deletion, breaklines, sampled TIN comparison and signed balances on active and saved generated drawings | Intermittent V2 creation failure, V3 save failure, tilted boundaries, project data and breakline weeding-angle units |
 | Corridors and assemblies | The read recipes on the smoke test corridor, rebuild, extra stations at sample lines and the section check on a copy of a real project | Composer subassemblies, several regions, populated targets and offset baselines; the section check's findings on real faults |
 | Drawing and files | Drawing info, the saved-file readback, pictures and PDF plots, switching drawings | See the table above |
 | Data shortcuts and references | The shortcut folder audit on a copy of a real project | `data_reference_audit` on data-bearing references (local and empty objects only) |

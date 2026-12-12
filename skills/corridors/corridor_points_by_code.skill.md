@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor pontkódok eltolása és magassága több szelvényen", "corridor point codes offset elevation along stations", "nyomterv szelvénypontjai kód szerint szelvénytartományban", "corridor feature points by code over a station range", "burkolatszél pontok magassága szelvényenként", "ETW point offsets and elevations"]
 workflow_tags: ["geometry_query", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Earlier live 2025 generated corridor compared with an independent read. Current raw keys, GUID selection, DREF stations, complete row pages, summary and table tested offline. Live retest pending."
+validation_summary: "Civil 2025 on d67e5bc found five built sections after rebuild. Hungarian BasicLane used Tető and FSSz. English Crown and ETW matched nothing. DREF and truncation controls tested offline."
 parameters:
   - name: corridorHandle
     type: string

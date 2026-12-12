@@ -125,7 +125,7 @@ in the full report. Coverage describes this generated fixture only.
 | R11, D3 | At distances 25, 50 and 75 along the first tangent, both three-unit offsets have known XY and terrain Z. Profile Z stays on the axis. The saved source returns the same grid through two snapshot pages. Filtering right offsets retains original indices 1, 3 and 5. |
 | R11a | The sample-line group has its original number of lines and no material lists. A separate populated drawing is needed for quantities. |
 | R12, D4 | One baseline, the design profile, the assembly and one built region match the handles from creation. The saved baseline GUID and ordered assignment key agree. |
-| R12a | An XY point 50 units along the first tangent and three to the right identifies the same baseline, region, alignment and design profile. |
+| R12a | An XY point 50 units along the first tangent and three to the right identifies the same baseline, region, alignment and design profile. If projection differs from a built key by roundoff, check the separate `nearBuiltKey` hint. |
 | R13, R14 | The profile reaches the corridor. Its targets can be inspected and the generated stock lanes have no configured transitions. |
 | R15–R17 | After W8 and W9, confirm the corridor is current. Resolve the two stock lanes at a built station from top links at the profile elevation. Match their point and link labels, including Hungarian Tető, FSSz and Tető. Compute outward grades independently from the point inventory. Change the right comparison by one percentage point and expect one right-side difference of −1 point. Check the discovered upper link by baseline GUID and raw key with zero snap tolerance. |
 | R16a | At the same station, override the right reference with an independent CubicOut span. The midpoint must use one eighth of the total grade change. Expect no deviation and complete comparison coverage. |
@@ -160,7 +160,8 @@ the whole and bounded quantities in the active drawing. D5 repeats both reads
 against the W2 backup. Both check that the active fixture still has three
 surfaces and DBMOD is zero. A failed control stops later writes.
 
-Two additional reads help diagnose the intermittent failures seen on `d67e5bc`.
+Two additional reads help diagnose the intermittent failures seen on
+[`d67e5bc`](validation/live-smoke-d67e5bc-2026-12-12.md).
 Before creating the volume, V2 checks both TIN handles, freshness and the signed
 height differences of −1.2, 0 and +0.8 at X = 1100, 1220 and 1300 with Y = 2050.
 After V2 saves, V3 rereads the whole volume in the **active** drawing before

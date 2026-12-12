@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["mintavonal-szelvények hozzáadása a korridor alapvonalaihoz", "add sample line stations to corridor baselines", "korridor kiegészítő szelvények a mintavonalak metszésénél", "corridor frequency stations at sample lines", "épített keresztszelvények kiegészítése mintavonalakkal"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Earlier live 2025 test added two stations from another DWG and rebuilt. Current baseline selection, pre-write plan comparison and readback tested offline with synthetic crossings. Native multi-drawing retest pending."
+validation_summary: "Earlier 2025 live test added two stations from another DWG. On d67e5bc preview reported 20 crossings, 13 planned additions and rejected a changed plan. Current multi-drawing write and rebuild remain unverified."
 verify_after: "Use the complete stationPlan with `corridor_section_check` after rebuilding. Check all baseline GUIDs, misses and ties."
 parameters:
   - name: corridorHandle

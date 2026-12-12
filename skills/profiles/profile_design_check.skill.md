@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["tervezett hossz-szelvény ellenőrzése PVI és lekerekítés", "magassági vonalvezetés visszamérése mélypont magaspont", "hossz-szelvény változás vizsgálata", "verify saved design profile by PVI and K", "vertical curve elevation and crest sag checks"]
 workflow_tags: ["audit", "geometry_query", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline only. Civil 3D 2025 compilation. Analytical tangent and symmetric parabola cases, K and length, extrema and incomplete or changed synthetic reads. Native profiles, station equations and saved readback unverified."
+validation_summary: "Live 2025 on d67e5bc verified a generated three-PVI profile and symmetric curve midpoint in active and saved drawings. Offline tests cover K, extrema and incomplete reads. Project profiles remain unverified."
 parameters:
   - name: profileHandle
     type: string

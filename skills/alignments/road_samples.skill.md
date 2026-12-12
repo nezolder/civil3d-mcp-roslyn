@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["kötegelt szelvény külpont terep és pályaszint", "több szelvény magasság és koordináta keresztszelvényi pontok", "hibaszelvény ismétlődő szelvényszám feloldása", "station equation back and ahead ambiguous chainage", "batch XY station offset elevation on terrain profile and surfaces", "surface levels along alignment at interval", "szelvényenkénti magasságmérés tengelyben és mindkét oldalon", "terrain and profile levels on a station grid"]
 workflow_tags: ["geometry_query", "coordinate_conversion", "quality_control"]
 tested_civil_version: "2025"
-validation_summary: "Offline only. Civil 3D 2025 compilation. Generated station equation checks and synthetic projection, range, profile, TIN and missing-value tests. Native projections, references, equation labels and levels unverified."
+validation_summary: "Live 2025 on d67e5bc checked three stations at two offsets against a tangent, profile and TIN. Saved archive paging and right-side filter matched. Station equations and reference edge cases tested offline."
 parameters:
   - name: alignmentHandle
     type: string

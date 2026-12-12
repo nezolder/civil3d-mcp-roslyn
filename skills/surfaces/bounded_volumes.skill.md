@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["határolt térfogat építményenként", "bounded volumes inside closed polylines on a volume surface", "földmunka mennyiség zárt határvonalon belül", "térfogat kiosztása építményekre", "bevágás és töltés zárt határokon belül", "earthwork volumes by closed boundary"]
 workflow_tags: ["quantity_read"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025: prior raw volumes matched straight native boundaries. Offline: explicit signs, coverage and error handling. Arcs are approximate. Verify complex and 3D boundaries in Civil."
+validation_summary: "Live 2025 on d67e5bc confirmed two 100 m² squares on active and saved drawings. Fill minus cut was -40, adjusted -72. Arcs are approximate. Complex and 3D boundaries remain unverified."
 parameters:
   - name: volumeSurfaceHandle
     type: string

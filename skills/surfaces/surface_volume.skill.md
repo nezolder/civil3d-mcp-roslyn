@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["meglévő TIN térfogatfelület vágás és töltés térfogata", "read cut and fill volume from existing TIN volume surface", "meglévő térfogatfelület mennyiségének olvasása", "bevágás és töltés meglévő térfogatfelületen"]
 workflow_tags: ["quantity_read"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025: previous read left counts and DBMOD unchanged. Added source handles, stale flag and signed balances tested offline. No temporary surfaces."
+validation_summary: "Live 2025 on d67e5bc confirmed ordered sources and signed balances in active and saved drawings. Fill minus cut was -12800, adjusted -23136. No temporary surfaces."
 parameters:
   - name: surfaceName
     type: string

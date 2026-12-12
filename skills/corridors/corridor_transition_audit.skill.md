@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["nyomtervátmenetek ellenőrzése átfedések", "alkotóelem paraméter átmenet vizsgálata", "sávszélesség átmenetek sorrendje", "corridor transition sets by station and side", "overlapping parameter transitions and control stations", "lane width transitions and overlapping station ranges"]
 workflow_tags: ["audit", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline only. Compiled with Civil 3D 2025 metadata. Synthetic partial, adjacent, overlapping and unsampled transitions. Native availability and relation of API order to Panorama priority unverified."
+validation_summary: "Civil 2025 on d67e5bc found no transitions on a generated corridor. Overlaps and gaps tested offline. Native ordering of populated sets and Panorama priority remain unverified."
 parameters:
   - name: corridorHandle
     type: string

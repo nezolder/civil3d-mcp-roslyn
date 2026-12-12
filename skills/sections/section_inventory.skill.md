@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["mintavonalak és keresztszelvény nézetek leltára", "cross section inventory with sample-line and view counts", "keresztszelvény darabszám nyomvonalanként"]
 workflow_tags: ["source_state"]
 tested_civil_version: "2025"
-validation_summary: "Earlier live 2025 empty inventory. Current filters, paging and error handling tested offline on 51 groups and 255 lines. Native group and view counts need readback."
+validation_summary: "Live 2025 on d67e5bc located the final line and ground section in a 20-line group. Multiple groups, paging and error handling tested offline. Native view counts remain unverified."
 parameters:
   - name: alignmentName
     type: string

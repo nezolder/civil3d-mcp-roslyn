@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["terep hossz-szelvény és profilnézet létrehozása", "create TIN surface profile and profile view", "felületi hossz-szelvény megjelenítése nyomvonalon"]
 workflow_tags: ["drawing_view", "modeling"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 compilation and input checks. Live creation, save and reopen unverified; setup timed out before this recipe ran."
+validation_summary: "Offline 2025 compilation and input checks. Live 2025 on d67e5bc created and saved one profile and one profile view. Independent reopened view and band checks remain unverified."
 verify_after: "Check source and view handles. Compare `road_samples` axis profile heights with the TIN at endpoints and interior stations."
 parameters:
   - name: alignmentHandle
@@ -244,4 +244,4 @@ return new {
 - The profile is `Profile.CreateFromSurface` at offset zero over the parent alignment's full station range, and must return a dynamic EG/surface profile with finite matching endpoints before a view is created. Endpoint/range checks do not prove there are no interior surface gaps. This deliberately excludes offsets, a designed grade, style creation, split or stacked views, and engineering-compliance decisions.
 - Both sources must be local, non-reference, non-stale objects. This narrow first scope rejects rather than dereferences external/DREF state, so no unavailable source can be silently substituted.
 - Duplicate names are rejected before creation and no existing profile, profile view, source, or style is modified. The host-provided outer transaction owns commit/rollback; this template never calls `Commit`, `SaveAs`, or `QSAVE`, and postcondition failures throw so the outer transaction can abort.
-- **Proven offline (2026-09-03):** the template compiles against Civil 3D 2025 metadata, and 11 host-free input checks pass. The loaded 2025 API lookup also confirmed the view overload's band-set/style parameter names; named arguments keep those same-typed IDs explicit. **Unverified live:** the separate synthetic-terrain setup call timed out before this recipe was invoked. No profile/view creation or saved/reopened result is claimed.
+- **Proven offline (2026-09-03):** the template compiles against Civil 3D 2025 metadata, and 11 host-free input checks pass. The loaded 2025 API lookup also confirmed the view overload's band-set/style parameter names; named arguments keep those same-typed IDs explicit. The initial synthetic-terrain setup timed out before this recipe ran. In [run 02 on d67e5bc](../../docs/validation/live-smoke-d67e5bc-2026-12-12.md), F4 reported a saved profile and view. View layout and band contents after reopen remain unverified.
