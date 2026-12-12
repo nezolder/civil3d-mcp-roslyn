@@ -3,7 +3,7 @@ name: change_impact
 category: corridors
 description: Trace affected corridors from drawing handles through baselines, profiles, assembly uses, targets and output surfaces, with suggested rebuild order, cycles and manual checks
 requires_write: false
-aliases: ["mire hat a módosítás útmodell függőségek", "melyik nyomtervet kell újraépíteni milyen sorrendben", "hossz-szelvény változás hatásvizsgálata", "change impact dependency graph", "corridor rebuild order and cycles", "downstream effects of profile or surface edits"]
+aliases: ["mire hat a módosítás útmodell függőségek", "melyik nyomtervet kell újraépíteni milyen sorrendben", "hossz-szelvény változás hatásvizsgálata", "change impact dependency graph", "corridor rebuild order and cycles", "downstream effects of profile or surface edits", "módosítás által érintett objektumok és újraépítésük sorrendje"]
 workflow_tags: ["audit", "source_state"]
 tested_civil_version: "2025"
 validation_summary: "Offline only. Compiled with Civil 3D 2025 metadata. Synthetic profile, assembly, target, offset and volume dependencies, reference checks and cycles. Native dependency completeness and rebuild behavior unverified."

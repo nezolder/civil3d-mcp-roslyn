@@ -3,7 +3,7 @@ name: add_sample_line_stations_to_corridor
 category: corridors
 description: Add the stations where the sample lines of one group cross each corridor baseline as extra corridor stations, in every baseline region they fall into, so that corridor sections are built exactly at the sample lines
 requires_write: true
-aliases: ["mintavonal-szelvények hozzáadása a korridor alapvonalaihoz", "add sample line stations to corridor baselines", "korridor kiegészítő szelvények a mintavonalak metszésénél", "corridor frequency stations at sample lines"]
+aliases: ["mintavonal-szelvények hozzáadása a korridor alapvonalaihoz", "add sample line stations to corridor baselines", "korridor kiegészítő szelvények a mintavonalak metszésénél", "corridor frequency stations at sample lines", "épített keresztszelvények kiegészítése mintavonalakkal"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Earlier live 2025 test added two stations from another DWG and rebuilt. Current baseline selection, pre-write plan comparison and readback tested offline with synthetic crossings. Native multi-drawing retest pending."

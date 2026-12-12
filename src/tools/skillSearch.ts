@@ -7,9 +7,19 @@ interface SearchResult {
 
 function normalize(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+    // Engineering station notation is itself a useful word in a request.
+    .replace(/\b\d+\+\d{2,}(?:[.,]\d+)?\b/g, " station ")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim()
     .replace(/\bhossz szelveny/g, "hosszszelveny")
     .replace(/\bkereszt szelveny/g, "keresztszelveny")
+    .replace(/\b(nyomterv|korridor)(atmenet|regio|cel|alapvonal)/g, "$1 $2")
+    .replace(/\b(terep|nyomterv|korridor)(felulet|modell|magassag)/g, "$1 $2")
+    .replace(/\b(kereszt|oldal)eses[a-z]*\b|\bcross (?:fall|slope)s?\b/g, "crossfall")
+    .replace(/\b(mintakeresztszelveny|alkotoelem|nyomvonal|tengely)(nev|tipus|stilus|hossz|magassag)/g, "$1 $2")
+    .replace(/\b(?:sample lines?|mintavonal[a-z]*)\b/g, "sampleline")
+    .replace(/\b(?:center|centre) lines?\b/g, "centerline")
+    .replace(/\bfed(?:i|ik|nek)? at\b/g, "overlap")
+    .replace(/\b(?:hozz(?:al)? letre|keszits(?:el)?)\b/g, "create")
     // Keep both concepts in compounds like "szélességcél". Splitting
     // before stem matching avoids treating it as any mention of width.
     .replace(/\b(szelesseg|eltolas|magassag|szint|felulet)(?:i? )?cel[a-z]*\b/g, "$1 target")
@@ -21,6 +31,27 @@ function normalize(text: string): string {
 // and an assembly are four different objects. Task phrases live in aliases.
 const families: [RegExp, string][] = [
   [/^single$/, "one"],
+  [/^(?:make|build|created?|letrehozas.*)$/, "create"],
+  [/^(?:centreline|centerline)$/, "alignment"],
+  [/^(?:terrain|terep)$/, "terrain"],
+  [/^(?:alapvonal|baseline)/, "baseline"],
+  [/^(?:atmenetiiv|clothoid)/, "spiral"],
+  [/^(?:atmenet|transition)/, "transition"],
+  [/^(?:tervezett|design)$/, "design"],
+  [/^(?:meglevo|existing)$/, "existing"],
+  [/^(?:elavult|stale|outdated)$/, "stale"],
+  [/^(?:kivalaszt|kijelol)|^(picked|selected|selection)$/, "selected"],
+  [/^(?:object|objektum)/, "object"],
+  [/^(?:entity|entities)$/, "object"],
+  [/^(?:affect|erint|hatas|impact)/, "impact"],
+  [/^(?:valtoz|megvaltoz|modosit)|^(?:changing|changes?|changed|edits?)$/, "change"],
+  [/^(?:hianyz|missing)/, "missing"],
+  [/^(?:hozzarendel|assignment|mapping)/, "mapping"],
+  [/^(?:length|hossz(?:a|u|ak|at|$))/, "length"],
+  [/^(?:utmodell|utszakasz|road)/, "road"],
+  [/^(?:szakasz|interval)/, "range"],
+  [/^(?:nev|nevei|neveket|neveit|neve|names?)$/, "name"],
+  [/^levels?$/, "elevation"],
   [/^(nyomterv|korridor)/, "corridor"],
   [/^(nyomvonal|tengely)/, "alignment"],
   [/^(hosszszelveny|profil)/, "profile"],
@@ -29,7 +60,6 @@ const families: [RegExp, string][] = [
   [/^oldal(?:on|i|an|anak|at|ra|rol|nal|hoz|akat)?$/, "side"],
   [/^(rossz|hibas|wrong)$/, "wrong"],
   [/^keresztszelveny/, "section"],
-  [/^mintavonal/, "sampleline"],
   [/^(szelveny|chainage)/, "station"],
   [/^(kulpont|eltolas)/, "offset"],
   [/^(celhozzarendel|celkioszt|celobjektum|celpont|target)/, "target"],
@@ -49,7 +79,7 @@ const families: [RegExp, string][] = [
   [/^bevagas/, "cut"],
   [/^toltes/, "fill"],
   [/^hatar(vonal|ok|on|a|$)/, "boundary"],
-  [/^atfed/, "overlap"],
+  [/^(?:atfed|overlap)/, "overlap"],
   [/^hezag/, "gap"],
   [/^link(je|ek|et)/, "link"],
   [/^pont(ok|ot|jai|ja|ban|hoz|nal|kent|bol|$)/, "point"],
@@ -75,8 +105,9 @@ function term(word: string): string {
 const filler = new Set((
   "a an the of to for by at and with on in from is are do does i this please how what which where no such " +
   "get show including include includes me can you give " +
+  "am could would should will have has be been my these those their we it its tell between every " +
   "az es egy ezen ez azt van vannak hol hogy milyen melyik melyek mennyi hany osszes kerem mutasd " +
-  "egyik egyes megadott adott meg fel le"
+  "egyik egyes megadott adott meg fel le e mi mely mik ha ebben ennel szerint"
 ).split(" "));
 
 function terms(normalized: string): string[] {
@@ -87,8 +118,8 @@ function terms(normalized: string): string[] {
 
 // Intent breaks close calls. It never removes a read or a write from a page.
 function preferredScope(query: string): boolean | undefined {
-  if (/\b(mennyi|melyik|melyek|milyen|hol|hany|szukseges|szamold|ellenorizd|mutasd|list|which|read|check|show|count|find)\b/.test(query)) return false;
-  if (/^(create|add|replace|delete|rename|rebuild|insert|hozz letre|keszits|epitsd|nevezd|torold)\b/.test(query)) return true;
+  if (/\b(mennyi|melyik|melyek|milyen|hol|hany|szukseges|szamold|ellenorizd|mutasd|list|which|read|check|show|count|find|what|where|tell)\b/.test(query)) return false;
+  if (/^(create|build|make|add|replace|delete|rename|rebuild|insert|epitsd|frissitsd|nevezd|torold)\b/.test(query)) return true;
   return undefined;
 }
 

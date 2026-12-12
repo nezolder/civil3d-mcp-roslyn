@@ -10,6 +10,16 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Recognize more road engineering terms
+
+The ranker recognizes engineering station notation, additional Hungarian compounds and
+English terms for design changes. The QTO recipe is discoverable for existing sample-line
+earthwork quantities. The similarly named `earthwork_report` is an inventory.
+
+**Offline evidence.** The Node catalogue tests include direct names and examples of transitions,
+crossfall, affected objects, region overlaps and QTO. These are development examples.
+Selection by a real agent on an unfamiliar drawing remains unmeasured.
+
 ## 2026-12-12 · Reuse the search index for unchanged recipe files
 
 The server rereads the catalogue on every call. It reuses parsing and term weights only

@@ -3,7 +3,7 @@ name: corridor_summary
 category: corridors
 description: Summarize corridors, baselines, regions, surfaces, targets, and rebuild state with bounded details
 requires_write: false
-aliases: ["nyomterv baseline régió felület és target állapot", "corridor summary with rebuild state and targets", "nyomterv állapotösszegzés", "nyomterv újraépítési állapota", "korridor frissítés szükségessége"]
+aliases: ["nyomterv baseline régió felület és target állapot", "corridor summary with rebuild state and targets", "nyomterv állapotösszegzés", "nyomterv újraépítési állapota", "korridor frissítés szükségessége", "elavult nyomtervek listázása", "list stale corridors and baseline status"]
 workflow_tags: ["source_state"]
 tested_civil_version: "2025"
 validation_summary: "Offline 2025 compilation and mixed alignment/feature-line fixture. Previous live read on empty inventory. Mixed and referenced corridors unverified live."

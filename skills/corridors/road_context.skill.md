@@ -3,7 +3,7 @@ name: road_context
 category: corridors
 description: Map a corridor station range to baseline sources, regions, assemblies, target assignments, offset bases, surfaces and other drawing uses of the same assembly
 requires_write: false
-aliases: ["útmodell kapcsolatai útszakasz függőségei", "útépítési modell áttekintése egy szelvénynél", "nyomterv melyik mintakeresztszelvényt hol használjuk még", "road context corridor dependency graph", "what controls this section of road", "shared assembly impact and target changes"]
+aliases: ["útmodell kapcsolatai útszakasz függőségei", "útépítési modell áttekintése egy szelvénynél", "nyomterv melyik mintakeresztszelvényt hol használjuk még", "road context corridor dependency graph", "what controls this section of road", "shared assembly impact and target changes", "assembly and target bindings where baseline regions meet", "két régió találkozásánál érvényes mintakeresztszelvények és célok"]
 workflow_tags: ["source_state", "audit", "geometry_query"]
 tested_civil_version: "2025"
 validation_summary: "Offline only. Compiled with Civil 3D 2025 metadata. Synthetic mixed branches, common boundaries, shared assembly uses, a stale reference and changed or inaccessible targets. Native DWG behavior unverified."

@@ -81,6 +81,12 @@ test("plural queries, inflected engineering terms and read/write intent guide th
   for (const [query, expected] of [
     ["corridor targets", "corridor_target_audit"],
     ["Get the heights of a profile at chainage 432.5", "profile_elevation_at_station"],
+    ["Design profile level at 1+850", "profile_elevation_at_station"],
+    ["Hol fedik át egymást a nyomtervátmenetek?", "corridor_transition_audit"],
+    ["Which corridors would be affected by changing this surface?", "change_impact"],
+    ["Egyik alapvonal régióiban hol van átfedés?", "corridor_region_inventory"],
+    ["Sávonként hol nagyobb az oldalesés a tervezettnél?", "road_section"],
+    ["Report earthwork for each sample line group", "material_quantity_report"],
     ["Show a single built corridor cross-section including shapes", "corridor_applied_section"],
     ["Hol van a szélességcél a rossz oldalon?", "corridor_offset_check"],
     ["offset target coverage along the region", "corridor_offset_check"],

@@ -3,7 +3,7 @@ name: create_offset_alignments
 category: alignments
 description: Create one or more dynamic offset alignments at fixed horizontal offsets from an existing parent alignment
 requires_write: true
-aliases: ["eltolt nyomvonal létrehozása", "create offset alignments left and right of a centerline", "burkolatszél tengely eltolással", "párhuzamos nyomvonal adott távolságra"]
+aliases: ["eltolt nyomvonal létrehozása", "create offset alignments left and right of a centerline", "burkolatszél tengely eltolással", "párhuzamos nyomvonal adott távolságra", "offset alignment on one or both sides of the axis"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Live 2025: -3.5/+3.5 offsets full length and over a station range followed a native parent PI edit within 1e-8 and survived save and reopen. Default Geometry lock moved a partial range with the geometry; lockToStations kept 1200..2600 after the edit and reopen."

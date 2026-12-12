@@ -11,8 +11,9 @@ without running a script, opening the drawing or changing the active document.
 ## Find the required operation
 
 Search ranks matches within the optional category. It ignores case, accents, separators,
-standalone station numbers and common filler words. It recognizes common plurals and Hungarian
-Civil terms with endings. For example, `hossz-szelvény`, `hossz szelveny` and `HOSSZ–SZELVÉNY`
+standalone numbers and common filler words. Engineering notation such as `1+850` contributes
+the term `station`. The ranker recognizes plurals, common Hungarian endings and compounds such
+as `nyomtervátmenetek`. The forms `hossz-szelvény`, `hossz szelveny` and `HOSSZ–SZELVÉNY`
 find the same recipes. Exact normalized names lead, followed by exact aliases. Matches in names
 and task phrases carry more weight than mentions in parameter descriptions. Read or edit intent
 influences ranking only. Nothing runs as part of search.
