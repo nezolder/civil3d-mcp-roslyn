@@ -670,9 +670,17 @@ export async function runSmoke(deps) {
     check(text.includes(NAMES.groundProfile), "the ground profile is not listed", problems);
     check(text.includes(NAMES.designProfile), "the design profile is not listed", problems);
   });
-  await readRecipe("R5", "Sample lines (section_inventory)", "section_inventory", { alignmentName: NAMES.alignment }, (data, problems, details) => {
+  await readRecipe("R5", "Last sample line by group handle (section_inventory)", "section_inventory", {
+    alignmentHandle: state.handles.alignment, groupHandle: state.handles.lineGroup,
+    lineOffset: state.sampleCount - 1, limit: 1,
+  }, (data, problems, details) => {
     details.total = data?.total;
-    check(data?.total >= 10, `only ${data?.total} sample lines`, problems);
+    const last = data?.sampleLines?.[0];
+    check(data?.total >= 10 && data.total === state.sampleCount && data.groupTotal === 1 &&
+      data.groups?.[0]?.handle === state.handles.lineGroup && data.returned === 1 && data.nextLineOffset == null &&
+      last?.groupHandle === state.handles.lineGroup && last.alignmentHandle === state.handles.alignment &&
+      typeof last.stationKey === "string" && last.stationKey.length && Number.isFinite(Number(last.stationKey)) && last.sectionCount > 0,
+      "wrong group, sample count, last station or missing ground section", problems);
   });
   const probe = { x: 1200, y: 2030 };
   await readRecipe("R6", "Ground elevation at a point (surface_elevation)", "surface_elevation", { surfaceName: NAMES.surface, ...probe }, (data, problems, details) => {

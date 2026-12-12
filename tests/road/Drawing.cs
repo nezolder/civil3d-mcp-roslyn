@@ -50,13 +50,15 @@ namespace Civil3DMcpPlugin
       Database.FingerprintGuid = "22222222-2222-2222-2222-222222222222";
       Transaction = new(Database);
       var main = new Corridor { Name = "Road A", IsOutOfDate = phase == "stale" };
-      var axis = Database.Add(0x20, new Alignment {
+      var alignment = new Alignment {
         Name = "Axis", EndingStation = 1000, EndingStationWithEquations = 1000, Length = 1000,
         PlanPoint = (s, o) => new(s, -o), Projection = (x, y) => (x, -y),
         Components = { new() { Parts = {
           new AlignmentSubEntityLine(new(0, 0), new(1000, 0)) { EndStation = 1000 }
         } } }
-      });
+      };
+      var axis = Database.Add(0x20, alignment);
+      CivilDoc.Alignments.Add(axis);
       var design = Database.Add(0x21, new Profile { Name = "Design", AlignmentId = axis, EndingStation = 1000, Grade = 0 });
       var left = Database.Add(0x23, new Subassembly { Name = "Lane", HasSide = true, Side = "Left" });
       var right = Database.Add(0x24, new Subassembly { Name = "Lane", HasSide = true, Side = "Right" });
@@ -76,7 +78,7 @@ namespace Civil3DMcpPlugin
       main.Baselines.Add(baseline);
       // Constant fill area 10 at 10-unit intervals, with a zero initial row.
       var group = new SampleLineGroup { Name = "Sections", ParentAlignmentId = axis };
-      Database.Add(0x30, group);
+      alignment.Groups.Add(Database.Add(0x30, group));
       var list = Guid.Parse("55555555-5555-5555-5555-555555555555");
       group.MaterialLists.Add(new("Soil", list, 1));
       group.Reports[list] = baseline.Built.Select((s, i) =>

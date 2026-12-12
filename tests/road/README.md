@@ -25,7 +25,8 @@ are temporary. The child process removes its output directory on exit.
    identical target and require its mapping key to change.
 5. Archive a three-offset grid. Feed selected XY positions back into station projection.
    Compare typed and literal inputs for identical readings.
-6. Resolve a material list by GUID. Distinguish the five increments ending at 560–600
+6. Look up the group on the selected axis, then read one page of lines and resolve
+   a material list by GUID. Distinguish the five increments ending at 560–600
    from the four intervals inside that window. Reconcile against a 101-row archive.
 
 `run.mjs` uses the real MCP client and tools. Its loopback listener forwards the expected read to

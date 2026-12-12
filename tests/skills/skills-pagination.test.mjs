@@ -497,7 +497,7 @@ test("phase 3A.1 read-only inventory skills stay discoverable and bounded", asyn
       list_profiles: ["alignmentName", "limit"],
       profile_elevation_at_station: ["alignmentName", "profileName", "station"],
       corridor_summary: ["corridorName", "limit", "baselineLimit"],
-      section_inventory: ["alignmentName", "limit"],
+      section_inventory: ["alignmentName", "limit", "alignmentHandle", "groupHandle", "groupOffset", "groupLimit", "lineOffset"],
       pipe_network_qc: ["networkName", "limit", "partLimit", "issueLimit"],
       surface_definition_summary: ["surfaceName", "limit"],
     };

@@ -11,8 +11,9 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 
 1. `civil3d_skills` with `action: "status"` names the drawing; pass its `databaseFilename` and
    `fingerprintGuid` as `expectedDrawing` in every later call.
-2. `civil3d_query` with `skill: "section_inventory"` lists the sample line groups with their
-   alignment, lines, sections and views; `list_alignments` gives the alignment handles.
+2. Read `section_inventory` with `limit: 0` for groups on the chosen `alignmentHandle`.
+   Select a `groupHandle` for line, section and view counts. Group and line pages
+   advance independently. `list_alignments` gives the alignment handles.
 3. For unfamiliar inputs, use `civil3d_skills` with `action: "get"` and `view: "card"`.
 
 ## Which recipe

@@ -156,6 +156,8 @@ public sealed class Transaction(Database database) : IDisposable
 }
 public sealed partial class CivilDocument
 {
+  public readonly List<ObjectId> Alignments = new();
+  public List<ObjectId> GetAlignmentIds() => Alignments;
   public readonly List<ObjectId> Surfaces = new();
   public List<ObjectId> GetSurfaceIds() => Surfaces;
   public CivilDocument Settings => this;
@@ -180,6 +182,7 @@ internal static partial class Cases
     OffsetMath();
     Locations(recipes);
     Volumes(recipes);
+    SectionInventory(recipes);
     Quantities(recipes);
     Targets(recipes);
     CheckOffsetTargets(recipes);

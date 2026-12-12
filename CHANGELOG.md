@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Select sample groups and page their lines independently
+
+`section_inventory` accepts alignment and group handles, separate offsets
+and limits, and reports unreadable line positions. Group-only reads skip
+opening line objects. An agent can feed the group handle and exact station
+keys into material selection and volume checks.
+
+**Offline evidence.** The previous inventory could count a 51st group but
+could not page to it. Tests now follow 51 groups and 255 lines, including a
+missing line, plus separate and simultaneous reply cuts. R5 covers the final
+line on the generated drawing. Native execution remains pending.
+
 ## 2026-12-12 · Put a concrete verification suggestion on each write card
 
 Each of the 23 write cards now includes `verify_after`. For example, a profile

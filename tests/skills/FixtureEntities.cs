@@ -21,6 +21,8 @@ public enum StationEquationType { Increasing, Decreasing }
 public record StationEquation(double RawStationBack, double StationBack, double StationAhead, StationEquationType EquationType);
 public class Alignment : Entity
 {
+  public List<ObjectId> Groups { get; } = new();
+  public List<ObjectId> GetSampleLineGroupIds() => Groups;
   public List<StationEquation> StationEquations { get; } = new();
   public double StartingStation { get; set; }
   public double EndingStation { get; set; } = 200;

@@ -8,6 +8,25 @@ const page = (result, ...paths) => ({
   fullResult: { file: "full.json" },
 });
 
+test("sample group and line pages survive independent and simultaneous cuts", () => {
+  const data = { total: 102, groupTotal: 51, returned: 2, groupsReturned: 2,
+    groups: [{}, {}], sampleLines: [{}, {}], groupOffset: 3, lineOffset: 6, nextGroupOffset: 5, nextLineOffset: 8 };
+  const read = (...paths) => deliverSections("section_inventory", page(data, ...paths)).result;
+  const cut = read("$.sampleLines[1].name");
+  assert.equal(cut.returned, 1);
+  assert.equal(cut.sampleLines.length, 1);
+  assert.equal(cut.total, 102);
+  assert.equal(cut.retryLineOffset, 6);
+  assert.equal(cut.nextLineOffset, null);
+  assert.equal(cut.nextGroupOffset, 5);
+  const both = read("$.groups[0]", "$.sampleLines");
+  assert.equal(both.groupsReturned, 0);
+  assert.equal(both.nextGroupOffset, null);
+  assert.equal(both.retryGroupOffset, 3);
+  assert.equal(both.nextLineOffset, null);
+  assert.equal(both.groupsTruncated && both.truncated, true);
+});
+
 test("a transport cut removes a partial station and preserves scan totals, cut paths and the full file", () => {
   for (const table of [false, true]) {
     const row = (key) => table ? [key, null, [], "1", 8, ["left", "right"], ["area"]] : {

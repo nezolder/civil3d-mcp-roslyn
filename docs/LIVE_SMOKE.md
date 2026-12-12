@@ -81,6 +81,7 @@ records measurements and counts. Check that the cases ran as well as their statu
 
 | Case | Expected observation |
 | --- | --- |
+| R5 | Read the final line created in F6 using both the axis and group handles. Check the group total, exact station key and ground section. |
 | R10, D2 | The three-PVI profile matches its parent and all controls. The curve midpoint matches a separate calculation using both grades. The backup has the same geometry key. |
 | R11, D3 | At distances 25, 50 and 75 along the first tangent, both three-unit offsets have known XY and terrain Z. Profile Z stays on the axis. The saved source returns the same grid through two snapshot pages. Filtering right offsets retains original indices 1, 3 and 5. |
 | R11a | The sample-line group has its original number of lines and no material lists. A separate populated drawing is needed for quantities. |

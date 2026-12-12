@@ -26,6 +26,20 @@ export function deliverSections(skill: string | undefined, reply: unknown): unkn
   }
 
   switch (skill.toLowerCase()) {
+    case "section_inventory": {
+      const groupsCut = cut("groups"), linesCut = cut("sampleLines");
+      if (!groupsCut && !linesCut) break;
+      const groups = Array.isArray(result.groups) ? whole("groups", result.groups) : [];
+      const lines = Array.isArray(result.sampleLines) ? whole("sampleLines", result.sampleLines) : [];
+      return { ...reply, result: {
+        ...result,
+        ...(groupsCut ? { groups, groupsReturned: groups.length, groupsTruncated: true,
+          nextGroupOffset: null, retryGroupOffset: result.groupOffset ?? 0 } : {}),
+        ...(linesCut ? { sampleLines: lines, returned: lines.length, truncated: true,
+          nextLineOffset: null, retryLineOffset: result.lineOffset ?? 0 } : {}),
+        hint: "Details were cut. Retry with smaller groupLimit or limit. Zero suppresses that page.",
+      } };
+    }
     case "road_locator":
     case "material_list_inventory":
     case "material_quantity_report": {

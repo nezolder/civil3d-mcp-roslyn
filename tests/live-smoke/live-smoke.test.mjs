@@ -308,7 +308,11 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
       case "list_profiles":
         return ok({ profiles: [{ name: NAMES.groundProfile }, { name: NAMES.designProfile }] });
       case "section_inventory":
-        return ok({ total: 16 });
+        assert.equal(args.params.lineOffset, 18);
+        assert.equal(args.params.limit, 1);
+        assert.equal(args.params.groupHandle, "AA12");
+        return ok({ total: 19, groupTotal: 1, groups: [{ handle: "AA12" }], returned: 1, nextLineOffset: null,
+          sampleLines: [{ groupHandle: "AA12", alignmentHandle: args.params.alignmentHandle, stationKey: "360", sectionCount: 1 }] });
       case "surface_elevation":
         return ok({ elevation: groundElevation(args.params.x, args.params.y) });
       case "profile_elevation_at_station":

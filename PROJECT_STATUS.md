@@ -52,6 +52,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 
 | Area | Proven | Still unverified |
 | --- | --- | --- |
+| Sample group and line inventory | Offline paging, exact handles and stations, unreadable lines and simulated R5 | Native view counts and section membership across pages |
 | Compiled named queries with changing inputs | Offline Roslyn executions and 2025 API compilation, with an [optional measurement](CONTRIBUTING.md#checks-before-a-pull-request) | Real Civil 3D timing, assembly changes in a long-lived session and native readback |
 | Running C# in Civil 3D: compilation, script cache, error diagnostics, results and their size limits | Offline tests; live checks of the cache, the diagnostics, lazy sequences and tuples, rounding, enum names and the cut of long results | General speed gains; memory in very long sessions |
 | Time limit, cancel, a call that cannot start | Live: per-call limits on looping and loop-free scripts, a client cancel without commit, the 15-second start refusal, one Undo step per write and none for queries | A raised limit on a real long Civil 3D operation; Stop pressed in a desktop client; `C3DMCPRESET` on a really stuck operation (core tests only) |

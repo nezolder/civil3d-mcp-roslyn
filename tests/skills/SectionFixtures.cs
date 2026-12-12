@@ -14,12 +14,17 @@ public sealed partial class Baseline
 public sealed partial class SampleLineGroup : Autodesk.Civil.DatabaseServices.Entity
 {
   public ObjectId ParentAlignmentId { get; set; }
+  public List<object> SectionViewGroups { get; } = new();
   public List<ObjectId> Lines { get; } = new();
   public List<ObjectId> GetSampleLineIds() => Lines;
 }
 public sealed partial class SampleLine(double station) : Autodesk.Civil.DatabaseServices.Entity
 {
   public double Station => station;
+  public List<ObjectId> Sections { get; } = new();
+  public List<ObjectId> Views { get; } = new();
+  public List<ObjectId> GetSectionIds() => Sections;
+  public List<ObjectId> GetSectionViewIds() => Views;
 }
 public sealed class CorridorCodeCollection(params string[] codes) : List<string>(codes);
 public sealed class CalculatedPoint(double offset, double relative, params string[] codes)

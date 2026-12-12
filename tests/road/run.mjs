@@ -256,12 +256,20 @@ async function inspect(host) {
   });
   assert.equal(projection.mode, "nativeProjection");
   assert.deepEqual(projection.rows.map(row => [row[1], row[3]]), [["570", 3.5], ["580", 3.5], ["590", 3.5]]);
-  const lists = await query("quantities", "material_list_inventory", { groupHandle: "30" });
+  const groups = await query("groups", "section_inventory", { alignmentHandle: alignment, limit: 0 });
+  assert.equal(groups.total, 101);
+  assert.deepEqual(groups.sampleLines, []);
+  const [{ handle: groupHandle }] = groups.groups;
+  assert.equal(groupHandle, "30");
+  const lines = await query("lines", "section_inventory", { groupHandle, lineOffset: 56, limit: 5, groupLimit: 0 });
+  assert.equal(lines.nextLineOffset, 61);
+  assert.deepEqual(lines.sampleLines.map(l => l.stationKey), ["560", "570", "580", "590", "600"]);
+  const lists = await query("quantities", "material_list_inventory", { groupHandle });
   assert.equal(lists.sampleLines, 101);
   assert.equal(lists.alignmentHandle, alignment);
   const selection = { groupHandle: lists.groupHandle, materialListGuid: lists.materialLists[0].guid };
   const volumes = await query("window", "material_quantity_report", {
-    ...selection, startStation: 560, endStation: 600, view: "summary",
+    ...selection, startStation: lines.sampleLines[0].stationKey, endStation: lines.sampleLines.at(-1).stationKey, view: "summary",
   });
   assert.equal(volumes.coverage, "complete");
   assert.equal(volumes.incrementalTotalsForSelectedEndingStations.fill, 500);
