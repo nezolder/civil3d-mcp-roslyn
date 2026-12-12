@@ -13,7 +13,7 @@ internal static class SectionComparison
   private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
   private sealed record Scope(string Format, string ScopeKey, string CorridorHandle, Guid BaselineGuid,
     string Units, string InnerCode, string OuterCode, string Side, bool? CorridorOutOfDate, bool? ReferenceStale,
-    int Requests, int StartIndex, int EndExclusive)
+    bool? ReferenceUnavailable, int Requests, int StartIndex, int EndExclusive)
   {
     internal bool Partial => StartIndex != 0 || EndExclusive != Requests;
     internal bool Stale => CorridorOutOfDate == true || ReferenceStale == true;
@@ -47,16 +47,17 @@ internal static class SectionComparison
       if (rows.Count == 0)
       {
         scope = row.SectionScope ?? throw Invalid();
-        if (scope.Format != "road-section-v1" || scope.ScopeKey is not { Length: 64 } ||
+        if (scope.Format != "road-section-v2" || scope.ScopeKey is not { Length: 64 } ||
           scope.BaselineGuid == Guid.Empty || string.IsNullOrEmpty(scope.CorridorHandle)
           || scope.Side is not ("both" or "left" or "right") || !scope.CorridorOutOfDate.HasValue
-          || scope.StartIndex < 0 || scope.StartIndex >= scope.EndExclusive || scope.EndExclusive > scope.Requests
+          || !scope.ReferenceUnavailable.HasValue || scope.StartIndex < 0
+          || scope.StartIndex >= scope.EndExclusive || scope.EndExclusive > scope.Requests
           || scope.EndExclusive - scope.StartIndex > 2000) throw Invalid();
       }
       var sides = scope!.Side == "both" ? 2 : 1;
       if (row.RequestIndex != scope.StartIndex + rows.Count / sides ||
         row.Side != (sides == 1 ? scope.Side : rows.Count % 2 == 0 ? "left" : "right") ||
-        string.IsNullOrEmpty(row.Status) || row.Measured && (row.Exact is not { Length: 6 } || row.StationKey == null))
+        string.IsNullOrEmpty(row.Status) || row.Measured && (row.Exact is not { Length: 10 } || row.StationKey == null))
         throw Invalid();
       var requested = Number(row.RequestedKey);
       var occurrence = counts.GetValueOrDefault((requested, row.Side));
@@ -68,11 +69,12 @@ internal static class SectionComparison
     return new(scope, rows);
   }
 
-  private static string? Reason(Observation? before, Observation? after, bool stale)
+  private static string? Reason(Observation? before, Observation? after, bool stale, bool referenceUnavailable)
   {
     if (before == null) return "added";
     if (after == null) return "removed";
     if (before.Status == "duplicate" && after.Status == "duplicate") return "duplicate";
+    if (referenceUnavailable) return "referenceUnavailable";
     if (!before.Measured || !after.Measured) return "unmeasured";
     if (before.StationKey != after.StationKey) return "differentStation";
     if (stale) return "stale";
@@ -101,6 +103,9 @@ internal static class SectionComparison
     var rows = new List<object>();
     var reasons = new Dictionary<string, int>();
     var changed = 0;
+    var movedInPlan = 0;
+    var maxShift = 0d;
+    var referenceUnavailable = before.Scope.ReferenceUnavailable == true || scope.ReferenceUnavailable == true;
     var reviewed = 0;
     var duplicates = 0;
     var nowOutside = 0;
@@ -112,8 +117,9 @@ internal static class SectionComparison
       token.ThrowIfCancellationRequested();
       var a = before.Rows.GetValueOrDefault(key);
       var b = after.Rows.GetValueOrDefault(key);
-      var reason = Reason(a, b, before.Scope.Stale || scope.Stale);
+      var reason = Reason(a, b, before.Scope.Stale || scope.Stale, referenceUnavailable);
       bool? differs = null;
+      bool? moved = null;
       object? delta = null;
       if (reason == "duplicate") duplicates++;
       else if (reason != null) reasons[reason] = reasons.GetValueOrDefault(reason) + 1;
@@ -121,14 +127,23 @@ internal static class SectionComparison
       {
         var values = b!.Exact!.Zip(a!.Exact!, (end, start) => Number(end) - Number(start)).ToArray();
         if (values.Any(v => !double.IsFinite(v))) throw Invalid();
-        differs = values.Take(5).Any(v => Math.Abs(v) > distanceTolerance) || Math.Abs(values[5]) > slopeTolerancePoints;
+        var innerShift = double.Hypot(values[6], values[7]);
+        var outerShift = double.Hypot(values[8], values[9]);
+        var shift = Math.Max(innerShift, outerShift);
+        if (!double.IsFinite(shift)) throw Invalid();
+        maxShift = Math.Max(maxShift, shift);
+        moved = shift > distanceTolerance;
+        if (moved.Value) movedInPlan++;
+        differs = moved.Value || values.Take(5).Any(v => Math.Abs(v) > distanceTolerance)
+          || Math.Abs(values[5]) > slopeTolerancePoints;
         reviewed++;
         if (differs.Value) changed++;
         if (a.Status == "within" && b.Status == "outside") nowOutside++;
         if (a.Status == "outside" && b.Status == "within") nowWithin++;
         if (a.Status == "outside" && b.Status == "outside") stillOutside++;
         delta = new { innerOffset = values[0], innerElevation = values[1], outerOffset = values[2],
-          outerElevation = values[3], width = values[4], slopePoints = values[5] };
+          outerElevation = values[3], width = values[4], slopePoints = values[5],
+          innerShift, outerShift, innerX = values[6], innerY = values[7], outerX = values[8], outerY = values[9] };
       }
       rows.Add(new
       {
@@ -137,7 +152,7 @@ internal static class SectionComparison
         beforeStationKey = a?.StationKey, stationKey = b?.StationKey,
         beforeStatus = a?.Status, status = b?.Status,
         attention = reason != "duplicate" && (differs != false || a?.Status != b?.Status || b?.Status == "outside"),
-        changed = differs, reason, delta,
+        changed = differs, moved, reason, delta,
       });
     }
     var unknown = rows.Count - duplicates - reviewed;
@@ -149,6 +164,7 @@ internal static class SectionComparison
       coverage = reviewed == 0 ? "unknown" :
         unknown != 0 || before.Scope.Partial || scope.Partial ? "partial" : "complete",
       beforeStale = before.Scope.Stale, afterStale = scope.Stale,
+      referenceUnavailable, movedInPlan, maxPlanShift = reviewed == 0 ? (double?)null : maxShift,
       partialPage = before.Scope.Partial || scope.Partial,
       reviewed, changed, unchanged = reviewed - changed, unknown, reasons, duplicates, nowWithin, nowOutside, stillOutside,
     }, rows);

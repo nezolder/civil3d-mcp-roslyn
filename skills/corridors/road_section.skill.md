@@ -200,6 +200,11 @@ bool Has(CorridorCodeCollection codes, string code)
 Civil3DMcpPlugin.SectionGeometry Observe(AppliedAssembly applied)
 {
     var geometry = Road.Section();
+    Civil3DMcpPlugin.SectionGeometry.Point Position(CalculatedPoint point)
+    {
+        var xyz = point.XYZ;
+        return new Civil3DMcpPlugin.SectionGeometry.Point(point.StationOffsetElevationToBaseline.Y, xyz.Z, xyz.X, xyz.Y);
+    }
     foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
     {
         var handle = sub.SubassemblyId.IsNull ? null : sub.SubassemblyId.Handle.ToString();
@@ -208,21 +213,22 @@ Civil3DMcpPlugin.SectionGeometry Observe(AppliedAssembly applied)
         foreach (CalculatedPoint point in sub.Points)
         {
             var codes = point.CorridorCodes;
-            if (Has(codes, innerCode)) part.Inner(point.StationOffsetElevationToBaseline.Y, point.XYZ.Z);
-            if (Has(codes, outerCode)) part.Outer(point.StationOffsetElevationToBaseline.Y, point.XYZ.Z);
+            var inner = Has(codes, innerCode);
+            var outer = Has(codes, outerCode);
+            if (!inner && !outer) continue;
+            var position = Position(point);
+            if (inner) part.Inner(position);
+            if (outer) part.Outer(position);
         }
         foreach (CalculatedLink link in sub.Links)
         {
             if (linkCode.Length > 0 && !Has(link.CorridorCodes, linkCode)) continue;
-            double? offset = null;
-            double elevation = 0;
+            Civil3DMcpPlugin.SectionGeometry.Point? last = null;
             foreach (CalculatedPoint point in link.CalculatedPoints)
             {
-                var y = point.StationOffsetElevationToBaseline.Y;
-                var z = point.XYZ.Z;
-                if (offset.HasValue) part.Link(offset.Value, elevation, y, z);
-                offset = y;
-                elevation = z;
+                var position = Position(point);
+                if (last.HasValue) part.Link(last.Value, position);
+                last = position;
             }
         }
     }
@@ -310,7 +316,17 @@ var rows = new List<object>();
 var records = new List<object>();
 var units = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString();
 var corridorOutOfDate = corridor.IsOutOfDate;
-var referenceStale = corridor.IsReferenceObject ? (bool?)corridor.IsReferenceStale : null;
+bool? referenceStale = null;
+var referenceUnavailable = false;
+if (corridor.IsReferenceObject)
+{
+    try
+    {
+        referenceUnavailable = !corridor.IsReferenceValid || !corridor.IsReferencedSourceExisting;
+        if (!referenceUnavailable) referenceStale = corridor.IsReferenceStale;
+    }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { referenceUnavailable = true; }
+}
 var start = Math.Min(stationOffset, requests.Length);
 var end = start + Math.Min(requests.Length - start, withRows ? Math.Min(maxStations, limit) : maxStations);
 // Keep the measurement definition once, even if the first station is missing.
@@ -320,15 +336,15 @@ object ArchiveHeader()
     if (records.Count > 0) return null;
     string Scalar(double x) => double.IsFinite(x) ? Road.StationKey(x) : "";
     var handle = corridor.Handle.ToString();
-    var definition = new[] { "section-v1", handle, baseline.BaselineGuid.ToString(), units,
+    var definition = new[] { "section-v2", handle, baseline.BaselineGuid.ToString(), units,
         innerCode, outerCode, linkCode, subKey.ToString("X", culture), allowChord.ToString(), side,
         Scalar(stationSnapTolerance), Scalar(leftTargetPercent), Scalar(rightTargetPercent), Scalar(tolerancePoints),
         Scalar(startStation), Scalar(endStation), stationOffset.ToString(culture), maxStations.ToString(culture),
         stations.Length > 0 ? "explicit" : "range" };
     var fields = stations.Length > 0 ? definition.Concat(requests.Select(Scalar)) : definition;
     var scopeKey = Road.ComparisonKey(varying ? fields.Append("slope-spans-v1").Concat(schedule.Definition()) : fields);
-    return new { format = "road-section-v1", scopeKey, corridorHandle = handle, baselineGuid = baseline.BaselineGuid,
-        units, innerCode, outerCode, side, corridorOutOfDate, referenceStale, requests = requests.Length,
+    return new { format = "road-section-v2", scopeKey, corridorHandle = handle, baselineGuid = baseline.BaselineGuid,
+        units, innerCode, outerCode, side, corridorOutOfDate, referenceStale, referenceUnavailable, requests = requests.Length,
         startIndex = start, endExclusive = end };
 }
 void Unavailable(int requestIndex, Civil3DMcpPlugin.StationMatch hit, string status, string reason = null)
@@ -448,13 +464,15 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
             records.Add(new { requestIndex = pos, stationKey = key, requestedKey = Road.StationKey(requested),
                 stationDelta = raw - requested, regionGuids = regionIds, pending = candidates.Any(r => r.pending),
                 assemblyHandle, side = which, status, subassembly = m.SubassemblyHandle, direct = m.Direct,
+                innerX = m.Inner?.X, innerY = m.Inner?.Y, outerX = m.Outer?.X, outerY = m.Outer?.Y,
                 innerOffset = m.Inner?.Offset, innerElevation = m.Inner?.Z, outerOffset = m.Outer?.Offset, outerElevation = m.Outer?.Z,
                 width = m.Width, slopePercent = m.SlopePercent, targetPercent = target, deltaPoints = delta,
                 sectionScope = ArchiveHeader(),
                 // Numeric result cells have ten significant digits. Retain the
                 // exact inputs to a later comparison, in drawing units and percent.
                 exact = !m.SlopePercent.HasValue ? null : new[] { m.Inner.Value.Offset, m.Inner.Value.Z,
-                    m.Outer.Value.Offset, m.Outer.Value.Z, m.Width.Value, m.SlopePercent.Value }
+                    m.Outer.Value.Offset, m.Outer.Value.Z, m.Width.Value, m.SlopePercent.Value,
+                    m.Inner.Value.X.Value, m.Inner.Value.Y.Value, m.Outer.Value.X.Value, m.Outer.Value.Y.Value }
                     .Select(v => v.ToString("R", culture)).ToArray() });
         if (!withRows) continue;
         if (detail)
@@ -496,7 +514,7 @@ var expected = (end - start - duplicateRequests) * selectedSides.Length;
 return new
 {
     success = true, view, corridor = corridor.Name, corridorHandle = corridor.Handle.ToString(),
-    corridorOutOfDate, referenceStale,
+    corridorOutOfDate, referenceStale, referenceUnavailable,
     baseline = baseline.Name, baselineGuid = baseline.BaselineGuid, featureBased,
     units,
     innerCode, outerCode, linkCode, allowChord,
@@ -523,6 +541,7 @@ return new
 
 ## Usage Notes
 
+- The archive records both endpoints in world XY. In a comparison, `moved` checks each endpoint's plan distance against the distance tolerance. Inspect `delta.innerShift` and `delta.outerShift`. Unavailable or stale corridor references cannot establish an unchanged section.
 - For before/after verification, capture this same archive again in a fresh query after rebuilding. Call `civil3d_skills` with `action: "result"`, the later `archive.resultRef` as `resultRef` and the earlier one as `slice.compareTo`. Inspect `snapshot.comparison` and both source stamps. Guide topic `results` explains tolerances and filters. Target assignments need their own `road_context` check.
 
 - `view: "archive"` adds a table of both successful and unavailable observations, one per ordered request and selected side within the `maxStations` page. Duplicate requests are marked and never counted as new measurements. `limit` only shortens the inline issues and runs. Check `archive.complete`, then use `civil3d_skills` action `result` with `archive.resultRef`. Filter on `side`, `stationKey`, `status` (for example `outside`) or `subassembly`. Only measured rows have a slope.

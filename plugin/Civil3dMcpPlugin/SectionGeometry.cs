@@ -6,14 +6,14 @@ using System.Linq;
 namespace Civil3DMcpPlugin;
 
 /// <summary>
-/// Section observations in signed offset and world elevation. Point codes and
+/// Section observations in signed offset, elevation and optional world XY. Point codes and
 /// optional link codes are selected by the caller before populating this object.
 /// Never pair across applied subassembly instances, even for equal handles.
 /// </summary>
 public sealed class SectionGeometry
 {
   private readonly List<Part> _parts = new();
-  public readonly record struct Point(double Offset, double Z);
+  public readonly record struct Point(double Offset, double Z, double? X = null, double? Y = null);
   public readonly record struct Segment(Point First, Point Last);
 
   public sealed class Part
@@ -24,16 +24,21 @@ public sealed class SectionGeometry
     internal readonly List<Segment> Links = new();
     internal Part(string? handle) => Handle = handle;
 
-    public void Inner(double offset, double z) => InnerPoints.Add(Valid(offset, z));
-    public void Outer(double offset, double z) => OuterPoints.Add(Valid(offset, z));
+    public void Inner(double offset, double z) => Inner(new(offset, z));
+    public void Outer(double offset, double z) => Outer(new(offset, z));
     public void Link(double offsetA, double zA, double offsetB, double zB)
-      => Links.Add(new(Valid(offsetA, zA), Valid(offsetB, zB)));
+      => Link(new(offsetA, zA), new(offsetB, zB));
+    public void Inner(Point p) => InnerPoints.Add(Valid(p));
+    public void Outer(Point p) => OuterPoints.Add(Valid(p));
+    public void Link(Point a, Point b) => Links.Add(new(Valid(a), Valid(b)));
 
-    private static Point Valid(double offset, double z)
+    private static Point Valid(Point p)
     {
-      if (!double.IsFinite(offset) || !double.IsFinite(z))
-        throw new ArgumentException("Section offsets and elevations must be finite.");
-      return new(offset, z);
+      if (!double.IsFinite(p.Offset) || !double.IsFinite(p.Z) ||
+        p.X.HasValue != p.Y.HasValue || p.X is double x && !double.IsFinite(x) ||
+        p.Y is double y && !double.IsFinite(y))
+        throw new ArgumentException("Use finite offsets, elevations and optional XY pairs.");
+      return p;
     }
 
     internal bool Connected(Point inner, Point outer) => Links.Any(s =>
@@ -41,7 +46,9 @@ public sealed class SectionGeometry
 
     // Only absorb coordinate noise, never the station lookup tolerance.
     private static bool Same(Point a, Point b)
-      => Math.Abs(a.Offset - b.Offset) <= 1e-8 && Math.Abs(a.Z - b.Z) <= 1e-8;
+      => Math.Abs(a.Offset - b.Offset) <= 1e-8 && Math.Abs(a.Z - b.Z) <= 1e-8 &&
+        a.X.HasValue == b.X.HasValue &&
+        (!a.X.HasValue || double.Hypot((a.X - b.X)!.Value, (a.Y - b.Y)!.Value) <= 1e-8);
   }
 
   public Part AddPart(string? handle)

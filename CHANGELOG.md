@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Detect section movement in plan
+
+`road_section` now matches direct links in world XY as well as offset and
+elevation. The archive comparison includes each endpoint's plan distance.
+An invalid or missing corridor reference leaves changes unresolved.
+
+**Offline evidence.** A translation of (0.003, 0.004) previously appeared
+unchanged. One of 202 observations now reports a shift at a tolerance of
+0.0045, with zero slope change. Missing and invalid references both give
+unknown coverage. Native XY checks remain pending.
+
 ## 2026-12-12 · Preserve raw station precision across reads
 
 Cards mark 27 scalar and list inputs that also accept copied raw station keys.

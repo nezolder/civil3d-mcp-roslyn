@@ -36,10 +36,11 @@ internal static partial class PluginCoreTests
           requestIndex = i, requestedKey = station, stationKey = station, side = "right",
           status = correct ? "within" : "outside", pending = false, regionGuids = new[] { region },
           assemblyHandle = "10", subassembly = "21", direct = true,
-          exact = new[] { "0", "100", "3", correct ? "99.925" : "99.976", "3", correct ? "-2.5" : "-0.8" },
+          exact = new[] { "0", "100", "3", correct ? "99.925" : "99.976", "3", correct ? "-2.5" : "-0.8",
+            station, "0", station, "-3" },
           sectionScope = i != 0 ? null : new
           {
-            format = "road-section-v1", scopeKey = new string(scope, 64), corridorHandle = "A",
+            format = "road-section-v2", scopeKey = new string(scope, 64), corridorHandle = "A", referenceUnavailable = false,
             baselineGuid, units = "Meters", innerCode = "Crown", outerCode = "ETW", side = "right",
             corridorOutOfDate = false, referenceStale = (bool?)null, requests = 100, startIndex = 0, endExclusive = 100,
           }
@@ -55,6 +56,7 @@ internal static partial class PluginCoreTests
     var page = await PageAsync(new { resultRef, compareTo, limit = 2 });
     var summary = page["snapshot"]!["comparison"]!;
     Assert((int?)summary["reviewed"] == 100 && (int?)summary["changed"] == 3 && (int?)summary["nowWithin"] == 3 &&
+      (int?)summary["movedInPlan"] == 0 && (double?)summary["maxPlanShift"] == 0 &&
       (int?)page["nextOffset"] == 59 && (string?)page["rows"]?[0]?["stationKey"] == "570" &&
       (string?)page["snapshot"]?["after"]?["storage"] == "saved", "summary scans both archives past the first detail page");
     var rest = await PageAsync(new { resultRef, compareTo, offset = 59, select = new[] { "stationKey", "delta.slopePoints" } });

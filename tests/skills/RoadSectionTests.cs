@@ -37,6 +37,20 @@ internal static partial class Cases
     Check(invalid.Measure("right", true).Status == "zeroWidth", "vertical edge");
     try { inverted.Outer(1, double.NaN); throw new InvalidOperationException("Accepted NaN elevation"); }
     catch (ArgumentException) { }
+    var planar = road.Section();
+    var strip = planar.AddPart("AA");
+    var start = new SectionGeometry.Point(0, 100, 0, 0);
+    var edge = new SectionGeometry.Point(3, 99.94, 0, -3);
+    strip.Inner(start);
+    strip.Outer(edge);
+    strip.Link(start, edge with { X = 1 });
+    Check(planar.Measure("right").Status == "noDirectLink", "equal offset and Z do not imply coincident XY");
+    strip.Link(edge, start with { X = 1e-10 });
+    Check(planar.Measure("right") is { Direct: true, Width: 3 }, "allow small endpoint noise in plan");
+    try { strip.Outer(edge with { Y = null }); throw new InvalidOperationException("Accepted a single ordinate"); }
+    catch (ArgumentException) { }
+    try { strip.Inner(start with { X = double.PositiveInfinity }); throw new InvalidOperationException("Accepted infinite X"); }
+    catch (ArgumentException) { }
     var random = new Random(927);
     for (var i = 0; i < 1000; i++)
     {

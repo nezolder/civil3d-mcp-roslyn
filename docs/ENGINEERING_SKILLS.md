@@ -142,14 +142,16 @@ millimetre and 0.01 percentage points of measurement difference, call
     "compareTo": "<earlier archive.resultRef>",
     "distanceTolerance": 0.001,
     "slopeTolerancePoints": 0.01,
-    "select": ["stationKey", "side", "changed", "reason", "beforeStatus", "status", "delta.slopePoints", "delta.outerElevation"]
+    "select": ["stationKey", "side", "changed", "reason", "beforeStatus", "status", "delta.slopePoints", "delta.outerElevation", "delta.outerShift"]
   }
 }
 ```
 
-Both tolerances default to zero. Deltas are later minus earlier at full
-precision. The distance tolerance covers both offsets, both elevations and the
-width. The slope tolerance covers outward grade. These thresholds describe
+Both tolerances default to zero. Differences use full precision. Signed deltas
+are later minus earlier. The distance tolerance covers both offsets, both
+elevations, the width and each endpoint's XY displacement. `delta.innerShift`
+and `delta.outerShift` are plan distances. The corresponding `innerX`, `innerY`,
+`outerX` and `outerY` deltas show the direction. The slope tolerance covers outward grade. These thresholds describe
 the difference between observations. The separate `road_section` targets and
 `tolerancePoints` decide whether either observation meets the supplied design.
 
@@ -164,10 +166,13 @@ unchanged controls pass `where: {"changed":false}` instead.
 
 Read both source stamps and `snapshot.comparison`. The latter reports
 `reviewed`, `changed`, `unknown`, `reasons`, `nowWithin`, `nowOutside` and
-`stillOutside` across the compared pages. Check whether each change was
+`stillOutside` across the compared pages. `movedInPlan` counts reviewed sides
+where either endpoint moved beyond tolerance. `maxPlanShift` includes shifts
+within tolerance. An invalid or missing corridor reference source leaves the
+affected comparisons unresolved. Check whether each change was
 intended. Check assignment keys with `road_context` and relations with
-`change_impact`. A local cross-section comparison cannot establish absolute
-plan location, target selection, unsampled geometry or successful save.
+`change_impact`. A change in the observed XY does not establish the correct
+design location, target selection, unsampled geometry or successful save.
 Use two distinct read archives in one session, up to 4000 rows and 32 MiB
 each. A copied drawing at a different path requires independent review.
 

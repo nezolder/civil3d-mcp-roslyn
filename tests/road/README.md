@@ -19,7 +19,9 @@ are temporary. The child process removes its output directory on exit.
    limit. Only complete sections are visible. Read the last section from the complete file.
 4. Re-run the same compiled query after a simulated repair and again with a stale corridor.
    Compare the stored observations. Require three corrections, 199 unchanged measurements and
-   unknown coverage for all 202 stale observations. Replace the reference to an otherwise
+   unknown coverage for all 202 stale observations. Also move both left endpoints at 600
+   by (0.003, 0.004). Require one plan change at a tolerance of 0.0045 with zero slope change.
+   Replace the reference to an otherwise
    identical target and require its mapping key to change.
 5. Archive a three-offset grid. Feed selected XY positions back into station projection.
    Compare typed and literal inputs for identical readings.

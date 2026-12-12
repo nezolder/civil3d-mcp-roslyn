@@ -276,6 +276,7 @@ export async function inspectRoad({
     const comparison = data.snapshot?.comparison;
     Object.assign(details, { coverage: comparison?.coverage, reviewed: comparison?.reviewed, changed: comparison?.changed });
     requireValue(comparison?.coverage === "complete" && comparison.reviewed === 2 && comparison.changed === 0 &&
+      comparison.movedInPlan === 0 && comparison.maxPlanShift <= 1e-6 &&
       comparison.stillOutside === 1 && data.returned === 1 && data.rows[0].side === "right" &&
       data.rows[0].status === "outside" && data.rows[0].changed === false, "Different geometry or missing control deviation");
   });

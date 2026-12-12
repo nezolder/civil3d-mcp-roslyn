@@ -106,7 +106,11 @@ namespace Civil3DMcpPlugin
         {
           var sub = new AppliedSubassembly { SubassemblyId = dir < 0 ? left : right };
           var slope = phase == "before" && dir > 0 && station is >= 570 and <= 590 ? -0.8 : -2.5;
-          sub.Points.AddRange([new(0, 0, "Crown"), new(dir * 3.5, 3.5 * slope / 100, "ETW")]);
+          var moved = phase == "moved" && dir < 0 && station == 600;
+          var x = station + (moved ? 0.003 : 0);
+          var y = moved ? 0.004 : 0;
+          sub.Points.AddRange([new(0, 0, "Crown") { East = x, North = y },
+            new(dir * 3.5, 3.5 * slope / 100, "ETW") { East = x, North = y - dir * 3.5 }]);
           sub.Links.Add(new("Top", sub.Points[0], sub.Points[1]));
           applied.Subs.Add(sub);
         }

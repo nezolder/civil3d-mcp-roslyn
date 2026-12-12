@@ -26,7 +26,9 @@ public sealed class CalculatedPoint(double offset, double relative, params strin
 {
   public CorridorCodeCollection CorridorCodes { get; } = new(codes);
   public Point3d StationOffsetElevationToBaseline => new(0, offset, relative);
-  public Point3d XYZ => new(100, 200 + offset, 90 + relative);
+  public double East { get; set; } = 100;
+  public double North { get; set; } = 200 + offset;
+  public Point3d XYZ => new(East, North, 90 + relative);
 }
 public sealed class CalculatedLink(string code, params CalculatedPoint[] points)
 {

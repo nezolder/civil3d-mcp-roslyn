@@ -83,6 +83,38 @@ internal static partial class Cases
     summary = Summary(SectionComparison.Between(corrected, collateral, 0.0001, 0.001));
     Check((int?)summary["changed"] == 1 && (int?)summary["nowOutside"] == 1, "caller controls the two tolerances");
     Set(600); Set(610); Set(620);
+    // Both endpoints move together. Their station, offsets, Z, width and
+    // slope remain unchanged, but they no longer occupy the same XY.
+    foreach (var point in baseline.Applied[600]!.Subs[0].Points)
+    {
+      point.East += 0.003;
+      point.North += 0.004;
+    }
+    var moved = Capture();
+    diff = SectionComparison.Between(corrected, moved, 0.0045, 0);
+    summary = Summary(diff);
+    Check((int?)summary["changed"] == 1 && (int?)summary["movedInPlan"] == 1 &&
+      (int?)summary["unchanged"] == 201 && (int?)summary["nowOutside"] == 0,
+      "detect an XY-only shift even when neither component exceeds the tolerance");
+    var shifted = diff.Rows.Select(item => JsonSerializer.SerializeToNode(item)!).Single(row => (bool?)row["moved"] == true);
+    Check((string?)shifted["stationKey"] == "600" && (string?)shifted["side"] == "left" &&
+      Math.Abs((double)shifted["delta"]!["outerShift"]! - 0.005) < 1e-10,
+      "report plan distance independently of the slope");
+    Check((int?)Summary(SectionComparison.Between(corrected, moved, 0.0051, 0))["changed"] == 0,
+      "respect caller plan tolerance");
+    Set(600);
+    corridor.IsReferenceObject = true;
+    region.AppliedAssemblies.Values.AddRange(baseline.Built);
+    corridor.IsReferencedSourceExisting = false;
+    summary = Summary(SectionComparison.Between(corrected, Capture(), 0, 0));
+    Check((int?)summary["reviewed"] == 0 && (int?)summary["reasons"]!["referenceUnavailable"] == 202,
+      "missing DREF source can leave plausible local geometry");
+    corridor.IsReferencedSourceExisting = true;
+    corridor.IsReferenceValid = false;
+    summary = Summary(SectionComparison.Between(corrected, Capture(), 0, 0));
+    Check((int?)summary["reviewed"] == 0 && (string?)summary["coverage"] == "unknown", "invalid DREF");
+    corridor.IsReferenceValid = true;
+    corridor.IsReferenceObject = false;
     corridor.IsOutOfDate = true;
     summary = Summary(SectionComparison.Between(corrected, Capture(), 0, 0));
     Check((int?)summary["reviewed"] == 0 && (int?)summary["reasons"]!["stale"] == 202 &&

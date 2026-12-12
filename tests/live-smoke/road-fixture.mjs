@@ -134,7 +134,7 @@ export function readTable(civil, args) {
     assert.equal(args.slice.compareTo, instanceId + "." + "1".repeat(32));
     const { drawing } = civil.sectionArchive;
     return { snapshot: { before: drawing, after: drawing, comparison: {
-      coverage: "complete", reviewed: 2, changed: 0, stillOutside: 1,
+      coverage: "complete", reviewed: 2, changed: 0, movedInPlan: 0, maxPlanShift: 0, stillOutside: 1,
     } }, returned: 1, rows: [{ side: "right", changed: false, status: "outside" }] };
   }
   assert.equal(args.resultRef, resultRef);

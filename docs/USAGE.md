@@ -482,6 +482,10 @@ one as `slice.compareTo`. Use the same drawing and Civil session. Optional
 `slice.distanceTolerance` (drawing units) and `slice.slopeTolerancePoints`
 (percentage points) default to zero. Read `snapshot.comparison` for coverage,
 changes, missing evidence and crossings of the requested design tolerance.
+Distance includes each endpoint's XY shift, offset, elevation and strip width.
+`movedInPlan` counts sides where an endpoint moved in XY beyond tolerance.
+Inspect `delta.innerShift` and `delta.outerShift`. Invalid or missing corridor
+references leave changes unresolved.
 By default the comparison shows changed, unresolved and still-outside rows.
 Supply `where` to replace this filter, e.g. `{"changed":false}` for controls.
 Offsets refer to the union of both observation pages. Inspect `beforeIndex`

@@ -210,8 +210,9 @@ async function inspect(host) {
   };
   const before = await capture("before");
   const after = await capture("after");
+  const moved = await capture("moved");
   const stale = await capture("stale");
-  for (const name of ["archive-after", "archive-stale"]) {
+  for (const name of ["archive-after", "archive-moved", "archive-stale"]) {
     const event = host.trace.find(row => row.name === name);
     assert.equal(event.hits, 1, name);
     assert.equal(event.attempts, 0, name);
@@ -220,9 +221,18 @@ async function inspect(host) {
     compareTo: before, select: ["stationKey", "side", "delta.slopePoints"],
   });
   assert.equal(diff.snapshot.comparison.unchanged, 199);
+  assert.equal(diff.snapshot.comparison.movedInPlan, 0);
   assert.equal(diff.snapshot.comparison.nowWithin, 3);
   assert.deepEqual(diff.rows.map(r => [r[0], r[1]]), [["570", "right"], ["580", "right"], ["590", "right"]]);
   assert.ok(diff.rows.every(r => Math.abs(r[2] + 1.7) < 1e-10));
+  const shift = await page("plan-shift", moved, {
+    compareTo: after, distanceTolerance: 0.0045, select: ["stationKey", "side", "delta.outerShift", "delta.slopePoints"],
+  });
+  assert.equal(shift.snapshot.comparison.unchanged, 201);
+  assert.equal(shift.snapshot.comparison.movedInPlan, 1);
+  assert.ok(Math.abs(shift.snapshot.comparison.maxPlanShift - 0.005) < 1e-10);
+  assert.deepEqual(shift.rows.map(r => [r[0], r[1], r[3]]), [["600", "left", 0]]);
+  assert.ok(Math.abs(shift.rows[0][2] - 0.005) < 1e-10);
   const pending = await page("stale", stale, { compareTo: after }, 1);
   assert.equal(pending.snapshot.comparison.coverage, "unknown");
   assert.equal(pending.snapshot.comparison.reasons.stale, 202);
