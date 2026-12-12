@@ -112,6 +112,12 @@ internal static partial class PluginCoreTests
         return (string)summary["resultRef"]!;
       }
       var large = Store(Enumerable.Range(0, 7).Select(i => new { i, note = new string('a', 13000) }));
+      var dotted = Store(new object[] { new Dictionary<string, object> {
+        ["a.b"] = 1, ["a"] = new { b = 2 }, ["fields"] = new Dictionary<string, object> { ["K.1"] = new[] { 3, 4 } }
+      } });
+      var keys = await PageAsync(new { resultRef = dotted, select = new[] { "[a.b]", "a.b", "fields.[K.1].1" },
+        where = new Dictionary<string, object> { ["fields.[K.1]"] = 4, ["[a.b]"] = 1 } });
+      Assert(keys["rows"]?.ToJsonString() == "[[1,2,4]]", "literal dotted keys, nested keys and indices use table header names");
       var part = await PageAsync(new { resultRef = large });
       Assert(part["sizeCut"]!.GetValue<bool>() && (int?)part["nextOffset"] == (int?)part["returned"]
         && part["rows"]![0]!["note"]!.GetValue<string>().Length == 13000 && (string?)part["snapshot"]!["call"] == "preview",

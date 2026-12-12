@@ -10,6 +10,14 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Preserve dotted column names
+
+Snapshot filters and selections parse a field path once and distinguish a literal
+`[a.b]` column from a nested `a.b`, following the existing table summary.
+
+**Offline** — Tested both names in the same row and a nested list selection on
+both host doubles. **Unverified** — A running Civil 3D session.
+
 ## 2026-12-12 · Store detailed road measurements with a short summary
 
 `road_samples`, `road_section` and `corridor_points_by_code` accept an optional

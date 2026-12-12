@@ -13,8 +13,8 @@ internal sealed class ResultSlice
   private const int MaxName = 128;
   private static readonly string[] Fields = { "resultRef", "collection", "offset", "limit", "select", "where" };
 
-  private readonly List<(string Name, Func<JsonElement, bool> Match)> _filters = new();
-  private readonly List<string> _select = new();
+  private readonly List<(Column Field, Func<JsonElement, bool> Match)> _filters = new();
+  private readonly List<Column> _select = new();
   internal string Reference { get; }
   internal int Offset { get; }
   internal string? Collection { get; }
@@ -41,8 +41,8 @@ internal sealed class ResultSlice
     {
       if (input["select"] is not JsonArray list || list.Count is < 1 or > MaxColumns)
         throw Invalid("Use 1..64 distinct column names in select.");
-      _select.AddRange(list.Select(Name));
-      if (_select.Distinct(StringComparer.Ordinal).Count() != _select.Count)
+      _select.AddRange(list.Select(item => new Column(Name(item))));
+      if (_select.Select(c => c.Name).Distinct(StringComparer.Ordinal).Count() != _select.Count)
         throw Invalid("Use distinct column names in select.");
     }
     if (input.ContainsKey("where"))
@@ -52,7 +52,7 @@ internal sealed class ResultSlice
       foreach (var (name, value) in filters)
       {
         if (string.IsNullOrWhiteSpace(name) || name.Length > MaxName) throw Invalid("Invalid filter name.");
-        _filters.Add((name, Predicate(value)));
+        _filters.Add((new Column(name), Predicate(value)));
       }
     }
 
@@ -157,7 +157,7 @@ internal sealed class ResultSlice
 
     // Include escaped names and the source. Keep a fixed allowance for counters
     // and reserve ten characters per row for the comma and its optional index.
-    var columns = _select.Count > 0 ? JsonSerializer.SerializeToNode(_select) : null;
+    var columns = _select.Count > 0 ? JsonSerializer.SerializeToNode(_select.Select(c => c.Name)) : null;
     var budget = ResultSerializer.MaxResultCharacters - 512 - JsonSerializer.Serialize(source).Length
       - JsonSerializer.Serialize(Collection).Length - (columns?.ToJsonString().Length ?? 0);
     if (columns == null && header.HasValue)
@@ -175,7 +175,7 @@ internal sealed class ResultSlice
       var include = true;
       foreach (var filter in _filters)
       {
-        var field = Field(item, filter.Name, named);
+        var field = filter.Field.Read(item, named);
         if (field.ValueKind == JsonValueKind.Undefined) { missingFilterRows++; include = false; break; }
         if (include && (field.ValueKind == JsonValueKind.Array ? !field.EnumerateArray().Any(filter.Match) : !filter.Match(field)))
           include = false; // still count missing fields independently of the filter order
@@ -190,9 +190,9 @@ internal sealed class ResultSlice
       {
         var projection = new JsonArray();
         left -= _select.Count + 1; // brackets and commas
-        foreach (var name in _select)
+        foreach (var column in _select)
         {
-          var field = Field(item, name, named);
+          var field = column.Read(item, named);
           if (field.ValueKind == JsonValueKind.Undefined) { missing++; projection.Add(null); left -= 4; }
           else projection.Add(Copy(field, ref left));
           if (left < 0) break;
@@ -256,22 +256,51 @@ internal sealed class ResultSlice
     }
   }
 
-  private static JsonElement Field(JsonElement item, string name, Dictionary<string, int> named)
+  // Parse each path once per request. SaveTable advertises a literal dotted
+  // key as [a.b] so it can coexist with the nested column a.b.
+  private sealed class Column(string name)
   {
-    // Exact property names, including dotted ones, take precedence.
-    if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var direct)) return direct;
-    if (name == "$") return item;
-    if (item.ValueKind == JsonValueKind.Array && named.TryGetValue(name, out var col))
-      return col >= 0 && col < item.GetArrayLength() ? item[col] : default;
-    if (item.ValueKind != JsonValueKind.Array && !name.Contains('.')) return default;
-    foreach (var key in name.Split('.'))
+    internal string Name { get; } = name;
+    private readonly string[] _keys = Keys(name).ToArray();
+
+    private static IEnumerable<string> Keys(string path)
     {
-      if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value)) item = value;
-      else if (item.ValueKind == JsonValueKind.Array &&
-        int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var index) && index < item.GetArrayLength())
-        item = item[index];
-      else return default;
+      var start = 0;
+      while (start < path.Length)
+      {
+        var end = path.IndexOf('.', start);
+        if (end < 0) end = path.Length;
+        if (path[start] == '[' && end < path.Length)
+        {
+          var close = path.IndexOf("].", start, StringComparison.Ordinal);
+          if (close < 0 && path[^1] == ']') close = path.Length - 1;
+          if (close > end)
+          {
+            yield return path[(start + 1)..close];
+            start = close + 2;
+            continue;
+          }
+        }
+        yield return path[start..end];
+        start = end + 1;
+      }
+      if (start == path.Length) yield return "";
     }
-    return item;
+
+    internal JsonElement Read(JsonElement item, Dictionary<string, int> named)
+    {
+      if (Name == "$") return item;
+      if (item.ValueKind == JsonValueKind.Array && named.TryGetValue(Name, out var col))
+        return col >= 0 && col < item.GetArrayLength() ? item[col] : default;
+      foreach (var key in _keys)
+      {
+        if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value)) item = value;
+        else if (item.ValueKind == JsonValueKind.Array &&
+          int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var index) && index < item.GetArrayLength())
+          item = item[index];
+        else return default;
+      }
+      return item;
+    }
   }
 }

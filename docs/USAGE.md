@@ -459,7 +459,8 @@ names the original Civil session. For example, to get two columns at selected st
 - Omit `slice` for the first page. For an object with lists, `slice.collection` is the
   exact top-level list name (default `rows`). Omit it for a table or root array.
 - `select` returns positional rows with column names. Use dotted fields, a zero-based
-  array index, a named table column or `$` for the row. Missing fields are null and
+  array index, a named table column or `$` for the row. For a literal dotted key,
+  use the advertised `[a.b]` form instead of the nested path `a.b`. Missing fields are null and
   counted in `missingSelectedValues`.
 - `where` combines exact case-sensitive values or inclusive numeric ranges. For list
   fields, any matching member counts. A range can match an invariant numeric string
