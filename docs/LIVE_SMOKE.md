@@ -10,7 +10,9 @@ npm run smoke:live -- --start-civil
 ```
 
 The run writes `smoke-report.md` and `smoke-report.json` into its output folder and ends with exit
-code `0` when every case passed, `1` when a case failed and `2` when it could not start.
+code `0` when no case failed, `1` when a case failed and `2` when it could not start.
+Inspect warnings and missing cases as well. Use a matching server and plugin build
+with result files enabled to exercise all the engineering checks.
 
 ## What it does
 
@@ -31,9 +33,9 @@ code `0` when every case passed, `1` when a case failed and `2` when it could no
    a planar TIN surface from a 21 x 9 grid, a centerline polyline, an alignment made from it, a
    ground profile with a profile view, a design profile from three PVIs, sample lines every 20
    units, and an assembly with the stock BasicLane on both sides with a corridor along the design
-   profile. Style names are taken from the drawing (the first of each kind), so any template works.
-   The corridor step is optional: when the stock subassembly cannot be loaded it is reported as a
-   warning and the corridor cases are left out.
+   profile. The template must provide the styles reported by discovery. The fixture
+   uses the first of each kind. An unavailable stock subassembly is a warning and
+   leaves the new two-lane controls untested.
    These steps do not set `requireClean`: Civil 3D can mark the drawing modified again right after
    a save while it updates a new profile view or corridor by itself (seen live: `DBMOD` 1 some
    40 ms after a saved write had reported 0). Before the write cases, and after the corridor
@@ -70,6 +72,27 @@ code `0` when every case passed, `1` when a case failed and `2` when it could no
 The C# bodies it sends are in `scripts/live-smoke/csharp/`. `npm run test:skills` compiles each of
 them like the plugin does, and `npm run test:smoke` runs the whole sequence against a simulated
 Civil 3D (order, checks and stop rules only; that is not evidence of Civil 3D behaviour).
+
+## Engineering controls
+
+The road checks use the same pinned instance as the rest of the run. The report
+records measurements and counts. Check that the cases ran as well as their status.
+
+| Case | Expected observation |
+| --- | --- |
+| R10, D2 | The three-PVI profile matches its parent and all controls. The curve midpoint matches a separate calculation using both grades. The backup has the same geometry key. |
+| R11, D3 | At distances 25, 50 and 75 along the first tangent, both three-unit offsets have known XY and terrain Z. Profile Z stays on the axis. The saved source returns the same grid through two snapshot pages. Filtering right offsets retains original indices 1, 3 and 5. |
+| R12, D4 | One baseline, the design profile, the assembly and one built region match the handles from creation. The saved baseline GUID and ordered assignment key agree. |
+| R13, R14 | The profile reaches the corridor. Its targets can be inspected and the generated stock lanes have no configured transitions. |
+| R15–R17 | Compute outward grades from Crown and ETW points. Compare with direct links in the same section. Change only the comparison reference on the right by one percentage point and expect one right-side difference of −1 point. Read the Top-link check by baseline GUID and raw station with zero snap tolerance. |
+| W0a | A single-PVI creation with save requested returns `WRITE_REJECTED`, no commit, no save, no new profile, unchanged DBMOD, file time and size, and a released key. Any discrepancy stops the run. |
+| W6a | The retained status of W6 identifies the same drawing and write ID with commit and save both successful. A discrepancy stops the run before W7. |
+
+D2–D4 read the W2 backup of the generated drawing. With result files disabled,
+D3 uses inline samples and S1b reports the missed page check. An empty transition
+set does not verify transition ordering or values. This fixture also leaves
+project-specific codes, feature-line baselines, repeated stations, several regions,
+real references and complex target dependencies for separate checks.
 
 ## Safety
 

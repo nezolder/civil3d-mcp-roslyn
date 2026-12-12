@@ -8,6 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { instanceId, readTable, roadData, writeId } from "./road-fixture.mjs";
+import { resolveScriptCode } from "../../build/tools/scriptSource.js";
 import {
   NAMES,
   acadArguments,
@@ -52,7 +54,8 @@ function param(code, name) {
 }
 
 /** A simulated Civil 3D with just enough behaviour for the smoke run. */
-const NEW_FEATURES = ["activeDrawing", "writeSafety", "drawingFile", "drawingSwitch", "openDrawings"];
+const NEW_FEATURES = ["activeDrawing", "writeSafety", "drawingFile", "drawingSwitch", "openDrawings",
+  "roadMath", "resultFiles", "resultPages", "rejectWrite", "writeStatus"];
 
 function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = null, pluginCommit = "abc", previewLeft = null, profileViewDbmod = 0, features = NEW_FEATURES } = {}) {
   const civil = {
@@ -66,8 +69,14 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
     keys: new Set(),
     backups: [],
     handle: 0x100,
+    handles: {},
+    fileStamp: 0,
   };
-  const nextHandle = () => (civil.handle++).toString(16).toUpperCase();
+  const nextHandle = (name) => {
+    const handle = (civil.handle++).toString(16).toUpperCase();
+    if (name) civil.handles[name] = handle;
+    return handle;
+  };
   const lineKey = (code) => ["x1", "y1", "x2", "y2"].map((name) => param(code, name)).join(",");
 
   function receipt(args, { committed = true, added = {}, modified = {}, items = [], rolledBack } = {}) {
@@ -79,6 +88,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
     let backupPath = null;
     if (keep && args.saveDrawing) {
       civil.dbmod = 0;
+      civil.fileStamp++;
       saved = true;
     }
     if (!preview && args.backup) {
@@ -98,6 +108,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
       dbmodAfter: civil.dbmod,
       ...(preview ? { preview } : {}),
       committed: keep,
+      ...(args.idempotencyKey ? { writeId } : {}),
       saved,
       ...(backupPath ? { backupPath } : {}),
       changes,
@@ -130,7 +141,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
     if (args.skill === "switch_drawing") return switchDrawing(args);
     if (args.skill === "create_tin_surface") {
       civil.counts.surfaces++;
-      return ok({ success: true, handle: nextHandle() }, receipt(args, { added: { TinSurface: 1 } }));
+      return ok({ success: true, handle: nextHandle("surface") }, receipt(args, { added: { TinSurface: 1 } }));
     }
     if (args.skill === "create_polyline") {
       assert.equal(args.params.vertices.length, 4);
@@ -149,20 +160,27 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
       return reply;
     }
     if (args.skill === "create_design_profile_from_pvis") {
+      if (args.params.pviData.length === 1) {
+        assert.equal(args.saveDrawing, true);
+        assert.equal(args.requireClean, true);
+        civil.keys.delete(args.idempotencyKey);
+        return failure("CIVIL3D.WRITE_REJECTED", "reported_error", receipt(args, { committed: false, rolledBack: true }));
+      }
       assert.deepEqual(args.params.pviData[1], [150, 104.2, 60]);
-      return ok({ success: true, handle: nextHandle() }, receipt(args, { added: { Profile: 1 } }));
+      return ok({ success: true, handle: nextHandle("design") }, receipt(args, { added: { Profile: 1 } }));
     }
     const code = args.code ?? "";
     if (code.includes("siteless alignment from the fixture polyline")) {
       assert.equal(param(code, "alignmentName"), NAMES.alignment);
       civil.counts.alignments++;
-      return ok({ success: true, handle: nextHandle(), startStation: 0, endStation: 300, length: 300, entityCount: 3 },
+      return ok({ success: true, handle: nextHandle("alignment"), startStation: 0, endStation: 300, length: 300, entityCount: 3 },
         receipt(args, { added: { Alignment: 1 } }));
     }
     if (code.includes("a corridor along the fixture alignment")) {
       civil.counts.corridors++;
       civil.counts.assemblies++;
-      return ok({ success: true, corridorHandle: nextHandle(), subassemblies: ["a"], subassemblyWarning: corridorWarning, outOfDate: false },
+      return ok({ success: true, corridorHandle: nextHandle("corridor"), assemblyHandle: nextHandle("assembly"),
+        subassemblies: corridorWarning ? [] : ["a", "mirrored"], subassemblyWarning: corridorWarning, outOfDate: false },
         receipt(args, { added: { Corridor: 1, Assembly: 1 } }));
     }
     if (code.includes("rebuilds the fixture corridor")) {
@@ -216,6 +234,8 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
     const code = args.code ?? "";
     const info = { path: args.drawingFile, fingerprintGuid: "{F1}", openInThisCivil: false, state: "saved file as it is on disk" };
     const withFile = (data) => ({ content: [text(data), text({ drawingFile: info })] });
+    const road = roadData(civil, args);
+    if (road) return withFile(road);
     // The file is the backup copied before the probe write: no probe line, the old description.
     if (code.includes("how many lines lie on the given segment")) {
       return withFile({ lines: 0, description: "", databaseFilename: args.drawingFile, dbmod: civil.dbmod });
@@ -228,6 +248,8 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
 
   function runQuery(args) {
     if (args.drawingFile !== undefined) return readFile(args);
+    const road = roadData(civil, args);
+    if (road) return ok(road);
     const code = args.code ?? "";
     if (code.includes("identity of the active drawing")) {
       return ok({
@@ -278,6 +300,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
 
   function respond(name, args, wrongToken) {
     if (name === "civil3d_skills") {
+      if (args.action === "result") return ok(readTable(civil, args));
       // The run matches its instance by port and process: fields of the full status only.
       if (args.action !== "status" || args.view !== "full") {
         throw new Error(`the smoke must ask for the full status: ${JSON.stringify(args)}`);
@@ -286,9 +309,15 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
       // look at the drawings; after an operation it has looked.
       civil.statusCalls = (civil.statusCalls ?? 0) + 1;
       const looked = civil.statusCalls > 1;
+      if (args.idempotencyKey) assert.equal(args.instanceId, instanceId);
+      const outcome = civil.keys.has(args.idempotencyKey) ? {
+        state: "committed", committed: true, saved: true, saveRequested: true, hadError: false, writeId,
+        drawing: { databaseFilename: civil.active, fingerprintGuid: "{F1}" },
+      } : { state: "notRetained" };
       return ok({
         server: { commit: "abc" },
         instances: [{
+          instanceId, ...(args.idempotencyKey ? { writeStatus: outcome } : {}),
           port: PORT, processId: 7, pluginBuild: { commit: pluginCommit }, buildMatchesServer: pluginCommit === "abc",
           authorized: !wrongToken, tokenRequired: true, operationInProgress: false, features,
           activeDrawingKnown: looked,
@@ -337,6 +366,10 @@ function run(civil, overrides = {}) {
     port: PORT,
     expectedPath: FIXTURE,
     fileExists: (file) => civil.backups.includes(file),
+    fileStamp: (file) => {
+      assert.equal(file, civil.active);
+      return String(civil.fileStamp);
+    },
     timeouts: { callMs: 1000, writeMs: 2000 },
     sleep: async () => {},
     ...overrides,
@@ -354,7 +387,9 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.deepEqual(
     report.steps.map((step) => step.id),
     ["S1", "S1b", "S2", "S3", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
-      "W0", "W1", "W2", "W2b", "W2c", "D1", "W3", "W4", "W5", "W6", "W7", "W7b", "W8", "W9", "W10", "G1", "G2", "E1",
+      "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R17",
+      "W0", "W0a", "W1", "W2", "W2b", "W2c", "D1", "D2", "D3", "D4", "W3", "W4", "W5", "W6", "W6a",
+      "W7", "W7b", "W8", "W9", "W10", "G1", "G2", "E1",
       "X1", "X2", "X3", "X4"]
   );
   // The fixture steps do not ask for a clean drawing, so a drawing Civil 3D
@@ -387,6 +422,100 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   const markdown = renderMarkdown(report, { "MCP server": "abc" });
   assert.match(markdown, /Result: \*\*pass\*\*/);
   assert.match(markdown, /\| W1 \| Preview/);
+});
+
+test("the actual named-recipe binder accepts the complete generated smoke run", async () => {
+  const civil = simulatedCivil();
+  await run(civil);
+  const named = new Set();
+  for (const { name, args } of civil.calls) {
+    if (!args.skill) continue;
+    const body = resolveScriptCode(args, name);
+    assert.ok(body.length > 10, args.skill);
+    named.add(args.skill);
+  }
+  for (const skill of ["profile_design_check", "road_context", "road_samples", "change_impact",
+    "corridor_target_audit", "corridor_transition_audit", "corridor_points_by_code", "road_section", "corridor_section_check"])
+    assert.ok(named.has(skill), skill);
+  const status = civil.calls.filter(c => c.args.action === "status" && c.args.idempotencyKey);
+  assert.equal(status.length, 2);
+  assert.ok(status.every(c => c.args.instanceId === instanceId));
+  assert.equal(civil.calls.filter(c => c.args.action === "result").length, 3);
+});
+
+test("the runner catches wrong engineering values even in successful tool replies", async () => {
+  const cases = [
+    ["R10", a => a.skill === "profile_design_check" && !a.drawingFile, d => { d.heights[0].actual = 104.2; }],
+    ["R11", a => a.skill === "road_samples" && !a.drawingFile, d => { d.rows[0][5] += 0.02; }],
+    ["R11", a => a.skill === "road_samples" && !a.drawingFile, d => { d.rows[3][6] -= 0.01; }],
+    ["R12", a => a.skill === "road_context" && !a.drawingFile, d => { d.baselines[0].profile = "AA"; }],
+    ["R13", a => a.skill === "change_impact", d => { d.edges[0].source = "AB"; }],
+    ["R14", a => a.skill === "corridor_transition_audit", d => { d.readErrors = 1; }],
+    ["R15", a => a.skill === "corridor_points_by_code", d => { d.rows[0].profileElevation = null; }],
+    ["R16", a => a.skill === "road_section", d => { d.deviations[0].side = "left"; }],
+    ["R16", a => a.skill === "road_section", d => { d.rows[0].sides[1].deltaPoints = 1; }],
+    ["R17", a => a.skill === "corridor_section_check", d => { d.coverage = "partial"; }],
+    ["D2", a => a.skill === "profile_design_check" && a.drawingFile, d => { d.keyStatus = "changed"; }],
+    ["D3", a => a.action === "result" && a.slice.where, d => { d.indices = [0, 1, 2]; }],
+    ["D3", a => a.action === "result" && a.slice.offset, d => { d.snapshot.storage = "active"; }],
+    ["D4", a => a.skill === "road_context" && a.drawingFile, d => { d.verification.unchanged = 0; }],
+    ["W6a", a => a.action === "status" && a.idempotencyKey?.startsWith("mcp-smoke-"),
+      d => { d.instances[0].writeStatus.writeId = "9".repeat(32); }],
+  ];
+  for (const [id, match, change] of cases) {
+    const civil = simulatedCivil();
+    const call = civil.client.callTool;
+    const report = await run(civil, { client: {
+      async callTool(request, options) {
+        const reply = await call(request, options);
+        if (match(request.arguments)) {
+          const data = JSON.parse(reply.content[0].text);
+          change(data);
+          reply.content[0] = text(data);
+        }
+        return reply;
+      },
+    } });
+    assert.equal(report.steps.find(s => s.id === id)?.status, "fail", id);
+    assert.equal(report.ok, false, id);
+    if (id === "W6a") assert.equal(report.steps.find(s => s.id === "W7").status, "skip");
+    else assert.equal(report.stopped, null, id);
+  }
+});
+
+test("a refusal with a changed file stamp stops the sequence before further writes", async () => {
+  const civil = simulatedCivil();
+  let time = 0;
+  const report = await run(civil, { fileStamp: () => String(++time) });
+  assert.equal(report.steps.find(s => s.id === "W0a")?.status, "fail");
+  assert.equal(report.steps.find(s => s.id === "W1")?.status, "skip");
+  assert.match(civil.calls.at(-1).args.description, /reject a single PVI/);
+});
+
+test("a lost archive page also stops all subsequent calls", async () => {
+  const civil = simulatedCivil({ throwOn: (_name, args) => args.action === "result" });
+  const report = await run(civil);
+  assert.equal(report.steps.find(s => s.id === "D3")?.status, "fail");
+  assert.equal(civil.calls.at(-1).args.action, "result");
+  assert.equal(report.steps.find(s => s.id === "W3")?.status, "skip");
+});
+
+test("the saved grid also works with inline rows on a server with files disabled", async () => {
+  const civil = simulatedCivil();
+  const call = civil.client.callTool;
+  const report = await run(civil, { client: {
+    async callTool(request, options) {
+      const reply = await call(request, options);
+      if (request.arguments.action === "status") {
+        const data = JSON.parse(reply.content[0].text);
+        data.server.resultFiles = false;
+        reply.content[0] = text(data);
+      }
+      return reply;
+    },
+  } });
+  assert.equal(report.steps.find(s => s.id === "D3")?.status, "pass");
+  assert.ok(!civil.calls.some(c => c.args.action === "result" || c.args.params?.view === "archive"));
 });
 
 test("a preview reported as not rolled back fails W10 and names what was left", async () => {

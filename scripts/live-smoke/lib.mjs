@@ -4,6 +4,7 @@
 // it can be tested without Civil 3D; scripts/live-smoke.mjs does the rest.
 
 import path from "node:path";
+import { inspectRoad } from "./road-checks.mjs";
 
 export const REPORT_SCHEMA = "civil3d-mcp-live-smoke/v1";
 /** The fixture drawing's file name always starts with this; nothing else is written to. */
@@ -244,6 +245,7 @@ function check(condition, message, problems) {
  * deps.wrongTokenClient optional; an MCP client that presents a wrong token.
  * deps.scripts         { name: C# body } from scripts/live-smoke/csharp.
  * deps.fileExists      (path) => boolean, for the backup copy.
+ * deps.fileStamp       (path) => modification time and size of the saved fixture.
  * deps.expectedPath    the fixture's full path when this run made it.
  * deps.port            the pinned port.
  * deps.timeouts        { callMs, writeMs }.
@@ -407,6 +409,7 @@ export async function runSmoke(deps) {
     check(instance, `no instance on port ${deps.port}`, problems);
     if (!instance) return;
     state.instance = instance;
+    state.pages = status.server?.resultFiles !== false && instance.features?.includes("resultPages") === true;
     check(instance.authorized === true, "the plugin did not accept the server's token", problems);
     check(instance.tokenRequired === true, "the plugin runs requests without a token", problems);
     check(instance.operationInProgress !== true, "an operation is running in this instance", problems);
@@ -417,9 +420,13 @@ export async function runSmoke(deps) {
   await step(
     "S1b",
     "Plugin and server from the same build",
-    async ({ problems, details }) => {
+    async ({ problems, details, warnings }) => {
       details.pluginCommit = state.instance?.pluginBuild?.commit;
       check(state.instance?.buildMatchesServer === true, "plugin and server builds differ", problems);
+      details.missingFeatures = ["roadMath", "drawingFile", "rejectWrite", "writeStatus", "resultPages"]
+        .filter(feature => !state.instance?.features?.includes(feature));
+      if (details.missingFeatures.length) warnings.push("Missing for full coverage " + details.missingFeatures.join(", "));
+      if (!state.pages) warnings.push("Stored-row checks unavailable, using inline samples");
     },
     { optional: true }
   );
@@ -455,6 +462,14 @@ export async function runSmoke(deps) {
   });
 
   const hasFeature = (name) => (state.instance?.features ?? []).includes(name);
+  const writeStatus = async (idempotencyKey) => {
+    const instanceId = state.instance.instanceId;
+    if (!instanceId) throw new Error("Missing instance ID for write lookup");
+    const reply = await callTool(deps.client, "civil3d_skills",
+      { action: "status", view: "full", instanceId, idempotencyKey }, deps.timeouts.callMs);
+    if (reply.isError) throw new Error("Write status failed " + reply.text);
+    return reply.data?.instances?.find(i => i.instanceId === instanceId && i.port === deps.port)?.writeStatus;
+  };
   const status = async () => {
     const result = await callTool(deps.client, "civil3d_skills", { action: "status", view: "full" }, deps.timeouts.callMs);
     return (result.data?.instances ?? []).find((item) => item.port === deps.port) ?? null;
@@ -609,13 +624,15 @@ export async function runSmoke(deps) {
       if (!expectWrite(result, problems, { saved: true, warnings })) return;
       state.corridor = true;
       state.handles.corridor = result.data?.corridorHandle;
+      state.handles.assembly = result.data?.assemblyHandle;
+      state.stockLanes = !result.data?.subassemblyWarning && result.data?.subassemblies?.length === 2;
       details.subassemblies = result.data?.subassemblies;
       details.subassemblyWarning = result.data?.subassemblyWarning;
       details.outOfDate = result.data?.outOfDate;
       details.added = result.receipt?.changes?.added?.byType;
       if (result.data?.subassemblyWarning) {
         problems.push(`no stock subassembly: ${result.data.subassemblyWarning}`);
-      }
+      } else check(state.stockLanes, "Expected two stock lanes for the crossfall controls", problems);
     },
     { optional: true }
   );
@@ -689,7 +706,63 @@ export async function runSmoke(deps) {
     });
   }
 
+  async function checkRoad(saved) {
+    if (!hasFeature("roadMath") || !state.alignment || stopReason) return;
+    await inspectRoad({
+      state, step, saved, samePath, ground: groundElevation, vertices: centerlineVertices(),
+      pvis: designPvis(state.alignment.startStation, state.alignment.endStation),
+      read: async (skill, params) => {
+        const result = await query(guarded({ skill, params, ...(saved ? { drawingFile: state.backupPath } : {}) }));
+        if (result.isError || result.data?.success !== true)
+          throw new Error(skill + " failed " + (result.data?.error ?? result.text.slice(0, 400)));
+        if (saved && !samePath(result.drawingFile?.path, state.backupPath))
+          throw new Error(skill + " did not report the expected backup");
+        return result.data;
+      },
+      page: async (resultRef, slice, limit) => {
+        const result = await callTool(deps.client, "civil3d_skills",
+          { action: "result", resultRef, slice, limit }, deps.timeouts.callMs);
+        if (result.isError) throw new Error("Snapshot page failed " + result.text);
+        return result.data;
+      },
+    });
+  }
+  await checkRoad(false);
+
   await settle("W0", "Saved and still clean before the write cases");
+
+  if (hasFeature("rejectWrite")) {
+    await required("W0a", "Invalid profile refused before commit and save", async ({ problems, details }) => {
+      const profileName = NAMES.designProfile + "_Rejected";
+      const idempotencyKey = "smoke-rejection-" + startedAt;
+      const path = state.expectedDrawing.databaseFilename;
+      const before = deps.fileStamp(path);
+      const result = await execute(guarded({
+        ...writeSwitches, idempotencyKey, skill: "create_design_profile_from_pvis",
+        params: {
+          alignmentHandle: state.handles.alignment, profileName, profileStyleName: state.styles.profileStyle,
+          profileLabelSetName: state.styles.profileLabelSet, pviData: [[state.alignment.startStation, 100, 0]],
+        },
+        description: "MCP smoke: reject a single PVI",
+      }));
+      const receipt = result.receipt;
+      Object.assign(details, { code: result.error?.code, committed: receipt?.committed, saved: receipt?.saved,
+        dbmod: receipt?.dbmodAfter, sameFileStamp: before === deps.fileStamp(path) });
+      check(result.isError && result.error?.code === "CIVIL3D.WRITE_REJECTED" &&
+        result.error.outcome === "reported_error", "Expected a recipe-level refusal", problems);
+      check(receipt?.committed === false && receipt.saved === false && receipt.changes?.rolledBack === true,
+        "Expected an explicit rollback receipt without commit or save", problems);
+      check(details.dbmod === 0 && details.sameFileStamp, "A rejected write changed the drawing or the saved file", problems);
+      if (problems.length) return;
+      const after = await query(guarded({ skill: "list_profiles", params: { alignmentName: NAMES.alignment } }));
+      check(!after.isError && after.data?.profiles?.length === 2 && !after.data.truncated &&
+        !JSON.stringify(after.data.profiles).includes(profileName), "Unexpected profile after refusal", problems);
+      if (hasFeature("writeStatus")) {
+        details.key = (await writeStatus(idempotencyKey))?.state;
+        check(details.key === "notRetained", "A rejected write kept its reservation", problems);
+      }
+    });
+  }
 
   // --- Writing -------------------------------------------------------------
   const probeValues = (line, marker, fail) => ({
@@ -813,6 +886,7 @@ export async function runSmoke(deps) {
       details.active = active;
       check(active.lines === 1 && active.dbmod === 0, "the active drawing is not as before the file read", problems);
     });
+    await checkRoad(true);
   }
 
   await step("W3", "Failing script: rolled back, the drawing stays clean", async ({ problems, details }) => {
@@ -870,7 +944,23 @@ export async function runSmoke(deps) {
     }));
     if (!expectWrite(result, problems, { saved: true })) return;
     details.changes = result.receipt?.changes?.added?.count ?? 0;
+    state.saveWriteId = result.receipt?.writeId;
   });
+
+  if (hasFeature("writeStatus")) {
+    await required("W6a", "Write status agrees with the save receipt", async ({ problems, details }) => {
+      const stored = await writeStatus(idempotencyKey);
+      Object.assign(details, { state: stored?.state, saved: stored?.saved, hadError: stored?.hadError });
+      check(stored?.state === "committed" && stored.committed === true && stored.saved === true &&
+        stored.saveRequested === true && stored.hadError === false, "Missing or inconsistent retained save outcome", problems);
+      check(Boolean(state.saveWriteId) && state.saveWriteId === stored?.writeId,
+        "Status and receipt refer to different writes", problems);
+      const fingerprint = value => value?.replace(/[{}]/g, "").toLowerCase();
+      check(samePath(stored?.drawing?.databaseFilename, state.expectedDrawing.databaseFilename) &&
+        fingerprint(stored?.drawing?.fingerprintGuid) === fingerprint(state.expectedDrawing.fingerprintGuid),
+        "Write status identified a different drawing", problems);
+    });
+  }
 
   await step("W7", "Same idempotency key again: not run", async ({ problems, details }) => {
     const result = await execute(guarded({

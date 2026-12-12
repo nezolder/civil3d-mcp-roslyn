@@ -240,6 +240,10 @@ async function main() {
       port,
       expectedPath,
       fileExists: (file) => fs.existsSync(file),
+      fileStamp: (file) => {
+        const info = fs.statSync(file, { bigint: true });
+        return String(info.mtimeNs) + "/" + String(info.size);
+      },
       timeouts: { callMs: 180_000, writeMs: 900_000 },
       log: (line) => console.log(line),
     });

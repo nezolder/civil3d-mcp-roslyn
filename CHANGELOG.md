@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Prepare the next Civil 3D run
+
+The generated smoke test now checks the design parabola, station and offset grids,
+the TIN plane, active and saved dependencies, assignment keys, the stock lane on
+each side, and a deliberately different comparison target on the right. It also
+checks rejection with a requested save, retained write status and snapshot pages.
+
+**Offline** — The simulated run binds each named recipe with the real TypeScript
+binder. Fifteen injected bad replies plus a changed file stamp and a lost page
+exercise the new checks and stop rules.
+**Unverified** — Every added case in a live Windows Civil 3D process.
+
 ## 2026-12-12 · Preserve dotted column names
 
 Snapshot filters and selections parse a field path once and distinguish a literal

@@ -1,0 +1,112 @@
+// Deliberately simple fixture answers for the runner. These test its checks and
+// control flow. None of these are evidence of native Civil behavior.
+import assert from "node:assert/strict";
+
+const baseline = "33333333-3333-3333-3333-333333333333";
+const region = "44444444-4444-4444-4444-444444444444";
+const geometryKey = "a".repeat(64);
+const targetKey = "b".repeat(64);
+export const instanceId = "d".repeat(32);
+export const writeId = "c".repeat(32);
+const resultRef = instanceId + "." + "e".repeat(32);
+
+export function roadData(civil, args) {
+  const { alignment, design, surface, corridor, assembly } = civil.handles;
+  const drawing = {
+    databaseFilename: args.drawingFile ?? civil.active, storage: args.drawingFile ? "saved" : "active",
+  };
+  const make = fields => ({ success: true, drawing, ...fields });
+  const params = args.params;
+  switch (args.skill) {
+    case "profile_design_check":
+      assert.equal(params.profileHandle, design);
+      assert.equal(params.expectedAlignmentHandle, alignment);
+      if (params.expectedGeometryKey) assert.equal(params.expectedGeometryKey, geometryKey);
+      return make({
+        status: "verified", geometryKey, pviCount: 3, checkedHeights: 5, differences: 0, unavailable: 0,
+        keyStatus: params.expectedGeometryKey ? "same" : null, heights: [{ stationKey: "150", actual: 104.125 }],
+      });
+
+    case "road_samples": {
+      assert.equal(params.profileHandle, design);
+      assert.equal(params.alignmentHandle, alignment);
+      assert.deepEqual(params.surfaceHandles, [surface]);
+      const rows = [];
+      const columns = ["index", "stationKey", "offset", "x", "y", "axisProfileZ", "z:" + surface, "issues"];
+      for (let d = params.startStation; d <= params.endStation; d += params.step) {
+        const angle = Math.atan2(25, 130);
+        for (const offset of params.offsets) {
+          const x = 1020 + Math.cos(angle) * d + Math.sin(angle) * offset;
+          const y = 2000 + Math.sin(angle) * d - Math.cos(angle) * offset;
+          const z = 45 + x * 0.015 + y * 0.02;
+          rows.push([rows.length, String(d), offset, x, y, 100.8 + 3.4 * d / 150, z, null]);
+        }
+      }
+      const fields = { status: "complete", rowsComplete: true, totalRows: rows.length, completeRows: rows.length };
+      if (params.view === "archive") {
+        civil.table = { rows, columns, drawing };
+        return make({ ...fields, archive: { complete: true, rows: rows.length, resultRef } });
+      }
+      return make({ ...fields, rows, columns });
+    }
+
+    case "road_context":
+      assert.equal(params.corridorHandle, corridor);
+      if (params.expectedTargetKeys) assert.deepEqual(params.expectedTargetKeys, [[region, targetKey]]);
+      return make({
+        status: "complete", corridor: { handle: corridor },
+        baselines: [{ baselineGuid: baseline, alignment, profile: design }],
+        regions: [{ assembly, built: { count: 15 }, regionGuid: region, mapping: { targetKey } }],
+        verification: params.expectedTargetKeys ? { unchanged: 1, uncheckedCount: 0 } : null,
+      });
+
+    case "change_impact":
+      assert.deepEqual(params.sourceHandles, [design]);
+      return make({ status: "mapped", errors: 0, cycleCount: 0, affectedCorridorCount: 1,
+        affectedCorridors: [corridor], dependencyKey: "1".repeat(64),
+        edges: [{ source: design, dependent: corridor, role: "profile" }] });
+
+    case "corridor_target_audit":
+      return make({ regionMatched: 1, targetEnumerationComplete: true, targetObjectOpenErrorCount: 0, status: "noMappings" });
+
+    case "corridor_transition_audit":
+      return make({ status: "noMatch", readErrors: 0, inspected: 0, baselineGuid: baseline });
+
+    case "corridor_points_by_code":
+      return make({ coverage: "complete", baselineGuid: baseline, corridorOutOfDate: false,
+        rows: [{ stationKey: "50", profileElevation: 101.9333, points: [
+          { codes: ["Crown"], offset: 0, elevation: 101.9333 },
+          { codes: ["ETW"], offset: -3.6, elevation: 101.8613 },
+          { codes: ["ETW"], offset: 3.6, elevation: 101.8613 },
+        ] }] });
+
+    case "road_section":
+      assert.equal(params.baselineGuid, baseline);
+      assert.deepEqual(params.stations, [50]);
+      assert.ok(Math.abs(params.rightTargetPercent + 1) < 1e-8);
+      assert.ok(Math.abs(params.leftTargetPercent + 2) < 1e-8);
+      return make({ coverage: "complete", measured: 2, runCount: 1, deviations: [{ side: "right" }],
+        rows: [{ stationKey: "50", sides: [
+          { side: "left", direct: true, width: 3.6, slopePercent: -2, deltaPoints: 0 },
+          { side: "right", direct: true, width: 3.6, slopePercent: -2, deltaPoints: -1 },
+        ] }] });
+
+    case "corridor_section_check":
+      assert.deepEqual(params.stationPlan, [[baseline, "50"]]);
+      assert.equal(params.stationSnapTolerance, 0);
+      return make({ stationSource: "stationPlan", stationsChecked: 1, stationsEligible: 1, stationReadErrors: 0,
+        notCorridorStationCount: 0, unmatchedPlan: [], coverage: "complete", findingCount: 0 });
+  }
+}
+
+export function readTable(civil, args) {
+  assert.equal(args.resultRef, resultRef);
+  const { rows, columns, drawing } = civil.table;
+  const { select, offset = 0, where } = args.slice;
+  const indices = rows.map((r, i) => i)
+    .filter(i => i >= offset && (!where || rows[i][2] === where.offset)).slice(0, args.limit);
+  const last = indices.at(-1) + 1;
+  return { snapshot: { ...drawing, truncated: false, call: "read" }, totalRows: rows.length,
+    nextOffset: last < rows.length ? last : null, indices,
+    rows: indices.map(i => select.map(key => rows[i][columns.indexOf(key)])), returned: indices.length, missingSelectedValues: 0 };
+}
