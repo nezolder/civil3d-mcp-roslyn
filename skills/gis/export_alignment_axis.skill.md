@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["nyomvonal tengely kimentése GIS-hez", "tengelyfájl készítése térinformatikai lekéréshez", "export alignment centreline to an axis file", "alignment axis JSON for GIS clip and corridor report"]
 workflow_tags: ["gis_exchange", "alignment_export"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025): 219 samples on a spiral-arc test alignment with a station equation, 0.07 mm from PointLocation, end station exact, earlier axis file replaced, other JSON file refused; drawing unchanged."
+validation_summary: "Live (Civil 3D 2025): 219 samples on a spiral-arc test alignment with a station equation, 0.07 mm from PointLocation, end station exact, earlier axis file replaced, other JSON file refused; drawing unchanged. Name and export path collision handling tested offline only."
 parameters:
   - name: alignmentName
     type: string
@@ -57,13 +57,19 @@ if (double.IsInfinity(startStation) || double.IsInfinity(endStation))
 if (outputPath == null || outputPath.Length > 240 || outputPath.Any(char.IsControl))
     return new { success = false, error = "outputPath must be a full path of at most 240 characters, or empty." };
 
-Alignment alignment = null;
+var alignmentMatches = new List<Alignment>();
 foreach (ObjectId id in CivilDoc.GetAlignmentIds())
 {
     var candidate = Transaction.GetObject(id, OpenMode.ForRead) as Alignment;
-    if (candidate != null && candidate.Name.Equals(alignmentName, StringComparison.OrdinalIgnoreCase))
-    { alignment = candidate; break; }
+    if (candidate != null && string.Equals(candidate.Name, alignmentName, StringComparison.OrdinalIgnoreCase))
+        alignmentMatches.Add(candidate);
 }
+if (alignmentMatches.Count > 1 && alignmentMatches.Any(item => item.Name == alignmentName))
+    alignmentMatches.RemoveAll(item => item.Name != alignmentName);
+if (alignmentMatches.Count > 1)
+    return new { success = false, error = "Ambiguous alignment name. Check the exact spelling and handles.",
+        matches = alignmentMatches.Count, candidates = alignmentMatches.Take(10).Select(item => new { name = item.Name, handle = item.Handle.ToString() }).ToArray() };
+var alignment = alignmentMatches.SingleOrDefault();
 if (alignment == null) return new { success = false, error = "Alignment not found.", alignmentName };
 
 var first = alignment.StartingStation;
@@ -98,12 +104,31 @@ else
 }
 if (System.IO.File.Exists(path))
 {
-    // Only an earlier axis file may be replaced; any other file is left alone.
-    var head = new char[512];
-    int read;
-    using (var reader = new System.IO.StreamReader(path)) read = reader.Read(head, 0, head.Length);
-    if (!new string(head, 0, read).Contains("\"civil3d-mcp-axis/"))
-        return new { success = false, error = "A file that is not an axis file already has this name; choose another outputPath.", outputPath = path };
+    // Distinct names such as "A 1" and "A_1" produce the same default path.
+    // Only replace an export of this alignment from this named drawing.
+    bool sameAxis = false;
+    try
+    {
+        using var stream = System.IO.File.OpenRead(path);
+        if (Document.IsNamedDrawing && stream.Length <= 64 * 1024 * 1024)
+        {
+            using var previous = System.Text.Json.JsonDocument.Parse(stream);
+            var root = previous.RootElement;
+            bool Matches(System.Text.Json.JsonElement obj, string key, string expected, StringComparison comparison)
+                => obj.ValueKind == System.Text.Json.JsonValueKind.Object && obj.TryGetProperty(key, out var value)
+                    && value.ValueKind == System.Text.Json.JsonValueKind.String && string.Equals(value.GetString(), expected, comparison);
+            sameAxis = Matches(root, "format", "civil3d-mcp-axis/1", StringComparison.Ordinal)
+                && Matches(root, "drawing", Database.Filename, StringComparison.OrdinalIgnoreCase)
+                && root.TryGetProperty("source", out var source)
+                && Matches(source, "kind", "alignment", StringComparison.Ordinal)
+                && Matches(source, "name", alignment.Name, StringComparison.Ordinal)
+                && Matches(source, "handle", alignment.Handle.ToString(), StringComparison.OrdinalIgnoreCase)
+                && root.TryGetProperty("samples", out var priorSamples) && priorSamples.ValueKind == System.Text.Json.JsonValueKind.Array;
+        }
+    }
+    catch (System.Text.Json.JsonException) { }
+    if (!sameAxis)
+        return new { success = false, error = "Existing file could not be verified as the same drawing and alignment. Choose another outputPath.", outputPath = path };
     warnings.Add("An earlier axis file was replaced.");
 }
 
@@ -197,7 +222,7 @@ System.IO.File.WriteAllText(path, json.ToString(), new UTF8Encoding(false));
 return new {
     success = true,
     outputPath = path,
-    alignmentName = alignment.Name,
+    alignmentName = alignment.Name, alignmentHandle = alignment.Handle.ToString(),
     startStation = from,
     endStation = to,
     sampleCount = kept.Count,
@@ -212,8 +237,9 @@ return new {
 ```
 
 ## Usage Notes
+- Copy the object name from this drawing. Exact spelling takes priority. A case-insensitive match is accepted only when unique.
 - Runs through `civil3d_query`: it reads the alignment and writes one file outside the drawing. Nothing in the drawing changes.
 - The file format is `civil3d-mcp-axis/1`: `samples` holds `[raw station, x, y]` rows in the drawing's coordinate system, with rising raw stations. A GIS tool that reports stations converts them to the stations shown in the drawing with `stationEquations`.
 - The samples include both ends, every start and end of a line, arc or spiral inside the range, and every multiple of `step`. Arcs and spirals are therefore followed at `step` spacing. Keep `step` small enough for the buffer width the GIS tool will use.
 - `epsg` is not guessed. When it is 0 the file says `null`, and the drawing's own coordinate-system code from the Civil 3D drawing settings (`drawingCode`, which can also be empty) is all the GIS tool gets.
-- An existing file is replaced only when it is an earlier axis file. Any other file of that name stops the call.
+- An existing file must be a readable axis/1 export up to 64 MiB from the same saved drawing path and alignment (exact name and handle). For colliding names, changed paths or unsaved drawings, use a fresh `outputPath`.

@@ -21,13 +21,19 @@ var surfaceName = "";
 if (string.IsNullOrWhiteSpace(surfaceName)) return new { error = "surfaceName is required" };
 
 // Find the EG surface
-TinSurface egSurface = null;
+var surfaceMatches = new List<TinSurface>();
 foreach (ObjectId id in CivilDoc.GetSurfaceIds())
 {
-    var s = Transaction.GetObject(id, OpenMode.ForRead) as TinSurface;
-    if (s != null && s.Name.Equals(surfaceName, StringComparison.OrdinalIgnoreCase))
-    { egSurface = s; break; }
+    var candidate = Transaction.GetObject(id, OpenMode.ForRead) as TinSurface;
+    if (candidate != null && string.Equals(candidate.Name, surfaceName, StringComparison.OrdinalIgnoreCase))
+        surfaceMatches.Add(candidate);
 }
+if (surfaceMatches.Count > 1 && surfaceMatches.Any(item => item.Name == surfaceName))
+    surfaceMatches.RemoveAll(item => item.Name != surfaceName);
+if (surfaceMatches.Count > 1)
+    return new { success = false, error = "Ambiguous surface name. Check the exact spelling and handles.",
+        matches = surfaceMatches.Count, candidates = surfaceMatches.Take(10).Select(item => new { name = item.Name, handle = item.Handle.ToString() }).ToArray() };
+var egSurface = surfaceMatches.SingleOrDefault();
 if (egSurface == null) return new { error = "Surface not found" };
 
 // Iterate all alignments and gather data
@@ -45,7 +51,7 @@ foreach (ObjectId alignId in CivilDoc.GetAlignmentIds())
         var profile = Transaction.GetObject(profId, OpenMode.ForRead) as Profile;
         if (profile == null) continue;
         profiles.Add(new {
-            name = profile.Name,
+            name = profile.Name, handle = profile.Handle.ToString(),
             type = profile.ProfileType.ToString(),
             startStation = profile.StartingStation,
             endStation = profile.EndingStation
@@ -53,7 +59,7 @@ foreach (ObjectId alignId in CivilDoc.GetAlignmentIds())
     }
 
     report.Add(new {
-        alignmentName = alignment.Name,
+        alignmentName = alignment.Name, alignmentHandle = alignment.Handle.ToString(),
         length = alignment.Length,
         startStation = alignment.StartingStation,
         endStation = alignment.EndingStation,
@@ -63,7 +69,7 @@ foreach (ObjectId alignId in CivilDoc.GetAlignmentIds())
 }
 
 return new {
-    surfaceName = egSurface.Name,
+    surfaceName = egSurface.Name, surfaceHandle = egSurface.Handle.ToString(),
     surfaceStats = new {
         minElevation = egSurface.GetGeneralProperties().MinimumElevation,
         maxElevation = egSurface.GetGeneralProperties().MaximumElevation,
@@ -75,6 +81,7 @@ return new {
 ```
 
 ## Usage Notes
+- Copy the object name from this drawing. Exact spelling takes priority. A case-insensitive match is accepted only when unique.
 - This is an inventory report; it does not create profiles or compute cut/fill volumes
 - The report lists every alignment of the drawing; adapt the returned fields in adapted code when a narrower report is needed
 - Combine with station_offset skill for detailed station-by-station analysis

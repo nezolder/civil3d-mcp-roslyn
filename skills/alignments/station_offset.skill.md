@@ -50,13 +50,19 @@ if (double.IsInfinity(station) || double.IsNaN(offset) || double.IsInfinity(offs
     || double.IsInfinity(x) || double.IsInfinity(y))
     return new { error = "station, offset, x and y must be finite numbers" };
 
-Alignment alignment = null;
+var alignmentMatches = new List<Alignment>();
 foreach (ObjectId id in CivilDoc.GetAlignmentIds())
 {
     var candidate = Transaction.GetObject(id, OpenMode.ForRead) as Alignment;
-    if (candidate != null && candidate.Name.Equals(alignmentName, StringComparison.OrdinalIgnoreCase))
-    { alignment = candidate; break; }
+    if (candidate != null && string.Equals(candidate.Name, alignmentName, StringComparison.OrdinalIgnoreCase))
+        alignmentMatches.Add(candidate);
 }
+if (alignmentMatches.Count > 1 && alignmentMatches.Any(item => item.Name == alignmentName))
+    alignmentMatches.RemoveAll(item => item.Name != alignmentName);
+if (alignmentMatches.Count > 1)
+    return new { success = false, error = "Ambiguous alignment name. Check the exact spelling and handles.",
+        matches = alignmentMatches.Count, candidates = alignmentMatches.Take(10).Select(item => new { name = item.Name, handle = item.Handle.ToString() }).ToArray() };
+var alignment = alignmentMatches.SingleOrDefault();
 if (alignment == null) return new { error = "Alignment not found" };
 
 if (hasStation)
@@ -65,7 +71,7 @@ if (hasStation)
     double easting = 0, northing = 0;
     alignment.PointLocation(station, offset, ref easting, ref northing);
     return new {
-        alignmentName = alignment.Name, conversion = "stationToPoint",
+        alignmentName = alignment.Name, alignmentHandle = alignment.Handle.ToString(), conversion = "stationToPoint",
         station, stationKey = station.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
         offset, x = easting, y = northing
     };
@@ -75,13 +81,14 @@ if (hasStation)
 double foundStation = 0, foundOffset = 0;
 alignment.StationOffset(x, y, ref foundStation, ref foundOffset);
 return new {
-    alignmentName = alignment.Name, conversion = "pointToStation",
+    alignmentName = alignment.Name, alignmentHandle = alignment.Handle.ToString(), conversion = "pointToStation",
     x, y, station = foundStation, stationKey = foundStation.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
     offset = foundOffset
 };
 ```
 
 ## Usage Notes
+- Copy the object name from this drawing. Exact spelling takes priority. A case-insensitive match is accepted only when unique.
 - Use `road_locator` for several possible branches. For a batch, station equations, profiles or terrain on the same axis, see `road_samples`.
 - Give `station` (and optionally `offset`) to get a point, or `x` and `y` to get the station and offset; one call converts in one direction
 - Offset is negative to the left and positive to the right of the alignment

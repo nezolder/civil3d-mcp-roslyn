@@ -6,13 +6,17 @@ requires_write: true
 aliases: ["TIN felület hibás pontjainak törlése", "delete TIN surface points or vertices", "terepfelület pontok törlése egy definíciós művelettel", "felületi pont eltávolítása kiugró magasság szerint"]
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Live (Civil 3D 2025, throwaway copy, 2026-11-24): listOnly, boundary with elevation filters (2 of 25), one XY point, refusals (data reference, no match, maxPoints); saved and read back. Undo not tested."
+validation_summary: "Offline: 2025 API compilation. Live (Civil 3D 2025, throwaway copy, 2026-11-24): listOnly, boundary with elevation filters (2 of 25), one XY point, refusals (data reference, no match, maxPoints); saved and read back. Undo not tested. Selection by name and handle tested offline only."
 verify_after: "Compare point counts in `list_surfaces`. Check deleted vertices and retained neighbours directly on the TIN after rebuilding."
 parameters:
   - name: surfaceName
     type: string
     required: true
     description: Exact name of the TIN surface to edit
+  - name: surfaceHandle
+    type: string
+    required: false
+    description: Optional hex handle from list_surfaces or listOnly. When set, the exact surface name and this handle must both agree (default "")
   - name: points
     type: array
     required: false
@@ -47,6 +51,7 @@ parameters:
 
 ```csharp
 var surfaceName = "";
+var surfaceHandle = "";
 var points = new (double x, double y)[] { };
 var tolerance = 0.01;
 var boundary = new (double x, double y)[] { };
@@ -82,20 +87,33 @@ for (var i = 0; i < boundary.Length; i++)
     if (!Finite(boundary[i].x) || !Finite(boundary[i].y))
         return RejectWrite($"boundary[{i}] must have finite x and y.");
 
-TinSurface surface = null;
+long expectedHandle = 0;
+if (surfaceHandle == null || (surfaceHandle.Length != 0 &&
+    (!long.TryParse(surfaceHandle, System.Globalization.NumberStyles.AllowHexSpecifier,
+        System.Globalization.CultureInfo.InvariantCulture, out expectedHandle) || expectedHandle == 0)))
+    return RejectWrite("Supply a hexadecimal surfaceHandle or omit it.");
+var surfaceMatches = new List<Autodesk.Civil.DatabaseServices.Surface>();
 foreach (ObjectId id in CivilDoc.GetSurfaceIds())
 {
     var candidate = Transaction.GetObject(id, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Surface;
-    if (candidate != null && candidate.Name.Equals(surfaceName, StringComparison.OrdinalIgnoreCase))
-    {
-        surface = candidate as TinSurface;
-        if (surface == null)
-            return RejectWrite($"'{candidate.Name}' is not a TIN surface ({candidate.GetType().Name}).");
-        break;
-    }
+    if (candidate != null && string.Equals(candidate.Name, surfaceName, StringComparison.OrdinalIgnoreCase))
+        surfaceMatches.Add(candidate);
 }
-if (surface == null)
+if (surfaceMatches.Count > 1 && surfaceMatches.Any(item => item.Name == surfaceName))
+    surfaceMatches.RemoveAll(item => item.Name != surfaceName);
+if (surfaceHandle.Length != 0)
+{
+    surfaceMatches.RemoveAll(item => item.Name != surfaceName || item.Handle.Value != expectedHandle);
+    if (surfaceMatches.Count == 0)
+        return RejectWrite("The exact surface name and handle do not agree. Read list_surfaces again.");
+}
+if (surfaceMatches.Count == 0)
     return RejectWrite($"No surface named '{surfaceName}'.");
+if (surfaceMatches.Count > 1)
+    return RejectWrite("Ambiguous surface name. Specify the exact name and surfaceHandle from list_surfaces.",
+        new { matches = surfaceMatches.Count, candidates = surfaceMatches.Take(10).Select(item => new { name = item.Name, handle = item.Handle.ToString() }).ToArray() });
+if (!(surfaceMatches[0] is TinSurface surface) || surfaceMatches[0] is TinVolumeSurface)
+    return RejectWrite($"'{surfaceMatches[0].Name}' is not an editable TIN surface ({surfaceMatches[0].GetType().Name}).");
 if (surface.IsReferenceObject)
     return RejectWrite("The surface is a data reference; edit it in its source drawing.");
 
@@ -113,7 +131,8 @@ Point3dCollection Square(double x, double y, double half)
 // Collect every vertex first, from one surface state, then delete them in one call.
 var selected = new List<TinSurfaceVertex>();
 var seen = new HashSet<string>();
-string Key(Point3d p) => p.X.ToString("R") + "|" + p.Y.ToString("R");
+string Key(Point3d p) => p.X.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+    + "|" + p.Y.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
 if (points.Length > 0)
 {
@@ -148,11 +167,11 @@ var listed = selected.Select(v => new { x = v.Location.X, y = v.Location.Y, z = 
 if (selected.Count > maxPoints)
     return RejectWrite($"{selected.Count} points match, more than maxPoints ({maxPoints}). Nothing was changed.", new { matched = selected.Count, points = listed });
 if (selected.Count == 0)
-    return new { success = true, deleted = 0, matched = 0, note = "No surface point matched. Nothing was changed." };
+    return new { success = true, surface = surface.Name, handle = surface.Handle.ToString(), deleted = 0, matched = 0, note = "No surface point matched. Nothing was changed." };
 
 var pointsBefore = surface.GetGeneralProperties().NumberOfPoints;
 if (listOnly)
-    return new { success = true, listOnly = true, surface = surface.Name, matched = selected.Count, pointsBefore, points = listed };
+    return new { success = true, listOnly = true, surface = surface.Name, handle = surface.Handle.ToString(), matched = selected.Count, pointsBefore, points = listed };
 
 var operationsBefore = surface.Operations.Count;
 surface.UpgradeOpen();
@@ -181,6 +200,7 @@ return new {
 ```
 
 ## Usage Notes
+- Pass the exact `surfaceName` and `surfaceHandle` returned as `surface` and `handle` by `listOnly` for the write on the same drawing. If no handle is supplied, exact spelling takes priority, followed by a unique case-insensitive match. Ambiguity stops before vertex selection.
 - Run with `listOnly: true` first and check the listed points; then run again without it. The write is one Undo step and one entry in the surface definition (`SurfaceOperationDeleteMultipleTinVertices`, also for a single point), so it can also be removed or switched off later in the definition.
 - `points` mode refuses the whole call when any row matches no point or more than one point within `tolerance`; nothing is deleted then.
 - `boundary` mode without an elevation filter deletes every point inside the boundary; `maxPoints` caps it.

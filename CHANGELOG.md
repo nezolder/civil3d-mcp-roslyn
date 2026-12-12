@@ -10,6 +10,20 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Check identity when names or filenames coincide
+
+Single-object reads by name prefer an exact spelling and accept a unique
+case-insensitive fallback. An ambiguous lookup reports candidate handles.
+`delete_tin_surface_points` can bind a write to both the exact name and
+the `surfaceHandle` from a previous `listOnly` run. A new GIS axis export
+checks the existing file's drawing path, alignment name and handle before
+replacing it. Use a different `outputPath` when identity is uncertain.
+
+**Evidence.** Offline tests cover duplicate and case-variant names on
+synthetic objects, a simulated TIN deletion and actual file collisions
+in a temporary directory. They do not establish which name collisions
+Civil 3D allows.
+
 ## 2026-12-12 · Preserve GeoJSON field identity across templates
 
 `draw_geojson_features` keeps case variants separate, assigns stable

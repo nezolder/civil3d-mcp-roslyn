@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["meglévő TIN térfogatfelület vágás és töltés térfogata", "read cut and fill volume from existing TIN volume surface", "meglévő térfogatfelület mennyiségének olvasása", "bevágás és töltés meglévő térfogatfelületen"]
 workflow_tags: ["quantity_read"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on d67e5bc confirmed ordered sources and signed balances in active and saved drawings. Fill minus cut was -12800, adjusted -23136. No temporary surfaces."
+validation_summary: "Live 2025 on d67e5bc confirmed ordered sources and signed balances in active and saved drawings. Fill minus cut was -12800, adjusted -23136. No temporary surfaces. Name collision handling tested offline only."
 parameters:
   - name: surfaceName
     type: string
@@ -20,18 +20,19 @@ parameters:
 var surfaceName = "";
 if (string.IsNullOrWhiteSpace(surfaceName)) return new { error = "surfaceName is required" };
 
-TinVolumeSurface volumeSurface = null;
-
+var surfaceMatches = new List<TinVolumeSurface>();
 foreach (ObjectId id in CivilDoc.GetSurfaceIds())
 {
     var candidate = Transaction.GetObject(id, OpenMode.ForRead) as TinVolumeSurface;
-    if (candidate != null && candidate.Name.Equals(surfaceName, StringComparison.OrdinalIgnoreCase))
-    {
-        if (volumeSurface != null) return new { error = "More than one TIN volume surface matches this name." };
-        volumeSurface = candidate;
-    }
+    if (candidate != null && string.Equals(candidate.Name, surfaceName, StringComparison.OrdinalIgnoreCase))
+        surfaceMatches.Add(candidate);
 }
-
+if (surfaceMatches.Count > 1 && surfaceMatches.Any(item => item.Name == surfaceName))
+    surfaceMatches.RemoveAll(item => item.Name != surfaceName);
+if (surfaceMatches.Count > 1)
+    return new { success = false, error = "Ambiguous surface name. Check the exact spelling and handles.",
+        matches = surfaceMatches.Count, candidates = surfaceMatches.Take(10).Select(item => new { name = item.Name, handle = item.Handle.ToString() }).ToArray() };
+var volumeSurface = surfaceMatches.SingleOrDefault();
 if (volumeSurface == null) return new { error = "TIN volume surface not found" };
 
 var volumeProps = volumeSurface.GetVolumeProperties();
@@ -60,6 +61,7 @@ return new {
 ```
 
 ## Usage Notes
+- Copy the object name from this drawing. Exact spelling takes priority. A case-insensitive match is accepted only when unique.
 - Run this template through `civil3d_query`; it only reads an existing `TinVolumeSurface`
 - Create the volume surface beforehand in Civil 3D or in a separately approved write operation
 - Do not create a temporary `TinVolumeSurface` inside `civil3d_query`: a live Civil 3D 2025 test rolled the object back but still changed `DBMOD` from 0 to 1

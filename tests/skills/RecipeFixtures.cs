@@ -98,7 +98,8 @@ public abstract class Model
     return new() { ["resultRef"] = "synthetic", ["rows"] = StoredRows.Count, ["complete"] = true };
   }
   public string? DrawingFile { get; set; }
-  public object? Document => DrawingFile == null ? this : null;
+  public Model? Document => DrawingFile == null ? this : null;
+  public bool IsNamedDrawing { get; set; } = true;
   public readonly Database Database = new();
   public readonly Transaction Transaction;
   protected Model() => Transaction = new Transaction(Database);
@@ -166,6 +167,7 @@ public sealed partial class CivilDocument
   public CivilDocument Settings => this;
   public CivilDocument DrawingSettings => this;
   public CivilDocument UnitZoneSettings => this;
+  public string CoordinateSystemCode { get; set; } = "";
   public Autodesk.Civil.Settings.DrawingUnitType DrawingUnits { get; set; }
   public Autodesk.Civil.Settings.ImperialToMetricConversionType ImperialToMetricConversion { get; set; }
 }
@@ -197,6 +199,7 @@ internal static partial class Cases
     ProjectStyles(recipes);
     SectionSheets(recipes);
     GisFields(recipes);
+    ObjectNames(recipes);
     CrossingPlans(recipes);
     SectionPages(recipes);
     RoadContext(recipes);

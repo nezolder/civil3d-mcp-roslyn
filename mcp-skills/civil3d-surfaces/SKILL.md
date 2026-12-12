@@ -56,7 +56,9 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 
 Every recipe marked `civil3d_execute` changes the drawing. Follow the server's guide
 (`civil3d_skills` `action: "guide"`, topic `writing`). Run `create_breaklines_from_survey_strings`
-with `preview: true` and `delete_tin_surface_points` with `listOnly: true` first. New breaklines
+with `preview: true` and `delete_tin_surface_points` with `listOnly: true` first. Reuse
+the returned `surface` and `handle` as `surfaceName` and `surfaceHandle` in the same drawing.
+New breaklines
 go into the surface as one separate breakline group and a deletion is one definition operation,
 so either can be removed later in one step. A surface that is a data shortcut reference is refused: a change
 belongs in its source drawing, and only on the user's request.

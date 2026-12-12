@@ -9,7 +9,7 @@ public readonly record struct Point2d(double X, double Y)
 {
   public double GetDistanceTo(Point2d other) => Math.Sqrt(Math.Pow(X - other.X, 2) + Math.Pow(Y - other.Y, 2));
 }
-public sealed class Point3dCollection(Point3d[] points) : List<Point3d>(points);
+public sealed class Point3dCollection(params Point3d[] points) : List<Point3d>(points);
 public sealed class Polyline(params Point3d[] points) : DbObject
 {
   public Point3d Normal { get; set; } = new(0, 0, 1);

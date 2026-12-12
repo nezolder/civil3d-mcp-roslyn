@@ -21,6 +21,8 @@ public enum StationEquationType { Increasing, Decreasing }
 public record StationEquation(double RawStationBack, double StationBack, double StationAhead, StationEquationType EquationType);
 public class Alignment : Entity
 {
+  public List<ObjectId> Profiles { get; } = new();
+  public List<ObjectId> GetProfileIds() => Profiles;
   public List<ObjectId> Groups { get; } = new();
   public List<ObjectId> GetSampleLineGroupIds() => Groups;
   public List<StationEquation> StationEquations { get; } = new();
@@ -131,11 +133,24 @@ public class Surface : Entity
 {
   public bool IsOutOfDate { get; set; }
   public void Rebuild() => IsOutOfDate = false;
-}
-public class TinSurface : Surface
-{
   public Func<double, double, double> Elevations { get; set; } = (_, _) => 0;
   public double FindElevationAtXY(double x, double y) => Elevations(x, y);
+}
+public sealed record TinSurfaceVertex(Point3d Location);
+public class TinSurface : Surface
+{
+  public List<TinSurfaceVertex> Vertices { get; } = new();
+  public List<object> Operations { get; } = new();
+  public (double MinimumElevation, double MaximumElevation, int NumberOfPoints) GetGeneralProperties() => (10, 20, Vertices.Count);
+  // Only the square XY lookup is used by the name-selection tests.
+  public IEnumerable<TinSurfaceVertex> GetVerticesInsideBorder(Point3dCollection border) => Vertices.Where(v =>
+    v.Location.X >= border.Min(p => p.X) && v.Location.X <= border.Max(p => p.X)
+    && v.Location.Y >= border.Min(p => p.Y) && v.Location.Y <= border.Max(p => p.Y));
+  public void DeleteVertices(List<TinSurfaceVertex> selected)
+  {
+    Vertices.RemoveAll(selected.Contains);
+    Operations.Add(new object());
+  }
 }
 public sealed class Assembly : Entity
 {
