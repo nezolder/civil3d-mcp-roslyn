@@ -127,6 +127,14 @@ export async function inspectRoad({
     details.last = values.at(-1);
   });
 
+  if (!saved) await step("R11a", "Material lists of the freshly sampled group", async ({ details }) => {
+    const data = await read("material_list_inventory", { groupHandle: state.handles.lineGroup });
+    Object.assign(details, { lines: data.sampleLines, lists: data.total });
+    requireValue(data.alignmentHandle === alignment && data.groupHandle === state.handles.lineGroup &&
+      data.sampleLines > 0 && data.sampleLines === state.sampleCount && data.total === 0 &&
+      data.materialLists?.length === 0, "Expected the generated lines and no material list");
+  });
+
   if (!state.corridor || !state.stockLanes) return;
   await step(saved ? "D4" : "R12", "Baseline, assembly and target identity (" + storage + ")", async ({ details }) => {
     const data = await read("road_context", {
@@ -152,6 +160,21 @@ export async function inspectRoad({
   });
 
   if (saved) return;
+  await step("R12a", "Identify the branch and station from an off-axis XY", async ({ details }) => {
+    const [[a, b], [c, d]] = vertices;
+    const length = Math.hypot(c - a, d - b);
+    const ux = (c - a) / length;
+    const uy = (d - b) / length;
+    const data = await read("road_locator", { x: a + 50 * ux + 3 * uy, y: b + 50 * uy - 3 * ux, radius: 5 });
+    source(data.drawing);
+    const hit = data.candidates?.[0];
+    Object.assign(details, { status: data.status, total: data.total, hit, diagnostics: data.diagnostics });
+    requireValue(data.status === "complete" && data.total === 1 && hit?.method === "line" &&
+      hit.corridorHandle === corridor && hit.alignmentHandle === alignment && hit.baselineGuid === state.baseline &&
+      hit.profileHandle === designProfile && hit.regions?.includes(state.target[0]), "Wrong XY candidate");
+    near(Number(hit.stationKey), start + 50, 0.00001, "projected station");
+    near(hit.offset, 3, 0.00001, "projected offset");
+  });
   await step("R13", "Design profile reaches the generated corridor", async ({ details }) => {
     const data = await read("change_impact", { sourceHandles: [designProfile] });
     source(data.drawing);

@@ -605,6 +605,7 @@ export async function runSmoke(deps) {
     if (!expectWrite(result, problems, { saved: true, warnings })) return;
     details.created = result.data?.createdCount ?? result.data?.created?.length;
     state.handles.lineGroup = result.data?.group?.handle;
+    state.sampleCount = details.created;
   });
 
   await step(

@@ -42,6 +42,12 @@ internal static partial class Cases
       path.Bulge(x + radius * Math.Cos(angle), y + radius * Math.Sin(angle),
         x + radius * Math.Cos(end), y + radius * Math.Sin(end), Math.Tan(sign * sweep / 4));
       var hits = path.Intersect(x, y, Math.Cos(crossing), Math.Sin(crossing));
+      var gap = 0.25 * radius * (i % 3 == 0 ? 1 : -1);
+      var radial = radius + sign * gap;
+      var foot = path.Project(x + radial * Math.Cos(crossing), y + radial * Math.Sin(crossing), radius);
+      Check(!foot.Indeterminate && foot.Feet.Length == 1 && Math.Abs(foot.Feet[0].Offset - gap) < 1e-7
+        && Math.Abs(foot.Feet[0].Along - radius * sweep * fraction) < 1e-6,
+        "station and signed offset recovered from independent radial point");
       var antipode = Math.Max(fraction, 1 - fraction) * sweep > Math.PI;
       Check(!hits.Overlap && hits.Offsets.Length == (antipode ? 2 : 1)
         && Math.Abs(hits.Offsets.Last() - radius) < 1e-7
@@ -59,6 +65,6 @@ internal static partial class Cases
         Math.Abs(crossing.Offsets[0] - ((1 - t) * Math.Sin(i) + t * Math.Sin(i + 1) - 3)) < 1e-7,
         "an indexed polyline crossing agrees with direct interpolation");
     }
-    Console.WriteLine("PASS 2000 signed target arcs and 10000 indexed polyline crossings");
+    Console.WriteLine("PASS 2000 signed target arcs and XY projections, 10000 indexed polyline crossings");
   }
 }

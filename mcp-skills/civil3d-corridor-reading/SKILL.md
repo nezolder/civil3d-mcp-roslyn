@@ -21,6 +21,7 @@ Use `civil3d_query` for these reads.
 
 | Question | Recipe |
 | --- | --- |
+| Which branches and raw stations could an XY point belong to? | `road_locator` |
 | What controls this section, and where else is its assembly used? | `road_context` |
 | Which objects depend on a source, and in what order? | `change_impact` |
 | Where does crossfall differ from the design? | `road_section` |
@@ -34,6 +35,10 @@ Use `civil3d_query` for these reads.
 | Repeated codes, overlapping or short links | `corridor_section_check` |
 
 ## Reading the answers
+
+- For XY and a search radius, keep every plausible `road_locator` candidate. The same
+  alignment can return to the same point. Spirals and feature-line branches can leave
+  coverage partial. A nearest projected station can lie between two built sections.
 
 - For one section use a baseline GUID and equal raw bounds in `road_context`. Follow page
   indices only inside that result. At boundaries keep both regions. For comparisons on the

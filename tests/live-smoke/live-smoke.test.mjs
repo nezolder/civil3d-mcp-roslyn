@@ -410,7 +410,7 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.deepEqual(
     report.steps.map((step) => step.id),
     ["S1", "S1b", "S2", "S3", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
-      "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R16a", "R17", "R18",
+      "R10", "R11", "R11a", "R12", "R12a", "R13", "R14", "R15", "R16", "R16a", "R17", "R18",
       "W0", "W0a", "W0b", "W1", "W2", "W2b", "W2c", "D1", "D2", "D3", "D4", "W3", "W4", "W5", "W6", "W6a",
       "W7", "W7b", "W8", "W9", "W10", "G1", "G2", "E1",
       "X1", "X2", "X3", "X4"]
@@ -457,7 +457,7 @@ test("the actual named-recipe binder accepts the complete generated smoke run", 
     assert.ok(body.length > 10, args.skill);
     named.add(args.skill);
   }
-  for (const skill of ["profile_design_check", "road_context", "road_samples", "change_impact",
+  for (const skill of ["profile_design_check", "road_context", "road_samples", "change_impact", "material_list_inventory", "road_locator",
     "corridor_target_audit", "corridor_transition_audit", "corridor_points_by_code", "road_section", "corridor_section_check"])
     assert.ok(named.has(skill), skill);
   const status = civil.calls.filter(c => c.args.action === "status" && c.args.idempotencyKey);
@@ -471,7 +471,10 @@ test("the runner catches wrong engineering values even in successful tool replie
     ["R10", a => a.skill === "profile_design_check" && !a.drawingFile, d => { d.heights[0].actual = 104.2; }],
     ["R11", a => a.skill === "road_samples" && !a.drawingFile, d => { d.rows[0][5] += 0.02; }],
     ["R11", a => a.skill === "road_samples" && !a.drawingFile, d => { d.rows[3][6] -= 0.01; }],
+    ["R11a", a => a.skill === "material_list_inventory", d => { d.sampleLines--; }],
     ["R12", a => a.skill === "road_context" && !a.drawingFile, d => { d.baselines[0].profile = "AA"; }],
+    ["R12a", a => a.skill === "road_locator", d => { d.candidates[0].offset *= -1; }],
+    ["R12a", a => a.skill === "road_locator", d => { d.total = 2; }],
     ["R13", a => a.skill === "change_impact", d => { d.edges[0].source = "AB"; }],
     ["R14", a => a.skill === "corridor_transition_audit", d => { d.readErrors = 1; }],
     ["R15", a => a.skill === "corridor_points_by_code", d => { d.rows[0].profileElevation = null; }],

@@ -29,7 +29,7 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Current catalogue
 
-The catalogue contains **65 skills** with **65 C# templates**; **65** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **66 skills** with **66 C# templates**; **66** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.
@@ -62,6 +62,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Raw station matching and section checks | Offline: 2000 reference comparisons, script execution, feature negotiation, complete synthetic section reads with ties, errors and paging | Real sample groups, DREF stations, shared boundaries and native exception types with this build |
 | Sample-line verification plan | Offline: two drawing fixtures, colliding handles, same-name baselines, changed source or target refused with an optional plan key and readback after simulated additions | Current GUID, plan guard and crossing logic with two DWGs and an actual rebuild |
 | Applied sections and point-code tables | Offline: exact endpoints, shared boundaries, lookup by GUID, whole station pages and transport cuts | Actual applied assembly IDs at shared boundaries and code semantics in project drawings |
+| `road_locator` | Offline tests of station and offset recovery, same-name and returning axes, ambiguous centres, endpoint identity and checks against XY | Native projection and station values on real tangent and curve assemblies. Feature-line branches and full spiral search remain outside scope. |
 | `road_context` | Offline: scoped dependencies and build state, offset branches, target comparison, self-surface references and shared assemblies | Active and saved DWG passes, references, populated targets and real assembly sharing |
 | `road_section` | Offline: 1000 known grades, 7 reference curves, conflicting designs, equal and ambiguous candidates, chord versus direct link, deviation runs, PVI and profile detail | Native application geometry, varying crossfall, overlapping regions, profile types and station equations with actual codes |
 | `corridor_transition_audit` | Offline: transition sets, absent starts, ends and sides, pages, all-pairs overlap comparison | Actual 2025 transition order, priority and effects in a model containing native transitions |

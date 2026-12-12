@@ -178,6 +178,7 @@ internal static partial class Cases
     var recipes = new Recipes(root, references);
     StationMath();
     OffsetMath();
+    Locations(recipes);
     Volumes(recipes);
     Quantities(recipes);
     Targets(recipes);

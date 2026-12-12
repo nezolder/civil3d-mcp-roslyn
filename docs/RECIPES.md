@@ -108,6 +108,7 @@ Folder `skills/corridors/`.
 | `corridor_transition_audit` | read | Inspect configured corridor transitions on a baseline, including raw ranges, parameter and side, candidate overlaps, sampling gaps and nearby built section keys |
 | `rebuild_corridors` | write | Rebuild corridors of the drawing - those that are out of date, or the listed ones - and optionally out-of-date surfaces, and report for each whether it was out of date before and after |
 | `road_context` | read | Map a corridor station range to baseline sources, regions, assemblies, target assignments, offset bases, surfaces and other drawing uses of the same assembly |
+| `road_locator` | read | Find possible corridor baselines and raw stations near one XY point, including several branches at a crossing or along a returning alignment |
 | `road_section` | read | Measure outward crossfall and width between coded corridor points on one or both sides over a station range, with optional design context and grouped slope deviations |
 
 ## Data shortcuts and references

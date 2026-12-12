@@ -50,6 +50,20 @@ export function roadData(civil, args) {
       return make({ ...fields, rows, columns });
     }
 
+    case "material_list_inventory":
+      assert.equal(params.groupHandle, "AA12");
+      return make({ alignmentHandle: alignment, groupHandle: "AA12", sampleLines: 19, total: 0, materialLists: [] });
+
+    case "road_locator": {
+      const theta = Math.atan2(25, 130);
+      assert.ok(Math.abs((params.x - 1020) * Math.sin(theta) - (params.y - 2000) * Math.cos(theta) - 3) < 1e-8);
+      assert.ok(Math.abs((params.x - 1020) * Math.cos(theta) + (params.y - 2000) * Math.sin(theta) - 50) < 1e-8);
+      return make({ status: "complete", total: 1, candidates: [
+        { method: "line", corridorHandle: corridor, alignmentHandle: alignment, baselineGuid: baseline,
+          profileHandle: design, regions: [region], stationKey: "50", offset: 3 },
+      ] });
+    }
+
     case "road_context":
       assert.equal(params.corridorHandle, corridor);
       if (params.expectedTargetKeys) assert.deepEqual(params.expectedTargetKeys, [[region, targetKey]]);

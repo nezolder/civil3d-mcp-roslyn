@@ -5,8 +5,8 @@ using System.Collections.Generic;
 namespace Civil3DMcpPlugin;
 
 /// <summary>
-/// Detached plan geometry of one offset target. Intersect the actual
-/// segments with a section through (x, y) along positive Civil offset.
+/// Detached, directed plan geometry. Intersect target segments with a
+/// section or find perpendicular feet along an alignment.
 /// No tessellation, extensions, nearest-object choice or DWG entities.
 /// </summary>
 public sealed class OffsetPath
@@ -20,6 +20,8 @@ public sealed class OffsetPath
   public double Length { get; private set; }
 
   public sealed record Crossings(double[] Offsets, bool Overlap);
+  public readonly record struct Foot(int Segment, double Along, double Offset);
+  public sealed record Projection(Foot[] Feet, bool Indeterminate);
 
   private readonly record struct Point(double X, double Y)
   {
@@ -41,7 +43,7 @@ public sealed class OffsetPath
     internal readonly Bounds Box;
     internal readonly double Radius, Length;
     private readonly double _start, _sweep;
-    private readonly bool _clockwise;
+    internal readonly bool Clockwise;
 
     internal Part(Point a, Point b, Point? center = null, bool clockwise = false)
     {
@@ -55,7 +57,7 @@ public sealed class OffsetPath
       Radius = a.Distance(Center);
       if (Radius <= Epsilon || Length <= Epsilon || Math.Abs(Radius - b.Distance(Center)) > Math.Max(Epsilon, 1e-10 * Radius))
         throw new ArgumentException("Indeterminate target arc.");
-      _clockwise = clockwise;
+      Clockwise = clockwise;
       _start = Math.Atan2(a.Y - Center.Y, a.X - Center.X);
       _sweep = Angle(b);
       Length = Radius * _sweep;
@@ -64,10 +66,10 @@ public sealed class OffsetPath
         if (OnArc(p)) Box = Box.Include(p);
     }
 
-    private double Angle(Point p)
+    internal double Angle(Point p)
     {
       var angle = Math.Atan2(p.Y - Center.Y, p.X - Center.X) - _start;
-      if (_clockwise) angle = -angle;
+      if (Clockwise) angle = -angle;
       return angle < 0 ? angle + 2 * Math.PI : angle;
     }
 
@@ -113,6 +115,52 @@ public sealed class OffsetPath
     Length += part.Length;
     _parts.Add(part);
     _tree = null;
+  }
+
+  /// <summary>
+  /// Perpendicular projections onto directed tangents and circular arcs.
+  /// Along is local to the segment. Positive offset is to the right in XY.
+  /// Keep the near radial foot on each arc and skip extensions and clamped
+  /// end points. At a circle centre every normal is possible.
+  /// </summary>
+  public Projection Project(double x, double y, double radius)
+  {
+    if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(radius) || radius < 0)
+      throw new ArgumentException("Supply finite XY and a nonnegative search radius.");
+    if (Count == 0) throw new InvalidOperationException("No plan geometry.");
+    var feet = new List<Foot>();
+    var indeterminate = false;
+    var point = new Point(x, y);
+    for (var i = 0; i < _parts.Count; i++)
+    {
+      var part = _parts[i];
+      double along, offset;
+      if (part.Radius == 0)
+      {
+        var dx = (part.B.X - part.A.X) / part.Length;
+        var dy = (part.B.Y - part.A.Y) / part.Length;
+        along = (x - part.A.X) * dx + (y - part.A.Y) * dy;
+        offset = (x - part.A.X) * dy - (y - part.A.Y) * dx;
+      }
+      else
+      {
+        var d = point.Distance(part.Center);
+        offset = (d - part.Radius) * (part.Clockwise ? -1 : 1);
+        if (d <= Epsilon)
+        {
+          indeterminate |= Math.Abs(offset) <= radius + Epsilon;
+          continue;
+        }
+        along = part.Angle(point) * part.Radius;
+        // A start angle just below zero wraps to almost a full circle.
+        if (along > part.Length && 2 * Math.PI * part.Radius - along <= Epsilon) along = 0;
+      }
+      if (!double.IsFinite(along) || !double.IsFinite(offset))
+        throw new ArgumentException("Projection exceeds the numeric range.");
+      if (Math.Abs(offset) > radius + Epsilon || along < -Epsilon || along > part.Length + Epsilon) continue;
+      feet.Add(new(i, Math.Clamp(along, 0, part.Length), offset));
+    }
+    return new(feet.ToArray(), indeterminate);
   }
 
   public Crossings Intersect(double x, double y, double rightX, double rightY)

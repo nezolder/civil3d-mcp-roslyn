@@ -25,8 +25,17 @@ public class Alignment : Entity
   public double StartingStation { get; set; }
   public double EndingStation { get; set; } = 200;
   public double EndingStationWithEquations { get; set; } = 200;
+  public Func<double, double, Point2d>? PlanPoint { get; set; }
+  public Func<double, double, (double Station, double Offset)>? Projection { get; set; }
   public void PointLocation(double station, double offset, ref double east, ref double north)
   {
+    if (PlanPoint != null)
+    {
+      var p = PlanPoint(station, offset);
+      east = p.X;
+      north = p.Y;
+      return;
+    }
     if (offset > 20) throw new Autodesk.Civil.PointNotOnEntityException();
     east = station - Origin;
     north = offset;
@@ -44,6 +53,11 @@ public class Alignment : Entity
   public AlignmentEntity EntityAtStation(double raw) => new AlignmentArc();
   public void StationOffset(double x, double y, ref double station, ref double offset)
   {
+    if (Projection != null)
+    {
+      (station, offset) = Projection(x, y);
+      return;
+    }
     station = Origin + x;
     offset = y;
   }
@@ -77,7 +91,11 @@ public class AlignmentEntity
   public string EntityType => "Arc";
   public int EntityId => 4;
 }
-public record AlignmentSubEntity(Point2d StartPoint, Point2d EndPoint);
+public record AlignmentSubEntity(Point2d StartPoint, Point2d EndPoint)
+{
+  public double StartStation { get; init; }
+  public double EndStation { get; init; }
+}
 public record AlignmentSubEntityLine(Point2d A, Point2d B) : AlignmentSubEntity(A, B);
 public record AlignmentSubEntityArc(Point2d A, Point2d B, Point2d CenterPoint, bool Clockwise) : AlignmentSubEntity(A, B);
 public class AlignmentArc : AlignmentEntity

@@ -7,7 +7,7 @@ are temporary. The child process removes its output directory on exit.
 
 ## What the test checks
 
-1. Read a one-kilometre tangent at 10-unit intervals. Start from the corridor handle, resolve
+1. Read a one-kilometre tangent at 10-unit intervals. Locate the corridor from XY, resolve
    the baseline and design profile, inspect the target slot and intersect its polyline. Both
    edges are 3.5 units from the axis.
 2. Read transition controls and feed their raw station keys into a link check. Confirm the

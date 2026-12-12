@@ -10,6 +10,19 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Locate plausible road branches from XY
+
+`road_locator` finds perpendicular feet on tangents and the near side of circular
+arcs. It confirms signed offsets against `PointLocation` and keeps multiple visits to
+one location. Main baseline uses include region GUIDs and adjacent built stations.
+Unsupported geometry and missing sources make the scan incomplete.
+
+**Offline evidence.** The 66 named recipes compile against 2025 references. Tests include
+2000 circular controls, returning axes, different corridors of the same name, a shared
+endpoint and a failed reverse check. The road workflow now starts at XY. Added live
+smoke controls for the empty material list (R11a) and a known off-axis point (R12a).
+Native projection and geometry access need the Windows run.
+
 ## 2026-12-12 · Separate quantity windows from ending-station sums
 
 The former second snippet is now the named `material_list_inventory` query.

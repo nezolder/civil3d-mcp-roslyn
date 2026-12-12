@@ -50,7 +50,13 @@ namespace Civil3DMcpPlugin
       Database.FingerprintGuid = "22222222-2222-2222-2222-222222222222";
       Transaction = new(Database);
       var main = new Corridor { Name = "Road A", IsOutOfDate = phase == "stale" };
-      var axis = Database.Add(0x20, new Alignment { Name = "Axis", EndingStation = 1000, EndingStationWithEquations = 1000, Length = 1000 });
+      var axis = Database.Add(0x20, new Alignment {
+        Name = "Axis", EndingStation = 1000, EndingStationWithEquations = 1000, Length = 1000,
+        PlanPoint = (s, o) => new(s, -o), Projection = (x, y) => (x, -y),
+        Components = { new() { Parts = {
+          new AlignmentSubEntityLine(new(0, 0), new(1000, 0)) { EndStation = 1000 }
+        } } }
+      });
       var design = Database.Add(0x21, new Profile { Name = "Design", AlignmentId = axis, EndingStation = 1000, Grade = 0 });
       var left = Database.Add(0x23, new Subassembly { Name = "Lane", HasSide = true, Side = "Left" });
       var right = Database.Add(0x24, new Subassembly { Name = "Lane", HasSide = true, Side = "Right" });
@@ -58,7 +64,7 @@ namespace Civil3DMcpPlugin
         new("Left", [left]), new("Right", [right]),
       } });
       var target = Database.Add(phase == "retargeted" ? 0x27 : 0x26,
-        new Polyline(new(0, 3.5, 0), new(1000, 3.5, 0)) { Closed = false });
+        new Polyline(new(0, -3.5, 0), new(1000, -3.5, 0)) { Closed = false });
       CivilDoc.CorridorCollection.Add(Database.Add(0x10, main));
       CivilDoc.AssemblyCollection.Add(assembly);
       var baseline = new Baseline

@@ -83,7 +83,9 @@ records measurements and counts. Check that the cases ran as well as their statu
 | --- | --- |
 | R10, D2 | The three-PVI profile matches its parent and all controls. The curve midpoint matches a separate calculation using both grades. The backup has the same geometry key. |
 | R11, D3 | At distances 25, 50 and 75 along the first tangent, both three-unit offsets have known XY and terrain Z. Profile Z stays on the axis. The saved source returns the same grid through two snapshot pages. Filtering right offsets retains original indices 1, 3 and 5. |
+| R11a | The sample-line group has its original number of lines and no material lists. A separate populated drawing is needed for quantities. |
 | R12, D4 | One baseline, the design profile, the assembly and one built region match the handles from creation. The saved baseline GUID and ordered assignment key agree. |
+| R12a | An XY point 50 units along the first tangent and three to the right identifies the same baseline, region, alignment and design profile. |
 | R13, R14 | The profile reaches the corridor. Its targets can be inspected and the generated stock lanes have no configured transitions. |
 | R15–R17 | Compute outward grades from Crown and ETW points. Compare with direct links in the same section. Change only the comparison reference on the right by one percentage point and expect one right-side difference of −1 point. Read the Top-link check by baseline GUID and raw station with zero snap tolerance. |
 | R16a | At the same station, override the right reference with an independent CubicOut span. The midpoint must use one eighth of the total grade change. Expect no deviation and complete comparison coverage. |

@@ -59,6 +59,11 @@ test("quantity totals survive delivery cuts without advancing past an incomplete
   assert.equal(lists.returned, 0);
   assert.equal(lists.nextListOffset, null);
   assert.equal(lists.retryListOffset, 5);
+  const candidates = deliverSections("road_locator", page({ candidates: [1, 2], candidateOffset: 3,
+    nextCandidateOffset: 5 }, "$.candidates[1].regions")).result;
+  assert.deepEqual(candidates.candidates, [1]);
+  assert.equal(candidates.nextCandidateOffset, null);
+  assert.equal(candidates.retryCandidateOffset, 3);
 });
 
 test("one section is withheld as a unit and a plan keeps its twin lists aligned", () => {

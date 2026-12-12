@@ -100,14 +100,19 @@ async function fixture() {
 }
 
 async function inspect(host) {
-  const corridorHandle = "10";
-  const window = { corridorHandle, startStation: 560, endStation: 600 };
   const query = (label, skill, params, phase = "before") => host.call(label, phase, { skill, params });
   const page = (label, resultRef, slice, limit = 20) => host.call(label, "stored", { action: "result", resultRef, slice, limit });
 
+  const location = await query("location", "road_locator", { x: 580, y: -3.5, radius: 5 });
+  assert.equal(location.status, "complete");
+  assert.equal(location.total, 1);
+  const [{ corridorHandle, stationKey, baselineGuid: branch, offset, beforeKey, afterKey }] = location.candidates;
+  assert.deepEqual([corridorHandle, stationKey, offset, beforeKey, afterKey], ["10", "580", 3.5, "570", "590"]);
+  const window = { corridorHandle, startStation: Number(stationKey) - 20, endStation: Number(stationKey) + 20 };
   const context = await query("context", "road_context", window);
   assert.equal(context.status, "complete");
   const { baselineGuid, alignment, profile } = context.baselines[0];
+  assert.equal(baselineGuid, branch);
   const { regionGuid, mapping } = context.regions[0];
   assert.equal(alignment, "20");
   assert.equal(profile, "21");
@@ -235,7 +240,7 @@ async function inspect(host) {
   const windowSlice = await page("grid-window", grid.archive.resultRef, {
     where: { stationKey: { min: 570, max: 590 }, offset: 3.5 }, select: ["x", "y", "axisProfileZ"],
   });
-  assert.deepEqual(windowSlice.rows, [[570, 3.5, 90], [580, 3.5, 90], [590, 3.5, 90]]);
+  assert.deepEqual(windowSlice.rows, [[570, -3.5, 90], [580, -3.5, 90], [590, -3.5, 90]]);
   const projection = await query("project-xy", "road_samples", {
     ...axis, samplePoints: windowSlice.rows.map(([x, y]) => ({ x, y })),
   });

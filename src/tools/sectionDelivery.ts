@@ -26,16 +26,19 @@ export function deliverSections(skill: string | undefined, reply: unknown): unkn
   }
 
   switch (skill.toLowerCase()) {
+    case "road_locator":
     case "material_list_inventory":
     case "material_quantity_report": {
       const lists = skill.toLowerCase() === "material_list_inventory";
-      const field = lists ? "materialLists" : "rows";
+      const location = skill.toLowerCase() === "road_locator";
+      const field = location ? "candidates" : lists ? "materialLists" : "rows";
       if (!cut(field)) break;
       const data = result[field];
       const rows = Array.isArray(data) ? whole(field, data) : [];
       return { ...reply, result: {
         ...result, [field]: rows, returned: rows.length, truncated: true,
-        ...(lists ? { nextListOffset: null, retryListOffset: result.listOffset ?? 0 }
+        ...(location ? { nextCandidateOffset: null, retryCandidateOffset: result.candidateOffset ?? 0 }
+          : lists ? { nextListOffset: null, retryListOffset: result.listOffset ?? 0 }
           : { nextRowOffset: null, retryRowOffset: result.rowOffset ?? 0 }),
         hint: "This page was cut. Retry with a smaller limit or inspect a complete fullResult.",
       } };
