@@ -74,7 +74,7 @@ function drawingFileBlocks(file: Record<string, unknown> | undefined): Array<{ t
  * serializer. Stated once here; civil3d_execute refers back to it.
  */
 export const SCRIPT_RULES =
-  "Return values, never DBObjects. Limit 40000 characters, 1000 items per collection, depth 8, " +
+  "Return values, never DBObjects. Inline value limits are 40000 characters, 1000 items per collection, depth 8, " +
   "10 significant digits (use text for precision). Tuples are arrays and enums return as their names. " +
   "Check truncated, nonFinite and apiNotes.";
 

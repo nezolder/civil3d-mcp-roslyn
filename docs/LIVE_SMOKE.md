@@ -46,7 +46,8 @@ with result files enabled to exercise all the engineering checks.
 4. **Reading**: catalog recipes by name (`drawing_info`, `list_alignments`, `list_surfaces`,
    `list_profiles`, `section_inventory`, `surface_elevation`, `profile_elevation_at_station`,
    `station_offset`, `corridor_summary`), with values checked against the generated geometry.
-5. **Writing**: a preview leaves nothing and keeps the drawing clean; the same write for real with
+5. **Writing**: verify that the preview line and description change are absent and DBMOD is zero.
+   The same write for real with
    backup and save lists exactly the new line and the changed alignment and the backup file
    exists; a script that fails after a change is rolled back; a write without save leaves the
    drawing modified and `requireClean` then refuses; a save makes it clean again; the same

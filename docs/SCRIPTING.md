@@ -119,7 +119,15 @@ Replies are kept small for the assistant that reads them. A `double` is rounded 
 
 A collection with more than 1000 items keeps its first 1000, and the reply is then wrapped as `{"result": …, "truncated": [{"path": "$.items", "returned": 1000, "total": 5234}]}`; `total` is `null` for a lazy sequence whose length is unknown. A lazy sequence runs the script's own code while the result is read, still inside the transaction and under the same loop checkpoints and timeout; an exception there is reported with its type and path.
 
-The whole result is limited to 40000 characters of JSON, which is roughly 10000 to 16000 tokens. A longer result is shortened instead of refused: the largest list loses items from its end, then the longest text its tail, and only when neither is left a table keyed by name its last entries. Lists also stop taking items once about 10000 values were converted. Each such cut is listed under `truncated` with `"reason": "size"`, for example `{"path": "$.rows", "returned": 412, "total": 900, "reason": "size"}`, or with `returnedCharacters` and `totalCharacters` for a text. Ask for the rest with a narrower script (a name, a station range, `Skip` and `Take`). Depth stays limited to 8.
+The plugin limits the inline script value to 40000 characters of JSON before adding truncation
+notices, file references and other reply metadata. It first removes items from the end of the
+largest list, then shortens the longest text, then drops the last entries of a table keyed by name.
+Lists also stop taking items once about 10000 values were converted. Each such cut appears under
+`truncated` with `"reason": "size"`, for example
+`{"path": "$.rows", "returned": 412, "total": 900, "reason": "size"}`, or with `returnedCharacters`
+and `totalCharacters` for text. For named section queries the server can also withhold an incomplete
+row. Check `rowsDelivered` and `rowsComplete` when present. Use `fullResult.resultRef` for stored
+rows or narrow the request by name, station range, `Skip` or `Take`. Depth stays limited to 8.
 
 NaN and Infinity have no JSON form. Each one becomes `null`, and the reply is wrapped as `{"result": …, "nonFinite": {"count": 3, "paths": ["$.rows[4].elevation", …]}}` with the first 20 paths, so one undefined number no longer discards the whole result. `truncated` and `nonFinite` appear side by side when both apply; a result with neither keeps its plain shape.
 

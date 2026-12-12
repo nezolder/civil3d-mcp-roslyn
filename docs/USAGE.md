@@ -83,12 +83,12 @@ or a task guide name.
   committed. `civil3d_query` still runs the code it is given, so send only code meant to read.
 - For large results, choose useful fields, aggregate in the script or page by scope.
   Preserve the identities and station precision needed for follow-up calls.
-- A result is kept below 40000 characters. A collection keeps at most 1000 items, and a result
+- The inline value has a 40000 character limit before metadata. A collection keeps at most 1000 items, and a result
   that is still too long loses the end of its largest lists, then of long texts. The reply is
   then wrapped as `{result, truncated: [{path, returned, total}]}`, with `reason: "size"` on a
   cut made for size. NaN and Infinity come back as `null` with
-  `{result, nonFinite: {count, paths}}`. Say so when you report such a result; a capped list was
-  not fully checked. Use `fullResult.resultRef` for pages (topic `results`), read
+  `{result, nonFinite: {count, paths}}`. Separate scan coverage from rows delivered.
+  Check `rowsComplete` when present. Use `fullResult.resultRef` for pages (topic `results`), read
   `fullResult.file` locally or narrow the query by handle, station range, `Skip` and `Take`.
 - Numbers are rounded to 10 significant digits; the whole part is never rounded. Return a
   number as text when every digit matters.
@@ -288,9 +288,8 @@ With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` g
 - Not returnable: `DBObject` instances (entities, Civil objects). Return their fields.
 - Return `ImageFile(path)` for a PNG or JPEG plotted to `NewImagePath()` (up to 4 images,
   2 MB each). See `plot_view_image`.
-- Limits: 1000 items per collection, depth 8, 40000 characters and about 10000 values in total.
-  Past them lists are cut and reported under `truncated`. Do not work around them; summarize or
-  page instead.
+- Inline limits are 1000 items per collection, depth 8, 40000 characters before metadata
+  and about 10000 values in total. Check `truncated`. Summarize or page large results.
 - For long tables `return SaveTable("name", rows);` gives `{file, rows, columns, sample, summary}`
   and a JSON Lines file on the Civil 3D computer. See `results` for `resultRef` and `fullResult`.
   With `resultFiles: false`, filter in C#.
@@ -381,8 +380,8 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
 - `SampleLineGroup.GetSectionSources()` needs the group opened for write. On a group opened for
   read Civil 3D 2025 has closed with a fatal `eNotOpenForWrite`, repeatedly after a corridor was
   added to or removed from the drawing. `civil3d_query` refuses a script that calls it. Read the
-  list in `civil3d_execute` with the group opened `ForWrite`; with `preview: true` nothing is
-  kept.
+  list in `civil3d_execute` with the group opened `ForWrite`. Use `preview: true` to abandon the
+  transaction. Check `changes.rolledBack` and `dbmodAfter`.
 
 ### Data shortcuts
 

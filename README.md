@@ -49,7 +49,7 @@ Result: [{ "name": "EG", "layer": "C-TOPO-EG" }, ...]
 | Tool | Purpose | Safety |
 |------|---------|--------|
 | `civil3d_query` | Runs C# for reading. Its transaction is never committed. Can also read a saved drawing file without opening it (`drawingFile`). | Trusted code only: it is not a sandbox for side effects outside the drawing. |
-| `civil3d_execute` | Runs C# with write access. Optional preview that keeps nothing, clean-drawing check and backup before, save after, and a receipt that lists the objects added, modified and erased. | Changes the drawing. |
+| `civil3d_execute` | Runs C# with write access. Supports transaction preview, a clean-drawing check, backup, save and a receipt listing added, modified and erased objects. | Can change the drawing. Effects outside the transaction can persist even in preview. |
 | `civil3d_skills` | The recipe catalogue (`list`, `search`, `get`), `api_lookup` in the loaded Civil 3D API, `status`, the working `guide`, and `result` pages of previously generated data. | Reads metadata or existing results. Runs no drawing command. |
 
 The server hands the assistant its own working order (status first, identifying the target drawing,
@@ -110,7 +110,7 @@ checks it immediately before it touches the drawing. On top of that `civil3d_exe
 
 - refuse a drawing with unsaved changes (`requireClean`),
 - copy the saved file first (`backup`) and save after the change (`saveDrawing`),
-- run as a `preview` that keeps nothing and reports what would change,
+- run as a `preview` that abandons its transaction and checks the observed rollback,
 - return a **receipt**: committed or not, saved or not, the backup path, and the objects added,
   modified and erased, counted by the plugin itself and not by the script.
 
@@ -118,8 +118,8 @@ After a timeout or an unknown outcome the server never sends a write again by it
 request is also noted in a local journal. Details: [docs/WRITE_SAFETY.md](docs/WRITE_SAFETY.md) and
 [docs/ERRORS.md](docs/ERRORS.md).
 
-Results are kept small for the assistant that reads them: a result is limited to 40000 characters
-of JSON, a `double` is rounded to 10 significant digits, a collection keeps its first 1000 items
+The inline script value is limited to 40000 characters of JSON before metadata such as
+truncation notices, file references and receipts. A `double` is rounded to 10 significant digits, a collection keeps its first 1000 items
 (and lists stop taking items once about 10000 values were converted), and nesting goes to depth 8.
 Whatever was cut is reported in the reply. Details: [docs/SCRIPTING.md](docs/SCRIPTING.md).
 
