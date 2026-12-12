@@ -50,7 +50,8 @@ test("a catalogue query using DrawingFile requires the feature even for an activ
   const using = recipes.filter((recipe) => /\bDrawingFile\b/.test(recipe.code));
   assert.ok(using.length > 0);
   for (const { name } of using) {
-    const script = resolveScript({ skill: name, params: { corridorHandle: "AC" } }, "civil3d_query");
+    const params = name === "change_impact" ? { sourceHandles: ["AC"] } : { corridorHandle: "AC" };
+    const script = resolveScript({ skill: name, params }, "civil3d_query");
     assert.ok(script.recipeFeatures.includes("drawingFile"), name);
   }
 });

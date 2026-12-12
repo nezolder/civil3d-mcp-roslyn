@@ -20,6 +20,7 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 | Question | Recipe | Tool |
 | --- | --- | --- |
 | What controls a road section and where else a change could matter | `road_context` | `civil3d_query` |
+| What depends on a profile, assembly, target or surface and what to rebuild first | `change_impact` | `civil3d_query` |
 | Measured crossfall, width and grouped deviations on either side | `road_section` | `civil3d_query` |
 | Offset and elevation of points with given codes at many stations (edges, crown, daylight, ditch) | `corridor_points_by_code` | `civil3d_query` |
 | Everything at one station: subassemblies, links with slope, shapes | `corridor_applied_section` | `civil3d_query` |
@@ -59,6 +60,10 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
   station coverage and code counts separately.
 
 ## Writes
+
+Check `change_impact` from the proposed source handles before changing shared objects.
+Its order covers known local links only. Review cycles, static profiles, references and
+other stale inputs. Recheck each stage before rebuilding a consumer.
 
 `rebuild_corridors` and `add_sample_line_stations_to_corridor` change the drawing. Follow the
 server's guide (`civil3d_skills` `action: "guide"`, topic `writing`): run with `preview: true`

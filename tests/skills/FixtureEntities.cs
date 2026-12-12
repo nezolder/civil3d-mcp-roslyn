@@ -14,8 +14,14 @@ public class Entity : DbObject
   public string Layer => "0";
   public void UpgradeOpen() { }
 }
+public enum AlignmentType { Centerline, Offset }
+public enum ProfileType { EG, FG, Superimposed, CorridorFeature, OffsetProfile }
+public enum ProfileUpdateType { Static, Dynamic }
 public class Alignment : Entity
 {
+  public AlignmentType AlignmentType { get; set; }
+  public Alignment OffsetAlignmentInfo => this;
+  public ObjectId ParentAlignmentId { get; set; }
   public double Origin { get; init; }
   public Alignment Entities => this;
   public string GetStationStringWithEquations(double raw) => "display-" + raw.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
@@ -28,6 +34,13 @@ public class Alignment : Entity
 }
 public class Profile : Entity
 {
+  public ObjectId AlignmentId { get; set; }
+  public ObjectId DataSourceId { get; set; }
+  public ObjectId ParentProfileId { get; set; }
+  public ObjectId ParentAlignmentId { get; set; }
+  public ProfileType ProfileType { get; set; } = ProfileType.FG;
+  public ProfileUpdateType UpdateMode { get; set; } = ProfileUpdateType.Dynamic;
+  public Profile OffsetParameters => ProfileType == ProfileType.OffsetProfile ? this : throw new InvalidOperationException();
   public List<ProfileEntity> Entities { get; } = new();
   public double ElevationAt(double station) => 90;
   public double GradeAt(double station) => 0.015;
@@ -65,6 +78,10 @@ public sealed class Assembly : Entity
   public string CodeSetStyleName => "Codes";
   public Point3d Location => new(0, 0, 0);
   public List<object> OffsetAssemblies { get; } = new();
+  public List<AssemblyGroup> Groups { get; } = new();
+}
+public sealed class OffsetAssembly
+{
   public List<AssemblyGroup> Groups { get; } = new();
 }
 public sealed record AssemblyGroup(string Name, ObjectId[] Ids)

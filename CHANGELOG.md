@@ -10,6 +10,22 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Estimate downstream effects before an edit
+
+`change_impact` traces drawing-local links between selected handles, assemblies,
+profiles, baseline sources, targets, corridor surfaces and optional TIN volume inputs.
+It separates the schedulable local order from cycles and blocked consumers, flags
+static and referenced inputs, and compares observed downstream relationships across
+calls. This is a read. No procedure automatically applies the suggested order.
+
+**Offline** — All 62 script templates compiled. Reachability, cycles and blocked
+consumers agreed with an independent closure calculation on 250 generated graphs.
+Synthetic corridor fixtures exercised target substitution, incomplete reads, references
+and a concrete cycle. A 10,000-node chain ran without recursive traversal.
+**Unverified** — Native links, offset and profile variants, real rebuild propagation.
+The scope deliberately excludes indirect operations such as surface pastes, sample
+sources and links in other drawings.
+
 ## 2026-12-12 · Separate transition configuration from measured changes
 
 The read-only `corridor_transition_audit` reports transition sets in API order, incomplete

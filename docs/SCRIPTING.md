@@ -58,6 +58,12 @@ and `Outer` with signed offset and world Z for the chosen point codes, then
 `Measure("left")` or `Measure("right")` returns the status and the unique outward
 pair if available. See `road_section` for ambiguity handling and the optional chord.
 
+`Road.Dependencies()` creates a drawing-local graph. Call `Link(source, dependent)`
+with handles, then `Trace(changedHandles)`. Its `Layers` contain schedulable handles in
+dependency order. `Cycles` groups mutually reachable members, including self-loops.
+`Blocked` names downstream handles whose prerequisites lie in a cycle. The graph has
+only the links supplied by the script. It does not read or rebuild a drawing.
+
 ## Type names
 
 All Civil 3D namespaces are auto-imported. A few type names exist in two of them and would otherwise be rejected as ambiguous (CS0104); they have a default meaning:

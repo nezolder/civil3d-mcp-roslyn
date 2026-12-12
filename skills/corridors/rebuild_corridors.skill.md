@@ -162,7 +162,7 @@ return new
 ## Usage Notes
 
 - Selection: `corridorHandles` when given, otherwise every corridor of the drawing, narrowed by `nameContains`. With `onlyOutOfDate` (the default) a corridor that Civil 3D does not mark out of date is left alone and named in `skippedUpToDate`. Run it with `preview: true` first to see what would be rebuilt. Decide from the out-of-date mark, not from point elevations: a corridor left out of date by a profile change can already show its points at the new profile's elevation.
-- Corridors are rebuilt in the order given, or in the drawing's order. When one corridor takes its targets from another, a corridor can be out of date again after the other was rebuilt: `corridorsStillOutOfDate` names those, and a second run rebuilds them.
+- Corridors are rebuilt in the order given, or in drawing order. For shared dependencies, inspect `change_impact` first. Review incomplete links, cycles and manual inputs before choosing an order. Read back `corridorsStillOutOfDate` and the dependent objects after a stage. Rebuilding a producer can invalidate a previously rebuilt consumer.
 - A rebuild can take long on a big corridor; give the call a `timeoutSeconds` that fits, and after a timeout find out what happened before sending anything again.
 - A failed rebuild throws before commit. `builtStationsBefore` and `builtStationsAfter` count
   built stations across baselines. When any baseline cannot be read, the total is null and

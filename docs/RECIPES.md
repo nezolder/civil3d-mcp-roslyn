@@ -94,6 +94,7 @@ Folder `skills/corridors/`.
 | --- | --- | --- |
 | `add_sample_line_stations_to_corridor` | write | Add the stations where the sample lines of one group cross each corridor baseline as extra corridor stations, in every baseline region they fall into, so that corridor sections are built exactly at the sample lines |
 | `assembly_inventory` | read | List assemblies with their groups and subassemblies (class or Composer package, side, attachment, input parameters by key) and the corridor regions that use each one |
+| `change_impact` | read | Trace affected corridors from drawing handles through baselines, profiles, assembly uses, targets and output surfaces, with suggested rebuild order, cycles and manual checks |
 | `corridor_applied_section` | read | Read the built corridor section at one station of a baseline - region, assembly, and per applied subassembly its coded points, links with slope and length, and shapes with area, by offset and elevation |
 | `corridor_points_by_code` | read | Read the coded points of the built corridor sections along one baseline, over a station range or at listed stations - per station the offset and elevation of each point with the given codes, the baseline profile elevation, and optionally shape areas by code |
 | `corridor_region_inventory` | read | List the regions of one or all corridors with station range, assembly, applied frequency settings, built and added stations, targets and offset baselines, and report gaps and overlaps between regions of a baseline |

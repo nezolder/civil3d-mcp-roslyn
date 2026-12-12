@@ -14,6 +14,9 @@ public sealed class RoadMath
   /// <summary>A single measured section. Keep one part per applied subassembly occurrence.</summary>
   public SectionGeometry Section() => new();
 
+  /// <summary>A fresh, drawing-local dependency graph for a single call.</summary>
+  public DrawingDependencies Dependencies() => new();
+
   /// <summary>A raw station that survives the result serializer's significant-digit limit.</summary>
   public string StationKey(double station)
   {
