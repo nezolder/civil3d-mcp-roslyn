@@ -324,6 +324,32 @@ async function inspect(host) {
   // Identify two different label systems from one surface definition. An
   // English stock label belongs to the lower layer of this custom fixture.
   const custom = (label, skill, params) => query("custom-" + label, skill, params, "custom");
+  const template = (label, params) => query("template-" + label, "road_design_readiness", params, "custom");
+  const listFamilies = await template("first", { families: ["alignment", "profileViewBandSet"], limit: 3 });
+  assert.equal(listFamilies.mode, "inventory");
+  assert.equal(listFamilies.overallReady, null);
+  assert.equal(listFamilies.dbmod, 4);
+  assert.deepEqual(Object.keys(listFamilies.groups).sort(), ["alignment", "profileViewBandSet"]);
+  assert.deepEqual(listFamilies.groups.alignment.sample, ["I", "i", "İ"]);
+  assert.equal(listFamilies.groups.alignment.total, 4);
+  assert.equal(listFamilies.groups.alignment.nextOffset, 3);
+  const next = await template("last", { families: ["alignment"], rowOffset: listFamilies.groups.alignment.nextOffset });
+  assert.deepEqual(next.groups.alignment.sample, ['軸 "A" / α']);
+  assert.equal(next.groups.alignment.nextOffset, null);
+  const requiredStyles = [
+    ["alignment", next.groups.alignment.sample[0]], ["alignmentLabelSet", "Út, szelvény"],
+    ["profile", "I\u0301v"], ["profileLabelSet", "平面"], ["profileView", "مقطع"],
+    ["profileViewBandSet", listFamilies.groups.profileViewBandSet.sample[0]],
+  ];
+  const matched = await template("check", { requiredStyles, limit: 1 });
+  assert.equal(matched.mode, "project");
+  assert.equal(matched.complete, true);
+  assert.equal(matched.overallReady, true);
+  for (const [family] of requiredStyles) assert.equal(matched.groups[family].ready, true);
+  const mismatched = await template("missing", { requiredStyles: [["profile", "Ív"], ["profileViewBandSet", "band (β)"]] });
+  assert.equal(mismatched.overallReady, false);
+  assert.deepEqual(mismatched.groups.profile.missing, ["Ív"]);
+  assert.deepEqual(mismatched.groups.profileViewBandSet.missing, ["band (β)"]);
   const inventory = (label, params) => custom(label, "corridor_code_inventory", params);
   const styles = await custom("styles", "code_set_style_inventory", {});
   assert.deepEqual(styles.rows, [["71", "記号 / θ"]]);
@@ -408,6 +434,7 @@ async function inspect(host) {
   assert.ok(checkCustom.ruleCoverage.every(r => r.stationsEvaluated === 21));
   assert.equal(checkCustom.findingCount, 0);
   process.env.CIVIL3D_MCP_QUERY_CACHE = "literal";
+  assert.deepEqual(await template("literal", { requiredStyles, limit: 1 }), matched);
   const literalEdge = await inventory("quoted", { ...scope, kind: "point", codes: ['层边 "A,B"\\1'] });
   assert.equal(literalEdge.items, 42);
   assert.deepEqual(literalEdge.rows[0][1], ['层边 "A,B"\\1']);

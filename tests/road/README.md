@@ -39,6 +39,9 @@ are temporary. The child process removes its output directory on exit.
    link named `Top` rises at 0.5%. Verify 42 measurements by both methods. Check 18 groups
    against all 378 occurrences (including 84 uncoded links) from 21 independent section reads.
    Test non-Latin characters, whitespace, commas, quotes and a backslash in code labels.
+9. Page through actual style names in the fixture, then check six family/name pairs in
+   one query with both parameter bindings. Keep the distinction between precomposed
+   and decomposed accents, and between case variants across writing systems.
 
 `run.mjs` uses the real MCP client and tools. Its loopback listener forwards the expected read to
 a private .NET child that uses the production Roslyn executor, serializer, file store and page

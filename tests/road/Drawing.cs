@@ -36,6 +36,7 @@ namespace Civil3DMcpPlugin
     internal object[] QueryValues { get; set; } = Array.Empty<object>();
     public T QueryInput<T>(int index) => (T)QueryValues[index];
     public CivilDocument CivilDoc { get; } = new();
+    public object Document => this;
     public Database Database { get; } = new();
     public Transaction Transaction { get; }
     public string? DrawingFile => null;
@@ -60,6 +61,18 @@ namespace Civil3DMcpPlugin
         } }));
       if (custom)
       {
+        long styleId = 0x59001;
+        void AddStyle(List<ObjectId> family, string name) =>
+          family.Add(Database.Add(styleId++, new StyleBase { Name = name }));
+        AddStyle(CivilDoc.AlignmentStyles, "軸 \"A\" / α");
+        AddStyle(CivilDoc.AlignmentStyles, "I");
+        AddStyle(CivilDoc.AlignmentStyles, "i");
+        AddStyle(CivilDoc.AlignmentStyles, "İ");
+        AddStyle(CivilDoc.AlignmentLabelSetStyles, "Út, szelvény");
+        AddStyle(CivilDoc.ProfileStyles, "I\u0301v");
+        AddStyle(CivilDoc.ProfileLabelSetStyles, "平面");
+        AddStyle(CivilDoc.ProfileViewStyles, "مقطع");
+        AddStyle(CivilDoc.ProfileViewBandSetStyles, "Band (β)");
         CivilDoc.CodeSetStyles.Add(Database.Add(0x71, new CodeSetStyle { Name = "記号 / θ", Items = {
           new(MarkerType, NormalItemType, "R"), new(LinkType, NormalItemType, "R", "right", "design"),
           new(ShapeType, NormalItemType, "R"), new(ShapeType, NormalItemType, "unused"),
