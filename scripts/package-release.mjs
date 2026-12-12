@@ -81,11 +81,12 @@ printed bundle and backup paths so you can restore the prior version later.
 
 Run the test from this folder
 
-  node server/scripts/live-smoke.mjs --start-civil
+  node server/scripts/live-smoke.mjs --start-civil --earthwork
 
 Civil 3D may prompt to load the plugin. The test creates a fresh drawing from
 a template and opens it in a second start. It writes only to the fixture and
-leaves the test session open. Keep the two reports in the output folder.
+leaves the test session open. The optional --earthwork switch adds a comparison
+TIN, a volume TIN and two test boundaries. Keep both reports in the output folder.
 Check both the overall result and coverage of the generated road controls.
 ` : `Civil 3D MCP (${info.repository}), prebuilt package
 Commit ${info.commit}, built ${info.builtAtUtc} for Civil 3D ${info.civil3d}.
@@ -149,6 +150,7 @@ function stageSmokeRunner(projectRoot, destination) {
     "probe_read", "probe_write", "rebuild_corridor", "save_only"];
   for (const file of [
     "docs/LIVE_SMOKE.md", "scripts/live-smoke.mjs", "scripts/live-smoke/lib.mjs", "scripts/live-smoke/road-checks.mjs",
+    "scripts/live-smoke/earthwork.mjs",
     ...bodies.map(name => `scripts/live-smoke/csharp/${name}.cs`),
   ]) {
     const target = path.join(destination, file);

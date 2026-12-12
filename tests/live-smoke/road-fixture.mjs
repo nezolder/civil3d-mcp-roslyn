@@ -18,6 +18,34 @@ export function roadData(civil, args) {
   const make = fields => ({ success: true, drawing, ...fields });
   const params = args.params;
   switch (args.skill) {
+    case "surface_volume": {
+      assert.equal(params.surfaceName, "MCP_Volume");
+      const { handle, drawingUnits, volumeUnits, cutFactor, fillFactor } = civil.volume;
+      return {
+        handle, drawingUnits, volumeUnits, cutFactor, fillFactor, isOutOfDate: false,
+        baseSurfaceHandle: surface, comparisonSurfaceHandle: civil.handles.comparison,
+        cutVolume: 38720, fillVolume: 25920, netVolume: -12800, fillMinusCut: -12800,
+        adjustedCut: 46464, adjustedFill: 23328, adjustedNet: -23136, adjustedFillMinusCut: -23136,
+      };
+    }
+    case "bounded_volumes": {
+      const { volume, comparison, cut, fill } = civil.handles;
+      assert.equal(params.volumeSurfaceHandle, volume);
+      assert.deepEqual(params.boundaries, [{ handle: cut, label: "cut" }, { handle: fill, label: "fill" }]);
+      return {
+        success: true, complete: true, measured: 2, failed: 0, drawingUnits: "Meters", volumeUnits: "drawing units cubed",
+        volumeSurface: { handle: volume, baseSurfaceHandle: surface, comparisonSurfaceHandle: comparison,
+          isOutOfDate: false, cutFactor: 1.2, fillFactor: 0.9 },
+        boundaries: [
+          { handle: cut, label: "cut", boundaryArea: 100, cut: 120, fill: 0, net: -120, fillMinusCut: -120,
+            adjustedCut: 144, adjustedFill: 0, adjustedFillMinusCut: -144 },
+          { handle: fill, label: "fill", boundaryArea: 100, cut: 0, fill: 80, net: 80, fillMinusCut: 80,
+            adjustedCut: 0, adjustedFill: 72, adjustedFillMinusCut: 72 },
+        ],
+        totals: { cut: 120, fill: 80, fillMinusCut: -40, adjustedCut: 144, adjustedFill: 72, adjustedFillMinusCut: -72 },
+      };
+    }
+
     case "profile_design_check":
       assert.equal(params.profileHandle, design);
       assert.equal(params.expectedAlignmentHandle, alignment);

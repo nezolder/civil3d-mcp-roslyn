@@ -30,7 +30,7 @@ change. The runner starts the server from the extracted kit.
 
 ```powershell
 node install.mjs --plugin --keep-backups 0
-node server/scripts/live-smoke.mjs --start-civil
+node server/scripts/live-smoke.mjs --start-civil --earthwork
 ```
 
 Check that installation succeeded before starting the second command. Civil 3D
@@ -137,6 +137,33 @@ set does not verify transition ordering or values. This fixture also leaves
 project-specific codes, feature-line baselines, repeated stations, several regions,
 real references and complex target dependencies for separate checks.
 
+### Optional earthwork controls
+
+With `--earthwork` the expected count rises to **28/28**. After F1 the test
+adds four saved writes to its own fixture. V1 creates a second plane on the
+same grid with elevation difference `(x − 1220) / 100`. V2 makes a TIN
+volume surface using F1 as base and V1 as comparison. V3 and V4 create two
+closed 10 × 10 squares centred at (1100, 2050) and (1300, 2050). V5 reads
+the whole and bounded quantities in the active drawing. D5 repeats both reads
+against the W2 backup. Both check that the active fixture still has three
+surfaces and DBMOD is zero. A failed control stops later writes.
+
+The zero line splits the 400 × 160 footprint into triangular prisms of
+width 220 and 180. Their maximum depths are 2.2 and 1.8. Each square's mean
+depth equals its centre depth. Volumes below use drawing units cubed.
+
+| Area | Cut | Fill | Fill minus cut | After cut × 1.2 and fill × 0.9 |
+| --- | ---: | ---: | ---: | ---: |
+| Both prisms | 38,720 | 25,920 | −12,800 | −23,136 |
+| Western square | 120 | 0 | −120 | −144 |
+| Eastern square | 0 | 80 | 80 | 72 |
+| Both squares | 120 | 80 | −40 | −72 |
+
+The script checks the explicit balances including their sign to within
+0.001 volume units. It checks the magnitude of the native nets and records
+their signs independently. The bounded recipe applies the parent factors
+to raw amounts. A native dashboard row can have its own factors.
+
 ## Safety
 
 - It writes only to its own drawing: a file named `mcp_smoke*.dwg` that held no Civil 3D objects
@@ -145,8 +172,9 @@ real references and complex target dependencies for separate checks.
   nothing.
 - A call without reply or with an unknown outcome stops the run. Nothing is sent again, except the
   one idempotency case, which repeats a save on purpose to see it refused.
-- It installs nothing and never closes Civil 3D. The test drawing, its backups (in the plugin's
-  backup folder) and the output folder can be deleted by hand afterwards.
+- The runner installs nothing. The first process started with `--start-civil` saves
+  and quits. The session that runs the cases stays open. Remove the fixture, its
+  backups and its output folder by hand when no longer needed.
 - It talks to one instance only: its MCP connections are pinned to that instance's port.
 
 ## Options
@@ -154,6 +182,7 @@ real references and complex target dependencies for separate checks.
 | Option | Meaning |
 | --- | --- |
 | `--start-civil` | Start Civil 3D for the run (Windows). |
+| `--earthwork` | Add the two TIN surfaces, boundaries and six earthwork controls described above. |
 | `--template <dwt>` | Template of the new drawing. Default: the stock `_Autodesk Civil 3D (Metric) NCS.dwt` (older name `_AutoCAD Civil 3D (Metric) NCS.dwt`) from `%LOCALAPPDATA%\Autodesk\C3D 2025\<language>\Template`. |
 | `--acad <path>` | `acad.exe`. Default: `CIVIL3D_ACAD_EXE`, else `C:\Program Files\Autodesk\AutoCAD 2025\acad.exe`. |
 | `--profile <name>` | AutoCAD profile (`/p`) as the Civil 3D shortcut gives it, a profile name or an `.arg` file path. |
@@ -163,6 +192,6 @@ real references and complex target dependencies for separate checks.
 | `--out <folder>` | Output folder. Default: `%TEMP%\c3dmcp-smoke\<time stamp>`. |
 | `--wait-minutes <n>` | How long to wait for Civil 3D to start (default 10). |
 
-The run uses the server in this checkout's `build\`, so build the commit to be tested first.
+The runner uses the adjacent server build. Build the commit first when running from a checkout.
 When the installed plugin comes from another build, the run goes on and reports a warning (case
 `S1b`); that is expected while testing a branch that does not change the plugin.

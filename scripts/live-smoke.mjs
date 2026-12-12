@@ -37,13 +37,17 @@ const USAGE = `Usage:
   ${command} --start-civil [--template <dwt>] [--acad <acad.exe>]
                               [--profile <name>] [--language <code>] [--out <folder>]
   ${command} --port <port> [--drawing <full path of mcp_smoke*.dwg>] [--out <folder>]
-Options: --wait-minutes <n> (default 10)`;
+Options: --wait-minutes <n> (default 10), --earthwork (add two TIN surfaces and two closed boundaries)`;
 
 function parseArgs(argv) {
   const options = { startCivil: false, waitMinutes: 10 };
   const takesValue = new Set(["--template", "--acad", "--profile", "--language", "--out", "--port", "--drawing", "--wait-minutes"]);
   for (let index = 0; index < argv.length; index++) {
     const name = argv[index];
+    if (name === "--earthwork") {
+      options.earthwork = true;
+      continue;
+    }
     if (name === "--start-civil") {
       options.startCivil = true;
       continue;
@@ -241,6 +245,7 @@ async function main() {
       wrongTokenClient,
       scripts,
       port,
+      earthwork: options.earthwork,
       expectedPath,
       fileExists: (file) => fs.existsSync(file),
       fileStamp: (file) => {

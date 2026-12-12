@@ -4,6 +4,7 @@
 // it can be tested without Civil 3D; scripts/live-smoke.mjs does the rest.
 
 import path from "node:path";
+import { buildEarthwork, inspectEarthwork } from "./earthwork.mjs";
 import { inspectRoad } from "./road-checks.mjs";
 
 export const REPORT_SCHEMA = "civil3d-mcp-live-smoke/v1";
@@ -246,12 +247,13 @@ const ROAD_CONTROLS = [
   "R17", "R18", "W0a", "W0b", "D2", "D3", "D4", "W6a", "W8",
 ];
 
-function roadCoverage(steps) {
+function roadCoverage(steps, earthwork) {
+  const controls = earthwork ? [...ROAD_CONTROLS, "V1", "V2", "V3", "V4", "V5", "D5"] : ROAD_CONTROLS;
   const statuses = new Map(steps.map(({ id, status }) => [id, status]));
-  const cases = status => ROAD_CONTROLS.filter(id => statuses.get(id) === status);
+  const cases = status => controls.filter(id => statuses.get(id) === status);
   const passed = cases("pass").length;
   return {
-    total: ROAD_CONTROLS.length, passed, complete: passed === ROAD_CONTROLS.length,
+    total: controls.length, passed, complete: passed === controls.length,
     missing: cases(undefined), skipped: cases("skip"), warnings: cases("warn"), failed: cases("fail"),
   };
 }
@@ -274,6 +276,7 @@ export function roadCoverageText(coverage) {
  * deps.fileStamp       (path) => modification time and size of the saved fixture.
  * deps.expectedPath    the fixture's full path when this run made it.
  * deps.port            the pinned port.
+ * deps.earthwork       also build and check a TIN balance with two boundaries.
  * deps.timeouts        { callMs, writeMs }.
  * deps.now             () => ms; deps.log (line) => void.
  *
@@ -482,6 +485,7 @@ export async function runSmoke(deps) {
     for (const key of ["alignmentStyle", "alignmentLabelSet", "profileStyle", "profileLabelSet", "profileViewStyle", "profileViewBandSet"]) {
       check(typeof found.styles?.[key] === "string", `the drawing has no ${key}`, problems);
     }
+    state.units = found.drawingUnits;
     state.styles = found.styles ?? {};
     state.expectedDrawing = {
       databaseFilename: found.databaseFilename,
@@ -542,6 +546,14 @@ export async function runSmoke(deps) {
     details.handle = state.handles.surface;
     details.added = result.receipt?.changes?.added?.byType;
     check(typeof state.handles.surface === "string", "no surface handle in the result", problems);
+  });
+
+  if (deps.earthwork) await buildEarthwork({
+    state, required, points: surfacePoints(),
+    write: async (skill, params, label, { problems, warnings }) => {
+      const result = await execute(guarded({ ...fixtureSwitches, skill, params, description: "MCP smoke: " + label }));
+      if (expectWrite(result, problems, { saved: true, warnings })) return result.data;
+    },
   });
 
   await required("F2", "Centerline polyline (create_polyline)", async ({ problems, warnings }) => {
@@ -744,19 +756,32 @@ export async function runSmoke(deps) {
     });
   }
 
+  async function readControl(saved, skill, params) {
+    const result = await query(guarded({ skill, params, ...(saved ? { drawingFile: state.backupPath } : {}) }));
+    // surface_volume has named measurements and no success field.
+    if (result.isError || result.data?.error || (skill !== "surface_volume" && result.data?.success !== true))
+      throw new Error(skill + " failed " + (result.data?.error ?? result.text.slice(0, 400)));
+    if (saved && !samePath(result.drawingFile?.path, state.backupPath))
+      throw new Error(skill + " did not report the expected backup");
+    return result.data;
+  }
+
+  async function checkEarthwork(saved) {
+    await required(saved ? "D5" : "V5", "Whole and bounded volumes (" + (saved ? "saved" : "active") + ")", async ({ details }) => {
+      await inspectEarthwork({ state, read: (skill, params) => readControl(saved, skill, params), details });
+      const result = await query(guarded({ code: script("discover") }));
+      if (result.isError || result.data?.dbmod !== 0 || result.data.counts?.surfaces !== 3 ||
+          !samePath(result.data.databaseFilename, state.expectedDrawing.databaseFilename))
+        throw new StopRun("Could not confirm a clean active fixture with three surfaces after the volume reads");
+    });
+  }
+
   async function checkRoad(saved) {
     if (!hasFeature("roadMath") || !state.alignment || stopReason) return;
     await inspectRoad({
       state, step, saved, samePath, ground: groundElevation, vertices: centerlineVertices(),
       pvis: designPvis(state.alignment.startStation, state.alignment.endStation),
-      read: async (skill, params) => {
-        const result = await query(guarded({ skill, params, ...(saved ? { drawingFile: state.backupPath } : {}) }));
-        if (result.isError || result.data?.success !== true)
-          throw new Error(skill + " failed " + (result.data?.error ?? result.text.slice(0, 400)));
-        if (saved && !samePath(result.drawingFile?.path, state.backupPath))
-          throw new Error(skill + " did not report the expected backup");
-        return result.data;
-      },
+      read: (skill, params) => readControl(saved, skill, params),
       page: async (resultRef, slice, limit) => {
         const result = await callTool(deps.client, "civil3d_skills",
           { action: "result", resultRef, slice, limit }, deps.timeouts.callMs);
@@ -768,6 +793,7 @@ export async function runSmoke(deps) {
   await checkRoad(false);
 
   await settle("W0", "Saved and still clean before the write cases");
+  if (deps.earthwork) await checkEarthwork(false);
 
   if (hasFeature("rejectWrite")) {
     await required("W0a", "Invalid profile refused before commit and save", async ({ problems, details }) => {
@@ -971,6 +997,7 @@ export async function runSmoke(deps) {
       check(active.lines === 1 && active.dbmod === 0, "the active drawing is not as before the file read", problems);
     });
     await checkRoad(true);
+    if (deps.earthwork) await checkEarthwork(true);
   }
 
   await step("W3", "Failing script: rolled back, the drawing stays clean", async ({ problems, details }) => {
@@ -1140,7 +1167,7 @@ export async function runSmoke(deps) {
     details.counts = found?.counts;
     check(found?.dbmod === 0, `DBMOD is ${found?.dbmod} at the end`, problems);
     check(samePath(found?.databaseFilename, state.expectedDrawing.databaseFilename), "the active drawing changed", problems);
-    check(found?.counts?.surfaces === 1 && found?.counts?.alignments === 1, "surface or alignment count is off", problems);
+    check(found?.counts?.surfaces === (deps.earthwork ? 3 : 1) && found?.counts?.alignments === 1, "surface or alignment count is off", problems);
     check(found?.counts?.corridors === (state.corridor ? 1 : 0), "corridor count is off", problems);
   });
 
@@ -1210,7 +1237,7 @@ export async function runSmoke(deps) {
     ok: counts.fail === 0 && counts.skip === 0 && !stopReason,
     stopped: stopReason,
     counts,
-    roadChecks: roadCoverage(steps),
+    roadChecks: roadCoverage(steps, deps.earthwork),
     steps,
   };
 }

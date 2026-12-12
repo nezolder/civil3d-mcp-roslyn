@@ -141,10 +141,29 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
     if (args.skill === "switch_drawing") return switchDrawing(args);
     if (args.skill === "create_tin_surface") {
       civil.counts.surfaces++;
-      return ok({ success: true, handle: nextHandle("surface") }, receipt(args, { added: { TinSurface: 1 } }));
+      const name = args.params.surfaceName === NAMES.surface ? "surface" : "comparison";
+      return ok({ success: true, handle: nextHandle(name), pointCount: args.params.points.length },
+        receipt(args, { added: { TinSurface: 1 } }));
+    }
+    if (args.skill === "create_tin_volume_surface") {
+      assert.deepEqual(args.params, { baseSurfaceHandle: civil.handles.surface, comparisonSurfaceHandle: civil.handles.comparison,
+        volumeSurfaceName: "MCP_Volume", cutFactor: 1.2, fillFactor: 0.9 });
+      civil.counts.surfaces++;
+      civil.volume = {
+        success: true, handle: nextHandle("volume"), drawingUnits: "Meters", volumeUnits: "drawing units cubed",
+        baseSurface: { handle: civil.handles.surface }, comparisonSurface: { handle: civil.handles.comparison },
+        isOutOfDate: false, cutFactor: 1.2, fillFactor: 0.9,
+        unadjustedCut: 38720, unadjustedFill: 25920, unadjustedNet: -12800, fillMinusCut: -12800,
+        adjustedCut: 46464, adjustedFill: 23328, adjustedNet: -23136, adjustedFillMinusCut: -23136,
+      };
+      return ok(civil.volume, receipt(args, { added: { TinVolumeSurface: 1 } }));
     }
     if (args.skill === "create_polyline") {
       assert.equal(args.params.vertices.length, 4);
+      if (args.params.closed) {
+        const key = args.params.vertices[0][0] === 1095 ? "cut" : "fill";
+        return ok({ success: true, closed: true, vertexCount: 4, handle: nextHandle(key) }, receipt(args, { added: { Polyline: 1 } }));
+      }
       return ok({ success: true, handle: nextHandle() }, receipt(args, { added: { Polyline: 1 } }));
     }
     if (args.skill === "create_surface_profile_view" || args.skill === "create_sample_lines") {
@@ -279,6 +298,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
         databaseFilename: civil.active,
         fingerprintGuid: "{F1}",
         dbmod: civil.dbmod,
+        drawingUnits: "Meters",
         counts: { ...civil.counts },
         styles: {
           alignmentStyle: "Basic",
@@ -457,7 +477,8 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
 
 test("the actual named-recipe binder accepts the complete generated smoke run", async () => {
   const civil = simulatedCivil();
-  await run(civil);
+  const report = await run(civil, { earthwork: true });
+  assert.equal(report.ok, true, JSON.stringify(report.steps.filter(step => step.status === "fail")));
   const named = new Set();
   for (const { name, args } of civil.calls) {
     if (!args.skill) continue;
@@ -466,12 +487,92 @@ test("the actual named-recipe binder accepts the complete generated smoke run", 
     named.add(args.skill);
   }
   for (const skill of ["profile_design_check", "road_context", "road_samples", "change_impact", "material_list_inventory", "road_locator",
+    "create_tin_volume_surface", "surface_volume", "bounded_volumes",
     "corridor_target_audit", "corridor_transition_audit", "corridor_points_by_code", "road_section", "corridor_section_check"])
     assert.ok(named.has(skill), skill);
   const status = civil.calls.filter(c => c.args.action === "status" && c.args.idempotencyKey);
   assert.equal(status.length, 2);
   assert.ok(status.every(c => c.args.instanceId === instanceId));
   assert.equal(civil.calls.filter(c => c.args.action === "result").length, 4);
+});
+
+test("the optional earthwork controls agree with independent cell integration on the generated grids", async () => {
+  const civil = simulatedCivil();
+  const report = await run(civil, { earthwork: true });
+  assert.equal(report.roadChecks.total, 28);
+  assert.equal(report.roadChecks.passed, 28);
+  assert.equal(report.roadChecks.complete, true);
+  const calls = civil.calls.map(c => c.args);
+  const [a, b] = calls.filter(r => r.skill === "create_tin_surface");
+  assert.equal(a.params.points.length, 189);
+  assert.equal(b.params.points.length, 189);
+  const depths = new Map();
+  for (const [i, [x, y, z]] of a.params.points.entries()) {
+    const [east, north, other] = b.params.points[i];
+    assert.deepEqual([east, north], [x, y]);
+    depths.set(x + "," + y, other - z);
+  }
+  let cut = 0, fill = 0;
+  for (let x = 1000; x < 1400; x += 20) {
+    for (let y = 1920; y < 2080; y += 20) {
+      const heights = [[x, y], [x + 20, y], [x + 20, y + 20], [x, y + 20]].map(xy => depths.get(xy.join(",")));
+      // Linear difference. No cell straddles the zero line.
+      assert.ok(Math.min(...heights) >= 0 || Math.max(...heights) <= 0);
+      const volume = 400 * heights.reduce((a, b) => a + b) / 4;
+      cut += Math.max(-volume, 0);
+      fill += Math.max(volume, 0);
+    }
+  }
+  assert.ok(Math.abs(cut - 38720) < 1e-6 && Math.abs(fill - 25920) < 1e-6);
+  const squares = calls.filter(r => r.skill === "create_polyline" && r.params.closed);
+  assert.equal(squares.length, 2);
+  for (const [i, { params: { vertices } }] of squares.entries()) {
+    const [[west, south], [east], [, north]] = vertices;
+    const area = (east - west) * (north - south);
+    const centreX = (east + west) / 2;
+    const depth = (depths.get(centreX + ",2040") + depths.get(centreX + ",2060")) / 2;
+    assert.equal((south + north) / 2, 2050);
+    assert.ok(Math.abs(area * depth - [-120, 80][i]) < 1e-6);
+  }
+  assert.ok(calls.filter(r => r.skill === "bounded_volumes").some(r => r.drawingFile === civil.backups[0]));
+  const saved = report.steps.find(s => s.id === "D5").details;
+  assert.equal(saved.totals.fillMinusCut, -40);
+  assert.equal(saved.totals.adjustedFillMinusCut, -72);
+});
+
+test("incorrect earthwork evidence fails the requested control and stops further writes", async () => {
+  for (const [id, skill, change] of [
+    ["V2", "create_tin_volume_surface", d => { d.baseSurface = d.comparisonSurface; }],
+    ["V2", "create_tin_volume_surface", d => { d.adjustedFillMinusCut *= -1; }],
+    ["V5", "surface_volume", d => { d.fillMinusCut *= -1; }],
+    ["V5", "bounded_volumes", d => { d.boundaries[0].adjustedCut = 120; }],
+    ["V5", "bounded_volumes", d => { d.complete = false; }],
+    ["D5", "surface_volume", d => { d.isOutOfDate = true; }],
+    ["D5", "bounded_volumes", d => { d.totals.fillMinusCut = 40; }],
+    ["D5", "bounded_volumes", d => { d.boundaries[1].boundaryArea = 0; }],
+  ]) {
+    const civil = simulatedCivil();
+    const call = civil.client.callTool;
+    let injectedAt;
+    const report = await run(civil, { earthwork: true, client: {
+      async callTool(request, options) {
+        const reply = await call(request, options);
+        const args = request.arguments;
+        if (args.skill === skill && Boolean(args.drawingFile) === (id === "D5")) {
+          const data = JSON.parse(reply.content[0].text);
+          change(data);
+          reply.content[0] = text(data);
+          injectedAt = civil.calls.length;
+        }
+        return reply;
+      },
+    } });
+    assert.ok(injectedAt);
+    assert.equal(report.ok, false);
+    assert.equal(report.roadChecks.complete, false);
+    assert.deepEqual(report.roadChecks.failed, [id]);
+    assert.equal(civil.calls.length, injectedAt);
+  }
 });
 
 test("the runner catches wrong engineering values even in successful tool replies", async () => {

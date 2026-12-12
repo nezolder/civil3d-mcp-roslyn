@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Add known earthwork quantities to the generated drawing
+
+The optional `--earthwork` run adds a second plane, a volume TIN and two
+closed squares. It checks source order, units, factors, current state, cut,
+fill and explicit balances in the active drawing and its saved backup.
+The two squares give 120 cut, 80 fill and −72 after factors.
+
+**Offline evidence.** The 23 runner tests include independent integration
+over 160 cells and eight cases with wrong answers. The test kit includes
+the optional module. Native TIN calculations and file reads still need a
+Windows run.
+
 ## 2026-12-12 · Package the live runner for a Windows test machine
 
 `node scripts/package-release.mjs --include-smoke` adds the runner, its nine

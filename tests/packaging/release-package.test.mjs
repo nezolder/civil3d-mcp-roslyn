@@ -146,6 +146,7 @@ test("the optional test kit runs the live CLI from the extracted folder with no 
     const help = spawnSync(process.execPath, [join(scripts, "live-smoke.mjs"), "--help"], { cwd: kit.dir, encoding: "utf8" });
     assert.equal(help.status, 0, help.stderr);
     assert.match(help.stdout, /--start-civil/);
+    assert.match(help.stdout, /--earthwork/);
   } finally {
     kit.cleanup();
   }
