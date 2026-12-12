@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["nyomterv pontkódok kapcsolódáskódok alakkódok", "milyen kódokat használ a nyomterv", "mintakeresztszelvény kódok sablon alkotóelem", "csatolás és alakzatkódok listája", "corridor code set point link shape inventory", "discover custom subassembly codes in a template", "which codes define a corridor surface", "built link endpoints shape boundary codes"]
 workflow_tags: ["geometry_query", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline only. Civil 3D 2025 API compilation and synthetic catalog, assembly, built geometry and multilingual code checks. Verify native results in the intended drawing."
+validation_summary: "Live 2025 on 174834f verified catalog, assembly and built views at 25 m with shared codes and four uncoded links. Other naming conventions tested offline."
 parameters:
   - name: corridorHandle
     type: string

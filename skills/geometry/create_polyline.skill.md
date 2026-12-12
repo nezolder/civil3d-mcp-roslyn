@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["2D vagy 3D polivonal készítése csúcspontokból", "create polyline from vertices with optional layer", "polivonal létrehozás megadott koordinátákkal"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on d67e5bc verified two saved closed squares. In another run a 100 m² polyline committed in memory and the save failed. Check committed and saved separately. Do not repeat a committed edit."
+validation_summary: "Live 2025 on 174834f saved two squares in two fresh drawings. A prior 100 m² polyline committed in memory but failed to save on d67e5bc. Check both flags. Do not replay a committed edit."
 verify_after: "Query the returned handle for ordered vertices, Z, closure and layer. Compare with the requested geometry."
 parameters:
   - name: vertices

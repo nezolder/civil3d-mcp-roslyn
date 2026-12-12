@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor keresztszelvények ellenőrzése dupla szegély átfedő link hiányzó réteg", "corridor section check duplicate codes overlapping links missing shapes", "nyomterv szelvényellenőrző rövid linkek", "corridor cross section quality check by station"]
 workflow_tags: ["audit"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 30 lines in an earlier build. On d67e5bc the Hungarian Tető overlap rule evaluated one built station at raw 25, Top evaluated none. Ties, DREF and failure isolation tested offline."
+validation_summary: "Live 2025 on 174834f evaluated two overlap rules and a shape rule at raw station 25. Earlier live check on 30 lines. Ties, DREF and error isolation tested offline."
 parameters:
   - name: corridorHandle
     type: string

@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor keresztszelvény pontjai linkjei egy szelvényben", "applied corridor section at a station points links shapes", "beépített szerelvény adott szelvényben", "corridor section geometry by code at station", "megépült keresztszelvény alakzatokkal", "built cross section at one chainage", "épített rétegek területe szelvényben", "section areas by shape code"]
 workflow_tags: ["geometry_query", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Civil 2025 diagnostics on d67e5bc showed upper Tető and Burkolat links at raw 25 on two stock lanes. Shared boundaries, DREF and incomplete geometry handling tested offline."
+validation_summary: "Live 2025 on 174834f found eight points, eight links and two shapes on two stock lanes at 25 m. Shared boundaries, DREF and incomplete geometry tested offline."
 parameters:
   - name: corridorHandle
     type: string

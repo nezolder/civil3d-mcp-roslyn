@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["nyomvonal létrehozása 2D polivonalból", "create alignment from open 2D polyline", "open polyline to alignment conversion"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Offline 2025 compilation. Earlier fixed-style version created a siteless alignment, saved and reopened it. Explicit style selection awaits a live check."
+validation_summary: "Live 2025 on 174834f created and saved an alignment with explicit style and label set, confirmed the style and retained the source. Label appearance unverified."
 verify_after: "Compare `alignment_geometry_audit` with the original vertices and bulges. Confirm the source polyline is intact."
 parameters:
   - name: sourceHandle

@@ -42,6 +42,13 @@ Every write that reached the drawing returns a **receipt** next to its result. T
 
 `committed` says whether the change is in the open drawing, `saved` whether this call wrote the file, and `fileLastWriteUtc` describes the file on disk after the call. A refused or failed write that reached the drawing carries the same block (and `structuredContent.receipt`), so a failed save is visibly a committed, unsaved change. Queries have no receipt.
 
+For `switch_drawing` the transaction belongs to the **source drawing**.
+Its `dbmodAfter`, change list and save flags are recorded before the
+destination becomes active. Match `drawingSwitch.activeDrawing` to a fresh
+`status` by path and fingerprint. Check the destination's `dbmod` before
+deciding whether to write, save or close. [Three live runs](validation/live-smoke-174834f-2026-12-12.md)
+returned a source value of 0 while the destination later reported 1.
+
 Catalogue writes use `return RejectWrite(reason, details)` for a failed precondition. With plugin
 feature `rejectWrite` this returns `CIVIL3D.WRITE_REJECTED` and aborts the transaction, including
 in a preview. The journal records the error code. Optional diagnostic values travel only in the

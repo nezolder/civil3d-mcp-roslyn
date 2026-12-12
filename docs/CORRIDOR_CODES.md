@@ -145,9 +145,11 @@ method. For comparisons use the same labels, method and exactness on each read.
 counts with 21 complete sections under two naming conventions in one model.
 A separate fixture renames a fixed strip with 380 pairs of labels, including
 case, whitespace and Unicode variants. Both use synthetic objects.
-The [live smoke test](LIVE_SMOKE.md) checks a
-generated pair of mirrored stock lanes. Testing a real office template
-requires separate, authorized drawing copies.
+The [live smoke test](LIVE_SMOKE.md) checks two mirrored stock lanes.
+[Three runs on 174834f](validation/live-smoke-174834f-2026-12-12.md) measured both
+lanes and verified the deliberate right-side difference. A style exposing
+only points coexisted with eight built links and two shapes at the same
+station. Testing an office template requires a separate authorized copy.
 
 Civil 3D 2025 API references cover the
 [Corridor](https://help.autodesk.com/cloudhelp/2025/ENU/Civil3D-API/files/html/050da684-9645-5d89-a2cd-485abe247b2c.htm),

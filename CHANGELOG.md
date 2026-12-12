@@ -10,6 +10,19 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Live checks of generated roads and volumes on 174834f
+
+[Three Windows tests](docs/validation/live-smoke-174834f-2026-12-12.md) passed all
+23 road controls and twice all 29 controls with earthwork. R18 now verified
+both unchanged lanes and retained the deliberate right-side deviation.
+R19 returned only visible point entries while the built inventory found
+links and shapes as well.
+
+**Evidence.** Civil 3D 2025.2.6, one Hungarian metric setup. X4 reported
+DBMOD 1 after each return to the main drawing. The earlier V2 and V3
+failures did not recur. Their causes, the X4 trigger, project codes and
+office templates remain unverified.
+
 ## 2026-12-12 · Resolve sample line styles by source type
 
 `create_sample_lines` and `set_sample_line_group_sources` now check the

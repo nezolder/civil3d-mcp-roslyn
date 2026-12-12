@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["kódkészletstílusok listája", "sablon kódkészlet stílusai", "pont kapcsolódás alak kódok stílusának leírása", "list code set styles in a drawing template", "code set style descriptions", "inspect code style items without a corridor"]
 workflow_tags: ["style_check", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline only. Compiled against Civil 3D 2025 and exercised with synthetic styles. A native enumerator can expose only a subset. No proof of geometry or absence."
+validation_summary: "Live 2025 on 174834f listed eight styles. One exposed only point entries, although the section contained links and shapes too. Check the built geometry separately."
 parameters:
   - name: styleHandle
     type: string

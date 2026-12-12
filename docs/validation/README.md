@@ -16,6 +16,7 @@ date, and a newer record replaces its conclusions where the code changed.
 
 | Date | Record | Tested commit |
 | --- | --- | --- |
+| 2026-12-12 | [Generated road and earthwork, three complete runs with X4 warnings](live-smoke-174834f-2026-12-12.md) | `174834f` |
 | 2026-12-12 | [Generated road and volume tests, three incomplete runs](live-smoke-d67e5bc-2026-12-12.md) | `d67e5bc` |
 | 2026-12-10 | [GIS exchange recipes: live check (059e520, 2026-12-10)](gis-exchange-recipes-059e520-2026-12-10.md) | `059e520` |
 | 2026-12-08 | [Long tables and results in a file: live check (93d2f0c, 2026-12-08)](result-files-93d2f0c-2026-12-08.md) | `93d2f0c` |

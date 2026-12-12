@@ -151,7 +151,9 @@ height conflicts, missing values and the planned strings before a write.
 
 The [generated smoke test](LIVE_SMOKE.md) checks a disposable road, using
 installed stock components and the first available fixture styles. It does
-not certify an office template. For an approved separate test, compare the
+not certify an office template. [Three runs on 174834f](validation/live-smoke-174834f-2026-12-12.md)
+verified six names and the assigned alignment, profile and profile view
+styles on a stock metric drawing. For an approved separate test, compare the
 inventory with the actual drawing and a known section. Inspect one point,
 link and shape on both sides, a sample of raw survey values, the drawing
 units and a plotted page. Test edits on disposable copies. Verify the saved

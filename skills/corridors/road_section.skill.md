@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["út keresztesés oldalesés mérése sávonként", "jobb oldali sáv hibás esése hol változik", "burkolatszél koronapont lejtés és sávszélesség", "road section lane cross slope and width", "crossfall outliers along the corridor", "measure superelevation from built pavement points"]
 workflow_tags: ["geometry_query", "audit", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Civil 2025 diagnostics on d67e5bc confirmed two 3.60 m Hungarian stock lanes at -2% and a deliberate right-side deviation. Old comparisons wrongly flagged both pending. Fixed v3 comparison and rebuild flags tested offline only."
+validation_summary: "Live 2025 on 174834f verified two 3.60 m stock lanes at -2% by points and link alone. A v3 comparison reviewed both and retained the right-side deviation. Actual edits tested offline."
 parameters:
   - name: corridorHandle
     type: string

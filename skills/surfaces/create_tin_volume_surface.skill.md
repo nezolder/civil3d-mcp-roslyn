@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["térfogatfelület létrehozása két felület között", "create TIN volume surface between existing ground and design", "földmunka mennyiség térfogatfelülettel", "bevágás feltöltés térfogatfelület"]
 workflow_tags: ["modeling", "quantity_read"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 creation, factors and reopened volumes verified earlier. On d67e5bc two of three generated runs saved expected prism volumes. One failed at Create without a commit. Inspect the receipt and both TINs before deciding how to proceed."
+validation_summary: "Live 2025 on 174834f verified two saved volumes and factors on generated planes. A prior creation failed before commit on d67e5bc. Cause unresolved. Check the receipt and both TINs."
 verify_after: "Read `surface_volume` by name. Check ordered source handles, factors, freshness and fillMinusCut before using the balance."
 parameters:
   - name: baseSurfaceHandle

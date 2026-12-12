@@ -109,7 +109,9 @@ See [template conventions](TEMPLATES.md) for a project-specific check.
    triggers one more read after 1.5 seconds and a warning, even if the second reading is zero.
    The runner leaves the fixture open and the backup read-only. It saves neither drawing here.
    Unavailable file metadata is reported as unknown. Unchanged metadata alone cannot verify
-   file contents.
+   file contents. The X3 receipt describes the command in the backup. Its `dbmodAfter`
+   does not establish the state of the main drawing after reactivation. See the
+   [three complete runs on 174834f](validation/live-smoke-174834f-2026-12-12.md).
 
 The C# bodies it sends are in `scripts/live-smoke/csharp/`. `npm run test:skills` compiles each of
 them like the plugin does, and `npm run test:smoke` runs the whole sequence against a simulated

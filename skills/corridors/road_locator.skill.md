@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["melyik út és szelvény van a pont közelében", "koordináta alapján közeli nyomvonalak és nyomtervek", "kereszteződésnél több szelvény és útág", "nearest road branches at XY", "ambiguous projection near crossing alignments", "which corridor at these coordinates"]
 workflow_tags: ["geometry_query", "coordinate_conversion", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Civil 2025 live on d67e5bc, one tangent at 50 m with +3 m offset. Nearby built key hint, arcs and multiple branches tested offline."
+validation_summary: "Live 2025 on 174834f verified a tangent at +3 m offset. The exact projected key missed while nearBuiltKey identified 50. Arcs and multiple branches tested offline."
 parameters:
   - name: x
     type: double

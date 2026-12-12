@@ -8,27 +8,25 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
 
-**Further live testing is needed before merging.** [Three local runs on d67e5bc](docs/validation/live-smoke-d67e5bc-2026-12-12.md)
-passed 2, 23 and 3 of 28 generated controls respectively. The second run
-verified the profile, road sample grid, whole volumes and two bounded volumes.
-Its official section controls stopped at R15. Later diagnostic measurements
-identified localized codes and incorrect handling of rebuild switches in R18.
-The new code has offline coverage. An intermittent volume creation failure and
-a separate unsaved boundary commit remain unexplained.
+[Three Windows runs on `174834f`](docs/validation/live-smoke-174834f-2026-12-12.md)
+passed **23/23** road controls and **29/29** twice with earthwork. All
+three warned at X4. The main drawing had DBMOD 1 after switching back
+from a read-only copy. Its saved file metadata and object counts were
+unchanged. Check the active drawing before a write. The cause remains open.
 
-The [project code workflow](docs/CORRIDOR_CODES.md) adds two read recipes
-for styles, assemblies, corridor definitions and physical labels. Its 2025
-API compilation and synthetic tests are offline. The current generated test
-has 23 controls, or 29 with earthwork, including independent style enumeration.
-Legacy Windows counts above refer to the earlier runner.
+The [earlier `d67e5bc` tests](docs/validation/live-smoke-d67e5bc-2026-12-12.md)
+included a V2 volume creation failure and a V3 boundary commit with a
+failed save. Neither failure recurred on the two full runs. Additional
+pre-write reads may affect timing. A permanent fix remains unproven.
 
-The style inventory covers 17 families. The generated run checks six fixture
-names at S2 and calls the public polyline alignment recipe at F3. The four
-newly required style arguments and exact survey codes are described in the
-[template guide](docs/TEMPLATES.md). Sheet units, multiple template windows,
-native station text, plot device discovery, exact object and GIS field selection,
-COGO frequencies and explicit description key dispatch have offline evidence
-only. A positive style name check does not verify its visual contents.
+The [code workflow](docs/CORRIDOR_CODES.md) identified both stock lanes
+from the actual model. R18 compared both sides without unknown rows. R19
+exposed points on one style while the built geometry also had links and
+shapes. The [template workflow](docs/TEMPLATES.md) verified six names and
+the alignment, profile and view style assignments. Other style families,
+label and band appearance, project codes, survey keys, source style
+selection, sheet units, GIS field handling and plotting changes still
+need their own checks. The generated run uses one Hungarian metric environment.
 
 ## At a glance
 
@@ -88,10 +86,10 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Raw station matching and section checks | Offline: 2000 reference comparisons, script execution, feature negotiation, complete synthetic section reads with ties, errors and paging | Real sample groups, DREF stations, shared boundaries and native exception types with this build |
 | Raw station keys as query inputs | Offline checks of finite .NET round-trip text and MCP query results with fractional and exponential keys | Matching exact native endpoints after reopening a drawing |
 | Sample-line verification plan | Offline: two drawing fixtures, colliding handles, same-name baselines, changed source or target refused with an optional plan key and readback after simulated additions | Current GUID, plan guard and crossing logic with two DWGs and an actual rebuild |
-| Applied sections and point-code tables | Offline: exact endpoints, shared boundaries, lookup by GUID, whole station pages and transport cuts | Actual applied assembly IDs at shared boundaries and code semantics in project drawings |
-| `road_locator` | Live tangent at 50 m and offset +3 m. Synthetic curves, multiple branches, precise keys and roundoff hints | Native curves and `nearBuiltKey`. Feature-line branches and full spiral search remain outside scope. |
-| `road_context` | Live active and W2 backup identities on one baseline and 21 stations. Offline offset branches, target changes and shared assemblies | New rebuild switches, references and populated targets in Civil |
-| `road_section` | Separate live diagnostics on d67e5bc at 25 m with Hungarian labels and one varying reference. Offline 1000 known grades, seven reference curves and ambiguous geometry | Retest after W8, overlapping regions, native station equations and project codes |
+| Applied sections and point-code tables | Live on 174834f after W8, five nonempty stations and two stock lanes at 25 m. Offline exact endpoints, shared boundaries and transport cuts | Actual applied assembly IDs at shared boundaries and code semantics in project drawings |
+| `road_locator` | Live on 174834f, a tangent at 50 m with +3 m offset, distinct raw key and `nearBuiltKey`. Synthetic curves and multiple branches | Native curves, feature-line branches and full spiral search |
+| `road_context` | Live active and W2 backup identities on one baseline and 21 stations, rebuild enabled and out-of-date status. Offline offset branches and target changes | Disabled regions, references and populated targets in Civil |
+| `road_section` | Live 174834f after W8, two 3.60 m stock lanes with point and link selections, constant and varying references. Offline 1000 known grades and ambiguous geometry | Overlapping regions, native station equations and project codes |
 | `corridor_transition_audit` | Live empty stock corridor transition set. Offline gaps, priority inputs, paging and overlap comparisons | Actual transition order and effects in a populated model |
 | `change_impact` | Live profile to corridor link. Offline 250 graphs, 10,000 blocked dependents, synthetic corridor, profile, offset, target and volume links | Actual rebuild propagation and cross-drawing dependencies |
 | `profile_design_check` | Live generated profile and midpoint on active drawing and saved backup. Offline 1000 quadratic samples and changed or partial reads | References and other native profile geometries |
@@ -100,13 +98,13 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Material list selection and quantities | Live new group with zero lists. Offline GUID selection, exact window boundaries, sample-line and reference checks and 101 archived rows | Native ID and station correspondence on populated lists, factors and calculation methods with this revision |
 | Target selection | Offline, including throwing getters, same-side changes, GUID filters and counts beyond the displayed page | Reading multiple offset and elevation targets in Civil 3D |
 | `corridor_offset_check` | Offline, including 2000 circular controls, 10000 indexed line crossings, measured edges, same-side interpretation and missing geometry | Native paths, subassembly identity and application in a populated drawing |
-| Before and after section comparisons | Offline v3 paired reads, plan shifts, stale and excluded geometry, uncertain regions, Hungarian stock lanes and archive compatibility checks | The d67e5bc comparison returned two unknown sides. R18 needs a live v3 retest. |
-| Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Three incomplete d67e5bc runs. Current runner tested offline with injected failures and independent plane integration | 22/22 then a separate 28/28 with `--earthwork` on the revised Windows build |
+| Before and after section comparisons | Live v3 comparison on 174834f, two unchanged sides with one deliberate deviation and no unknown rows. Offline plan shifts, stale and excluded geometry | Real edits, old capture compatibility across hosts and partially covered drawings |
+| Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Live 174834f, 23/23 road controls and two 29/29 runs with earthwork | Cause of X4, intermittent V2 and V3 failures on d67e5bc, other templates |
 | `road_samples` | Live active and saved grid at three stations by two offsets. Offline 300 station equation sequences, interval grids and incomplete coverage | Native equation fields, ambiguous XY projection and grade conventions in project data |
 | Change list, preview, session token | Live: the right objects for plain entities, layers, alignments, profiles and TIN surfaces; a preview that leaves nothing, also after 3D polylines; requests without the token refused | Corridors and sample lines in the list; Undo after a preview; a failed commit; the two switches that turn the token and the notifications off |
 | Saving, and saving until the drawing stays clean | Live: a host-managed save with an independent readback, and one extra save when Civil 3D re-marked the drawing right after it | Re-marking that comes much later (section views after about 30 s) |
 | Backup reuse and thinning | Live with a rule set for the test: reuse, thinning in the default and a requested folder, a hand-made file left alone, a UNC path | The default rule's day arithmetic in Civil 3D; the size limit; a real network drive; two instances at once |
-| Reading a saved file, switching drawings, open drawing list | Live: `drawingFile` on a backup copy, `switch_drawing` there and back, `status` with both drawings | Opening for writing; a file another program holds; an unreadable file; a file open in the same Civil 3D |
+| Reading a saved file, switching drawings, open drawing list | Live W2 file reads and read-only activation, status listed both drawings, X4 found DBMOD 1 on return | When and why the destination became modified, opening for writing, an unreadable or busy file |
 | Long tables and results in a file (`SaveTable`, `fullResult`) | Offline tests of the serializer, the dispatcher and the server switch; live check R1-R8 on the smoke drawing at 93d2f0c ([record](docs/validation/result-files-93d2f0c-2026-12-08.md)) | Work-sized tables from Civil objects; pruning in a live folder; whether assistants use it; the token saving |
 | Pictures and PDF plots | Live: PNG and JPEG blocks, windows of the model space, a sheet that was not current, 16 sheet setups checked and four plotted | A window on a sheet; a twisted view; missing device or paper size cases; whether a client shows the picture to its model |
 | Output folder cleanup | Offline tests of ownership, same-size edits, missing or broken records, name collisions, age and size limits and script-generated image paths | Shared output folders in concurrent Civil 3D sessions |
@@ -117,13 +115,13 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Compact tool help | Offline: measured serialized descriptions plus instructions with a stdio client, checked input schema and annotation parity | Cost and outcome under each client's tool loading and caching strategy |
 | Working order and task guides handed over by the server | Offline over a real stdio connection; Claude Code 2.1.332 read the matching guide for task questions; Codex CLI 0.172.0 lists and reads them with a stand-in model | The Claude desktop app; Codex with its real model; use in real work |
 | Release package and installer | CI on Windows; live: a release downloaded, checked and installed on a test PC, the plugin loaded and the smoke run passed 41 of 42 cases with one known warning | The installed server inside the smoke run; a download through a proxy or firewall |
-| Optional [prebuilt test kit](docs/LIVE_SMOKE.md#running-a-prebuilt-test-kit) | Offline package extraction, manifest and CLI startup outside a checkout | Loading the matching plugin and running the included tests on Windows |
+| Optional [prebuilt test kit](docs/LIVE_SMOKE.md#running-a-prebuilt-test-kit) | Live 174834f, matching packaged server and plugin on Windows, three separate runs and reported restoration | Other installations and Civil versions |
 | Connector plugin for Claude, Codex and Antigravity | Offline packaging tests; a real Codex CLI installs it, reads its settings back and obeys its approval rules against stand-ins; the Antigravity launch line answers a handshake with `${PLUGIN_ROOT}` replaced as Antigravity's documentation describes; reported: `agy plugin validate` accepted the 1.4.0 manifest, `${PLUGIN_ROOT}` and `timeoutSeconds` (its tool-name warning led to the shorter server key in 1.4.1) | The limits during a long write in Codex; the Codex desktop app; `--strict` validation of 1.4.1, install and start in Antigravity |
 | Benchmark recorder and read-only runner | Offline, and one live query scenario (five cold and five warm runs) | Other scenarios; total workflow or token savings |
 
 ### Recipes
 
-All 58 templates compile against the Civil 3D 2025 assemblies in CI. Live evidence differs from
+CI compiles the full catalogue against the Civil 3D 2025 assemblies. Live evidence differs from
 recipe to recipe and is stated in each recipe file. In short:
 
 | Group | Live evidence so far | Open |

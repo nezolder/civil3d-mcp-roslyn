@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["rajzi stílusok listája", "nyomvonal feliratkészlet és hossz-szelvény sávcsoport stílusok", "sablon stílusneveinek lekérdezése", "find alignment and profile styles in a DWT", "list section view band sets and group plot styles", "check MT_2025 Hungary baseline road-design styles"]
 workflow_tags: ["style_check", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline 2025 compilation and synthetic style collections. Only the earlier fixed MT_2025 check ran live. Verify the selected styles and their contents in Civil."
+validation_summary: "Live 2025 on 174834f verified six requested style names on a stock metric drawing. Other families and Unicode comparisons tested offline. Inspect actual labels and bands separately."
 parameters:
   - name: families
     type: array
