@@ -122,9 +122,12 @@ how many came back and why), and a long result is cut as before. The setting is 
 server, so each client chooses for itself. `status` shows `resultFiles: false` when it is off, and
 the tool description states the `SaveTable` rule only when it is on.
 
-**Housekeeping.** Like the image folder, the result folder is the plugin's scratch space: when a new
-file is made, files of its own (`.json`, `.jsonl`) older than three days are removed, and the oldest
-go first while the folder holds more than 300 MB. Other files there are not touched.
+**Housekeeping.** Before allocating a new result path the plugin removes its own unchanged
+output files (`.json`, `.jsonl`) older than three days, then the oldest until those files fit in
+300 MB. The image folder uses the same ownership checks with a one-day lifetime. Each finished
+file has a small record in `.civil3d-mcp-outputs` in its folder. Cleanup compares its name, size,
+modification time and SHA-256. Files without a valid matching record (including legacy outputs)
+stay in place and may need manual cleanup. Keep permanent exports in a separate location.
 `CIVIL3D_MCP_RESULT_DIR` moves the folder. An older plugin knows neither: `SaveTable` fails there at
 compilation (the server refuses it first with `CIVIL3D.PLUGIN_UPDATE_REQUIRED`, since the plugin
 lists `resultFiles` among its `features`), and a long result is cut without a file.
@@ -133,7 +136,12 @@ lists `resultFiles` among its `features`), and a long result is cut without a fi
 
 A script can hand a picture to the assistant: it writes a PNG or JPEG file, for example by plotting to a raster device, and returns `ImageFile(path)` anywhere in its result. The plugin reads the file and sends it next to the JSON result; the MCP server passes it on as an image block after the text. In the JSON the picture is replaced by a reference in the order of the image blocks, `{"image": 1, "mimeType": "image/png", "bytes": 48213, "width": 1600, "height": 1280}`.
 
-One result carries at most 4 pictures, 2 MB each and 4 MB together; more, a file of another type or a missing file fails the call with a message instead of dropping the picture silently. `NewImagePath()` gives a path in `%LOCALAPPDATA%\Civil3dMcpRoslyn\images`; the plugin removes files older than a day from that folder when it hands out a new path, because a script cannot delete files. The `plot_view_image` recipe uses both. Whether a client shows image blocks of a tool result to its model depends on the client. An older plugin does not know `ImageFile`, so such a script fails there at compilation; the plugin lists `images` among its `features` in the `status` action.
+One result carries at most 4 pictures, 2 MB each and 4 MB together. A missing file, an unsupported
+image or an exceeded limit fails the call with a message. `NewImagePath()` gives a temporary
+path in `%LOCALAPPDATA%\Civil3dMcpRoslyn\images` subject to the cleanup above. Passing a path
+to `ImageFile` alone never registers it for cleanup. The `plot_view_image` recipe uses both helpers.
+Displaying the image block depends on the client. Check for `images` in the plugin's `features`
+under `status` before using the helpers with older plugins.
 
 ## Reading another drawing and switching drawings
 

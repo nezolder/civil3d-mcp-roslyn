@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Restrict cleanup to unchanged plugin outputs
+
+The result and image folders can contain unrelated files. Cleanup formerly matched by extension.
+Completed outputs now have per-file records. Cleanup checks metadata and a content hash before
+deleting anything. Edited or unregistered files, including old versions' outputs, stay in place.
+New JSON and JSON Lines files use exclusive creation.
+
+**Offline** — The plugin tests exercise age and byte limits, unrelated files, edited and incomplete
+outputs, interrupted writes, and the difference between `ImageFile` and `NewImagePath`.
+**Unverified** — Pruning while multiple live Civil 3D instances are writing.
+
 ## 2026-12-12 · Abort refused catalogue writes before commit
 
 All 23 write recipes now use `return RejectWrite(reason, details)` when a precondition fails.

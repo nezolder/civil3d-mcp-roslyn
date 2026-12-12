@@ -136,7 +136,7 @@ On a Windows computer the MCP keeps everything in one standard folder per user, 
 | `backups\` | Drawing copies made by `backup: true` writes. |
 | `journal\` | The [write journal](WRITE_SAFETY.md#journal). |
 | `images\` | Picture files of [`NewImagePath()`](SCRIPTING.md#pictures). |
-| `results\` | Tables of `SaveTable` and results too long for a reply ([result files](SCRIPTING.md#long-tables-and-result-files)); kept three days, at most 300 MB. |
+| `results\` | Tables of `SaveTable` and results too long for a reply. [Cleanup](SCRIPTING.md#long-tables-and-result-files) targets registered, unchanged results over three days or 300 MB. Both output folders keep tiny ownership records in `.civil3d-mcp-outputs`. Legacy and edited files may need manual cleanup. |
 | `endpoints\` | Records of the running Civil 3D instances, each with its [session token](SECURITY.md#who-may-send-requests). |
 
 The Civil 3D plugin goes where Autodesk loads add-ins from: `%APPDATA%\Autodesk\ApplicationPlugins\Civil3dMcpPlugin.bundle`. The source folder (the git clone) is needed only to build and can be anywhere; the standard place is `%USERPROFILE%\source\repos\civil3d-mcp-roslyn`, the default folder of Windows development tools, which OneDrive does not sync. MCP clients never start the server from the source folder.

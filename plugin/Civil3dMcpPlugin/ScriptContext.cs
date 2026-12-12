@@ -18,6 +18,7 @@ public class ScriptContext
   private readonly Document? _document;
   private readonly Editor? _editor;
   private readonly DrawingSwitchSlot? _drawingSwitch;
+  private List<string>? _newImages;
 
   /// <summary>The active drawing. Not available when the call reads drawingFile.</summary>
   public Document Document => _document ?? throw new InvalidOperationException(NoDocumentMessage);
@@ -73,10 +74,23 @@ public class ScriptContext
 
   /// <summary>
   /// A new file path in the plugin's own image folder, for a picture or PDF
-  /// that only has to live until it is returned. Files there are removed
-  /// after a day. Extension: png, jpg, jpeg or pdf.
+  /// that only has to live until it is returned. Unedited generated files
+  /// can be removed after a day. Extension: png, jpg, jpeg or pdf.
   /// </summary>
-  public string NewImagePath(string extension = "png") => ScriptImages.NewPath(extension, DateTime.Now);
+  public string NewImagePath(string extension = "png")
+  {
+    var path = ScriptImages.NewPath(extension, DateTime.Now);
+    (_newImages ??= new()).Add(path);
+    return path;
+  }
+
+  // ImageFile can also point at existing user files. Only paths handed
+  // out as temporary output by this call belong to the plugin.
+  internal void RegisterImages()
+  {
+    if (_newImages == null) return;
+    foreach (var path in _newImages) ScratchFiles.Remember(path);
+  }
 
   /// <summary>
   /// Whether this call may write result files: the MCP server asks for it

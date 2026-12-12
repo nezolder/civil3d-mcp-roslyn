@@ -102,6 +102,12 @@ public static class CommandDispatcher
 
     System.Text.Json.Nodes.JsonNode? RunScript(ScriptContext context)
     {
+      try { return ExecuteAndSerialize(context); }
+      finally { context.RegisterImages(); }
+    }
+
+    System.Text.Json.Nodes.JsonNode? ExecuteAndSerialize(ScriptContext context)
+    {
       // Run the Roslyn script synchronously within the command context
       // (we're already on the main thread here)
       var rawResult = RoslynExecutor

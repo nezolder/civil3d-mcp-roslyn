@@ -536,9 +536,11 @@ internal static partial class PluginCoreTests
     ResetEnvironment();
     var folder = Path.Combine(Path.GetTempPath(), "civil3d-mcp-image-test-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(folder);
+    var previous = Environment.GetEnvironmentVariable(ScriptImages.DirectoryEnvironmentVariable);
+    Environment.SetEnvironmentVariable(ScriptImages.DirectoryEnvironmentVariable, folder);
     try
     {
-      var file = Path.Combine(folder, "view.png");
+      var file = ScriptImages.NewPath("png", DateTime.Now);
       var bytes = ResultSerializerTests.PngBytes(1600, 1280, 500);
       File.WriteAllBytes(file, bytes);
       RoslynExecutor.Handler = (_, context) => Task.FromResult<object?>(
@@ -560,6 +562,18 @@ internal static partial class PluginCoreTests
       Assert(!response["result"]!.ToJsonString().Contains(Convert.ToBase64String(bytes)[..40]),
         "the image data never sits inside the JSON result");
 
+      string? generated = null;
+      RoslynExecutor.Handler = (_, context) =>
+      {
+        generated = context.NewImagePath();
+        File.WriteAllBytes(generated, bytes);
+        return Task.FromResult<object?>(context.ImageFile(generated));
+      };
+      var plotted = JsonNode.Parse(await SendAsync(CreateRequest("image-plotted", readOnly: true)))!.AsObject();
+      Assert(plotted["result"]?["image"]?.GetValue<int>() == 1 && File.Exists(generated), "a newly plotted image is returned");
+      ScriptImages.Prune(folder, DateTime.Now.AddDays(2));
+      Assert(!File.Exists(generated) && File.Exists(file), "only NewImagePath grants ownership, ImageFile does not");
+
       // A reply without an image has no images field at all.
       RoslynExecutor.Handler = (_, _) => Task.FromResult<object?>("ok");
       var plain = JsonNode.Parse(await SendAsync(CreateRequest("image-none", readOnly: true)))!.AsObject();
@@ -576,6 +590,7 @@ internal static partial class PluginCoreTests
     }
     finally
     {
+      Environment.SetEnvironmentVariable(ScriptImages.DirectoryEnvironmentVariable, previous);
       RoslynExecutor.Handler = (_, _) => Task.FromResult<object?>("ok");
       Directory.Delete(folder, recursive: true);
     }

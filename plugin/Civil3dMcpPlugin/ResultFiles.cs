@@ -13,7 +13,7 @@ namespace Civil3DMcpPlugin;
 /// result too large for the reply are written, so that the assistant gets a
 /// summary and a path instead of thousands of rows. The files stay on this
 /// computer; the reply carries only their path. Like the image folder it is
-/// the plugin's scratch space: files older than <see cref="KeepFor"/> are
+/// the plugin's scratch space: its unedited files older than <see cref="KeepFor"/> are
 /// removed, and the oldest go first while the folder is over
 /// <see cref="MaxFolderBytes"/>.
 /// </summary>
@@ -83,7 +83,7 @@ internal static class ResultFiles
 
   /// <summary>
   /// A new file path in the result folder, dated and unique:
-  /// <c>20261208-170512-points-1a2b3c4d.jsonl</c>. The folder is tidied first.
+  /// <c>20261208-170512-points-1a2b3c4d5e6f4a8ba9dc1a2b3c4d5e6f.jsonl</c>. The folder is tidied first.
   /// </summary>
   internal static string NewPath(string name, string extension, DateTime now)
   {
@@ -91,7 +91,7 @@ internal static class ResultFiles
     Directory.CreateDirectory(directory);
     Prune(directory, now);
     var file = now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
-      + "-" + CleanName(name) + "-" + Guid.NewGuid().ToString("N")[..8] + extension;
+      + "-" + CleanName(name) + "-" + Guid.NewGuid().ToString("N") + extension;
     return Path.Combine(directory, file);
   }
 
@@ -111,56 +111,13 @@ internal static class ResultFiles
   }
 
   /// <summary>
-  /// Removes the plugin's own result files older than <see cref="KeepFor"/>,
+  /// Removes the plugin's own result its unedited files older than <see cref="KeepFor"/>,
   /// then the oldest while the folder holds more than
   /// <see cref="MaxFolderBytes"/>. Other files are never touched. Best
   /// effort: a file in use is tried again next time.
   /// </summary>
-  internal static void Prune(string directory, DateTime now)
-  {
-    try
-    {
-      var own = new List<FileInfo>();
-      foreach (var path in Directory.EnumerateFiles(directory))
-      {
-        if (!OwnExtensions.Contains(Path.GetExtension(path).ToLowerInvariant(), StringComparer.Ordinal)) continue;
-        var file = new FileInfo(path);
-        if (now - file.LastWriteTime > KeepFor)
-        {
-          TryDelete(file);
-          continue;
-        }
-        own.Add(file);
-      }
-
-      var total = own.Sum(file => file.Length);
-      foreach (var file in own.OrderBy(file => file.LastWriteTime))
-      {
-        if (total <= MaxFolderBytes) break;
-        // Read before deleting: a deleted file no longer has a length.
-        var length = file.Length;
-        if (TryDelete(file)) total -= length;
-      }
-    }
-    catch (Exception)
-    {
-      // The folder itself could not be read; nothing to tidy.
-    }
-  }
-
-  private static bool TryDelete(FileInfo file)
-  {
-    try
-    {
-      file.Delete();
-      return true;
-    }
-    catch (Exception)
-    {
-      // In use or protected: leave it.
-      return false;
-    }
-  }
+  internal static void Prune(string directory, DateTime now, long maxBytes = MaxFolderBytes)
+    => ScratchFiles.Prune(directory, OwnExtensions, now, KeepFor, maxBytes);
 
   /// <summary>
   /// Writes a whole result as JSON and returns the file's path. Small parts
@@ -170,20 +127,12 @@ internal static class ResultFiles
   internal static string WriteFullResult(JsonNode? result, DateTime now)
   {
     var path = NewPath("result", ".json", now);
-    try
+    ScratchFiles.WriteNew(path, writer =>
     {
-      using (var writer = new StreamWriter(path, append: false, Utf8NoBom))
-      {
-        WriteNode(writer, result, indent: 0);
-        writer.Write('\n');
-      }
-      return path;
-    }
-    catch
-    {
-      TryDelete(new FileInfo(path));
-      throw;
-    }
+      WriteNode(writer, result, indent: 0);
+      writer.Write('\n');
+    });
+    return path;
   }
 
   private static void WriteNode(TextWriter writer, JsonNode? node, int indent)
@@ -251,16 +200,12 @@ internal static class ResultFiles
     string? stoppedBy = null;
     int? knownTotal = rows is ICollection collection ? collection.Count : null;
 
-    string? path = null;
-    StreamWriter? writer = null;
-    try
-    {
-      if (toFile)
-      {
-        path = NewPath(name, ".jsonl", now);
-        writer = new StreamWriter(path, append: false, Utf8NoBom);
-      }
+    var path = toFile ? NewPath(name, ".jsonl", now) : null;
+    if (path == null) WriteRows(null);
+    else ScratchFiles.WriteNew(path, WriteRows);
 
+    void WriteRows(TextWriter? writer)
+    {
       foreach (var row in rows)
       {
         ScriptCancellation.ThrowIfCancellationRequested();
@@ -305,14 +250,6 @@ internal static class ResultFiles
         }
         count++;
       }
-      writer?.Dispose();
-      writer = null;
-    }
-    catch
-    {
-      writer?.Dispose();
-      if (path != null) TryDelete(new FileInfo(path));
-      throw;
     }
 
     var result = new Dictionary<string, object?>

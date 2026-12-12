@@ -174,15 +174,21 @@ internal static class ResultSerializerTests
     try
     {
       var now = new DateTime(2026, 11, 14, 12, 0, 0);
-      var old = Path.Combine(folder, "old.png");
-      var oldPdf = Path.Combine(folder, "old.PDF");
-      var recent = Path.Combine(folder, "recent.png");
+      var old = ScriptImages.NewPath(".PNG", now);
+      var oldPdf = ScriptImages.NewPath("pdf", now);
+      var recent = ScriptImages.NewPath("jpg", now);
       var foreign = Path.Combine(folder, "keep.dwg");
-      foreach (var file in new[] { old, oldPdf, recent, foreign }) File.WriteAllText(file, "x");
+      var unregistered = ScriptImages.NewPath("jpeg", now);
+      var existingPdf = Path.Combine(folder, "plans.PDF");
+      foreach (var file in new[] { old, oldPdf, recent, foreign, unregistered, existingPdf })
+      {
+        File.WriteAllText(file, "x");
+        File.SetLastWriteTime(file, now - TimeSpan.FromDays(30));
+      }
       File.SetLastWriteTime(old, now - ScriptImages.KeepFor - TimeSpan.FromMinutes(1));
       File.SetLastWriteTime(oldPdf, now - TimeSpan.FromDays(3));
       File.SetLastWriteTime(recent, now - TimeSpan.FromHours(1));
-      File.SetLastWriteTime(foreign, now - TimeSpan.FromDays(30));
+      foreach (var file in new[] { old, oldPdf, recent }) ScratchFiles.Remember(file);
 
       var first = ScriptImages.NewPath("png", now);
       var second = ScriptImages.NewPath(".PDF", now);
@@ -192,6 +198,7 @@ internal static class ResultSerializerTests
         "new paths are unique, dated and inside the plugin's image folder");
       Assert(!File.Exists(old) && !File.Exists(oldPdf), "pictures and PDFs older than a day are removed");
       Assert(File.Exists(recent) && File.Exists(foreign), "recent files and files of other kinds are left alone");
+      Assert(File.Exists(unregistered) && File.Exists(existingPdf), "an image extension or output name is no claim of ownership");
 
       foreach (var bad in new[] { "exe", "", "dwg", "png/../x" })
       {
@@ -861,28 +868,59 @@ internal static class ResultSerializerTests
     WithResultFolder(folder =>
     {
       Directory.CreateDirectory(folder);
-      var now = new DateTime(2026, 12, 8, 12, 0, 0);
+      var now = DateTime.Now;
       var old = Path.Combine(folder, "old.jsonl");
-      var recent = Path.Combine(folder, "recent.json");
+      var lookalike = ResultFiles.NewPath("result", ".json", now);
       var foreign = Path.Combine(folder, "keep.csv");
-      foreach (var path in new[] { old, recent, foreign }) File.WriteAllText(path, "x");
-      File.SetLastWriteTime(old, now - ResultFiles.KeepFor - TimeSpan.FromMinutes(1));
-      File.SetLastWriteTime(recent, now - TimeSpan.FromHours(5));
-      File.SetLastWriteTime(foreign, now - TimeSpan.FromDays(30));
-      ResultFiles.NewPath("x", ".json", now);
-      Assert(!File.Exists(old) && File.Exists(recent) && File.Exists(foreign),
-        "only the plugin's own old result files are removed");
+      foreach (var path in new[] { old, lookalike, foreign })
+      {
+        File.WriteAllText(path, "unrelated");
+        File.SetLastWriteTime(path, now - TimeSpan.FromDays(30));
+      }
+      var json = ResultFiles.WriteFullResult(new JsonObject(), now);
+      var table = ResultFiles.SaveTable("a.b", new[] { 1, 2 }, toFile: true, now);
+      var jsonl = (string)table["file"]!;
+      var edited = ResultFiles.WriteFullResult(JsonValue.Create(12), now);
+      var modified = File.GetLastWriteTimeUtc(edited);
+      File.WriteAllText(edited, "34\n");
+      File.SetLastWriteTimeUtc(edited, modified);
+      var newer = ResultFiles.WriteFullResult(null, now);
+      File.SetLastWriteTimeUtc(newer, modified.AddHours(1));
+      var invalid = ResultFiles.WriteFullResult(null, now);
+      File.WriteAllText(Path.Combine(folder, ".civil3d-mcp-outputs", Path.GetFileName(invalid) + ".owned"), "{bad");
+      Assert(File.Exists(json) && File.Exists(jsonl), "recent output remains available");
+      ResultFiles.NewPath("x", ".json", now + ResultFiles.KeepFor + TimeSpan.FromHours(2));
+      Assert(!File.Exists(json) && !File.Exists(jsonl), "registered expired full results and tables are removed");
+      Assert(File.Exists(edited) && File.Exists(newer) && File.Exists(invalid),
+        "same-size edits, changed times and corrupt records are left alone");
+      Assert(File.Exists(old) && File.Exists(lookalike) && File.Exists(foreign),
+        "unrelated files including same-extension and unregistered lookalikes survive");
 
-      // Over the size limit: oldest first, until it fits.
-      var big = new byte[ResultFiles.MaxFolderBytes / 2 + 1];
-      var first = Path.Combine(folder, "a.jsonl");
-      var second = Path.Combine(folder, "b.jsonl");
-      File.WriteAllBytes(first, big);
-      File.WriteAllBytes(second, big);
+      // Quota counts only owned, unchanged files.
+      var first = ResultFiles.NewPath("a", ".jsonl", now);
+      var second = ResultFiles.NewPath("b", ".jsonl", now);
+      File.WriteAllText(first, "1234");
+      File.WriteAllText(second, "1234");
       File.SetLastWriteTime(first, now - TimeSpan.FromHours(3));
       File.SetLastWriteTime(second, now - TimeSpan.FromHours(2));
-      ResultFiles.Prune(folder, now);
-      Assert(!File.Exists(first) && File.Exists(second) && File.Exists(foreign), "the oldest files go first, until the folder fits");
+      ScratchFiles.Remember(first);
+      ScratchFiles.Remember(second);
+      ResultFiles.Prune(folder, now, maxBytes: 4);
+      Assert(!File.Exists(first) && File.Exists(second) && File.Exists(old), "oldest owned files go first until within quota");
+      try
+      {
+        ScratchFiles.WriteNew(lookalike, writer => writer.Write("would overwrite"));
+        throw new InvalidOperationException("expected a collision");
+      }
+      catch (IOException) { }
+      Assert(File.ReadAllText(lookalike) == "unrelated", "create failure cannot overwrite or delete someone else's file");
+      try
+      {
+        ScratchFiles.WriteNew(first, writer => { writer.Write("partial"); throw new OperationCanceledException(); });
+        throw new InvalidOperationException("expected cancellation");
+      }
+      catch (OperationCanceledException) { }
+      Assert(!File.Exists(first), "an interrupted writer cleans up its own partial file");
       return 0;
     });
   }
