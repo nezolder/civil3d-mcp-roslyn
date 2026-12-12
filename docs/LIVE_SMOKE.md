@@ -14,6 +14,32 @@ code `0` when no case failed, `1` when a case failed and `2` when it could not s
 Inspect warnings and missing cases as well. Use a matching server and plugin build
 with result files enabled to exercise all the engineering checks.
 
+## Running a prebuilt test kit
+
+The optional `civil3d-mcp-<commit>-smoke.zip` contains the live runner, a matching
+plugin and the server with its runtime dependencies. The regular release omits the
+runner. On Windows with Node.js 20 or newer and Civil 3D 2025, verify the ZIP
+against the accompanying SHA-256, extract into a short path and keep the extracted
+files together. From that folder, check that the runner loads with
+`node server/scripts/live-smoke.mjs --help`. This opens no drawing.
+
+Close Civil 3D before installing the matching plugin. The following updates
+the **per-user plugin**, backs up any previous bundle and keeps older backups.
+Record the paths printed by the installer. Your installed MCP server does not
+change. The runner starts the server from the extracted kit.
+
+```powershell
+node install.mjs --plugin --keep-backups 0
+node server/scripts/live-smoke.mjs --start-civil
+```
+
+Check that installation succeeded before starting the second command. Civil 3D
+may ask to load the new plugin. Keep output outside the extracted folder so that a
+later package check sees the original files. The plugin stays installed after
+the test. To undo the change, close Civil 3D, move the test bundle outside
+`ApplicationPlugins` and copy the saved bundle back to the original path if
+there was one.
+
 ## What it does
 
 1. **Start** (`--start-civil`, Windows): a first `acad.exe` start makes a new drawing from the

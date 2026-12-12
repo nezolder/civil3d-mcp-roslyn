@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Package the live runner for a Windows test machine
+
+`node scripts/package-release.mjs --include-smoke` adds the runner, its nine
+C# bodies and the test instructions to a separate pre-release kit. The kit
+uses the local server from the ZIP. Install the matching per-user plugin
+for the test. Normal release contents are unchanged.
+
+**Offline evidence.** The 57 packaging and runner tests include inventory,
+hash checks, extraction and CLI startup outside a checkout. That last check
+caught a CLI bug that required a live target even for `--help`. Running
+against the Windows host remains unverified.
+
 ## 2026-12-12 · Report generated road coverage alongside the smoke result
 
 The CLI, Markdown and JSON report show how many of 22 road controls passed.

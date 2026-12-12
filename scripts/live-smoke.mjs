@@ -6,8 +6,8 @@
 //   npm run smoke:live -- --port <port>          (a Civil 3D you prepared)
 //
 // It writes only to its own drawing (mcp_smoke*.dwg, still empty of Civil 3D
-// objects when the run starts), never installs anything and never closes
-// Civil 3D.
+// objects when the run starts). The fixture maker quits after saving.
+// The session that runs the tests stays open. Nothing is installed here.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -32,10 +32,11 @@ import {
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_ACAD = "C:\\Program Files\\Autodesk\\AutoCAD 2025\\acad.exe";
 const WRONG_TOKEN = "mcp-smoke-wrong-token-00000000000000000000";
+const command = `node "${path.relative(process.cwd(), fileURLToPath(import.meta.url))}"`;
 const USAGE = `Usage:
-  node scripts/live-smoke.mjs --start-civil [--template <dwt>] [--acad <acad.exe>]
+  ${command} --start-civil [--template <dwt>] [--acad <acad.exe>]
                               [--profile <name>] [--language <code>] [--out <folder>]
-  node scripts/live-smoke.mjs --port <port> [--drawing <full path of mcp_smoke*.dwg>] [--out <folder>]
+  ${command} --port <port> [--drawing <full path of mcp_smoke*.dwg>] [--out <folder>]
 Options: --wait-minutes <n> (default 10)`;
 
 function parseArgs(argv) {
@@ -56,6 +57,7 @@ function parseArgs(argv) {
     const key = name.slice(2).replace(/-([a-z])/g, (_m, letter) => letter.toUpperCase());
     options[key] = value;
   }
+  if (options.help) return options;
   if (options.port !== undefined) {
     const port = Number(options.port);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("--port must be a port number.");

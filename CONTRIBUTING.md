@@ -73,6 +73,10 @@ modify a real work project:
 - Record what was proven, and on which commit, in `docs/validation/`.
 - The live smoke test ([docs/LIVE_SMOKE.md](docs/LIVE_SMOKE.md)) builds its own test drawing and
   needs no copy of a work drawing; run it after installing a new plugin and server.
+- To test another machine without a development setup, build the server and plugin
+  from the same clean commit, then run `node scripts/package-release.mjs --include-smoke`.
+  The prebuilt test kit and checksum go to `dist/smoke/`. Use a separate output
+  folder from published releases, which omit the runner.
 
 ## Documentation
 

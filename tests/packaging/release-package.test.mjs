@@ -119,8 +119,36 @@ test("the package holds the server, the bundle and the installer, and lists ever
 
   assert.equal(info.commit, builtCommit());
   assert.equal(info.name, `civil3d-mcp-${info.commit.slice(0, 7)}`);
+  assert.ok(!("smoke" in info));
+  assert.ok(!names.some((name) => name.startsWith("server/scripts/")));
   assert.deepEqual(Object.keys(info.files).sort(), names.filter((name) => name !== RELEASE_INFO).sort());
   assert.equal(readFileSync(sums, "utf8"), `${sha256(readFileSync(zip))}  ${info.name}.zip\n`);
+});
+
+test("the optional test kit runs the live CLI from the extracted folder with no checkout", (t) => {
+  const { zip, info } = buildPackage(t, { includeSmoke: true });
+  assert.equal(info.name, `civil3d-mcp-${info.commit.slice(0, 7)}-smoke`);
+  const kit = openPackage(zip);
+  try {
+    assert.equal(kit.info.smoke, true);
+    assert.ok(kit.info.files["server/docs/LIVE_SMOKE.md"]);
+    const scripts = join(kit.dir, "server", "scripts");
+    const bodies = join("live-smoke", "csharp");
+    const expected = readdirSync(join(repoRoot, "scripts", bodies)).filter(file => file.endsWith(".cs")).sort();
+    assert.deepEqual(readdirSync(join(scripts, bodies)).sort(), expected);
+    for (const file of expected) {
+      assert.equal(kit.info.files[`server/scripts/live-smoke/csharp/${file}`],
+        sha256(readFileSync(join(repoRoot, "scripts", bodies, file))));
+    }
+    const readme = readFileSync(join(kit.dir, "README.txt"), "utf8");
+    assert.match(readme, /node install\.mjs --plugin --keep-backups 0/);
+    assert.match(readme, /node server\/scripts\/live-smoke\.mjs --start-civil/);
+    const help = spawnSync(process.execPath, [join(scripts, "live-smoke.mjs"), "--help"], { cwd: kit.dir, encoding: "utf8" });
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /--start-civil/);
+  } finally {
+    kit.cleanup();
+  }
 });
 
 test("the package refuses Autodesk files, a plugin from another commit and a dirty build", (t) => {
