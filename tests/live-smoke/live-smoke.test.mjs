@@ -540,6 +540,70 @@ test("the optional earthwork controls agree with independent cell integration on
   assert.equal(saved.totals.adjustedFillMinusCut, -72);
 });
 
+test("the live run distinguishes a rolled-back volume from an unsaved boundary and never resends either", async () => {
+  for (const [id, skill, committed, code] of [
+    ["V2", "create_tin_volume_surface", false, "CIVIL3D.TRANSACTION_FAILED"],
+    ["V3", "create_polyline", true, "CIVIL3D.SAVE_FAILED"],
+  ]) {
+    const civil = simulatedCivil();
+    let afterError = 0;
+    let injected = false;
+    const report = await run(civil, { earthwork: true, client: {
+      async callTool(req, options) {
+        if (injected) afterError++;
+        if (req.arguments.skill !== skill) return civil.client.callTool(req, options);
+        injected = true;
+        const changes = committed
+          ? { added: { count: 1 }, modified: { count: 0 }, erased: { count: 0 }, complete: true }
+          : { rolledBack: true };
+        return failure(code, "reported_error", { committed, saved: false, dbmodBefore: 0,
+          dbmodAfter: Number(committed), changes, backupPath: "NOT_FOR_THE_REPORT" });
+      },
+    } });
+    assert.equal(report.ok, false);
+    assert.deepEqual(report.roadChecks.failed, [id]);
+    assert.equal(afterError, 0);
+    const evidence = report.steps.find(step => step.id === id).details.writes;
+    assert.equal(evidence.length, 1);
+    const [item] = evidence;
+    assert.equal(item.errorCode, code);
+    assert.equal(item.committed, committed);
+    assert.equal(item.saved, false);
+    assert.equal(item.dbmodAfter, Number(committed));
+    assert.equal(item.added, committed ? 1 : null);
+    assert.equal(item.rolledBack, committed ? undefined : true);
+    assert.equal(item.saveRequested, true);
+    assert.equal(item.operation, skill);
+    assert.doesNotMatch(JSON.stringify(evidence), /NOT_FOR_THE_REPORT/);
+    if (committed) assert.match(report.stopped, /Do not replay/);
+    assert.ok(renderMarkdown(report).includes("committed=" + committed + ", saved=false, DBMOD 0 → " + Number(committed)));
+  }
+});
+
+test("even an optional corridor step stops all calls on a failed or uncertain save", async () => {
+  for (const reply of [
+    failure("CIVIL3D.SAVE_FAILED", "reported_error", { committed: true, saved: false }),
+    failure("CIVIL3D.TRANSACTION_FAILED", "reported_error", { committed: null, commitUncertain: true }),
+    ok({ success: true }, { committed: true, saved: true, saveSettle: { stopped: "extraSaveFailed" } }),
+    ok({ success: true }),
+  ]) {
+    const civil = simulatedCivil();
+    let sent = 0;
+    const report = await run(civil, { client: {
+      async callTool(req, options) {
+        if (sent) sent++;
+        if (req.arguments.description !== "MCP smoke: corridor") return civil.client.callTool(req, options);
+        sent++;
+        return reply;
+      },
+    } });
+    assert.equal(sent, 1);
+    assert.equal(report.ok, false);
+    assert.deepEqual(report.roadChecks.failed, ["F7"]);
+    assert.match(report.stopped, /Do not replay/);
+  }
+});
+
 test("incorrect earthwork evidence fails the requested control and stops further writes", async () => {
   for (const [id, skill, change] of [
     ["V2", "create_tin_volume_surface", d => { d.baseSurface = d.comparisonSurface; }],
@@ -718,7 +782,11 @@ test("a call without reply stops the run and nothing is sent after it", async ()
   assert.match(report.stopped, /outcome is unknown/);
   const index = civil.calls.findIndex((item) => item.args.code?.includes("siteless alignment"));
   assert.equal(index, civil.calls.length - 1, "no call after the one without reply");
-  assert.equal(report.steps.find((step) => step.id === "F3").status, "fail");
+  const f3 = report.steps.find((step) => step.id === "F3");
+  assert.equal(f3.status, "fail");
+  assert.equal(f3.details.writes[0].committed, null);
+  assert.equal(f3.details.writes[0].saved, null);
+  assert.equal(f3.details.writes[0].outcome, "unknown");
   assert.ok(report.steps.filter((step) => step.id > "F3" && step.id.startsWith("F")).every((step) => step.status === "skip"));
 });
 

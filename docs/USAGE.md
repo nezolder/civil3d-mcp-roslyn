@@ -391,10 +391,12 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
 - A reference that stayed out of date across synchronising and reopening was fixed in field use
   only by deleting it and creating it again, in small steps with a save in between. The cause
   is not known.
-- While another Civil 3D instance refreshes data shortcuts from a source drawing, that drawing
-  cannot be saved, not even by the user: the save ends with `eFileAccessErr`
-  (`CIVIL3D.SAVE_FAILED`) and the change is only in the open drawing. Do not close the drawing
-  and do not repeat the change; ask the user to save once the other instance is done.
+- Another Civil 3D instance refreshing a data shortcut can block a save of its source drawing.
+  `eFileAccessErr` can also occur on a generated local drawing without a known external writer.
+  For `CIVIL3D.SAVE_FAILED`, check `receipt.committed`, `receipt.saved` and `dbmodAfter`.
+  Keep the drawing open and do not replay the write. Inspect the Civil command history for
+  object errors as well as file access. Arrange a separate save of the existing change
+  with the user and verify the resulting DWG independently.
 - After a published object is renamed, the shortcut file of the old name can stay in the
   project's shortcuts folder and point to another object, and two files with the same key make
   creating a reference fail. Check the folder before creating references in such a project.

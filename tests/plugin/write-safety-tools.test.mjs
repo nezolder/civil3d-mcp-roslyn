@@ -41,6 +41,32 @@ test("write recipes need explicit rejection support and retain the refusal detai
     });
   }
 });
+test("a failed boundary save preserves the committed receipt through MCP without replay", async () => {
+  const changes = { added: { count: 1, byType: { Polyline: 1 } }, modified: { count: 0 }, erased: { count: 0 } };
+  const failed = { committed: true, saved: false, dbmodBefore: 0, dbmodAfter: 1, changes };
+  const mock = await startMockPlugin({
+    features: ["activeDrawing", "writeSafety", "rejectWrite"],
+    reply: () => ({
+      error: { code: "CIVIL3D.SAVE_FAILED", message: "Committed in memory, save failed: eFileAccessErr" },
+      receipt: { drawing: expectedDrawing, ...failed },
+    }),
+  });
+  await withTools(mock, async client => {
+    const result = await client.callTool({ name: "civil3d_execute", arguments: {
+      skill: "create_polyline", params: { closed: true,
+        vertices: [[1095, 2045, 0], [1105, 2045, 0], [1105, 2055, 0], [1095, 2055, 0]] },
+      expectedDrawing, saveDrawing: true,
+    } });
+    assert.equal(result.isError, true);
+    assert.equal(mock.scripts().length, 1);
+    assert.equal(result.structuredContent.error.code, "CIVIL3D.SAVE_FAILED");
+    assert.equal(result.structuredContent.error.retryable, false);
+    assert.match(result.content[0].text, /do not close the drawing or repeat the change/i);
+    assert.deepEqual(result.structuredContent.receipt, failed);
+    assert.deepEqual(JSON.parse(result.content[1].text), { receipt: failed });
+  });
+});
+
 const receipt = {
   drawing: expectedDrawing,
   dbmodBefore: 0,

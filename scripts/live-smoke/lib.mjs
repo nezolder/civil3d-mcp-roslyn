@@ -239,6 +239,24 @@ function check(condition, message, problems) {
 // ---------------------------------------------------------------------------
 // The run
 
+// Preserve the distinction between an edit, its transaction, and the disk
+// save even when the caller throws before checking the reply. Count only
+// what the tracker observed. Missing values are unknown, never zeros.
+function writeEvidence(args, result, startedAtUtc, durationMs) {
+  const r = result?.receipt;
+  const changes = r?.changes;
+  return {
+    startedAtUtc, durationMs, operation: args.skill ?? args.description,
+    errorCode: result?.error?.code, outcome: result ? result.error?.outcome : "unknown",
+    preview: args.preview === true, saveRequested: args.saveDrawing === true,
+    committed: r?.committed ?? null, saved: r?.saved ?? null, commitUncertain: r?.commitUncertain,
+    dbmodBefore: r?.dbmodBefore ?? null, dbmodAfter: r?.dbmodAfter ?? null,
+    added: changes?.added?.count ?? null, modified: changes?.modified?.count ?? null,
+    erased: changes?.erased?.count ?? null, complete: changes?.complete, rolledBack: changes?.rolledBack,
+    extraSaves: r?.saveSettle?.extraSaves, settledClean: r?.saveSettle?.clean, stopped: r?.saveSettle?.stopped,
+  };
+}
+
 // Several sections are deliberately omitted when the installed build or stock
 // subassemblies do not support them. Count against a fixed set, even after an
 // early stop. A successful smoke run can cover only part of this set.
@@ -291,8 +309,12 @@ export async function runSmoke(deps) {
   const steps = [];
   const state = { instance: null, expectedDrawing: null, handles: {}, styles: {}, corridor: false, marker: null };
   let stopReason = null;
+  const writes = [];
 
   async function callTool(client, name, args, timeoutMs) {
+    const isWrite = name === "civil3d_execute";
+    const begin = now();
+    const record = result => writes.push(writeEvidence(args, result, new Date(begin).toISOString(), Math.round(now() - begin)));
     let raw;
     try {
       raw = await client.callTool({ name, arguments: args }, {
@@ -301,9 +323,23 @@ export async function runSmoke(deps) {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (isWrite) record(null);
       throw new StopRun(`${name}: no reply (${message}); the outcome is unknown, nothing more is sent.`);
     }
     const result = readToolResult(raw);
+    if (isWrite) {
+      record(result);
+      const receipt = result.receipt;
+      // Even an optional test or deliberate negative control must stop here.
+      if (receipt?.commitUncertain || result.error?.code === "CIVIL3D.SAVE_FAILED" ||
+          (result.isError && receipt?.committed === true) ||
+          (args.saveDrawing && !args.preview && !result.isError && (receipt?.committed !== true || receipt.saved !== true)) ||
+          receipt?.saveSettle?.stopped === "extraSaveFailed") {
+        throw new StopRun((result.error?.code ?? receipt?.saveSettle?.stopped ?? "Unconfirmed save") +
+          ": " + (result.isError ? result.text : receipt?.saveSettle?.saveError ?? "Check the write receipt") +
+          " Keep the drawing open. Inspect memory and disk separately. Do not replay this write.");
+      }
+    }
     if (result.isError && result.error?.outcome === "unknown") {
       throw new StopRun(
         `${name}: ${result.error.code ?? "error"} with unknown outcome; nothing more is sent.`
@@ -328,6 +364,7 @@ export async function runSmoke(deps) {
     const problems = [];
     const warnings = [];
     const details = {};
+    const writeStart = writes.length;
     let value = null;
     try {
       value = await body({ problems, details, warnings });
@@ -339,6 +376,7 @@ export async function runSmoke(deps) {
         problems.push(error instanceof Error ? error.message : String(error));
       }
     }
+    if (writes.length > writeStart) details.writes = writes.slice(writeStart);
     const failed = problems.length > 0;
     const status = failed ? (optional && !stopReason ? "warn" : "fail") : warnings.length > 0 ? "warn" : "pass";
     const notes = failed ? problems : warnings;
@@ -1262,8 +1300,14 @@ export function renderMarkdown(report, extra = {}) {
   lines.push("| --- | --- | --- | --- | --- |");
   for (const item of report.steps) {
     const note = (item.problems.length > 0 ? item.problems : item.warnings ?? []).join("; ").replace(/\|/g, "/").replace(/\r?\n/g, " ");
+    const evidence = item.details?.writes?.at(-1);
+    const outcome = evidence && item.status !== "pass"
+      ? " [committed=" + (evidence.committed ?? "?") + ", saved=" + (evidence.saved ?? "?") +
+        ", DBMOD " + (evidence.dbmodBefore ?? "?") + " → " + (evidence.dbmodAfter ?? "?") +
+        ", added/modified/erased " + [evidence.added, evidence.modified, evidence.erased].map(n => n ?? "?").join("/") + "]"
+      : "";
     const seconds = typeof item.ms === "number" ? (item.ms / 1000).toFixed(1) : "-";
-    lines.push(`| ${item.id} | ${item.title} | ${STATUS_LABEL[item.status]} | ${seconds} | ${note} |`);
+    lines.push(`| ${item.id} | ${item.title} | ${STATUS_LABEL[item.status]} | ${seconds} | ${note}${outcome} |`);
   }
   lines.push("");
   return lines.join("\n");
