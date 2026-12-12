@@ -89,6 +89,7 @@ records measurements and counts. Check that the cases ran as well as their statu
 | R16a | At the same station, override the right reference with an independent CubicOut span. The midpoint must use one eighth of the total grade change. Expect no deviation and complete comparison coverage. |
 | R18 | With result files and section comparison enabled, archive the same station twice. Check both drawing identities, two unchanged sides and the persistent deliberate deviation on the right. |
 | W0a | A single-PVI creation with save requested returns `WRITE_REJECTED`, no commit, no save, no new profile, unchanged DBMOD, file time and size, and a released key. Any discrepancy stops the run. |
+| W0b | With the baseline identified in R12, read a sample crossing plan in preview. Recheck its key on a second page. A changed description prefix must give `WRITE_REJECTED` with no commit or save. An incomplete projection gets a warning and no reusable key. |
 | W6a | The retained status of W6 identifies the same drawing and write ID with commit and save both successful. A discrepancy stops the run before W7. |
 
 D2–D4 read the W2 backup of the generated drawing. With result files disabled,

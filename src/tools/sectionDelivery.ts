@@ -57,14 +57,19 @@ export function deliverSections(skill: string | undefined, reply: unknown): unkn
       } };
     }
     case "add_sample_line_stations_to_corridor": {
-      if (!cut("stationPlan") && !cut("sampleLineHandlesByRow")) break;
+      const readbackCut = cut("stationPlan") || cut("sampleLineHandlesByRow");
+      const additionsCut = cut("planned");
+      if (!readbackCut && !additionsCut) break;
       const plan = Array.isArray(result.stationPlan) ? whole("stationPlan", result.stationPlan) : [];
       const handles = Array.isArray(result.sampleLineHandlesByRow) ? whole("sampleLineHandlesByRow", result.sampleLineHandlesByRow) : [];
       const keep = Math.min(plan.length, handles.length);
       return { ...reply, result: {
-        ...result, stationPlan: plan.slice(0, keep), sampleLineHandlesByRow: handles.slice(0, keep),
-        stationPlanComplete: false, nextPlanOffset: null,
-        hint: "Verification page cut. Use planOnly with preview and a smaller planLimit, without saving. Do not repeat the write.",
+        ...result,
+        ...(readbackCut ? { stationPlan: plan.slice(0, keep), sampleLineHandlesByRow: handles.slice(0, keep),
+          stationPlanComplete: false, nextPlanOffset: null } : {}),
+        ...(additionsCut ? { planned: Array.isArray(result.planned) ? whole("planned", result.planned) : [],
+          plannedComplete: false, nextAdditionOffset: null } : {}),
+        hint: "Plan page cut. Inspect the full result if available. Use planOnly with preview and a smaller planLimit for a fresh plan. Do not repeat the write.",
       } };
     }
   }

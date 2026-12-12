@@ -60,6 +60,15 @@ test("one section is withheld as a unit and a plan keeps its twin lists aligned"
   assert.equal(write.stationsAdded, 2);
   assert.equal(write.stationPlanComplete, false);
   assert.match(write.hint, /planOnly/);
+  const additions = page({ planned: [{ id: 1 }, { id: 2 }], nextAdditionOffset: 2, stationPlanComplete: true,
+    plannedComplete: true, stationPlan: ["a"], sampleLineHandlesByRow: [["1"]] }, "$.planned[1].region");
+  const held = deliverSections("add_sample_line_stations_to_corridor", additions).result;
+  assert.deepEqual(held.planned, [{ id: 1 }]);
+  assert.equal(held.plannedComplete, false);
+  assert.equal(held.nextAdditionOffset, null);
+  assert.equal(held.stationPlanComplete, true);
+  assert.deepEqual(held.stationPlan, ["a"]);
+  assert.match(held.hint, /Do not repeat/);
 });
 
 test("free scripts, uncut pages, unrelated recipes and independent fields keep their replies", () => {

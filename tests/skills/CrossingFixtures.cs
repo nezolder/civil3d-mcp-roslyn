@@ -78,19 +78,63 @@ internal static partial class Cases
       Check((string?)first["source"]?["fingerprintGuid"] == saved.FingerprintGuid
         && (string?)first["target"]?["fingerprintGuid"] == model.Database.FingerprintGuid
         && (string?)first["sampleLineHandlesByRow"]?[0]?[0] == "21", "source identity travels separately from the target");
+      var key = (string)first["planKey"]!;
+      Check(key.Length == 64 && (string?)first["planKeyStatus"] == "captured" &&
+        (int?)first["nextAdditionOffset"] == 1, "full plan digest and addition paging");
+      model.Inputs["baselineGuid"] = side.BaselineGuid.ToString();
+      var justSide = model.Read();
+      Check((int?)justSide["stationPlanCount"] == 1 && (string?)justSide["stationPlan"]?[0]?["stationKey"] == "75.125"
+        && (string?)justSide["planKey"] != key, "select one of two same-name baselines by GUID");
+      model.Inputs.Remove("baselineGuid");
+      model.Inputs["expectedPlanKey"] = key.ToLowerInvariant();
       model.Inputs["planOffset"] = 1;
       var last = model.Read();
       Check(last["nextPlanOffset"] == null && (string?)last["stationPlan"]?[0]?["baselineGuid"] != (string?)first["stationPlan"]?[0]?["baselineGuid"],
         "readback plan page selection");
+      Check(last["nextAdditionOffset"] == null && (string?)last["planned"]?[0]?["stationKey"] == "75.125"
+        && (string?)last["planKeyStatus"] == "same", "the key covers both pages");
       model.Inputs["planOnly"] = false;
       Check((bool?)model.Read()["success"] == false && model.Transaction.WriteOpens == 0, "a later page cannot apply a partial plan");
       model.Inputs.Remove("planOffset");
       model.Inputs.Remove("planLimit");
+      void Refused(string test)
+      {
+        var result = model.Read();
+        Check((bool?)result["success"] == false && (string?)result["details"]?["expectedPlanKey"] == key.ToLowerInvariant()
+          && model.Transaction.WriteOpens == 0 && corridor.IsOutOfDate && side.BaselineRegions[0].AdditionalStations().Length == 0, test);
+      }
+      var vertex = line.Vertices[0];
+      line.Vertices[0] = new(new(25.125, -10));
+      Refused("different source vertex even with the same crossing and handles");
+      line.Vertices[0] = new(new(double.NaN, -10));
+      var second = new SampleLine(902) { Name = "L02", Vertices = { new(new(10, -5)), new(new(10, 5)) } };
+      group.Lines.Add(saved.Add(0x22, second));
+      Refused("unreadable vertex prevents verifying a plan");
+      group.Lines.RemoveAt(1);
+      line.Vertices[0] = vertex;
+      var savedId = saved.FingerprintGuid;
+      saved.FingerprintGuid = Guid.NewGuid().ToString();
+      Refused("another drawing at the same path");
+      saved.FingerprintGuid = savedId;
+      main.BaselineRegions[0].AppliedAssemblies.Values[0] = 25.121;
+      Refused("a changed nearby station even with the same number of additions");
+      main.BaselineRegions[0].AppliedAssemblies.Values[0] = 25.12;
+      var region = side.BaselineRegions[0];
+      side.BaselineRegions[0] = new();
+      Refused("different region on the previously hidden page");
+      side.BaselineRegions[0] = region;
+      model.Inputs["rebuild"] = false;
+      Refused("different rebuild choice");
+      model.Inputs["rebuild"] = true;
       var applied = model.Read();
-      Check((int?)applied["stationsAdded"] == 2 && (bool?)applied["rebuilt"] == true && !corridor.IsOutOfDate
+      Check((int?)applied["stationsAdded"] == 2 && (string?)applied["planKeyStatus"] == "same"
+        && (bool?)applied["rebuilt"] == true && !corridor.IsOutOfDate
         && main.BaselineRegions[0].AdditionalStations().Length == 0 && main.BaselineRegions[1].AdditionalStations().Single() == 25.125
         && side.BaselineRegions[0].AdditionalStations().Single() == 75.125,
         "shared region endpoint and same-name baselines use the right GUID and region");
+      Check((bool?)model.Read()["success"] == false && model.Transaction.WriteOpens == 1,
+        "the reviewed pre-edit plan no longer matches after the additions");
+      model.Inputs.Remove("expectedPlanKey");
       var repeated = model.Read();
       Check((int?)repeated["stationsAdded"] == 0 && (int?)repeated["stationPlanCount"] == 2 && model.Transaction.WriteOpens == 1,
         "a repeated plan contains both stations but opens no additional objects for write");

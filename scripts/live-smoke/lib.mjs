@@ -604,6 +604,7 @@ export async function runSmoke(deps) {
     }));
     if (!expectWrite(result, problems, { saved: true, warnings })) return;
     details.created = result.data?.createdCount ?? result.data?.created?.length;
+    state.handles.lineGroup = result.data?.group?.handle;
   });
 
   await step(
@@ -762,6 +763,52 @@ export async function runSmoke(deps) {
         details.key = (await writeStatus(idempotencyKey))?.state;
         check(details.key === "notRetained", "A rejected write kept its reservation", problems);
       }
+    });
+  }
+
+  // R12 supplies the independently identified baseline on a stock lane.
+  if (state.baseline && hasFeature("roadMath") && hasFeature("rejectWrite")) {
+    await required("W0b", "Recheck the crossing plan and refuse changed inputs", async ({ problems, details, warnings }) => {
+      const { corridor, lineGroup } = state.handles;
+      check(corridor && lineGroup && state.baseline, "Missing corridor, group or baseline identity", problems);
+      if (problems.length) return;
+      const path = state.expectedDrawing.databaseFilename;
+      const stamp = deps.fileStamp(path);
+      async function plan(label, overrides = {}) {
+        const reply = await execute(guarded({
+          skill: "add_sample_line_stations_to_corridor", preview: true, requireClean: true,
+          params: { corridorHandle: corridor, sampleLineGroupHandle: lineGroup, baselineGuid: state.baseline,
+            planOnly: true, planLimit: 2, ...overrides },
+          description: "MCP smoke: crossing plan " + label,
+        }));
+        const r = reply.receipt;
+        check(r?.preview === true && r.committed === false && r.saved === false &&
+          r.changes?.rolledBack === true && r.dbmodAfter === 0 && stamp === deps.fileStamp(path),
+          label + " did not leave the preview drawing clean and unsaved", problems);
+        return reply;
+      }
+      const { data, isError } = await plan("first");
+      Object.assign(details, { crossings: data?.stationPlanCount, planned: data?.stationsPlanned,
+        projections: data?.failedProjections, key: data?.planKeyStatus });
+      check(!isError && data?.planOnly === true && data.stationsAdded === 0 && data.rebuilt === false &&
+        data.stationPlanCount >= 10 && data.nextPlanOffset === 2 &&
+        data.stationPlan?.length === 2 && data.stationPlan.every(row => row.baselineGuid === state.baseline) &&
+        data.source?.sampleLineGroupHandle === lineGroup && data.target?.corridorHandle === corridor,
+        "Missing sample crossings or wrong plan identities", problems);
+      if (problems.length) return;
+      if (data.planKeyStatus === "incomplete" && !data.planKey && data.failedProjections > 0) {
+        warnings.push("Some projected vertices are unavailable. No reusable crossing key issued.");
+      } else {
+        check(data.planKeyStatus === "captured" && /^[a-f0-9]{64}$/i.test(data.planKey), "No crossing plan key", problems);
+        if (problems.length) return;
+        const next = await plan("second", { expectedPlanKey: data.planKey, planOffset: 2 });
+        check(!next.isError && next.data?.planKeyStatus === "same" && next.data.planKey === data.planKey &&
+          next.data.stationPlan?.length === 2 && next.data.stationPlan[0].stationKey !== data.stationPlan[0].stationKey,
+          "The same plan failed to verify on the next page", problems);
+      }
+      if (problems.length) return;
+      const changed = await plan("changed", { expectedPlanKey: data.planKey ?? "0".repeat(64), descriptionPrefix: "Changed " });
+      check(changed.isError && changed.error?.code === "CIVIL3D.WRITE_REJECTED", "Accepted a changed crossing plan", problems);
     });
   }
 

@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["mintavonal-szelvények hozzáadása a korridor alapvonalaihoz", "add sample line stations to corridor baselines", "korridor kiegészítő szelvények a mintavonalak metszésénél", "corridor frequency stations at sample lines"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Previous 2025 live test added two stations from another DWG, rebuilt and repeated with zero additions. New GUID selection and readback plans tested offline with synthetic crossings. Native multi-drawing retest pending."
+validation_summary: "Earlier live 2025 test added two stations from another DWG and rebuilt. Current baseline selection, pre-write plan comparison and readback tested offline with synthetic crossings. Native multi-drawing retest pending."
 parameters:
   - name: corridorHandle
     type: string
@@ -24,6 +24,10 @@ parameters:
     type: string
     required: false
     description: Exact baseline name; empty uses every baseline the sample lines cross (default "")
+  - name: baselineGuid
+    type: string
+    required: false
+    description: Optional exact baseline GUID, useful for repeated names. Omit to include all matching alignment-based baselines.
   - name: descriptionPrefix
     type: string
     required: false
@@ -40,10 +44,14 @@ parameters:
     type: bool
     required: false
     description: Calculate crossings without opening the corridor for write, applying or rebuilding. Use preview and omit saveDrawing for a planning call (default false)
+  - name: expectedPlanKey
+    type: string
+    required: false
+    description: Optional planKey from a previous planOnly call. Recompute and reject any mismatch or incomplete plan before opening for write.
   - name: planOffset
     type: int
     required: false
-    description: Zero-based position in the verification plan. Later pages require planOnly (default 0)
+    description: Zero-based position in both stationPlan and planned. Later pages require planOnly (default 0)
   - name: planLimit
     type: int
     required: false
@@ -61,10 +69,12 @@ var corridorHandle = "CORRIDOR_HANDLE";
 var sampleLineGroupHandle = "SAMPLE_LINE_GROUP_HANDLE";
 var sampleLineDrawingPath = "";
 var baselineNameFilter = "";
+var baselineGuid = "";
 var descriptionPrefix = "";
 var stationTolerance = 0.02;
 var rebuild = false;
 var planOnly = false;
+var expectedPlanKey = "";
 var planOffset = 0;
 var planLimit = 50;
 var maxStations = 500;
@@ -73,6 +83,13 @@ if (planOffset < 0 || planLimit < 1 || planLimit > 200)
     return RejectWrite("planOffset must be non-negative and planLimit must be between 1 and 200.");
 if (planOffset > 0 && !planOnly)
     return RejectWrite("Use planOnly to read later pages. The write applies the entire plan.");
+var selectedGuid = Guid.Empty;
+if (!string.IsNullOrWhiteSpace(baselineGuid) &&
+    (!Guid.TryParse(baselineGuid.Trim(), out selectedGuid) || selectedGuid == Guid.Empty))
+    return RejectWrite("baselineGuid must be a non-empty GUID.");
+expectedPlanKey = (expectedPlanKey ?? "").Trim();
+if (expectedPlanKey.Length > 0 && (expectedPlanKey.Length != 64 || !expectedPlanKey.All(Uri.IsHexDigit)))
+    return RejectWrite("Use a full planKey from the same crossing plan.");
 
 if (!double.IsFinite(stationTolerance) || stationTolerance <= 0 || stationTolerance > 1)
     return RejectWrite("stationTolerance must be greater than 0 and at most 1.");
@@ -113,7 +130,8 @@ string ReadGroup(Database db, Transaction tr)
         if (line == null) { unreadableLines++; continue; }
         var pts = new List<Point2d>();
         for (var i = 0; i < line.Vertices.Count; i++) pts.Add(new Point2d(line.Vertices[i].Location.X, line.Vertices[i].Location.Y));
-        if (pts.Count >= 2) lines.Add((line.Name, line.Handle.ToString(), pts));
+        if (pts.Count >= 2 && pts.All(p => double.IsFinite(p.X) && double.IsFinite(p.Y)))
+            lines.Add((line.Name, line.Handle.ToString(), pts));
         else unreadableLines++;
     }
     return null;
@@ -186,6 +204,30 @@ List<double> Crossings(Alignment alignment, List<Point2d> pts)
 }
 
 // Plan every addition first; nothing is written before the whole plan holds.
+// Preserve the line order. It selects the description when crossings coincide.
+IEnumerable<string> SourceFields()
+{
+    yield return sourcePath;
+    yield return sourceFingerprint;
+    yield return groupHandle;
+    yield return sideDrawing == null ? "active" : "saved";
+    foreach (var line in lines)
+    {
+        yield return line.handle;
+        yield return line.name;
+        yield return line.points.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var p in line.points)
+        {
+            yield return Road.StationKey(p.X);
+            yield return Road.StationKey(p.Y);
+        }
+    }
+}
+var evidence = new List<string> { "sample-crossings-v1", Database.Filename, Database.FingerprintGuid,
+    corridor.Handle.ToString(), Road.ComparisonKey(SourceFields()), selectedGuid.ToString(),
+    (baselineNameFilter ?? "").Trim(), descriptionPrefix, Road.StationKey(stationTolerance), rebuild.ToString() };
+var missingAlignments = 0;
+var missingRegionIdentity = false;
 var plan = new List<(Guid guid, string baseline, int regionIndex, Guid regionGuid, string region, double station, string description, string line, string lineHandle)>();
 var verification = new Dictionary<(Guid guid, double station), HashSet<string>>();
 var matched = new HashSet<Guid>();
@@ -194,12 +236,14 @@ var offsetBaselines = new List<string>();
 foreach (Baseline baseline in corridor.Baselines)
 {
     if (!string.IsNullOrWhiteSpace(baselineNameFilter) && !string.Equals(baseline.Name, baselineNameFilter.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+    if (selectedGuid != Guid.Empty && baseline.BaselineGuid != selectedGuid) continue;
     if (baseline.IsFeatureLineBased()) { report.Add(new { baseline = baseline.Name, skipped = "feature line based" }); continue; }
     var alignment = Transaction.GetObject(baseline.AlignmentId, OpenMode.ForRead) as Alignment;
-    if (alignment == null) { report.Add(new { baseline = baseline.Name, skipped = "no alignment" }); continue; }
+    if (alignment == null) { missingAlignments++; report.Add(new { baseline = baseline.Name, skipped = "no alignment" }); continue; }
     var guid = baseline.BaselineGuid;
     if (guid == Guid.Empty || !matched.Add(guid))
         return RejectWrite("Baseline identity is missing or duplicated.", new { baseline = baseline.Name, guid });
+    evidence.AddRange(new[] { "baseline", guid.ToString(), alignment.Handle.ToString() });
     var added = 0; var existing = 0; var outside = 0;
     var regions = baseline.BaselineRegions;
     var indexes = new Dictionary<int, Civil3DMcpPlugin.BuiltStationIndex>();
@@ -208,6 +252,7 @@ foreach (Baseline baseline in corridor.Baselines)
     {
         foreach (var station in Crossings(alignment, line.points))
         {
+            evidence.AddRange(new[] { "crossing", line.handle, Road.StationKey(station) });
             var placed = false;
             for (var r = 0; r < regions.Count; r++)
             {
@@ -230,9 +275,17 @@ foreach (Baseline baseline in corridor.Baselines)
                 // Preserve the original strict comparison for additions. A midpoint
                 // still has a neighbour inside the tolerance, even when neither wins.
                 var nearest = index.Locate(station, stationTolerance);
+                missingRegionIdentity |= region.RegionGUID == Guid.Empty;
+                evidence.AddRange(new[] { "region", region.RegionGUID.ToString(),
+                    r.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Road.StationKey(region.StartStation), Road.StationKey(region.EndStation),
+                    nearest.Status, nearest.Built.HasValue ? Road.StationKey(nearest.Built.Value) : null,
+                    station - nearest.Before < stationTolerance ? Road.StationKey(nearest.Before.Value) : null,
+                    nearest.After - station < stationTolerance ? Road.StationKey(nearest.After.Value) : null });
                 if (nearest.Status == "exact" || station - nearest.Before < stationTolerance || nearest.After - station < stationTolerance
                     || additional[r].Any(s => Math.Abs(s - station) < stationTolerance))
                 { existing++; continue; }
+                evidence.Add("add");
                 plan.Add((guid, baseline.Name, r, region.RegionGUID, region.Name, station, (descriptionPrefix + line.name).Trim(), line.name, line.handle));
                 additional[r].Add(station);
                 added++;
@@ -243,6 +296,15 @@ foreach (Baseline baseline in corridor.Baselines)
     report.Add(new { baseline = baseline.Name, baselineGuid = guid, alignment = alignment.Name, alignmentHandle = alignment.Handle.ToString(), toAdd = added, alreadyPresent = existing, crossingsOutsideRegions = outside });
 }
 if (matched.Count == 0) return RejectWrite("No matching alignment-based baseline.", new { baselines = report });
+var identities = !string.IsNullOrWhiteSpace(sourcePath) && !string.IsNullOrWhiteSpace(Database.Filename)
+    && Guid.TryParse(sourceFingerprint, out var fromId) && fromId != Guid.Empty
+    && Guid.TryParse(Database.FingerprintGuid, out var toId) && toId != Guid.Empty;
+var planKey = identities && failedProjections == 0 && unreadableLines == 0 && missingAlignments == 0 && !missingRegionIdentity
+    ? Road.ComparisonKey(evidence) : null;
+if (expectedPlanKey.Length > 0 && !string.Equals(expectedPlanKey, planKey, StringComparison.OrdinalIgnoreCase))
+    return RejectWrite(planKey == null ? "The crossing plan is incomplete." : "The crossing plan changed. Review it again.",
+        new { expectedPlanKey, planKey, identities, failedProjections, unreadableLines, missingAlignments, missingRegionIdentity,
+            stationsPlanned = plan.Count });
 if (!planOnly && plan.Count > maxStations)
     return RejectWrite($"{plan.Count} stations would be added, more than maxStations {maxStations}.", new { baselines = report });
 
@@ -271,11 +333,13 @@ if (!planOnly && plan.Count > 0)
 
 // Include crossings that were already present. Paging has no effect on a write.
 var page = verification.OrderBy(kv => kv.Key.guid).ThenBy(kv => kv.Key.station).Skip(planOffset).Take(planLimit).ToList();
+var additions = plan.Skip(planOffset).Take(planLimit).ToList();
 var stationPlan = page.Select(kv => new { baselineGuid = kv.Key.guid, stationKey = Road.StationKey(kv.Key.station) }).ToList();
 return new
 {
     success = true,
-    planOnly,
+    planOnly, planKey, planKeyStatus = planKey == null ? "incomplete" : expectedPlanKey.Length > 0 ? "same" : "captured",
+    missingAlignments, missingRegionIdentity,
     target = new { databaseFilename = Database.Filename, fingerprintGuid = Database.FingerprintGuid,
         corridorHandle = corridor.Handle.ToString() },
     source = new { databaseFilename = sourcePath, fingerprintGuid = sourceFingerprint, sampleLineGroupHandle = groupHandle,
@@ -294,16 +358,19 @@ return new
     stationsAdded = planOnly ? 0 : plan.Count,
     rebuilt = !planOnly && rebuild && plan.Count > 0,
     baselines = report,
-    planned = plan.Take(planLimit).Select(p => new { baseline = p.baseline, baselineGuid = p.guid, region = p.region, p.regionGuid,
+    planned = additions.Select(p => new { baseline = p.baseline, baselineGuid = p.guid, region = p.region, p.regionGuid,
         station = Math.Round(p.station, 4), stationKey = Road.StationKey(p.station), sampleLine = p.line, sampleLineHandle = p.lineHandle }).ToList(),
-    plannedComplete = plan.Count <= planLimit,
+    plannedComplete = plan.Count == additions.Count,
+    nextAdditionOffset = planOffset < plan.Count - additions.Count ? planOffset + additions.Count : (int?)null,
     offsetBaselinesNotChanged = offsetBaselines
 };
 ```
 
 ## Usage Notes
 
-- For a plan without calling AddStation, use `planOnly: true`, `preview: true` and omit `saveDrawing`. A later write recomputes all crossings in its own transaction. `planLimit` controls detail only. `planned` samples the additions. Use the writing guide for the actual change.
+- For a plan without calling AddStation, use `planOnly: true`, `preview: true` and omit `saveDrawing`. Optional `baselineGuid` narrows the name filter to one baseline. A write recomputes all crossings in its own transaction.
+- To keep the reviewed plan, pass its `planKey` as `expectedPlanKey` for later plan pages and the write. Keep both drawings, inputs and rebuild choice the same. A mismatch or incomplete read rejects that call before opening the corridor for write. The key compares source vertices, names, ordered handles, drawing identities, selected axes, crossing stations, affected regions, nearby station matches and planned additions. It says nothing about unrelated drawing changes, missed intersections or another process modifying the source after the read.
+- `planLimit` controls detail only. `planOffset` pages both `planned` additions and `stationPlan` crossings. Use `nextAdditionOffset` and `nextPlanOffset` until both are null. One crossing can affect two regions. After adding stations the plan key can change. Preserve the verification rows before applying a large plan.
 - The sample lines often live in the cross section drawing, which only references the corridor; the stations must be added in the corridor's source drawing. Run the recipe there with `sampleLineDrawingPath` set to the cross section drawing and `sampleLineGroupHandle` to the group's handle in that drawing. The saved file is read, so save the cross section drawing first when its sample lines changed.
 - For every main baseline the station is where the sample line's plan polyline crosses the baseline's alignment, so side streets and other baselines get their own station, not the sample line's station number. A crossing is added to every region of that baseline that contains it, unless the region already has a station within `stationTolerance`.
 - Offset baselines are listed in `offsetBaselinesNotChanged`: the .NET API has no call that adds a station to an offset baseline. Their sections follow the main baseline's stations in their region; check them in Civil 3D.

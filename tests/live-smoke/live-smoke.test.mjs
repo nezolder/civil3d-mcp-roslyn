@@ -154,10 +154,33 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
         civil.dbmod = profileViewDbmod;
         r.dbmodAfter = profileViewDbmod;
       }
-      const reply = ok({ success: true, createdCount: 19 }, r);
+      const reply = ok({ success: true, createdCount: 19,
+        ...(args.skill === "create_sample_lines" ? { group: { handle: "AA12" } } : {}) }, r);
       // Civil 3D updates a new profile view after the save and marks the drawing modified again.
       if (args.skill === "create_surface_profile_view") civil.dirtyLater = true;
       return reply;
+    }
+    if (args.skill === "add_sample_line_stations_to_corridor") {
+      const p = args.params;
+      assert.equal(p.planOnly, true);
+      assert.equal(p.sampleLineGroupHandle, "AA12");
+      assert.equal(args.preview, true);
+      assert.equal(args.saveDrawing, undefined);
+      const r = receipt(args, { committed: false, rolledBack: true });
+      const planKey = "3F".repeat(32);
+      if (p.descriptionPrefix && p.expectedPlanKey) {
+        assert.equal(p.expectedPlanKey, civil.partialCrossings ? "0".repeat(64) : planKey);
+        if (civil.acceptChanged) return ok({ success: true }, r);
+        return failure("CIVIL3D.WRITE_REJECTED", "reported_error", r);
+      }
+      if (p.expectedPlanKey) assert.equal(p.expectedPlanKey, planKey);
+      const start = p.planOffset ?? 0;
+      return ok({ success: true, planOnly: true, stationsAdded: 0, rebuilt: false, stationPlanCount: 19,
+        stationsPlanned: 15, failedProjections: civil.partialCrossings ? 1 : 0, nextPlanOffset: start + 2,
+        planKey: civil.partialCrossings ? null : planKey,
+        planKeyStatus: civil.partialCrossings ? "incomplete" : p.expectedPlanKey ? "same" : "captured",
+        source: { sampleLineGroupHandle: p.sampleLineGroupHandle }, target: { corridorHandle: p.corridorHandle },
+        stationPlan: [start, start + 1].map(s => ({ baselineGuid: p.baselineGuid, stationKey: String(20 * s) })) }, r);
     }
     if (args.skill === "create_design_profile_from_pvis") {
       if (args.params.pviData.length === 1) {
@@ -388,7 +411,7 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
     report.steps.map((step) => step.id),
     ["S1", "S1b", "S2", "S3", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
       "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R16a", "R17", "R18",
-      "W0", "W0a", "W1", "W2", "W2b", "W2c", "D1", "D2", "D3", "D4", "W3", "W4", "W5", "W6", "W6a",
+      "W0", "W0a", "W0b", "W1", "W2", "W2b", "W2c", "D1", "D2", "D3", "D4", "W3", "W4", "W5", "W6", "W6a",
       "W7", "W7b", "W8", "W9", "W10", "G1", "G2", "E1",
       "X1", "X2", "X3", "X4"]
   );
@@ -463,6 +486,8 @@ test("the runner catches wrong engineering values even in successful tool replie
     ["D3", a => a.action === "result" && a.slice.where, d => { d.indices = [0, 1, 2]; }],
     ["D3", a => a.action === "result" && a.slice.offset, d => { d.snapshot.storage = "active"; }],
     ["D4", a => a.skill === "road_context" && a.drawingFile, d => { d.verification.unchanged = 0; }],
+    ["W0b", a => a.params?.planOffset === 2, d => { d.planKeyStatus = "captured"; }],
+    ["W0b", a => a.params?.planOnly && !a.params.expectedPlanKey, d => { d.stationsAdded = 1; }],
     ["W6a", a => a.action === "status" && a.idempotencyKey?.startsWith("mcp-smoke-"),
       d => { d.instances[0].writeStatus.writeId = "9".repeat(32); }],
   ];
@@ -483,7 +508,21 @@ test("the runner catches wrong engineering values even in successful tool replie
     assert.equal(report.steps.find(s => s.id === id)?.status, "fail", id);
     assert.equal(report.ok, false, id);
     if (id === "W6a") assert.equal(report.steps.find(s => s.id === "W7").status, "skip");
+    else if (id === "W0b") assert.equal(report.steps.find(s => s.id === "W1").status, "skip");
     else assert.equal(report.stopped, null, id);
+  }
+});
+
+test("incomplete crossings give a warning and accepting a changed plan stops further writes", async () => {
+  for (const partialCrossings of [false, true]) {
+    const civil = simulatedCivil();
+    civil.partialCrossings = partialCrossings;
+    civil.acceptChanged = !partialCrossings;
+    const report = await run(civil);
+    assert.equal(report.steps.find(s => s.id === "W0b").status, partialCrossings ? "warn" : "fail");
+    assert.equal(report.steps.find(s => s.id === "W1").status, partialCrossings ? "pass" : "skip");
+    assert.equal(civil.calls.filter(c => c.args.skill === "add_sample_line_stations_to_corridor").length,
+      partialCrossings ? 2 : 3);
   }
 });
 

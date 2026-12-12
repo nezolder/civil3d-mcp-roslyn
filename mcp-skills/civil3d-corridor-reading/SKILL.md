@@ -76,7 +76,9 @@ other stale inputs. Recheck each stage before rebuilding a consumer.
 Use `civil3d_execute` to rebuild with `rebuild_corridors` or to add sample crossings with
 `add_sample_line_stations_to_corridor`. Both change the drawing. Follow the
 server's guide (`civil3d_skills` `action: "guide"`, topic `writing`): run with `preview: true`
-first where appropriate, allow time for large corridors and reconcile any timeout. After
+first where appropriate, allow time for large corridors and reconcile any timeout.
+To keep a reviewed crossing plan, use `planOnly` in preview and pass its `planKey` as
+`expectedPlanKey` on later pages and the write. Keep the same rebuild choice. After
 adding sample crossings, pass the nonempty `stationPlan` to `corridor_section_check` on
 the target corridor after rebuilding. Source group handles belong to the sample drawing.
 

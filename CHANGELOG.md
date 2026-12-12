@@ -10,6 +10,19 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Recheck a reviewed crossing plan before editing
+
+`add_sample_line_stations_to_corridor` can select one baseline by GUID. Supply the optional
+`expectedPlanKey` to compare all pages, source vertices, crossing results, nearby station matches
+and affected regions inside the write transaction. A mismatch or incomplete check returns
+`WRITE_REJECTED` before the corridor is opened for write. The two lists have separate page
+counts because a crossing on a boundary can add a station to two regions.
+
+**Offline evidence.** The two-drawing fixture caught changed vertices, missing data, a replacement
+drawing, a shifted station, a region change beyond the first page and a different rebuild request.
+The unchanged plan applied once. W0b tests preview, paging and rejection on a generated drawing.
+Its runner was tested with doubles. Native projections and repeated DWG reads need live verification.
+
 ## 2026-12-12 · Check intended crossfall changes by station and side
 
 `road_section` accepts independent reference spans on either side. Each span overrides a
