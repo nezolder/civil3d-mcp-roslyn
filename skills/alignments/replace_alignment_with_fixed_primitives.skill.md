@@ -325,9 +325,48 @@ if (alignment.Entities.Count < 1 || alignment.Entities.Count > 64)
 
 foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
 {
-    var corridor = Transaction.GetObject(corridorId, OpenMode.ForRead) as Corridor;
-    if (corridor != null && corridor.Baselines.Cast<Baseline>().Any(baseline => baseline.AlignmentId == alignmentId))
-        return RejectWrite("A corridor baseline uses this alignment; whole-alignment replacement is unsupported.", new { corridor = corridor.Name });
+    try
+    {
+        var corridor = Transaction.GetObject(corridorId, OpenMode.ForRead) as Corridor;
+        if (corridor == null)
+            return RejectWrite("A corridor could not be inspected for alignment dependencies.");
+        foreach (Baseline baseline in corridor.Baselines)
+        {
+            if (!baseline.IsFeatureLineBased())
+            {
+                var axis = baseline.AlignmentId;
+                if (axis.IsNull) return RejectWrite("Unknown corridor axis.", new { corridor = corridor.Name, baseline = baseline.Name });
+                if (axis == alignmentId)
+                    return RejectWrite("A corridor baseline uses this alignment.", new { corridor = corridor.Name, baseline = baseline.Name });
+            }
+            // Even feature-line baselines can have alignment targets.
+            foreach (BaselineRegion region in baseline.BaselineRegions)
+            {
+                foreach (OffsetBaseline offset in region.OffsetBaselines)
+                {
+                    if (offset.IsFeatureLineBased()) continue;
+                    var axis = offset.AlignmentId;
+                    if (axis.IsNull || axis == alignmentId)
+                        return RejectWrite("An offset baseline uses this alignment or has an unknown axis.",
+                            new { corridor = corridor.Name, baseline = baseline.Name, region = region.Name, offset = offset.Name });
+                }
+                foreach (SubassemblyTargetInfo target in region.GetTargets())
+                {
+                    foreach (ObjectId targetId in target.TargetIds)
+                    {
+                        if (targetId == alignmentId)
+                            return RejectWrite("A corridor region targets this alignment.",
+                                new { corridor = corridor.Name, baseline = baseline.Name, region = region.Name, target = target.LogicalName });
+                    }
+                }
+            }
+        }
+    }
+    catch (System.Exception ex) when (ex is not OperationCanceledException)
+    {
+        return RejectWrite("Corridor dependencies could not be verified.",
+            new { corridor = corridorId.Handle.ToString(), readError = ex.GetType().Name });
+    }
 }
 
 if (alignment.Name != expectedName || alignment.Layer != expectedLayer
@@ -575,6 +614,11 @@ return new {
 ```
 
 ## Native editing behavior and limits
+
+- The direct corridor dependency check visits main and offset axes and mapped target IDs in
+  this drawing. Feature-line branches have no alignment axis but can still contain targets.
+  An incomplete scan refuses this whole-alignment replacement. Verify other dependencies and
+  references in external drawings separately.
 
 - The replacement clears and rebuilds the target's complete horizontal entity collection in the same alignment object. Its handle, name, style, layer, description, and starting station are checked after construction, but top-level entity identities and original constraint relationships are not preserved.
 - The template uses native `AddFixedLine`, `AddFixedCurve`, and `AddFixedSpiral` calls. It verifies every constructed primitive's type, endpoint, length, radius/direction where relevant, and tangent continuity using a separate angular tolerance. For a reverse S-C-S-S-C-S group, place the out-spiral and in-spiral next to each other in the plan with the same joined endpoint; do not insert an artificial tangent. The template never invents unplanned geometry.

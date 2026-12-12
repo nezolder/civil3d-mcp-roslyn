@@ -45,6 +45,7 @@ if (limit < 1 || limit > 200) return new { success = false, error = "limit must 
 
 // Which corridor regions use which assembly.
 var usage = new Dictionary<ObjectId, List<object>>();
+var usageCounts = new Dictionary<ObjectId, int>();
 var regionCount = 0;
 foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
 {
@@ -56,6 +57,7 @@ foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
         {
             regionCount++;
             if (region.AssemblyId.IsNull) continue;
+            usageCounts[region.AssemblyId] = usageCounts.TryGetValue(region.AssemblyId, out var previous) ? previous + 1 : 1;
             if (!usage.TryGetValue(region.AssemblyId, out var rows)) usage[region.AssemblyId] = rows = new List<object>();
             if (rows.Count < 100)
                 rows.Add(new
@@ -63,7 +65,9 @@ foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
                     corridor = corridor.Name,
                     corridorHandle = corridor.Handle.ToString(),
                     baseline = baseline.Name,
+                    baselineGuid = baseline.BaselineGuid.ToString(),
                     region = region.Name,
+                    regionGuid = region.RegionGUID.ToString(),
                     startStation = Math.Round(region.StartStation, 4),
                     endStation = Math.Round(region.EndStation, 4)
                 });
@@ -147,6 +151,7 @@ foreach (ObjectId assemblyId in CivilDoc.AssemblyCollection)
     }
 
     usage.TryGetValue(assemblyId, out var usedBy);
+    usageCounts.TryGetValue(assemblyId, out var usedByRegions);
     assemblies.Add(new
     {
         name = assembly.Name,
@@ -161,7 +166,9 @@ foreach (ObjectId assemblyId in CivilDoc.AssemblyCollection)
         subassemblyTotal,
         subassembliesTruncated = subassemblyTotal > listedSubassemblies,
         subassemblies = subs,
-        usedByRegions = usedBy?.Count ?? 0,
+        usedByRegions,
+        usedByReturned = usedBy?.Count ?? 0,
+        usedByTruncated = usedByRegions > (usedBy?.Count ?? 0),
         usedBy = usedBy ?? new List<object>()
     });
 }
@@ -185,5 +192,6 @@ return new
 - The values applied at a station (`AppliedSubassembly.Parameters`) are deliberately not read here: reading them where a parameter is overridden for a station range has crashed Civil 3D in field use. Use `corridor_applied_section` for the built geometry at a station instead.
 - `macroOrClassName` names the stock subassembly class (for example `Subassembly.BasicLane`) or, with `fromSubassemblyComposer: true`, the Subassembly Composer package. `hookedTo` and `hookPointIndex` say where a subassembly is attached; `null` means it hangs on the assembly's baseline point.
 - `side` is `null` for a subassembly without a side setting. `offsetToAssembly` is its origin relative to the assembly's baseline point (offset, elevation).
-- `usedBy` lists the corridor regions that apply the assembly (first 100); an assembly with `usedByRegions: 0` is not used by any corridor in this drawing. Assemblies in data-referenced or xref'd drawings are not seen.
+- `usedByRegions` counts all uses in scanned corridor regions. `usedBy` lists the first 100 and
+  `usedByTruncated` flags a sample. Assemblies in other drawings are outside the scan.
 - Units are the drawing's units.

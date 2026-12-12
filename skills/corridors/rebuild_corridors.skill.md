@@ -74,15 +74,22 @@ if (plan.Count > maxCorridors)
         "More corridors would be rebuilt than maxCorridors allows; narrow the selection or raise maxCorridors.",
         new { wouldRebuild = plan.Select(c => c.Name).ToList() });
 
-int BuiltStations(Corridor corridor)
+(int? total, int errors) BuiltStations(Corridor corridor)
 {
     var count = 0;
+    var errors = 0;
     foreach (Baseline baseline in corridor.Baselines)
     {
-        try { count += baseline.SortedStations().Length; }
-        catch (System.Exception) { }
+        try
+        {
+            count += corridor.IsReferenceObject
+                ? baseline.BaselineRegions.Cast<BaselineRegion>()
+                    .SelectMany(region => region.AppliedAssemblies.Stations()).Distinct().Count()
+                : baseline.SortedStations().Length;
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { errors++; }
     }
-    return count;
+    return (errors == 0 ? count : (int?)null, errors);
 }
 
 // A failed rebuild throws, so nothing of this call is kept.
@@ -97,14 +104,17 @@ foreach (var corridor in plan)
     {
         throw new InvalidOperationException($"Corridor '{corridor.Name}' could not be rebuilt: {ex.Message}", ex);
     }
+    var stationsAfter = BuiltStations(corridor);
     corridors.Add(new
     {
         name = corridor.Name,
         handle = corridor.Handle.ToString(),
         wasOutOfDate,
         outOfDateAfter = corridor.IsOutOfDate,
-        builtStationsBefore = stationsBefore,
-        builtStationsAfter = BuiltStations(corridor)
+        builtStationsBefore = stationsBefore.total,
+        builtStationsAfter = stationsAfter.total,
+        stationReadErrorsBefore = stationsBefore.errors,
+        stationReadErrorsAfter = stationsAfter.errors
     });
 }
 
@@ -154,6 +164,9 @@ return new
 - Selection: `corridorHandles` when given, otherwise every corridor of the drawing, narrowed by `nameContains`. With `onlyOutOfDate` (the default) a corridor that Civil 3D does not mark out of date is left alone and named in `skippedUpToDate`. Run it with `preview: true` first to see what would be rebuilt. Decide from the out-of-date mark, not from point elevations: a corridor left out of date by a profile change can already show its points at the new profile's elevation.
 - Corridors are rebuilt in the order given, or in the drawing's order. When one corridor takes its targets from another, a corridor can be out of date again after the other was rebuilt: `corridorsStillOutOfDate` names those, and a second run rebuilds them.
 - A rebuild can take long on a big corridor; give the call a `timeoutSeconds` that fits, and after a timeout find out what happened before sending anything again.
-- A failed rebuild stops the call and nothing is kept. `builtStationsBefore` and `builtStationsAfter` count the built corridor stations over all baselines; a drop to 0 means the corridor lost its sections (for example a missing target or profile).
+- A failed rebuild throws before commit. `builtStationsBefore` and `builtStationsAfter` count
+  built stations across baselines. When any baseline cannot be read, the total is null and
+  `stationReadErrorsBefore` or `stationReadErrorsAfter` records how many reads failed.
+  Investigate a verified drop to zero and check the rebuilt sections directly.
 - Corridor surfaces follow their corridor. `rebuildOutOfDateSurfaces` is for other surfaces that stayed out of date (for example a surface pasted from a corridor surface); a reference surface is only reported.
 - Civil 3D may mark the drawing modified again right after the save while it updates objects that depend on the corridor (section views, sampled sections); that is not a failed write.

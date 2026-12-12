@@ -50,6 +50,8 @@ var trustedPlatformAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_A
   .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
   ?? Array.Empty<string>();
 var references = trustedPlatformAssemblies
+  // Keep the host-free test doubles out of real Autodesk API compilation.
+  .Where(path => path != typeof(RecipeFixtures.Model).Assembly.Location)
   .Concat(civilReferencePaths)
   .Distinct(StringComparer.OrdinalIgnoreCase)
   .Select(path => MetadataReference.CreateFromFile(path))

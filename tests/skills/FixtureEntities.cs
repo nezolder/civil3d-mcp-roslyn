@@ -1,0 +1,54 @@
+// Only used by RecipeFixtures. These names also allow the fully qualified
+// types in a recipe to be resolved without rewriting any Civil calls.
+using RecipeFixtures;
+
+namespace Autodesk.Civil.DatabaseServices;
+
+public class Entity : DbObject
+{
+  public bool IsReferenceObject { get; set; }
+  public bool IsReferenceValid { get; set; } = true;
+  public bool IsReferenceStale { get; set; }
+  public string StyleName => "Default";
+  public string Layer => "0";
+  public void UpgradeOpen() { }
+}
+public class Alignment : Entity { }
+public class Profile : Entity { }
+public class FeatureLine : Entity { }
+public class Surface : Entity
+{
+  public bool IsOutOfDate { get; set; }
+  public void Rebuild() => IsOutOfDate = false;
+}
+public sealed class Assembly : Entity
+{
+  public string Type => "Other";
+  public string CodeSetStyleName => "Codes";
+  public Point3d Location => new(0, 0, 0);
+  public List<object> OffsetAssemblies { get; } = new();
+  public List<AssemblyGroup> Groups { get; } = new();
+}
+public sealed record AssemblyGroup(string Name, ObjectId[] Ids)
+{
+  public ObjectId[] GetSubassemblyIds() => Ids;
+}
+public sealed class Subassembly : Entity
+{
+  public sealed record Parameter(string Key, string DisplayName, object Value, int DisplayOrder);
+  public List<Parameter> ParamsDouble { get; } = new();
+  public List<Parameter> ParamsLong { get; } = new();
+  public List<Parameter> ParamsBool { get; } = new();
+  public List<Parameter> ParamsString { get; } = new();
+  public sealed record Generator(string MacroOrClassName, string ProjectOrAssemblyName, string GeometryGenerateMode);
+  public Generator? GeometryGenerator => null;
+  public bool IsFromSubassemblyComposer => false;
+  public bool HasSide => false;
+  public string Side => "Both";
+  public ObjectId SubassemblyHookTo => ObjectId.Null;
+  public int PointIndexHookTo => 0;
+  public Point2d OffsetToAssembly => new(0, 0);
+  public bool AttachedToOffsetAssembly => false;
+  public string? OffsetAssemblyName => null;
+  public string Status => "Ready";
+}

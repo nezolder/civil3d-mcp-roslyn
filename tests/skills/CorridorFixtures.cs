@@ -1,8 +1,11 @@
+using Autodesk.Civil.DatabaseServices;
+
 namespace RecipeFixtures;
 
 public sealed partial class CivilDocument
 {
   public readonly List<ObjectId> CorridorCollection = new();
+  public readonly List<ObjectId> AssemblyCollection = new();
 }
 
 public sealed class ObjectIdCollection : List<ObjectId> { }
@@ -17,11 +20,14 @@ public sealed class SubassemblyTargetInfo
   public string AssemblyGroupName => "Right";
   public ObjectIdCollection? TargetIds { get; set; } = new();
 }
-public sealed partial class Corridor : DbObject
+public sealed partial class Corridor : Entity
 {
   public List<Baseline> Baselines { get; } = new();
   public CorridorSurfaces CorridorSurfaces { get; } = new();
   public bool IsOutOfDate { get; set; }
+  public string CodeSetStyleName => "Codes";
+  public SubassemblyTargetInfoCollection GetTargets() => new();
+  public void Rebuild() => IsOutOfDate = false;
 }
 public sealed class CorridorSurfaces : List<CorridorSurface>
 {
@@ -33,6 +39,19 @@ public sealed partial class Baseline
   public string Name { get; init; } = "Main";
   public Guid BaselineGuid { get; init; } = Guid.NewGuid();
   public List<BaselineRegion> BaselineRegions { get; } = new();
+  public bool FeatureBased { get; init; }
+  public bool IsFeatureLineBased() => FeatureBased;
+  public string BaselineType => FeatureBased ? "Feature" : "Alignment";
+  public ObjectId FeatureLine { get; set; }
+  public ObjectId Alignment { get; set; }
+  public ObjectId Profile { get; set; }
+  public ObjectId FeatureLineId => FeatureBased ? FeatureLine : throw new InvalidOperationException("No feature line");
+  public ObjectId AlignmentId => !FeatureBased ? Alignment : throw new InvalidOperationException("No alignment");
+  public ObjectId ProfileId => !FeatureBased ? Profile : throw new InvalidOperationException("No profile");
+  public double StartStation { get; set; }
+  public double EndStation { get; set; } = 100;
+  public double[]? Built { get; set; } = Array.Empty<double>();
+  public double[] SortedStations() => Built ?? throw new InvalidOperationException("Stations unavailable");
 }
 public sealed partial class BaselineRegion
 {
@@ -40,12 +59,131 @@ public sealed partial class BaselineRegion
   public Guid RegionGUID { get; init; } = Guid.NewGuid();
   public double StartStation { get; init; }
   public double EndStation { get; init; } = 100;
+  public ObjectId AssemblyId { get; set; }
+  public bool IsProcessed => true;
+  public bool NeedsProcessing { get; set; }
+  public List<OffsetBaseline> OffsetBaselines { get; } = new();
+  public AssemblySettings AppliedAssemblySetting { get; } = new();
+  public AppliedAssemblyCollection AppliedAssemblies { get; } = new();
+  public double[] SortedStations() => AppliedAssemblies.Stations().ToArray();
   public SubassemblyTargetInfoCollection? Targets { get; set; } = new();
   public SubassemblyTargetInfoCollection GetTargets() => Targets ?? throw new InvalidOperationException("Not available");
+}
+public sealed record OffsetBaseline(string Name, bool FeatureBased, ObjectId Axis)
+{
+  public bool IsFeatureLineBased() => FeatureBased;
+  public ObjectId AlignmentId => FeatureBased ? throw new InvalidOperationException("No offset axis") : Axis;
+}
+public sealed class AppliedAssemblyCollection
+{
+  public List<double> Values { get; } = new();
+  public List<double> Stations() => Values;
+}
+public sealed record AdditionalAppliedAssemblyInfo(double Station, string Description);
+public sealed class AssemblySettings
+{
+  public List<AdditionalAppliedAssemblyInfo> AdditionalAppliedAssemblies { get; } = new();
+  public double FrequencyAlongTangents, FrequencyAlongCurves, FrequencyAlongSpirals,
+    FrequencyAlongProfileCurves, FrequencyAlongTargetCurves, MODAlongCurves;
+  public string CorridorAlongCurvesOption = "Other";
+  public bool AppliedAtHorizontalGeometryPoints, AppliedAtSuperelevationCriticalPoints,
+    AppliedAtProfileGeometryPoints, AppliedAtProfileHighLowPoints, AppliedAtOffsetTargetGeometryPoints,
+    AppliedAdjacentToOffsetTargetStartEnd;
 }
 
 internal static partial class Cases
 {
+  private static void DependencyGuard(Recipes recipes)
+  {
+    // Execute only the production scan between the existing audit checks.
+    // The mutating portion of this recipe never runs in the fixture.
+    var guard = recipes.Create("alignments/replace_alignment_with_fixed_primitives", code =>
+    {
+      var first = code.IndexOf("foreach (ObjectId corridorId in CivilDoc.CorridorCollection)", StringComparison.Ordinal);
+      var end = code.IndexOf("if (alignment.Name != expectedName", StringComparison.Ordinal);
+      return "var alignmentId = Input(\"axis\", ObjectId.Null);\n" + code[first..end] + "return new { success = true };";
+    });
+    var corridor = AddCorridor(guard);
+    var axis = guard.Database.Add(0xAB, new Alignment());
+    guard.Inputs["axis"] = axis;
+    var feature = new Baseline { FeatureBased = true };
+    var region = new BaselineRegion();
+    region.OffsetBaselines.Add(new("Independent", true, ObjectId.Null));
+    feature.BaselineRegions.Add(region);
+    corridor.Baselines.Add(feature);
+    Check((bool?)guard.Read()["success"] == true, "unrelated feature lines have no axis to inspect");
+    region.Targets!.Add(new() { TargetIds = new() { axis } });
+    Check((bool?)guard.Read()["success"] == false, "direct alignment target on a feature-line branch");
+    region.Targets!.Clear();
+    region.OffsetBaselines.Add(new("Side road", false, axis));
+    Check((bool?)guard.Read()["success"] == false, "offset alignment dependency");
+    region.OffsetBaselines.Clear();
+    region.Targets = null;
+    var failed = guard.Read();
+    Check((bool?)failed["success"] == false && failed["details"]?["readError"] != null, "incomplete dependency scan");
+    region.Targets = new();
+    corridor.Baselines.Add(new() { Alignment = axis });
+    Check((bool?)guard.Read()["success"] == false, "main axis dependency");
+    Console.WriteLine("PASS alignment replacement dependency guard across main, offset and target roles");
+  }
+
+  private static void Inventory(Recipes recipes)
+  {
+    foreach (var recipe in new[] { "corridor_summary", "corridor_region_inventory" })
+    {
+      var model = recipes.Create("corridors/" + recipe);
+      var corridor = AddCorridor(model);
+      var feature = new Baseline { FeatureBased = true, Name = "Grading",
+        FeatureLine = model.Database.Add(0xB0, new FeatureLine { Name = "Kerb" }) };
+      var main = new Baseline { Alignment = model.Database.Add(0xA1, new Alignment { Name = "Axis" }),
+        Profile = model.Database.Add(0xA2, new Profile { Name = "Grade" }) };
+      corridor.Baselines.Add(feature);
+      corridor.Baselines.Add(main);
+      main.BaselineRegions.Add(new() { Name = "A", StartStation = 0, EndStation = 100 });
+      main.BaselineRegions.Add(new() { Name = "Nested", StartStation = 10, EndStation = 20 });
+      main.BaselineRegions.Add(new() { Name = "Next", StartStation = 100, EndStation = 200 });
+      var result = model.Read();
+      var rows = result["corridors"]![0]!["baselines"]!;
+      Check((string?)rows[0]!["featureLineHandle"] == "B0" && (string?)rows[1]!["alignmentHandle"] == "A1"
+        && (string?)rows[1]!["profileHandle"] == "A2" && (string?)rows[1]!["baselineGuid"] == main.BaselineGuid.ToString(),
+        recipe + " keeps both feature-line and alignment identities");
+      if (recipe == "corridor_summary") continue;
+      Check((int?)result["findingCount"] == 1 && (double?)result["findings"]![0]!["length"] == 10,
+        "a nested region overlaps by its own length and creates no artificial gap");
+      var items = main.BaselineRegions;
+      items.Clear();
+      for (var i = 0; i < 204; i++)
+        items.Add(new() { StartStation = 2 * i, EndStation = 2 * i + 1 });
+      items[0].Targets = null;
+      model.Inputs["limit"] = 2;
+      result = model.Read();
+      Check((int?)result["findingCount"] == 203 && (int?)result["findingsListed"] == 200
+        && (bool?)result["findingsTruncated"] == true, "all gaps count beyond the detail limit");
+      Check((int?)result["regionTotal"] == 204 && (int?)result["readErrors"] == 1
+        && (bool?)result["complete"] == false, "individual detail failures do not hide other ranges");
+    }
+
+    var assemblies = recipes.Create("corridors/assembly_inventory");
+    var assembly = assemblies.Database.Add(0xA0, new Assembly { Name = "Shared" });
+    assemblies.CivilDoc.AssemblyCollection.Add(assembly);
+    var branch = new Baseline();
+    AddCorridor(assemblies).Baselines.Add(branch);
+    for (var i = 0; i < 103; i++) branch.BaselineRegions.Add(new() { AssemblyId = assembly });
+    var use = assemblies.Read()["assemblies"]![0]!;
+    Check((int?)use["usedByRegions"] == 103 && (int?)use["usedByReturned"] == 100
+      && (bool?)use["usedByTruncated"] == true, "assembly usage counts all matching regions");
+
+    var rebuild = recipes.Create("corridors/rebuild_corridors");
+    var road = AddCorridor(rebuild);
+    road.IsOutOfDate = true;
+    road.Baselines.Add(new() { Built = null });
+    road.Baselines.Add(new() { Built = new[] { 10d, 20d } });
+    var rebuilt = rebuild.Read()["corridors"]![0]!;
+    Check(rebuilt["builtStationsBefore"] == null && rebuilt["builtStationsAfter"] == null
+      && (int?)rebuilt["stationReadErrorsAfter"] == 1, "an unreadable branch cannot report zero or a partial sum as total");
+    Console.WriteLine("PASS mixed baselines, nested regions, full finding and usage counts, unknown station totals");
+  }
+
   private static Corridor AddCorridor(Model model)
   {
     var corridor = new Corridor { Name = "Road A" };

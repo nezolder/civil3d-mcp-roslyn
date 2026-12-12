@@ -16,9 +16,10 @@ internal sealed class Recipes(string root, IReadOnlyList<MetadataReference> plat
 {
   private readonly Dictionary<string, Type> _compiled = new();
 
-  internal Model Create(string recipe)
+  internal Model Create(string recipe, Func<string, string>? extractGuard = null)
   {
-    if (!_compiled.TryGetValue(recipe, out var type))
+    var key = extractGuard == null ? recipe : recipe + "#guard";
+    if (!_compiled.TryGetValue(key, out var type))
     {
       var file = Path.Combine(root, "skills", recipe + ".skill.md");
       var text = File.ReadAllText(file);
@@ -26,14 +27,21 @@ internal sealed class Recipes(string root, IReadOnlyList<MetadataReference> plat
       if (body.Length == 0) throw new InvalidOperationException("Missing recipe body " + recipe);
       // Substitute just the defaults of declared parameters. Keep all validation,
       // object selection and calculations as shipped.
-      foreach (Match match in Regex.Matches(text[..text.IndexOf("```csharp", StringComparison.Ordinal)],
-        @"(?m)^  - name: (\w+)\s*$"))
+      if (extractGuard != null)
       {
-        var name = match.Groups[1].Value;
-        var declaration = new Regex($@"(?m)^((?:var|int|double|long|bool|string) {name} = )([^\r\n]+);(?=\r?$)");
-        if (declaration.Matches(body).Count != 1)
-          throw new InvalidOperationException($"Expected one {name} declaration in {recipe}");
-        body = declaration.Replace(body, "$1Input(\"" + name + "\", $2);");
+        body = extractGuard(body);
+      }
+      else
+      {
+        var metadata = text[..text.IndexOf("```csharp", StringComparison.Ordinal)];
+        foreach (Match match in Regex.Matches(metadata, @"(?m)^  - name: (\w+)\s*$"))
+        {
+          var name = match.Groups[1].Value;
+          var declaration = new Regex($@"(?m)^((?:var|int|double|long|bool|string) {name} = )([^\r\n]+);(?=\r?$)");
+          if (declaration.Matches(body).Count != 1)
+            throw new InvalidOperationException($"Expected one {name} declaration in {recipe}");
+          body = declaration.Replace(body, "$1Input(\"" + name + "\", $2);");
+        }
       }
 
       var source = $$"""
@@ -43,7 +51,7 @@ internal sealed class Recipes(string root, IReadOnlyList<MetadataReference> plat
         using System.Linq;
         using System.Text;
         using RecipeFixtures;
-        namespace Autodesk.Civil.DatabaseServices { public class Entity : DbObject { } }
+        using Autodesk.Civil.DatabaseServices;
         public sealed class Probe : Model
         {
           public override object Run()
@@ -63,7 +71,7 @@ internal sealed class Recipes(string root, IReadOnlyList<MetadataReference> plat
           result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
       image.Position = 0;
       type = AssemblyLoadContext.Default.LoadFromStream(image).GetType("Probe", throwOnError: true)!;
-      _compiled.Add(recipe, type);
+      _compiled.Add(key, type);
     }
     return (Model)Activator.CreateInstance(type)!;
   }
@@ -77,6 +85,7 @@ public abstract class Model
 
   public readonly Dictionary<string, object> Inputs = new();
   protected T Input<T>(string name, T defaultValue) => Inputs.TryGetValue(name, out var input) ? (T)input : defaultValue;
+  protected object RejectWrite(string reason, object? details = null) => new { success = false, error = reason, details };
   public readonly CivilDocument CivilDoc = new();
   public readonly Database Database = new();
   public readonly Transaction Transaction;
@@ -91,6 +100,7 @@ public readonly record struct ObjectId(Handle Handle)
 {
   public static ObjectId Null => default;
   public bool IsNull => this == Null;
+  public bool IsErased => false;
 }
 public enum OpenMode { ForRead }
 public class DbObject
@@ -113,6 +123,11 @@ public sealed class Database
   {
     if (create || !Objects.ContainsKey(new(handle))) throw new ArgumentException("No such handle");
     return new ObjectId(handle);
+  }
+  public bool TryGetObjectId(Handle handle, out ObjectId id)
+  {
+    id = new ObjectId(handle);
+    return Objects.ContainsKey(id);
   }
 }
 public sealed class Transaction(Database database)
@@ -147,5 +162,7 @@ internal static partial class Cases
     var recipes = new Recipes(root, references);
     Volumes(recipes);
     Targets(recipes);
+    Inventory(recipes);
+    DependencyGuard(recipes);
   }
 }

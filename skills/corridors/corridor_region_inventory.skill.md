@@ -57,6 +57,9 @@ else
     foreach (ObjectId id in CivilDoc.CorridorCollection) corridorIds.Add(id);
 }
 
+var readErrors = 0;
+string Hex(ObjectId id) => id.IsNull ? null : id.Handle.ToString();
+string Raw(double station) => station.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 var names = new Dictionary<ObjectId, string>();
 string NameOf(ObjectId id)
 {
@@ -76,7 +79,7 @@ string NameOf(ObjectId id)
             _ => obj.GetType().Name
         };
     }
-    catch (System.Exception) { name = null; }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { readErrors++; name = null; }
     names[id] = name;
     return name;
 }
@@ -84,6 +87,9 @@ string NameOf(ObjectId id)
 var rows = new List<object>();
 var regionTotal = 0;
 var findings = new List<object>();
+var findingCount = 0;
+var baselinesMatched = 0;
+var baselinesWithUnknownRanges = 0;
 var corridorsOut = new List<object>();
 foreach (var corridorId in corridorIds)
 {
@@ -95,109 +101,170 @@ foreach (var corridorId in corridorIds)
         if (!string.IsNullOrWhiteSpace(baselineNameFilter)
             && !string.Equals(baseline.Name, baselineNameFilter.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
 
+        baselinesMatched++;
+        var rangesComplete = true;
         var ranges = new List<(string name, double start, double end)>();
         foreach (BaselineRegion region in baseline.BaselineRegions)
         {
             regionTotal++;
-            ranges.Add((region.Name, region.StartStation, region.EndStation));
-            if (rows.Count >= limit) continue;
-
-            var setting = region.AppliedAssemblySetting;
-            var stations = region.SortedStations();
-            double maxSpacing = 0;
-            for (var i = 1; i < stations.Length; i++) maxSpacing = Math.Max(maxSpacing, stations[i] - stations[i - 1]);
-            var added = setting.AdditionalAppliedAssemblies ?? new List<AdditionalAppliedAssemblyInfo>();
-
-            var targets = new List<object>();
-            var targetsWithoutObject = 0;
-            var targetInfos = region.GetTargets();
-            foreach (SubassemblyTargetInfo target in targetInfos)
+            var rangeRead = false;
+            try
             {
-                var targetNames = new List<string>();
-                foreach (ObjectId t in target.TargetIds) targetNames.Add(NameOf(t));
-                if (targetNames.Count == 0) targetsWithoutObject++;
-                if (targets.Count < 30)
-                    targets.Add(new
-                    {
-                        subassembly = target.SubassemblyName,
-                        target = target.DisplayName,
-                        type = target.TargetType.ToString(),
-                        objects = targetNames
-                    });
-            }
+                var start = region.StartStation;
+                var end = region.EndStation;
+                if (!double.IsFinite(start) || !double.IsFinite(end) || end < start)
+                    throw new InvalidOperationException("Invalid region range");
+                ranges.Add((region.Name, start, end));
+                rangeRead = true;
+                if (rows.Count >= limit) continue;
 
-            var offsetBaselines = new List<string>();
-            foreach (OffsetBaseline offset in region.OffsetBaselines) offsetBaselines.Add(offset.Name);
+                var setting = region.AppliedAssemblySetting;
+                var stations = corridor.IsReferenceObject
+                    ? region.AppliedAssemblies.Stations().Distinct().OrderBy(st => st).ToArray()
+                    : region.SortedStations();
+                double maxSpacing = 0;
+                for (var i = 1; i < stations.Length; i++) maxSpacing = Math.Max(maxSpacing, stations[i] - stations[i - 1]);
+                var added = setting.AdditionalAppliedAssemblies ?? new List<AdditionalAppliedAssemblyInfo>();
 
-            rows.Add(new
-            {
-                corridor = corridor.Name,
-                corridorHandle = corridor.Handle.ToString(),
-                baseline = baseline.Name,
-                region = region.Name,
-                startStation = Math.Round(region.StartStation, 4),
-                endStation = Math.Round(region.EndStation, 4),
-                length = Math.Round(region.EndStation - region.StartStation, 4),
-                assembly = NameOf(region.AssemblyId),
-                isProcessed = region.IsProcessed,
-                needsProcessing = region.NeedsProcessing,
-                frequency = new
+                var targets = new List<object>();
+                var targetsWithoutObject = 0;
+                var targetInfos = region.GetTargets();
+                foreach (SubassemblyTargetInfo target in targetInfos)
                 {
-                    tangents = setting.FrequencyAlongTangents,
-                    curves = setting.FrequencyAlongCurves,
-                    spirals = setting.FrequencyAlongSpirals,
-                    profileCurves = setting.FrequencyAlongProfileCurves,
-                    targetCurves = setting.FrequencyAlongTargetCurves,
-                    curveOption = setting.CorridorAlongCurvesOption.ToString(),
-                    midOrdinateAlongCurves = setting.MODAlongCurves,
-                    atHorizontalGeometryPoints = setting.AppliedAtHorizontalGeometryPoints,
-                    atSuperelevationCriticalPoints = setting.AppliedAtSuperelevationCriticalPoints,
-                    atProfileGeometryPoints = setting.AppliedAtProfileGeometryPoints,
-                    atProfileHighLowPoints = setting.AppliedAtProfileHighLowPoints,
-                    atOffsetTargetGeometryPoints = setting.AppliedAtOffsetTargetGeometryPoints,
-                    adjacentToOffsetTargetStartEnd = setting.AppliedAdjacentToOffsetTargetStartEnd
-                },
-                builtStationCount = stations.Length,
-                largestStationSpacing = Math.Round(maxSpacing, 4),
-                addedStationCount = added.Count,
-                addedStations = added.Take(stationListLimit)
-                    .Select(a => new { station = Math.Round(a.Station, 4), description = a.Description }).ToList(),
-                targetCount = targetInfos.Count,
-                targetsWithoutObject,
-                targets,
-                offsetBaselines
-            });
+                    var targetNames = new List<string>();
+                    foreach (ObjectId t in target.TargetIds) targetNames.Add(NameOf(t));
+                    if (targetNames.Count == 0) targetsWithoutObject++;
+                    if (targets.Count < 30)
+                        targets.Add(new
+                        {
+                            subassembly = target.SubassemblyName,
+                            target = target.DisplayName,
+                            type = target.TargetType.ToString(),
+                            objects = targetNames
+                        });
+                }
+
+                var offsetBaselines = new List<string>();
+                foreach (OffsetBaseline offset in region.OffsetBaselines) offsetBaselines.Add(offset.Name);
+
+                rows.Add(new
+                {
+                    corridor = corridor.Name,
+                    corridorHandle = corridor.Handle.ToString(),
+                    baseline = baseline.Name,
+                    baselineGuid = baseline.BaselineGuid.ToString(),
+                    region = region.Name,
+                    regionGuid = region.RegionGUID.ToString(),
+                    assemblyHandle = Hex(region.AssemblyId),
+                    startRaw = Raw(start),
+                    endRaw = Raw(end),
+                    startStation = Math.Round(region.StartStation, 4),
+                    endStation = Math.Round(region.EndStation, 4),
+                    length = Math.Round(region.EndStation - region.StartStation, 4),
+                    assembly = NameOf(region.AssemblyId),
+                    isProcessed = region.IsProcessed,
+                    needsProcessing = region.NeedsProcessing,
+                    frequency = new
+                    {
+                        tangents = setting.FrequencyAlongTangents,
+                        curves = setting.FrequencyAlongCurves,
+                        spirals = setting.FrequencyAlongSpirals,
+                        profileCurves = setting.FrequencyAlongProfileCurves,
+                        targetCurves = setting.FrequencyAlongTargetCurves,
+                        curveOption = setting.CorridorAlongCurvesOption.ToString(),
+                        midOrdinateAlongCurves = setting.MODAlongCurves,
+                        atHorizontalGeometryPoints = setting.AppliedAtHorizontalGeometryPoints,
+                        atSuperelevationCriticalPoints = setting.AppliedAtSuperelevationCriticalPoints,
+                        atProfileGeometryPoints = setting.AppliedAtProfileGeometryPoints,
+                        atProfileHighLowPoints = setting.AppliedAtProfileHighLowPoints,
+                        atOffsetTargetGeometryPoints = setting.AppliedAtOffsetTargetGeometryPoints,
+                        adjacentToOffsetTargetStartEnd = setting.AppliedAdjacentToOffsetTargetStartEnd
+                    },
+                    builtStationCount = stations.Length,
+                    largestStationSpacing = stations.Length < 2 ? (double?)null : Math.Round(maxSpacing, 4),
+                    addedStationCount = added.Count,
+                    addedStationsTruncated = added.Count > stationListLimit,
+                    addedStations = added.Take(stationListLimit)
+                        .Select(a => new { station = Math.Round(a.Station, 4), raw = Raw(a.Station), description = a.Description }).ToList(),
+                    targetCount = targetInfos.Count,
+                    targetsWithoutObject,
+                    targetsTruncated = targetInfos.Count > targets.Count,
+                    targets,
+                    offsetBaselines
+                });
+            }
+            catch (System.Exception ex) when (ex is not OperationCanceledException)
+            {
+                readErrors++;
+                if (!rangeRead) rangesComplete = false;
+                if (rows.Count < limit)
+                    rows.Add(new { corridor = corridor.Name, baseline = baseline.Name, region = region.Name,
+                        readError = ex.GetType().Name });
+            }
         }
 
-        // Neighbouring regions should meet: report a gap or an overlap between them.
-        var ordered = ranges.OrderBy(r => r.start).ToList();
-        for (var i = 1; i < ordered.Count; i++)
+        // A nested region must not create a gap after it. Follow the
+        // farthest covered end, and measure only the actual shared interval.
+        var ordered = ranges.OrderBy(r => r.start).ThenByDescending(r => r.end).ToList();
+        if (!rangesComplete) baselinesWithUnknownRanges++;
+        var active = 0;
+        for (var i = 1; rangesComplete && i < ordered.Count; i++)
         {
-            var difference = ordered[i].start - ordered[i - 1].end;
-            if (Math.Abs(difference) <= gapTolerance) continue;
+            var prior = ordered[active];
+            var current = ordered[i];
+            if (current.end > prior.end) active = i;
+            var difference = current.start - prior.end;
+            var length = difference >= 0 ? difference : Math.Min(prior.end, current.end) - current.start;
+            if (length <= gapTolerance) continue;
+            findingCount++;
             if (findings.Count < 200)
                 findings.Add(new
                 {
                     finding = difference > 0 ? "GAP_BETWEEN_REGIONS" : "OVERLAPPING_REGIONS",
                     corridor = corridor.Name,
                     baseline = baseline.Name,
-                    from = ordered[i - 1].name,
-                    to = ordered[i].name,
-                    fromEnd = Math.Round(ordered[i - 1].end, 4),
-                    toStart = Math.Round(ordered[i].start, 4),
-                    length = Math.Round(Math.Abs(difference), 4)
+                    from = prior.name,
+                    to = current.name,
+                    fromEnd = Math.Round(prior.end, 4),
+                    toStart = Math.Round(current.start, 4),
+                    fromEndRaw = Raw(prior.end),
+                    toStartRaw = Raw(current.start),
+                    length = Math.Round(length, 4)
                 });
         }
 
+        bool? feature = null;
+        var alignmentId = ObjectId.Null;
+        var profileId = ObjectId.Null;
+        var featureId = ObjectId.Null;
+        string sourceError = null;
+        try
+        {
+            feature = baseline.IsFeatureLineBased();
+            if (feature.Value) featureId = baseline.FeatureLineId;
+            else { alignmentId = baseline.AlignmentId; profileId = baseline.ProfileId; }
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException)
+        {
+            readErrors++;
+            sourceError = ex.GetType().Name;
+        }
         baselinesOut.Add(new
         {
             corridor = corridor.Name,
             baseline = baseline.Name,
-            alignment = NameOf(baseline.AlignmentId),
-            profile = NameOf(baseline.ProfileId),
-            startStation = ordered.Count > 0 ? Math.Round(ordered[0].start, 4) : (double?)null,
-            endStation = ordered.Count > 0 ? Math.Round(ordered.Max(r => r.end), 4) : (double?)null,
-            regionCount = ordered.Count
+            baselineGuid = baseline.BaselineGuid.ToString(),
+            featureLineBased = feature,
+            featureLineHandle = Hex(featureId),
+            alignment = NameOf(alignmentId),
+            alignmentHandle = Hex(alignmentId),
+            profile = NameOf(profileId),
+            profileHandle = Hex(profileId),
+            sourceError,
+            rangesComplete,
+            startStation = rangesComplete && ordered.Count > 0 ? Math.Round(ordered[0].start, 4) : (double?)null,
+            endStation = rangesComplete && ordered.Count > 0 ? Math.Round(ordered.Max(r => r.end), 4) : (double?)null,
+            regionCount = baseline.BaselineRegions.Count
         });
     }
     corridorsOut.Add(new
@@ -216,7 +283,13 @@ return new
     regionTotal,
     regionsListed = rows.Count,
     truncated = regionTotal > rows.Count,
-    findingCount = findings.Count,
+    baselinesMatched,
+    readErrors,
+    complete = baselinesMatched > 0 && readErrors == 0 && regionTotal == rows.Count && findingCount == findings.Count,
+    baselinesWithUnknownRanges,
+    findingCount,
+    findingsListed = findings.Count,
+    findingsTruncated = findingCount > findings.Count,
     findings,
     regions = rows
 };
@@ -229,4 +302,9 @@ return new
 - `addedStations` are the stations added by hand or by a recipe such as `add_sample_line_stations_to_corridor`, with their descriptions.
 - `targets` lists each target of the region with the objects it points to (first 30); `targetsWithoutObject` counts targets with no object set, which is often intended (an optional target) and is not reported as an error. `corridor_target_audit` goes deeper.
 - `findings` reports neighbouring regions of a baseline that do not meet within `gapTolerance`: `GAP_BETWEEN_REGIONS` (no assembly applied between them) or `OVERLAPPING_REGIONS`. Whether a gap is intended, for example at a junction, is the designer's decision.
+- All ranges are checked even beyond the detail limit. A contained region does not create a
+  gap in the enclosing region. Each overlapping region is compared to the farthest covered
+  end so the count is per event, not every possible pair. An unreadable range suppresses
+  gap checks for its baseline (`baselinesWithUnknownRanges`). Check `findingsTruncated` and
+  `readErrors` separately. For referenced corridors, station lists come from applied assemblies.
 - Station overrides (`GetOverriddenStations`) and the parameter values applied at a station are not read: reading overridden applied parameters has crashed Civil 3D in field use.

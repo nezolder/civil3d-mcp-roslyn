@@ -10,6 +10,21 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Preserve mixed corridor branches and count beyond display limits
+
+The summary and region inventory identify baseline sources by type and handle. The region scan
+tracks the farthest covered end across nested regions and counts all findings. Assembly usage
+counts every scanned region. A failed station read leaves the rebuild count unknown. The
+fixed-primitive replacement checks direct alignment dependencies on main and offset baselines
+and in mapped targets before mutation. The K-value recipe notes now reflect the earlier
+[live measurement](docs/validation/street-recipes-d6eb7e8-2026-11-24.md).
+
+**Offline** — All 58 scripts compiled. Full-recipe fixtures exercised mixed sources, 103 shared
+uses, 203 gaps, nested coverage and unknown counts. The extracted pre-write dependency scan
+ran against main, offset and feature-line branches with and without mapped targets.
+**Unverified** — Mixed and referenced corridors in Civil 3D, indirect dependencies, and the
+new checks during an actual replacement. The replacement itself was not run.
+
 ## 2026-12-12 · Inspect target IDs beyond the detail page
 
 The target audit scans all matching mappings and assignments, caches repeated object reads in
