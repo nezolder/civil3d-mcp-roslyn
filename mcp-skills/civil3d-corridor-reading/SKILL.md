@@ -36,6 +36,10 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 - A corridor has sections only at its built stations. A station between two of them is reported as
   not built, with the built stations before and after; do not interpolate without saying so.
 - Offsets are measured from the baseline, negative to the left.
+- In `corridor_target_audit` the limits affect detail pages only. Use `status`, the full counts
+  and warnings. For a warning outside the page, pass its zero-based `mappingIndex` as
+  `targetOffset` and `objectIndex` as `targetObjectOffset` under the same filters. An unassigned
+  optional target can be intentional. Check the built section to see the effect.
 - Point codes differ by drawing. Run `corridor_points_by_code` once on a short range with no code
   filter and take the codes from `pointCodesFound`.
 

@@ -66,6 +66,7 @@ var codeBlockPattern = new Regex(
   RegexOptions.Compiled | RegexOptions.CultureInvariant
 );
 var syntaxTrees = new List<SyntaxTree>();
+var scriptFailures = new List<string>();
 var blockCount = 0;
 
 foreach (var skillPath in Directory.EnumerateFiles(
@@ -83,22 +84,10 @@ foreach (var skillPath in Directory.EnumerateFiles(
     blockCount++;
     var code = matches[index].Groups[1].Value;
 
-    // The plugin compiles a template as a script, where a few statements that are
-    // fine inside a method are refused (a top-level "using var", for one).
-    var scriptErrors = CSharpSyntaxTree.ParseText(
-        code,
-        new CSharpParseOptions(LanguageVersion.Latest, kind: SourceCodeKind.Script),
-        $"{relativePath}#csharp-{index + 1}"
-      ).GetDiagnostics()
-      .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-      .ToArray();
-    if (scriptErrors.Length > 0)
-    {
-      Console.Error.WriteLine("A skill template is not valid as a script:");
-      Console.Error.WriteLine(string.Join(Environment.NewLine, scriptErrors.Select(error => error.ToString())));
-      Environment.ExitCode = 1;
-      return;
-    }
+    // A method wrapper alone misses script-specific name binding and aliases.
+    // Also check each submission with the same globals as an individual probe.
+    if (SingleCodeCheck.Check(code, $"{relativePath}#csharp-{index + 1}", references, out var diagnostic) != 0)
+      scriptFailures.Add(diagnostic);
     var className = $"SkillTemplate{blockCount}";
     var source = $$"""
       #nullable disable
@@ -148,6 +137,15 @@ foreach (var skillPath in Directory.EnumerateFiles(
 
 if (blockCount == 0)
   throw new InvalidOperationException("No C# skill templates were found.");
+
+if (scriptFailures.Count != 0)
+{
+  Console.Error.WriteLine($"Failed Roslyn script checks for {scriptFailures.Count} template(s).");
+  Console.Error.WriteLine(string.Join(Environment.NewLine, scriptFailures));
+  Environment.ExitCode = 1;
+  return;
+}
+Console.WriteLine($"All {blockCount} recipe blocks compiled as Roslyn scripts with the plugin imports and globals.");
 
 var compilation = CSharpCompilation.Create(
   "Civil3dSkillTemplateChecks",

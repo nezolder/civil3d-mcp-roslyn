@@ -15,7 +15,7 @@ test("engineering recipes are discoverable with complete arguments and correct w
     create_section_views: [true, "sections", ["groupHandle", "startStation", "endStation", "viewNamePrefix", "styleName", "bandSetStyleName", "originX", "originY", "columns", "gapX", "gapY", "viewLimit"]],
     material_quantity_report: [false, "sections", ["groupHandle", "materialListGuid", "startStation", "endStation", "limit"]],
     compare_surface_elevations: [false, "surfaces", ["surfaceAHandle", "surfaceBHandle", "samplePoints", "tolerance", "detailLimit"]],
-    corridor_target_audit: [false, "corridors", ["corridorHandle", "baselineNameFilter", "regionNameFilter", "targetLimit", "targetObjectLimit"]],
+    corridor_target_audit: [false, "corridors", ["corridorHandle", "baselineNameFilter", "regionNameFilter", "targetLimit", "targetObjectLimit", "targetOffset", "targetObjectOffset"]],
     data_reference_audit: [false, "references", ["categoryFilter", "onlyReferences", "limit", "scanLimit"]],
   };
   try {

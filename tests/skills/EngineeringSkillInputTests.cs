@@ -102,6 +102,8 @@ internal static class EngineeringSkillInputTests
         Add(target,"signed-overflow corridor handle refused",false,Change(targetValues,"corridorHandle","\"FFFFFFFFFFFFFFFF\""));
         Add(target,"zero target limit refused",false,Change(targetValues,"targetLimit","0"));
         Add(target,"over-limit mapped objects refused",false,Change(targetValues,"targetObjectLimit","26"));
+        Add(target,"negative mapping offset refused",false,Change(targetValues,"targetOffset","-1"));
+        Add(target,"negative object offset refused",false,Change(targetValues,"targetObjectOffset","-1"));
 
         var dref="references/data_reference_audit.skill.md";
         Add(dref,"default bounded reference audit accepted",true,new());

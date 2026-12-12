@@ -115,7 +115,7 @@ internal static class SingleCodeCheck
     Console.WriteLine($"The {paths.Length} live smoke test scripts pass the single code check.");
   }
 
-  private static int Check(string code, string path, IReadOnlyList<MetadataReference> references, out string message)
+  internal static int Check(string code, string path, IReadOnlyList<MetadataReference> references, out string message)
   {
     if (string.IsNullOrWhiteSpace(code))
     {

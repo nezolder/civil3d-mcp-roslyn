@@ -10,6 +10,19 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Inspect target IDs beyond the detail page
+
+The target audit scans all matching mappings and assignments, caches repeated object reads in
+the current transaction, and pages detail by zero-based offsets. A warning names its mapping
+and object index. An empty scope, missing mappings, unassigned targets and partial inspection
+have distinct statuses. The offline suite now checks every recipe as a Roslyn submission with
+script globals and aliases in addition to the method-body checks.
+
+**Offline** — The 101st mapping's second assignment to the corridor's own surface was detected
+and retrieved separately in a recipe fixture. Tests cover unreadable targets, missing filters
+and empty regions. All 58 script blocks compiled against the Civil 3D 2025 references.
+**Unverified** — Populated live mappings, target interpretation and scan time on project drawings.
+
 ## 2026-12-12 · Make volume signs, sources and partial sums explicit
 
 The three TIN volume recipes retain native results and report explicit raw and adjusted

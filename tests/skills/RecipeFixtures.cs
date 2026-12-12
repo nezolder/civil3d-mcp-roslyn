@@ -43,6 +43,7 @@ internal sealed class Recipes(string root, IReadOnlyList<MetadataReference> plat
         using System.Linq;
         using System.Text;
         using RecipeFixtures;
+        namespace Autodesk.Civil.DatabaseServices { public class Entity : DbObject { } }
         public sealed class Probe : Model
         {
           public override object Run()
@@ -145,5 +146,6 @@ internal static partial class Cases
       .Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path)).ToArray();
     var recipes = new Recipes(root, references);
     Volumes(recipes);
+    Targets(recipes);
   }
 }
