@@ -38,6 +38,8 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 1. Stations: `survey_row_station_candidates` for hand-measured cross rows (it only proposes; look
    at the rows marked `needsReview` in plan), or an interval.
 2. `create_sample_lines` with the ground surface as a sampled source, chosen by handle.
+   Pick `section` styles for surfaces, including corridor surfaces, and `codeSet` for
+   corridors. Use `road_design_readiness` to get the actual names in each family.
 3. `plan_section_sheet_fit` gives `createParams` and `widthParams` for the chosen template layout.
    Use `skipped[].choices` for different model viewports. Repeat with one layout and
    `checkViewportHandle` for the size check. Civil controls placement. Verify the

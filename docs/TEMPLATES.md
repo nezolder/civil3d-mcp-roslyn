@@ -40,8 +40,8 @@ example and verify the result in a preview or a copy when appropriate.
 | `profileView`, `profileViewBandSet` | `profileViewStyleName` and `bandSetStyleName` for `create_surface_profile_view` |
 | `sectionView`, `sectionViewBandSet` | `sectionViewStyleName` and `bandSetStyleName` for sheet planning and groups. Individual `create_section_views` calls use `styleName` and `bandSetStyleName` |
 | `groupPlot` | `groupPlotStyleName` for a section view group |
-| `section` | Style alongside the sampled source in `create_sample_lines` |
-| `codeSet` | Open the style with `code_set_style_inventory` to see available entries |
+| `section` | Style for a sampled surface, including a corridor surface |
+| `codeSet` | Style for the sampled corridor itself. Inspect visible entries with `code_set_style_inventory` |
 
 **Migration.** Polyline conversion now requires both alignment arguments.
 Ground profile creation now requires both `profileStyleName` and
@@ -50,6 +50,14 @@ The old Hungarian readiness check is available with `preset: "MT_2025"`
 alone. It is an optional historical example. When a recipe uses a Civil
 default or inherits a style, verify the resulting layer, visibility and
 overrides as well as geometry.
+
+When using `create_sample_lines` or `set_sample_line_group_sources`, the
+source type determines which collection supplies the style. Keep the
+style empty for pipe networks and grading. To inspect an existing group's
+sources, run `set_sample_line_group_sources` without rows through
+`civil3d_execute` with `preview: true`. Reading these sources requires a
+group open for write. Check [the host constraints](USAGE.md#section-sources)
+and Autodesk's [StyleId reference](https://help.autodesk.com/cloudhelp/2025/ENU/Civil3D-API/files/html/3523f8c3-245b-93b5-0f21-5d1d025fae93.htm).
 
 ## Preserve identities
 

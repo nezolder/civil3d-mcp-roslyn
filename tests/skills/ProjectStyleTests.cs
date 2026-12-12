@@ -17,7 +17,7 @@ namespace RecipeFixtures
     public readonly List<ObjectId> AlignmentStyles = new(), AlignmentLabelSetStyles = new(),
       ProfileStyles = new(), ProfileLabelSetStyles = new(), ProfileViewStyles = new(),
       ProfileViewBandSetStyles = new(), AssemblyStyles = new(), CorridorStyles = new(),
-      SampleLineStyles = new(), SectionStyles = new(), SectionViewStyles = new(),
+      SampleLineStyles = new(), SectionViewStyles = new(),
       SectionViewBandSetStyles = new(), GroupPlotStyles = new(), SurfaceStyles = new(),
       PartsListSet = new(), SuperelevationViewStyles = new();
   }

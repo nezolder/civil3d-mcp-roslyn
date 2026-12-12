@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Resolve sample line styles by source type
+
+`create_sample_lines` and `set_sample_line_group_sources` now check the
+same source families, reject ambiguous source handles and verify the
+applied sampling flag and any requested style ID. Use a code set style
+for the corridor and a section style for its surface. Leave the style
+empty for pipes and grading. The sampling-off path leaves the style alone.
+
+**Evidence.** Offline tests cover the same name in both collections,
+duplicate handles, unsupported assignments and simulated readback mismatch.
+A named style on a real corridor source still needs local verification.
+
 ## 2026-12-12 · Choose a stock fixture consistently across installations
 
 The Windows runner respects `--template` and prefers an exact folder

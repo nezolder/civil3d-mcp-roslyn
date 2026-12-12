@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["mintavonalak létrehozása szelvényenként", "create sample lines at stations with left and right swath widths", "mintavonal csoport keresztszelvényekhez", "sample lines from a station list or interval"]
 workflow_tags: ["modeling", "drawing_view"]
 tested_civil_version: "2025"
-validation_summary: "Offline + live (Civil 3D 2025, disposable copy): 37 lines from interval, geometry points and explicit stations, saved, reopened; vertices, widths and ground sections read back. Native station labels, station equations and skew lines unverified."
+validation_summary: "Live 2025 on a copy covered 37 lines, saved and reopened with vertices, widths and ground sections. Source-specific styles and station labels tested offline only. Equations and skew lines unverified."
 verify_after: "Use `section_inventory` to match the group and raw stations. Check widths, vertex coordinates and sampled source identities separately."
 parameters:
   - name: alignmentHandle
@@ -48,7 +48,7 @@ parameters:
   - name: sampledSources
     type: array
     required: false
-    description: (handle, sectionStyleName) rows of section sources to sample, such as the existing ground surface; an empty style keeps the current one (default none)
+    description: (handle, sectionStyleName) rows. Use a code set style for a corridor, a section style for surfaces, or an empty name to retain the style (default none)
   - name: namePrefix
     type: string
     required: false
@@ -113,7 +113,7 @@ if (sampledSources == null || sampledSources.Length > 20
     || sampledSources.Any(s => !isHandle(s.handle) || s.sectionStyleName == null
         || (s.sectionStyleName != "" && !isName(s.sectionStyleName)))
     || sampledSources.Select(s => s.handle.ToUpperInvariant()).Distinct().Count() != sampledSources.Length)
-    return RejectWrite("sampledSources must hold at most 20 distinct hexadecimal handles with empty or existing section style names.");
+    return RejectWrite("sampledSources must hold at most 20 distinct hexadecimal handles with empty or existing source style names.");
 
 ObjectId? ResolveId(string handle)
 {
@@ -229,22 +229,15 @@ var collisions = toCreate.GroupBy(c => c.name, StringComparer.OrdinalIgnoreCase)
 if (collisions.Count > 0)
     return RejectWrite("Sample line names would collide; use more nameDecimals or explicit names.", new { names = collisions });
 
-// Styles and sources are checked before anything is written.
-var sourceStyles = new Dictionary<ObjectId, ObjectId>();
+// Resolve distinct objects before opening the group for write.
+var wanted = new Dictionary<ObjectId, string>();
 foreach (var source in sampledSources)
 {
     var sourceId = ResolveId(source.handle);
-    if (!sourceId.HasValue)
+    if (!sourceId.HasValue || sourceId.Value.IsNull || sourceId.Value.IsErased)
         return RejectWrite("A sampled source handle does not resolve.", new { source.handle });
-    var styleId = ObjectId.Null;
-    if (source.sectionStyleName != "")
-    {
-        try { styleId = CivilDoc.Styles.SectionStyles[source.sectionStyleName]; }
-        catch { styleId = ObjectId.Null; }
-        if (styleId.IsNull)
-            return RejectWrite("The named section style does not exist.", new { source.sectionStyleName });
-    }
-    sourceStyles[sourceId.Value] = styleId;
+    if (!wanted.TryAdd(sourceId.Value, source.sectionStyleName))
+        return RejectWrite("A source is listed twice.", new { source.handle });
 }
 
 var groupCreated = group == null;
@@ -258,17 +251,49 @@ else
     group.UpgradeOpen();
 }
 
-// Any failure below throws, so nothing is kept.
-var matchedSources = new HashSet<ObjectId>();
-foreach (SectionSource source in group.GetSectionSources())
+// GetSectionSources requires write access. RejectWrite also rolls back a new group.
+// Validate the actual source types and all style families before changing sampling.
+var all = new List<SectionSource>();
+foreach (SectionSource source in group.GetSectionSources()) all.Add(source);
+var plan = new List<(SectionSource source, ObjectId styleId)>();
+foreach (var pair in wanted)
 {
-    if (!sourceStyles.TryGetValue(source.SourceId, out var styleId)) continue;
-    source.IsSampled = true;
-    if (!styleId.IsNull) source.StyleId = styleId;
-    matchedSources.Add(source.SourceId);
+    var candidates = all.Where(s => s.SourceId == pair.Key).ToList();
+    if (candidates.Count > 1)
+        return RejectWrite("Ambiguous section source handle.", new { handle = pair.Key.Handle.ToString(),
+            types = candidates.Select(s => s.SourceType.ToString()).ToArray() });
+    if (candidates.Count == 0)
+        return RejectWrite(
+            "An object is not among the section sources of this sample line group.",
+            new { handle = pair.Key.Handle.ToString(), available = all.Select(s => new { name = s.SourceName, type = s.SourceType.ToString(), handle = s.SourceId.IsNull ? null : s.SourceId.Handle.ToString() }).ToList() });
+    var source = candidates[0];
+    var styleId = ObjectId.Null;
+    if (pair.Value != "")
+    {
+        // Civil 3D does not let the style of a pipe network or grading source be set.
+        if (source.SourceType == SectionSourceType.PipeNetwork || source.SourceType == SectionSourceType.Grading)
+            return RejectWrite(
+                "The style of a pipe network or grading source cannot be set; leave its styleName empty.",
+                new { source = source.SourceName, type = source.SourceType.ToString() });
+        // A corridor and its surface belong to different style families.
+        var isCorridor = source.SourceType == SectionSourceType.Corridor;
+        try { styleId = isCorridor ? CivilDoc.Styles.CodeSetStyles[pair.Value] : CivilDoc.Styles.SectionStyles[pair.Value]; }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { styleId = ObjectId.Null; }
+        if (styleId.IsNull)
+            return RejectWrite(
+                isCorridor ? "The named code set style does not exist." : "The named section style does not exist.",
+                new { styleName = pair.Value, family = isCorridor ? "codeSet" : "section", source = source.SourceName });
+    }
+    plan.Add((source, styleId));
 }
-if (matchedSources.Count != sourceStyles.Count)
-    throw new InvalidOperationException("Some sampledSources are not available as section sources of this sample line group.");
+
+foreach (var item in plan)
+{
+    if (!item.source.IsSampled) item.source.IsSampled = true;
+    if (!item.styleId.IsNull && item.source.StyleId != item.styleId) item.source.StyleId = item.styleId;
+    if (!item.source.IsSampled || (!item.styleId.IsNull && item.source.StyleId != item.styleId))
+        throw new InvalidOperationException("The section source did not retain the requested sampling state or style.");
+}
 
 var created = new List<object>();
 foreach (var item in toCreate)
@@ -349,5 +374,5 @@ return new {
 - Stations come from three places, merged and deduplicated to 0.001 drawing unit: explicit `stations` rows such as `[[14.01, ""], [41.44, "KSZ_A"]]`, multiples of `interval` within `rangeStart..rangeEnd` plus both range ends, and with `includeGeometryPoints` the alignment's geometry points in that range. Stations already present in an existing group are skipped and listed.
 - Each sample line is straight and perpendicular, from offset `-leftWidth` (left of the alignment in its stationing direction) to `+rightWidth`. The template checks the created vertices against the computed left, centre and right points and the reported station; it does not rely on projecting end points back to the alignment, which can jump to another station near tight curves.
 - Default generated names are `namePrefix` plus the actual station, invariant culture and zero padded, for example `SL_014.01`. Collisions, including with names already in the group, stop the run before writing; raise `nameDecimals` or give explicit names. Names are labels only: after moving a sample line, its `Station` is the truth, not its name.
-- `sampledSources` lists the surfaces (or other section sources) to sample, each with an optional section style chosen by role, for example the existing-ground style for the existing ground surface. Pick sources by handle; several surfaces of the same type are not guessed.
+- `sampledSources` identifies sources by handle. The second value (`sectionStyleName`) names a `codeSet` style for a corridor or a `section` style for surfaces, including corridor surfaces. Use `road_design_readiness` for the appropriate family. Leave the name empty for pipe networks and grading or to retain the existing style. Check the returned `sources` and actual labels separately.
 - A sample line group can then get a native section view group with `create_section_view_group`.
