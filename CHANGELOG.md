@@ -10,6 +10,21 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Preserve GeoJSON field identity across templates
+
+`draw_geojson_features` keeps case variants separate, assigns stable
+property names across row order and field selection, reads layer inputs
+independently and reports names that converge on a single CAD layer.
+Review the returned mapping in a preview before reusing a property set.
+Rejected ambiguous fields need an exact spelling. World files with a
+decimal comma require `worldDecimalSeparator: ","` in
+`insert_georeferenced_images`. The default remains a decimal point.
+
+**Evidence.** Offline parsing tests cover different value types, field
+order, punctuation, non-Latin text, layer collisions, long names and both
+decimal separators. Native property sets and raster placement with these
+inputs still require a local test.
+
 ## 2026-12-12 · Separate drawing units, plotted sizes and station display
 
 The two template sheet recipes handle metre, international foot and US

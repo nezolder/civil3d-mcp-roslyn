@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["GeoJSON berajzolása attribútumokkal", "térinformatikai vektor rajzba rajzolása property settel", "draw GeoJSON features with property set attributes", "import clipped GIS features as polylines and points"]
 workflow_tags: ["gis_exchange", "modeling"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025): polygon with hole, two-part line, points with Z; preview, write with save, property set values and types read back from the saved file; repeat refused; values seen in the Properties palette (Extended Data tab)."
+validation_summary: "Live (Civil 3D 2025): polygon with hole, two-part line, points with Z; preview, write with save, property set values and types read back from the saved file; repeat refused. Exact fields and layer collision reports tested offline only."
 verify_after: "Read sampleHandles. Compare part counts, layers, extents and property sets with the source. Account for skipped features."
 parameters:
   - name: geojsonPath
@@ -24,7 +24,7 @@ parameters:
   - name: fields
     type: array
     required: false
-    description: Attribute names to keep, matched without regard to case; empty keeps every attribute (default empty)
+    description: Keep exact field names. A unique case-insensitive spelling also works. Empty keeps every attribute. Layer keys remain available independently.
   - name: propertySetName
     type: string
     required: false
@@ -129,7 +129,11 @@ if (epsg > 0 && statedEpsg.HasValue && statedEpsg.Value != epsg)
 if (!statedEpsg.HasValue) warnings.Add("The file does not name its coordinate system; it is drawn as it is.");
 
 // Read every feature into parts: points and rings or lines of (x, y, z).
-var keep = fields.Length == 0 ? null : new HashSet<string>(fields, StringComparer.OrdinalIgnoreCase);
+var layerKeys = System.Text.RegularExpressions.Regex.Matches(layer, "\\{([^{}]+)\\}")
+    .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal).ToList();
+var requestedKeys = fields.Concat(layerKeys).Distinct(StringComparer.Ordinal).ToArray();
+var needed = fields.Length == 0 ? null : new HashSet<string>(requestedKeys, StringComparer.OrdinalIgnoreCase);
+var sourceFields = new HashSet<string>(StringComparer.Ordinal);
 var features = new List<(int index, Dictionary<string, System.Text.Json.JsonElement> values, List<(string kind, List<Point3d> points)> parts)>();
 var skippedNoGeometry = 0;
 var skippedParts = 0;
@@ -215,10 +219,15 @@ foreach (var feature in featureArray.EnumerateArray())
     }
     if (parts.Count == 0) { skippedNoGeometry++; continue; }
     countByType[type] = countByType.TryGetValue(type, out var counted) ? counted + 1 : 1;
-    var values = new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.OrdinalIgnoreCase);
+    var values = new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.Ordinal);
     if (feature.TryGetProperty("properties", out var properties) && properties.ValueKind == System.Text.Json.JsonValueKind.Object)
         foreach (var property in properties.EnumerateObject())
-            if ((keep == null || keep.Contains(property.Name)) && !values.ContainsKey(property.Name)) values[property.Name] = property.Value;
+        {
+            var key = property.Name;
+            sourceFields.Add(key);
+            if ((needed == null || needed.Contains(key)) && !values.TryAdd(key, property.Value))
+                return RejectWrite("A feature has a repeated JSON key. Resolve the duplicate before importing.", new { index, key });
+        }
     features.Add((index, values, parts));
 }
 if (features.Count == 0)
@@ -226,16 +235,22 @@ if (features.Count == 0)
 if (anyCoordinate && lonLatLike)
     return RejectWrite("Every coordinate lies within ±180/±90: the file looks like longitude and latitude, not the drawing's system. Nothing was drawn.");
 
-// Fields: the order of first appearance, each with one type for all features.
-var fieldNames = new List<string>();
-var seenFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-foreach (var item in features)
-    foreach (var name in item.values.Keys)
-        if (seenFields.Add(name)) fieldNames.Add(name);
-if (keep != null)
-    foreach (var wanted in fields)
-        if (!seenFields.Contains(wanted)) warnings.Add("No feature has the attribute " + wanted + ".");
-var fieldType = new Dictionary<string, Autodesk.Aec.PropertyData.DataType>(StringComparer.OrdinalIgnoreCase);
+// GeoJSON keys are case sensitive. Resolve each requested spelling once across the source.
+var variants = sourceFields.ToLookup(n => n, StringComparer.OrdinalIgnoreCase);
+var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
+foreach (var key in requestedKeys)
+{
+    if (sourceFields.Contains(key)) { resolved[key] = key; continue; }
+    var choices = variants[key].ToArray();
+    if (choices.Length > 1)
+        return RejectWrite("Use an exact field spelling for this ambiguous key.", new { key, choices });
+    if (choices.Length == 1) resolved[key] = choices[0];
+    else warnings.Add("No drawable feature has the attribute " + key + ".");
+}
+var keep = fields.Length == 0 ? null :
+    new HashSet<string>(fields.Where(resolved.ContainsKey).Select(f => resolved[f]), StringComparer.Ordinal);
+var fieldNames = sourceFields.Where(n => keep == null || keep.Contains(n)).ToList();
+var fieldType = new Dictionary<string, Autodesk.Aec.PropertyData.DataType>(StringComparer.Ordinal);
 foreach (var name in fieldNames)
 {
     var present = features.Where(item => item.values.TryGetValue(name, out var value) && value.ValueKind != System.Text.Json.JsonValueKind.Null)
@@ -247,16 +262,26 @@ foreach (var name in fieldNames)
         type = Autodesk.Aec.PropertyData.DataType.TrueFalse;
     fieldType[name] = type;
 }
-var propertyName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+string TruncateName(string name, int maximum)
+{
+    if (name.Length <= maximum) return name;
+    return name.Substring(0, char.IsHighSurrogate(name[maximum - 1]) ? maximum - 1 : maximum);
+}
+var propertyName = new Dictionary<string, string>(StringComparer.Ordinal);
 var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GIS_SOURCE", "GIS_FEATURE", "GIS_PART" };
-foreach (var name in fieldNames)
+// Assign drawing property names deterministically, even after field selection or a change of row order.
+foreach (var name in sourceFields.OrderBy(n => n, StringComparer.Ordinal))
 {
     var clean = new string(name.Select(c => badName.Contains(c) || char.IsControl(c) ? '_' : c).ToArray()).Trim();
     if (clean.Length == 0) clean = "FIELD";
-    if (clean.Length > 60) clean = clean.Substring(0, 60);
+    clean = TruncateName(clean, 60);
     var unique = clean;
-    for (var number = 2; !usedNames.Add(unique); number++) unique = clean + "_" + number.ToString(invariant);
-    propertyName[name] = unique;
+    for (var number = 2; !usedNames.Add(unique); number++)
+    {
+        var suffix = "_" + number.ToString(invariant);
+        unique = TruncateName(clean, 64 - suffix.Length) + suffix;
+    }
+    if (keep == null || keep.Contains(name)) propertyName[name] = unique;
 }
 
 // Layers from the template.
@@ -275,7 +300,8 @@ var layerOf = new Func<Dictionary<string, System.Text.Json.JsonElement>, string>
     var missing = false;
     var name = System.Text.RegularExpressions.Regex.Replace(layer, "\\{([^{}]+)\\}", match =>
     {
-        var found = values.TryGetValue(match.Groups[1].Value, out var value) ? text(value) : "";
+        var found = resolved.TryGetValue(match.Groups[1].Value, out var key)
+            && values.TryGetValue(key, out var value) ? text(value) : "";
         if (found.Length == 0) missing = true;
         return found;
     });
@@ -283,13 +309,31 @@ var layerOf = new Func<Dictionary<string, System.Text.Json.JsonElement>, string>
     return name;
 });
 var layerNames = new Dictionary<int, string>();
+var firstLayerText = new Dictionary<string, (string raw, string actual, int index)>(StringComparer.OrdinalIgnoreCase);
+var mergedLayerCount = 0;
+var layerMergeExamples = new List<object>();
 foreach (var item in features)
 {
-    var name = new string(layerOf(item.values).Select(c => badName.Contains(c) || char.IsControl(c) ? '_' : c).ToArray()).Trim();
+    var original = layerOf(item.values);
+    var name = new string(original.Select(c => badName.Contains(c) || char.IsControl(c) ? '_' : c).ToArray()).Trim();
     if (name.Length == 0) name = "GIS";
-    if (name.Length > 255) name = name.Substring(0, 255);
+    name = TruncateName(name, 255);
+    if (!firstLayerText.TryGetValue(name, out var first)) firstLayerText.Add(name, (original, name, item.index));
+    else if (!string.Equals(first.raw, original, StringComparison.Ordinal))
+    {
+        name = first.actual;
+        mergedLayerCount++;
+        if (layerMergeExamples.Count < 10)
+            layerMergeExamples.Add(new {
+                firstFeature = first.index, feature = item.index, layer = name,
+                first = TruncateName(first.raw, 255), original = TruncateName(original, 255),
+                truncated = first.raw.Length > 255 || original.Length > 255
+            });
+    }
     layerNames[item.index] = name;
 }
+if (mergedLayerCount > 0)
+    warnings.Add("Different expanded names share a drawing layer. Check layerMergeExamples before committing.");
 if (layerValueMissing > 0)
     warnings.Add("Features with no value for a field of the layer template: " + layerValueMissing + "; that part of their layer name is empty.");
 var distinctLayers = layerNames.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -325,7 +369,7 @@ if (!string.IsNullOrWhiteSpace(pointBlock))
 var definitionName = (propertySetName ?? "").Trim();
 if (definitionName.Length == 0)
     definitionName = "GIS_" + new string(System.IO.Path.GetFileNameWithoutExtension(path).Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
-if (definitionName.Length > 64) definitionName = definitionName.Substring(0, 64);
+definitionName = TruncateName(definitionName, 64);
 var definitionId = ObjectId.Null;
 var definitionCreated = false;
 var propertiesAdded = new List<string>();
@@ -467,7 +511,7 @@ foreach (var item in features)
         set.SetAt(set.PropertyNameToId("GIS_PART"), kind == "hole" ? "hole " + (++hole).ToString(invariant) : kind);
         foreach (var pair in item.values)
         {
-            if (pair.Value.ValueKind == System.Text.Json.JsonValueKind.Null) continue;
+            if (!propertyName.ContainsKey(pair.Key) || pair.Value.ValueKind == System.Text.Json.JsonValueKind.Null) continue;
             var id = set.PropertyNameToId(propertyName[pair.Key]);
             var type = propertyTypes[propertyName[pair.Key]];
             var value = pair.Value;
@@ -514,6 +558,7 @@ return new {
     sampleHandles = handles,
     layers = distinctLayers,
     layersCreated,
+    mergedLayerCount, layerMergeExamples,
     propertySet = attributes ? definitionName : null,
     propertySetCreated = definitionCreated,
     propertiesAdded,
@@ -531,6 +576,8 @@ return new {
 - A feature without geometry is counted in `skippedNoGeometry`; a GeometryCollection or any other type not listed here is counted in `unsupported` and not drawn.
 - The file must already be in the drawing's coordinate system. The recipe does not transform. Give `epsg` so that a file naming another system is refused. A file whose coordinates all look like longitude and latitude is refused.
 - Points become AutoCAD POINT entities, or `pointBlock` references; their Z is kept. Lines become polylines, and every polygon ring becomes a closed polyline at elevation 0. A multi-part feature gives one object per part, all with the same attributes. `GIS_PART` says `point`, `line`, `ring` or `hole N`.
+- `fields` controls the properties written. Layer placeholders can read additional fields. Key matching prefers exact spelling, with a case-insensitive fallback only when unique in the whole drawable source. A property for `Code` can coexist with `code` via a distinct drawing name. Compare the returned `fields` mapping with any existing definition before reuse.
+- Check `mergedLayerCount` in a preview. This counts features whose expanded layer text differs from the first text mapped to the same drawing layer after cleaning, truncation or case folding. `layerMergeExamples` shows up to ten pairs of feature indices and the first 255 UTF-16 units of each name, without splitting surrogate pairs. Change the layer template or the source grouping if these features should stay separate.
 - Attributes go into one property set definition. `GIS_SOURCE` holds the file name and `GIS_FEATURE` the feature's position in the file. Each attribute becomes a property of its own type: whole numbers become Integer, other numbers Real, true/false TrueFalse, everything else Text. Characters that are not allowed in names become `_`. An existing definition gets the missing properties added; a value that does not fit an existing property's type stays empty and is counted.
 - The values show in the Properties palette on the Extended Data tab, under Property Sets (seen live), and are read with `PropertyDataServices`.
 - Attributes are not written as Map 3D Object Data: that API has no public package to compile against. It does work inside the same transaction, so a one-off script can add Object Data where an export needs it.

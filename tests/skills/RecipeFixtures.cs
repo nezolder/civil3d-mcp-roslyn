@@ -196,6 +196,7 @@ internal static partial class Cases
     ProjectCodes(recipes);
     ProjectStyles(recipes);
     SectionSheets(recipes);
+    GisFields(recipes);
     CrossingPlans(recipes);
     SectionPages(recipes);
     RoadContext(recipes);

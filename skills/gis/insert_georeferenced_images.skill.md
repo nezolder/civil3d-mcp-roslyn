@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["georeferált kép beillesztése világfájllal", "ortofotó alátét beillesztése a rajzba", "insert georeferenced raster images with world files", "attach image tiles as an underlay at their coordinates"]
 workflow_tags: ["gis_exchange", "underlay"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025): PNG and 30-degree rotated JPEG with world files, checkOnly, write with save; corners match the world files to 0.1 mm, relative paths, draw order, attribution. Preview blocks where Raster Design is loaded."
+validation_summary: "Live (Civil 3D 2025): PNG and 30-degree rotated JPEG with world files, checkOnly, write with save; corners match the world files to 0.1 mm, relative paths, draw order, attribution. Decimal comma tested offline only. Raster Design can block preview."
 verify_after: "Check the corner coordinates against the world files, image axes and inserted layer. Verify external paths after reopening."
 parameters:
   - name: imagePath
@@ -17,6 +17,10 @@ parameters:
     type: string
     required: true
     description: Layer for the images (and the attribution text); created when missing
+  - name: worldDecimalSeparator
+    type: string
+    required: false
+    description: Decimal mark in world files. Use "." (default) or explicitly "," for decimal comma. No grouping.
   - name: attribution
     type: string
     required: false
@@ -64,6 +68,7 @@ parameters:
 ```csharp
 var imagePath = "";
 var layer = "";
+var worldDecimalSeparator = ".";
 var attribution = "";
 var attributionTarget = "layerDescription";
 var textHeight = 2.0;
@@ -75,6 +80,13 @@ var relativePaths = true;
 var maxImages = 100;
 var checkOnly = false;
 
+if (worldDecimalSeparator != "." && worldDecimalSeparator != ",")
+    return RejectWrite("Use . or , for worldDecimalSeparator.");
+var worldNumbers = new System.Globalization.NumberFormatInfo { NumberDecimalSeparator = worldDecimalSeparator };
+bool ReadWorldNumber(string value, out double result) =>
+    double.TryParse(value, System.Globalization.NumberStyles.Float, worldNumbers, out result) && double.IsFinite(result);
+
+// Host access starts here.
 var invariant = System.Globalization.CultureInfo.InvariantCulture;
 if (string.IsNullOrWhiteSpace(imagePath) || !System.IO.Path.IsPathRooted(imagePath) || imagePath.Any(char.IsControl))
     return RejectWrite("imagePath must be the full path of an image or of a folder.");
@@ -198,8 +210,8 @@ foreach (var file in files)
     var lines = System.IO.File.ReadAllLines(worldFile).Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
     var values = new double[6];
     if (lines.Length < 6 || Enumerable.Range(0, 6).Any(index =>
-        !double.TryParse(lines[index], System.Globalization.NumberStyles.Float, invariant, out values[index]) || !double.IsFinite(values[index])))
-        return RejectWrite(System.IO.Path.GetFileName(worldFile) + " is not a world file of six numbers; nothing was attached.");
+        !ReadWorldNumber(lines[index], out values[index])))
+        return RejectWrite(System.IO.Path.GetFileName(worldFile) + " requires six numbers. Check worldDecimalSeparator. Nothing was attached.");
     if (values[0] * -values[3] - values[2] * -values[1] <= 0)
         return RejectWrite(System.IO.Path.GetFileName(worldFile) + " describes a mirrored or flat image, which cannot be placed; nothing was attached.");
     world[file] = values;
@@ -257,7 +269,7 @@ if (checkOnly)
     var plan = files.Select(describe).ToList();
     return new {
         success = true,
-        checkOnly = true,
+        checkOnly = true, worldDecimalSeparator,
         wouldAttach = plan.Count,
         skippedAlreadyAttached = skipped,
         layer,
@@ -363,7 +375,7 @@ if (sendToBack && newIds.Count > 0)
 
 return new {
     success = true,
-    attachedCount = inserted.Count,
+    attachedCount = inserted.Count, worldDecimalSeparator,
     skippedAlreadyAttached = skipped,
     layer,
     layerCreated,
@@ -378,6 +390,7 @@ return new {
 ```
 
 ## Usage Notes
+- World files default to a decimal point. Set `worldDecimalSeparator: ","` only for decimal-comma input. The setting applies to the whole batch. No thousands grouping is accepted. Verify extents and pixel sizes with `checkOnly`.
 - Run through `civil3d_execute` with the usual write inputs (backup, save). Check first with `checkOnly: true`, not with `preview`: where AutoCAD Raster Design is loaded, taking back an attached image (a preview, a failed call, an undo) brings up its "Erasing Image" question, and Civil 3D waits until someone at the computer answers it. Its Image Detach option "Never Detach" turns the question off.
 - Every image is loaded once before the drawing changes, so an unreadable file stops the call with nothing changed.
 - Every image needs a world file in the drawing's coordinate system: `.pgw`/`.pngw`, `.jgw`/`.jpgw`, `.tfw`/`.tifw`, `.bpw`/`.bmpw` or `.wld` next to it with the same name. AutoCAD does not read GeoTIFF tags, so a GeoTIFF without a world file is left out of a folder and refused as a single file.

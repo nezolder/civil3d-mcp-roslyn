@@ -356,6 +356,18 @@ internal static class EngineeringSkillInputTests
             new() { ["modelSpace"] = "true", ["layoutName"] = "\"L-1\"" });
         Add(plotFile, "wrong custom image extension", false, new() { ["imageFormat"] = "\"pdf\"" });
 
+        var imagesFile = "gis/insert_georeferenced_images.skill.md";
+        const string worldTail = """
+            var valid = worldDecimalSeparator == "," ? "152,25" : "152.25";
+            var other = worldDecimalSeparator == "." ? "152,25" : "152.25";
+            return new { success = ReadWorldNumber(valid, out var v) && v == 152.25 &&
+                !ReadWorldNumber(other, out _) && !ReadWorldNumber("1.234,56", out _) &&
+                ReadWorldNumber("-12e-2", out var d) && d == -0.12 && !ReadWorldNumber("NaN", out _) };
+            """;
+        probes.Add(new("invariant world file by default", imagesFile, true, new(), worldTail));
+        probes.Add(new("explicit decimal comma world file", imagesFile, true, new() { ["worldDecimalSeparator"] = "\",\"" }, worldTail));
+        Add(imagesFile, "unknown decimal separator", false, new() { ["worldDecimalSeparator"] = "\" \"" });
+
         var trees=new List<SyntaxTree>();
         for(var index=0;index<probes.Count;index++)
         {
