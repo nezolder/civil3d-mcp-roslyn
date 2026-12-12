@@ -127,7 +127,8 @@ export function roadData(civil, args) {
       assert.ok(Math.abs((params.x - 1020) * Math.cos(theta) + (params.y - 2000) * Math.sin(theta) - 50) < 1e-8);
       return make({ status: "complete", total: 1, candidates: [
         { method: "line", corridorHandle: corridor, alignmentHandle: alignment, baselineGuid: baseline,
-          profileHandle: design, regions: [region], stationKey: "50", offset: 3 },
+          profileHandle: design, regions: [region], stationKey: "50.000000000000085", offset: 3,
+          built: "notBuilt", beforeKey: "50", afterKey: "75", nearBuiltKey: "50" },
       ] });
     }
 

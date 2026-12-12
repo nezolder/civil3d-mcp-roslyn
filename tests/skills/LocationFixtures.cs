@@ -32,6 +32,24 @@ internal static partial class Cases
       && (string?)hits[1]?["stationKey"] == "160" && (double?)hits[1]?["offset"] == -7
       && (string?)hits[1]?["built"] == "notBuilt" && (string?)hits[1]?["beforeKey"] == "150"
       && (string?)hits[1]?["afterKey"] == "170", "shared endpoint once, both legs, two region identities, exact and neighbours");
+    Check(hits[0]?["nearBuiltKey"] == null && hits[1]?["nearBuiltKey"] == null,
+      "exact hits and distant neighbours need no numeric hint");
+    // Put the observed projection inside a tangent, away from endpoint clamping.
+    axis.Components[0].Parts.RemoveRange(0, 2);
+    axis.Components[0].Parts.Insert(0, new AlignmentSubEntityLine(new(0, 0), new(100, 0)) { EndStation = 100 });
+    p["x"] = 50.000000000000085;
+    var projected = model.Read()["candidates"]![0]!;
+    Check((string?)projected["stationKey"] == "50.000000000000085" && (string?)projected["built"] == "notBuilt"
+      && (string?)projected["nearBuiltKey"] == "50" && (string?)projected["beforeKey"] == "50"
+      && (string?)projected["afterKey"] == "70", "live station roundoff retains raw key and one inspection hint");
+    p["x"] = 50d;
+    first.Built = [40, 50.000000000000085, 70, 150, 170];
+    Check((string?)model.Read()["candidates"]![0]!["nearBuiltKey"] == "50.000000000000085", "higher key round-trips");
+    first.Built = [40, 49.999999999, 50.000000001, 70, 150, 170];
+    Check(model.Read()["candidates"]![0]!["nearBuiltKey"] == null, "two close keys across the projection");
+    first.Built = [40, 50.000000001, 50.000000002, 70, 150, 170];
+    Check(model.Read()["candidates"]![0]!["nearBuiltKey"] == null, "two close keys on one side");
+    first.Built = [40, 50, 70, 150, 170];
     p["radius"] = 2d;
     Check((string?)model.Read()["status"] == "noMatch", "outside search radius");
     p["radius"] = 7d;

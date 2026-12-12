@@ -778,6 +778,7 @@ test("the runner catches wrong engineering values even in successful tool replie
     ["R12", a => a.skill === "road_context" && !a.drawingFile, d => { d.baselines[0].profile = "AA"; }],
     ["R12a", a => a.skill === "road_locator", d => { d.candidates[0].offset *= -1; }],
     ["R12a", a => a.skill === "road_locator", d => { d.total = 2; }],
+    ["R12a", a => a.skill === "road_locator", d => { d.candidates[0].nearBuiltKey = "75"; }],
     ["R13", a => a.skill === "change_impact", d => { d.edges[0].source = "AB"; }],
     ["R14", a => a.skill === "corridor_transition_audit", d => { d.readErrors = 1; }],
     ["R15", a => a.skill === "corridor_points_by_code", d => { d.rows[0].profileElevation = null; }],

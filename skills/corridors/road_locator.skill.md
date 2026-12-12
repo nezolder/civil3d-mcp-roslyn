@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["melyik út és szelvény van a pont közelében", "koordináta alapján közeli nyomvonalak és nyomtervek", "kereszteződésnél több szelvény és útág", "nearest road branches at XY", "ambiguous projection near crossing alignments", "which corridor at these coordinates"]
 workflow_tags: ["geometry_query", "coordinate_conversion", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline only. 2025 API compilation, tangent and arc controls, independent XY checks, multiple branches, common endpoints and incomplete sources. Verify actual stationing and projection in Civil."
+validation_summary: "Civil 2025 live on d67e5bc, one tangent at 50 m with +3 m offset. Nearby built key hint, arcs and multiple branches tested offline."
 parameters:
   - name: x
     type: double
@@ -230,6 +230,16 @@ foreach (var entry in axes)
                 foreach (var hit in matched)
                 {
                     var snap = built?.Locate(hit.station);
+                    // Projection can differ from a built key by a few ULPs. Offer a
+                    // single key for inspection without changing the exact lookup.
+                    string nearBuiltKey = null;
+                    if (snap?.Status == "notBuilt")
+                    {
+                        const double allowance = 1e-8;
+                        var nearby = built.Between(Math.Max(start, hit.station - allowance), Math.Min(end, hit.station + allowance))
+                            .Where(s => Math.Abs(s - hit.station) <= allowance).Take(2).ToArray();
+                        if (nearby.Length == 1) nearBuiltKey = Key(nearby[0]);
+                    }
                     var regions = b.BaselineRegions.Cast<BaselineRegion>()
                         .Where(r => hit.station >= r.StartStation && hit.station <= r.EndStation)
                         .Select(r => r.RegionGUID.ToString()).ToArray();
@@ -238,7 +248,7 @@ foreach (var entry in axes)
                         alignmentHandle = handle, alignment = axis.Name, profileHandle = HandleOf(b.ProfileId),
                         stationKey = Key(hit.station), display = displays.GetValueOrDefault(hit.station), hit.offset, hit.method,
                         referenceWarning = suspect || Warning(c), outOfDate = c.IsOutOfDate, regions,
-                        built = snap?.Status, beforeKey = Key(snap?.Before), afterKey = Key(snap?.After)
+                        built = snap?.Status, nearBuiltKey, beforeKey = Key(snap?.Before), afterKey = Key(snap?.After)
                     }));
                 }
             }
@@ -269,4 +279,4 @@ return new {
 - The result lists perpendicular feet on tangents and the nearer radial foot on each circular arc. Positive offset is to the right in increasing station order. End extensions, snapped endpoints, skew offsets, offset baselines and paths through an arc centre are excluded. The radius has a 1e-8 numeric allowance. Each returned pair agrees with the requested XY via PointLocation within 1e-6 drawing units.
 - Shared tangent points are deduplicated at 1e-8. Distinct visits to the same XY retain separate raw station keys. Overlapping uses of an alignment by different main baselines remain separate candidates. Equal labels or distances cannot settle intent. Follow candidateOffset on an unchanged drawing. Check outer truncation.
 - Feature-line baselines, unsupported parts such as spirals, unavailable properties and reference warnings make the scan incomplete. On incomplete plan geometry a single additional native projection may be available. A partial page or a single native match cannot establish uniqueness. At an arc centre the mapping is indeterminate.
-- Pass the selected corridor handle, baseline GUID and raw station to `road_context`. The built status is an exact lookup only. Use `beforeKey` and `afterKey` with `road_section` to inspect nearby built stations. Projection alone cannot prove the pavement covers a point.
+- Pass the selected corridor handle, baseline GUID and raw station to `road_context`. The built status is an exact lookup only. A projection like `50.000000000000085` may return `built="notBuilt"` with `nearBuiltKey="50"`. This hint appears only for one distinct built key within 1e-8 drawing units on the same baseline. Verify its region and freshness before using it. The projected station and offset stay unchanged. Use `beforeKey` and `afterKey` with `road_section` to inspect nearby built stations. Projection alone cannot prove the pavement covers a point.

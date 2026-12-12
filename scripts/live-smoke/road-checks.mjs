@@ -230,6 +230,11 @@ export async function inspectRoad({
       hit.profileHandle === designProfile && hit.regions?.includes(state.target[0]), "Wrong XY candidate");
     near(Number(hit.stationKey), start + 50, 0.00001, "projected station");
     near(hit.offset, 3, 0.00001, "projected offset");
+    if (hit.built === "notBuilt" && [hit.beforeKey, hit.afterKey].some(k =>
+      k != null && Math.abs(Number(k) - Number(hit.stationKey)) <= 1e-8)) {
+      requireValue(typeof hit.nearBuiltKey === "string" && [hit.beforeKey, hit.afterKey].includes(hit.nearBuiltKey) &&
+        Math.abs(Number(hit.nearBuiltKey) - Number(hit.stationKey)) <= 1e-8, "Missing nearby built key for the stock tangent");
+    }
   });
   await step("R13", "Design profile reaches the generated corridor", async ({ details }) => {
     const data = await read("change_impact", { sourceHandles: [designProfile] });
