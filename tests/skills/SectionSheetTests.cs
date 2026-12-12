@@ -30,6 +30,23 @@ namespace RecipeFixtures
   {
     public bool UseStandardScale => true;
     public Layout CustomPrintScale => this;
+    public Viewport[]? Windows { get; init; }
+    public ObjectId[] GetViewports() => Windows?.Select(v => v.ObjectId).ToArray() ?? new ObjectId[] { new(new(1)), new(new(2)) };
+    public Viewport Read(ObjectId id) => Windows?.Single(v => v.ObjectId == id)
+      ?? (id.Handle.Value == 2 ? new Viewport(2, Width, Height, CustomScale) : throw new InvalidOperationException("Paper viewport"));
+  }
+  public sealed class Viewport : DbObject
+  {
+    public Viewport(long id, double width, double height, double scale, bool clip = false)
+    {
+      Handle = new Handle(id);
+      Width = width; Height = height; CustomScale = scale; NonRectClipOn = clip;
+    }
+    public double Width { get; }
+    public double Height { get; }
+    public double CustomScale { get; }
+    public bool NonRectClipOn { get; }
+    public string Layer => "V";
   }
 
   public sealed record SectionViewBandItem(ObjectId BandStyleId, double Gap);
@@ -104,12 +121,15 @@ namespace RecipeFixtures
         var paperMmPerUnit = Input("paperMmPerUnit", double.NaN);
         var bandMmPerUnit = Input("bandMmPerUnit", double.NaN);
         var layouts = Input("layouts", Array.Empty<Layout>());
+        var checkViewportHandle = Input("checkViewportHandle", "");
         """ + "\n" + Slice(code, "double? PaperMm(", "if (!double.IsFinite(modelMm))");
       var plan = recipes.Create("sections/plan_section_sheet_fit", code => Units(code) + """
         var referenceSourceHandle = "10";
         var sectionViewStyleName = "断面";
         var bandSetStyleName = "A";
         var layoutNames = "";
+        var missingSections = new List<object>();
+        if (Input("missing", false)) missingSections.Add(new object());
         var widthStep = 1.0;
         var heightStep = 0.1;
         var clearance = 0.5;
@@ -121,7 +141,13 @@ namespace RecipeFixtures
         """ + "\n" + Slice(code, "var wanted =", "try\n") + """
         foreach (var layout in layouts)
         {
-            var modelViewport = layout;
+            var selection = CheckViewport(layout, layout.Read);
+            var modelViewport = selection.model;
+            if (modelViewport == null)
+            {
+                skipped.Add(new { selection.reason, selection.choices });
+                continue;
+            }
         """ + "\n" + Slice(code, "var mm = LayoutMm(layout);", "tr.Commit();") +
         Slice(code, "var unknownLayouts =", "return new {\n    success = true,") +
         "return new { success = true, modelMm, bandMm, recommended, skipped, sheets = ordered.Select(p => p.plan).ToList() };");
@@ -139,6 +165,28 @@ namespace RecipeFixtures
           && Math.Abs((double)row["elevationHeight"]! - 18) < 1e-10 && (bool)row["fitsAll"]!,
           "same 300 x 200 mm viewport at 1:100 with 10 mm bands and 10 mm reserve");
       }
+      var paper = new Viewport(1, 2000, 1000, 1);
+      var section = new Viewport(0xB3, 300, 200, 10);
+      var many = metric with { Windows = new[] { paper, new Viewport(0xA1, 600, 400, 5), section } };
+      plan.Inputs["layouts"] = new[] { many };
+      var candidates = plan.Read();
+      Check(!(bool)candidates["success"]! && candidates["skipped"]![0]!["choices"]!.AsArray().Count == 2,
+        "exclude paper and do not assume the largest viewport is the section window");
+      plan.Inputs["checkViewportHandle"] = "1";
+      Check(!(bool)plan.Read()["success"]!, "paper viewport cannot be selected");
+      plan.Inputs["checkViewportHandle"] = "00b3";
+      var checkedPlan = plan.Read()["recommended"]!;
+      Check((string?)checkedPlan["createParams"]!["checkViewportHandle"] == "B3"
+        && (string?)checkedPlan["scale"] == "1:100", "explicitly check a smaller model viewport by handle");
+      plan.Inputs.Remove("checkViewportHandle");
+      plan.Inputs["layouts"] = new[] { metric with { Windows = new[] { paper, section, new Viewport(5, 300, 200, 10) } } };
+      Check((int?)plan.Read()["recommended"]!["modelViewports"] == 2, "equivalent rectangular windows share dimensions");
+      plan.Inputs["missing"] = true;
+      Check(plan.Read()["recommended"] == null, "missing reference section prevents an all-clear");
+      plan.Inputs.Remove("missing");
+      plan.Inputs["layouts"] = new[] { metric with { Windows = new[] { paper, new Viewport(3, 300, 200, 10, true) } } };
+      var clipped = plan.Read();
+      Check(clipped["recommended"] == null && clipped["sheets"]![0]!["fitsAll"] == null, "clipped area is unknown");
       plan.Inputs["layouts"] = new[] { scaled };
       Check(!(bool)plan.Read()["success"]!, "unknown scale cannot recommend");
       plan.Inputs["paperMmPerUnit"] = 0.5;
@@ -155,6 +203,7 @@ namespace RecipeFixtures
 
       var fit = recipes.Create("sections/create_section_view_group", code => Units(code) + """
         var layoutMm = LayoutMm(layouts.Single());
+        var clippedViewport = Input("clipped", false);
         var l = layouts.Single();
         (double width, double height, double customScale)? sheetViewport = (l.Width, l.Height, l.CustomScale);
         var ordered = new[] { (view:Input("view", new SheetView()), line:1) };
@@ -174,6 +223,9 @@ namespace RecipeFixtures
           "upper band extends outside viewport by 0.5 model units");
         view.Top.Clear();
       }
+      fit.Inputs["clipped"] = true;
+      Check(fit.Read()["fitsAll"] == null, "cannot prove fit in a clipped window");
+      fit.Inputs.Remove("clipped");
       fit.Inputs["layouts"] = new[] { pixel };
       Check(fit.Read()["fitsAll"] == null, "unverified layout unit");
       fit.CivilDoc.DrawingUnits = DrawingUnitType.Feet;
@@ -183,7 +235,7 @@ namespace RecipeFixtures
       Check((bool)fit.Read()["fitsAll"]!, "explicit band calibration");
       view.Top.Add(new(ObjectId.Null, 0.0));
       Check(fit.Read()["fitsAll"] == null, "unreadable band");
-      Console.WriteLine("PASS Civil station names, mixed paper units, model feet, known scales, calibration and upper/lower band coverage");
+      Console.WriteLine("PASS Civil station names, mixed paper units, model feet, known scales, calibration, viewport selection and upper/lower band coverage");
     }
   }
 }

@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Identify model viewports in sheet templates
+
+Sheet planning and group creation use `Layout.GetViewports()` to exclude
+the paper viewport. An explicit `checkViewportHandle` in one named layout
+chooses the dimensions to check when model windows differ. Civil still
+receives the layout for production placement. Missing reference sections
+or nonrectangular clips withhold a positive fit recommendation.
+
+**Evidence.** Civil 3D 2025 API compilation and synthetic tests with
+multiple viewports, clipped extents and incomplete sources. Template
+viewport enumeration and actual placement await a local check.
+
 ## 2026-12-12 · Discover survey descriptions on COGO points
 
 `list_cogo_points` adds `view: "codes"`, literal `codes`, pages and handles.

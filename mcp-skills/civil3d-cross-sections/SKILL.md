@@ -39,7 +39,9 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
    at the rows marked `needsReview` in plan), or an interval.
 2. `create_sample_lines` with the ground surface as a sampled source, chosen by handle.
 3. `plan_section_sheet_fit` gives `createParams` and `widthParams` for the chosen template layout.
-   The drawing's annotation scale must equal the layout's scale first; ask the user to set it.
+   Use `skipped[].choices` for different model viewports. Repeat with one layout and
+   `checkViewportHandle` for the size check. Civil controls placement. Verify the
+   drawing's annotation scale against the layout before creating the group.
 4. `create_section_view_group` with the planned `elevationHeight`: Civil 3D places the views on
    sheets from their size at creation, and a later height change does not move them to new sheets.
 5. `shift_section_view_elevations` in `belowLowest` mode with the same height sets each datum.

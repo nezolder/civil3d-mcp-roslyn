@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["keresztszelvény nézetcsoport létrehozása mintavonalakból", "create native section view group with production sheet template", "keresztszelvények lapra rendezése sablonból", "section view group with band sources"]
 workflow_tags: ["drawing_view"]
 tested_civil_version: "2025"
-validation_summary: "Earlier live 2025 checks covered draft and A3 1:100 placement on copies. Updated unit conversion, top/bottom band fit and native station names await live checks."
+validation_summary: "Earlier live 2025 checks covered draft and A3 1:100 placement on copies. Updated unit conversion, viewport checks, top/bottom band fit and native station names await live checks."
 verify_after: "Check group membership and view extents at the first and last stations. Confirm sheet fit if using a template."
 parameters:
   - name: sampleLineGroupHandle
@@ -61,6 +61,10 @@ parameters:
     type: double
     required: false
     description: Verified paper mm per raw band height or gap unit. Defaults to 1000 in metre drawings. For feet, supply when using bands.
+  - name: checkViewportHandle
+    type: string
+    required: false
+    description: Optional hex handle of one model viewport in the named template layout for size checks only. Civil places the views by layout.
   - name: templatePath
     type: string
     required: false
@@ -107,6 +111,7 @@ var bandSetStyleName = "";
 var bandSources = new (int bandIndex, string section1SourceHandle, string section2SourceHandle, bool showLabels)[] { };
 var paperMmPerUnit = double.NaN;
 var bandMmPerUnit = double.NaN;
+var checkViewportHandle = "";
 var templatePath = "";
 var layoutName = "";
 var groupPlotStyleName = "";
@@ -153,6 +158,9 @@ if (new[] { paperMmPerUnit, bandMmPerUnit }.Any(v => !double.IsNaN(v) && (!doubl
 if (templatePath == "" && (!double.IsNaN(paperMmPerUnit) || !double.IsNaN(bandMmPerUnit)))
     return RejectWrite("Sheet calibration applies only to template placement.");
 
+if (checkViewportHandle != "" && (templatePath == "" || !isHandle(checkViewportHandle)))
+    return RejectWrite("checkViewportHandle needs a template layout and a hexadecimal viewport handle.");
+
 // Paper space, model space and the raw Civil band properties have separate units.
 // Per-sheet calibration can cover custom setups whose physical size is otherwise unknown.
 double? PaperMm(double? nativeMm, bool fit, double numerator, double denominator)
@@ -168,6 +176,32 @@ string ScaleText(double modelMm, double? viewportMmPerUnit)
 }
 
 // Host access starts here.
+// Layout.GetViewports puts the paper viewport first. Entity enumeration has no such guarantee.
+// A fit check against one viewport cannot tell Civil which viewport to place a view in.
+(Viewport model, int count, string reason, object choices) CheckViewport(Layout layout, Func<ObjectId, Viewport> read)
+{
+    var windows = layout.GetViewports().Cast<ObjectId>().Skip(1).Select(read).ToList();
+    var n = windows.Count;
+    if (n == 0)
+        return (null, 0, "No model viewport listed. Check that the layout has been activated and saved.", null);
+    var first = windows[0];
+    var same = windows.All(v => v.Width == first.Width && v.Height == first.Height &&
+        v.CustomScale == first.CustomScale && v.NonRectClipOn == first.NonRectClipOn);
+    var chosen = checkViewportHandle != ""
+        ? windows.SingleOrDefault(v => v.Handle.Value == Convert.ToInt64(checkViewportHandle, 16))
+        : same ? first : null;
+    if (chosen == null)
+        return (null, n, checkViewportHandle == "" ? "Different viewport sizes or scales. Select one checkViewportHandle."
+            : "No matching model viewport in this layout.",
+            windows.Select(v => new {
+                handle = v.Handle.ToString(), layer = v.Layer, width = v.Width, height = v.Height,
+                customScale = v.CustomScale, clipped = v.NonRectClipOn
+            }).ToArray());
+    if (new[] { chosen.Width, chosen.Height, chosen.CustomScale }.Any(x => !double.IsFinite(x) || x <= 0))
+        return (null, n, "The model viewport has no usable size or scale.", null);
+    return (chosen, n, null, null);
+}
+
 var unitZone = CivilDoc.Settings.DrawingSettings.UnitZoneSettings;
 var drawingUnits = unitZone.DrawingUnits;
 var modelMm = drawingUnits switch {
@@ -274,6 +308,9 @@ var placement = new SectionViewGroupCreationPlacementOptions();
 (double width, double height, double customScale)? sheetViewport = null;
 double? layoutMm = null;
 string paperUnits = null;
+string checkedViewport = null;
+var modelViewports = 0;
+var clippedViewport = false;
 if (templatePath != "")
 {
     string[] layouts;
@@ -296,12 +333,14 @@ if (templatePath != "")
                     if (layout.ModelType || layout.LayoutName != layoutName) continue;
                     layoutMm = LayoutMm(layout);
                     paperUnits = layout.PlotPaperUnits.ToString();
-                    var viewports = new List<Viewport>();
-                    foreach (ObjectId id in (BlockTableRecord)tr.GetObject(layout.BlockTableRecordId, OpenMode.ForRead))
-                        if (tr.GetObject(id, OpenMode.ForRead) is Viewport viewport) viewports.Add(viewport);
-                    var model = viewports.Skip(1).OrderByDescending(v => v.Width * v.Height).FirstOrDefault();
-                    if (model != null && model.CustomScale > 0)
-                        sheetViewport = (model.Width, model.Height, model.CustomScale);
+                    var selection = CheckViewport(layout, id => (Viewport)tr.GetObject(id, OpenMode.ForRead));
+                    var model = selection.model;
+                    if (model == null)
+                        return RejectWrite(selection.reason, new { layoutName, selection.choices });
+                    checkedViewport = model.Handle.ToString();
+                    modelViewports = selection.count;
+                    clippedViewport = model.NonRectClipOn;
+                    sheetViewport = (model.Width, model.Height, model.CustomScale);
                 }
                 tr.Commit();
             }
@@ -463,7 +502,9 @@ var steps = ordered.Zip(ordered.Skip(1), (a, b) => b.view.Location.X - a.view.Lo
 // The fit check includes the actual top and bottom bands of each new view.
 // The viewport is taken as centred on the frame, as in a template with equal margins.
 object sheetFit = null;
-if (sheetViewport != null && !layoutMm.HasValue)
+if (sheetViewport != null && clippedViewport)
+    sheetFit = new { fitsAll = (bool?)null, reason = "The selected viewport has a nonrectangular clip. Check the actual plot." };
+else if (sheetViewport != null && !layoutMm.HasValue)
     sheetFit = new { fitsAll = (bool?)null, reason = "Physical layout unit unknown. Verify paperMmPerUnit for this setup." };
 else if (sheetViewport != null)
 {
@@ -550,6 +591,7 @@ return new {
         viewCount = views.Count
     },
     sheetViewport = sheetViewport == null ? null : new {
+        checkViewportHandle = checkedViewport, modelViewports, clipped = clippedViewport,
         drawingUnits = drawingUnits.ToString(), modelMm, paperUnits, paperMmPerUnit = layoutMm, bandMmPerUnit = bandMm,
         widthMm = sheetViewport.Value.width * layoutMm,
         heightMm = sheetViewport.Value.height * layoutMm,
@@ -583,6 +625,7 @@ return new {
 
 - This is a write-capable template: confirm the full drawing identity first and run it with `civil3d_execute`; use `saveDrawing: true` only for an approved save.
 - It creates one native section view group, never individual views. Group-level property and band editing in Civil 3D expects such a group; batch-editing individually created views has crashed Civil 3D 2025 in practice.
+- With different model viewport sizes, scales or clipping, pass `checkViewportHandle` from `plan_section_sheet_fit`. It identifies the window in the external template for the checks only. Civil chooses actual placement from the layout. Always review the plot. A clipped viewport leaves the fit unknown.
 - With `templatePath` and `layoutName` the views use production placement from that template layout (for example an A4 landscape sheet layout); without them they go into a draft grid. The layout must exist in the template and have a scaled model viewport; a layout without one, such as a cover sheet, is rejected before anything is created, and so are `leftWidth` plus `rightWidth` wider than that viewport in model units. `sheetViewport` reports the viewport used. No paper space layouts are created. Sheet fit depends on the layout's viewport, scale, view style and bands together, so check the result visually or in a plot preview.
 - Template placement draws one model-space sheet frame per sheet. Civil 3D sizes these frames from the layout's paper size and the drawing's current annotation scale, not from the viewport scale: with a 1:500 annotation scale an A3 1:100 layout gave 210 x 148.5 m frames. The recipe therefore refuses a layout whose viewport scale differs from the annotation scale; set the annotation scale first.
 - Give `elevationHeight` (the planned height from `plan_section_sheet_fit`) for sheets. Civil 3D distributes the views over the sheets once, from their size at creation; changing the height afterwards (with `shift_section_view_elevations` or `UpdateLayout`) does not move views to other sheets, so tall views end up overlapping. After creation, `shift_section_view_elevations` in `belowLowest` mode with the same height sets each view's datum without changing its size.

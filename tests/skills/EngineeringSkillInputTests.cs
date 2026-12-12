@@ -328,6 +328,9 @@ internal static class EngineeringSkillInputTests
             ["templatePath"] = "\"Template.dwt\"", ["sectionViewStyleName"] = "\"断面\""
         };
         Add(layoutFile, "paper and band conversion implicit", true, sheetInputs);
+        Add(layoutFile, "viewport check needs a single layout", false, Change(sheetInputs, "checkViewportHandle", "\"B3\""));
+        Add(layoutFile, "viewport check on a named layout", true,
+            Change(Change(sheetInputs, "checkViewportHandle", "\"B3\""), "layoutNames", "\"単面\""));
         Add(layoutFile, "paper calibration needs a single layout", false,
             Change(Change(sheetInputs, "paperMmPerUnit", "1.0"), "layoutNames", "\"A|B\""));
         Add(layoutFile, "calibrated plate", true, Change(Change(sheetInputs, "paperMmPerUnit", "25.4"), "layoutNames", "\"A\""));
@@ -337,6 +340,7 @@ internal static class EngineeringSkillInputTests
             ["sampleLineGroupHandle"] = "\"A\"", ["insertionX"] = "0.0", ["insertionY"] = "0.0"
         };
         Add(groupFile, "draft without template", true, groupInputs);
+        Add(groupFile, "draft has no template viewport", false, Change(groupInputs, "checkViewportHandle", "\"A1\""));
         Add(groupFile, "draft has no sheet calibration", false, Change(groupInputs, "bandMmPerUnit", "1.0"));
         Add(groupFile, "calibrated named placement", true, Change(Change(Change(groupInputs,
             "templatePath", "\"Template.dwt\""), "layoutName", "\"A\""), "paperMmPerUnit", "25.4"));
