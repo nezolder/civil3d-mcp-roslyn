@@ -135,6 +135,9 @@ test("every recipe an MCP skill names exists in the catalogue", async () => {
 
 test("the catalogue points from a recipe to the skills that name it", async () => {
   const skills = await loadMcpSkills();
+  assert.deepEqual(skills.guides.get("corridor_summary"), [skillUri("civil3d-corridor-reading")]);
+  assert.deepEqual(recipeNamesIn('Use `skill: "corridor_summary"` or `corridor_summary`, then `civil3d_query`.'),
+    ["corridor_summary"], "explicit skill fields and plain recipe references are deduplicated");
   for (const folder of await skillFolders()) {
     const text = await readFile(path.join(MCP_SKILLS_DIR, folder, "SKILL.md"), "utf8");
     for (const name of recipeNamesIn(text)) {

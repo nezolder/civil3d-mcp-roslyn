@@ -10,6 +10,16 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Keep catalogue pages usable with long queries
+
+List and search cursors now bind the offset to short fingerprints of the filters and the ordered
+matches. Restart without a cursor after an upgrade or a change to the matching metadata. Guide
+links now recognize explicit `skill: "corridor_summary"` references as well as plain recipe names.
+
+**Offline** — Long multilingual filters, catalogue changes between pages and the previously
+missing guide link failed before the fix and passed afterwards over MCP and in the loader.
+**Unverified** — Page navigation in a desktop client.
+
 ## 2026-12-12 · Restrict cleanup to unchanged plugin outputs
 
 The result and image folders can contain unrelated files. Cleanup formerly matched by extension.

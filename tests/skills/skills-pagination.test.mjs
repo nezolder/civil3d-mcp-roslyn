@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { registerSkillsTool } from "../../build/tools/skillsTool.js";
 
-async function withSkillsClient(run) {
+async function withSkillsClient(run, options) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const server = new McpServer({ name: "skills-test", version: "1.0.0" });
-  registerSkillsTool(server);
+  registerSkillsTool(server, options);
   const client = new Client({ name: "skills-test-client", version: "1.0.0" });
 
   try {
@@ -258,6 +260,39 @@ test("category and search filters are applied before pagination", async () => {
     assert.equal(emptyIntersection.returned, 0);
     assert.equal(emptyIntersection.nextCursor, null);
   });
+});
+
+test("a long multilingual filter returns a usable short cursor without echoing the question", async () => {
+  await withSkillsClient(async (client) => {
+    const query = "térfogat ".repeat(120).trim();
+    const args = { action: "search", query, limit: 1 };
+    const page = await callSkills(client, args);
+    assert.ok(page.nextCursor && page.nextCursor.length < 100);
+    assert.doesNotMatch(Buffer.from(page.nextCursor, "base64url").toString(), /térfogat/);
+    const next = await callSkills(client, { ...args, query: query.toUpperCase(), cursor: page.nextCursor });
+    assert.notEqual(page.results[0].name, next.results[0].name);
+    await callSkillsError(client, { ...args, query: "térfogat két felszín", cursor: page.nextCursor },
+      /does not match the current action and filters/);
+  });
+});
+
+test("a cursor cannot silently skip entries after the filtered catalogue changes", async () => {
+  const skillsDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "catalogue-page-"));
+  const add = name => fs.writeFileSync(path.join(skillsDirectory, name + ".skill.md"),
+    `---\nname: ${name}\ncategory: roads\ndescription: Check corridor\n---\n# Body\n`);
+  try {
+    add("b_road");
+    add("c_road");
+    await withSkillsClient(async client => {
+      const args = { action: "search", query: "corridor", limit: 1 };
+      const first = await callSkills(client, args);
+      assert.equal(first.total, 2);
+      add("a_road");
+      await callSkillsError(client, { ...args, cursor: first.nextCursor }, /catalogue changed/);
+    }, { skillsDirectory });
+  } finally {
+    fs.rmSync(skillsDirectory, { recursive: true, force: true });
+  }
 });
 
 test("invalid limits and cursors return controlled errors", async () => {

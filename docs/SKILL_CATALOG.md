@@ -16,6 +16,10 @@ Use a narrow search or category first, then `get` the chosen stable recipe name.
 
 ## Response fields
 
+Use `nextCursor` unchanged with the same action and filters. Cursors contain a position and short
+fingerprints of the filters and ordered matching metadata. They remain short even for long
+questions. If the matching catalogue changed or the server was upgraded, restart at page one.
+
 Pagination fields remain. `list` and `search` pages are compact by default: `name`, `category`, `description`, `requires_write`, `run_by_name` and `guides`, so that inspection and authoring results are distinguishable before retrieving code. `view: "full"` returns the longer pages with `parameters` (list only), `workflow_tags`, `tested_civil_version` and `validation_summary`; the parameter card carries the evidence fields too.
 
 | Added field | Meaning | Returned by |

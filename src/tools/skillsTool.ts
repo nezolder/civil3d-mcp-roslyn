@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { createLogger } from "../utils/logger.js";
@@ -21,7 +22,7 @@ export const SKILLS_DIR = path.resolve(__dirname, "..", "..", "skills");
 const DEFAULT_PAGE_LIMIT = 20;
 const MAX_PAGE_LIMIT = 50;
 const MAX_CURSOR_LENGTH = 256;
-const CURSOR_VERSION = 1;
+const CURSOR_VERSION = 2;
 
 interface ApiLookupParameters extends Record<string, unknown> {
   query: string;
@@ -78,11 +79,10 @@ interface PaginationOptions {
 
 const cursorSchema = z
   .object({
-    version: z.literal(CURSOR_VERSION),
+    v: z.literal(CURSOR_VERSION),
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-    action: z.enum(["list", "search"]),
-    category: z.string().nullable(),
-    query: z.string().nullable(),
+    f: z.string().length(16),
+    c: z.string().length(16),
   })
   .strict();
 
@@ -355,20 +355,21 @@ function normalizeCursorFilter(value: string | undefined): string | null {
   return value ? value.toLowerCase() : null;
 }
 
-function encodeCursor(offset: number, options: PaginationOptions): string {
-  const payload = {
-    version: CURSOR_VERSION,
-    offset,
-    action: options.action,
-    category: normalizeCursorFilter(options.category),
-    query:
-      options.action === "search" ? normalizeCursorFilter(options.query) : null,
-  };
-
-  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+// Cursors are page positions, never authorization. Bind them to the normalized
+// filters and ordered metadata without round-tripping arbitrary query text.
+function digest(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("base64url").slice(0, 16);
 }
 
-function decodeCursor(cursor: string, options: PaginationOptions): number {
+function cursorKeys(options: PaginationOptions, sorted: SkillFile[]) {
+  return {
+    f: digest([options.action, normalizeCursorFilter(options.category),
+      options.action === "search" ? normalizeCursorFilter(options.query) : null]),
+    c: digest(sorted.map((skill) => skill.metadata)),
+  };
+}
+
+function decodeCursor(cursor: string, keys: ReturnType<typeof cursorKeys>): number {
   if (
     cursor.length === 0 ||
     cursor.length > MAX_CURSOR_LENGTH ||
@@ -388,14 +389,11 @@ function decodeCursor(cursor: string, options: PaginationOptions): number {
     throw new Error("Parameter 'cursor' is invalid.");
   }
 
-  const expectedQuery =
-    options.action === "search" ? normalizeCursorFilter(options.query) : null;
-  if (
-    payload.action !== options.action ||
-    payload.category !== normalizeCursorFilter(options.category) ||
-    payload.query !== expectedQuery
-  ) {
+  if (payload.f !== keys.f) {
     throw new Error("Parameter 'cursor' does not match the current action and filters.");
+  }
+  if (payload.c !== keys.c) {
+    throw new Error("The matching catalogue changed. Restart without 'cursor' to see current results.");
   }
 
   return payload.offset;
@@ -414,7 +412,8 @@ function getPageLimit(limit: number | undefined): number {
 function paginateSkills(skills: SkillFile[], options: PaginationOptions) {
   const sortedSkills = sortSkills(skills);
   const limit = getPageLimit(options.limit);
-  const offset = options.cursor ? decodeCursor(options.cursor, options) : 0;
+  const keys = cursorKeys(options, sortedSkills);
+  const offset = options.cursor !== undefined ? decodeCursor(options.cursor, keys) : 0;
 
   if (options.cursor && offset >= sortedSkills.length) {
     throw new Error("Parameter 'cursor' is outside the filtered result set.");
@@ -428,7 +427,9 @@ function paginateSkills(skills: SkillFile[], options: PaginationOptions) {
     items,
     total: sortedSkills.length,
     truncated,
-    nextCursor: truncated ? encodeCursor(nextOffset, options) : null,
+    nextCursor: truncated
+      ? Buffer.from(JSON.stringify({ v: CURSOR_VERSION, offset: nextOffset, ...keys })).toString("base64url")
+      : null,
   };
 }
 
