@@ -123,13 +123,21 @@ in the full report. Coverage describes this generated fixture only.
 | R12, D4 | One baseline, the design profile, the assembly and one built region match the handles from creation. The saved baseline GUID and ordered assignment key agree. |
 | R12a | An XY point 50 units along the first tangent and three to the right identifies the same baseline, region, alignment and design profile. |
 | R13, R14 | The profile reaches the corridor. Its targets can be inspected and the generated stock lanes have no configured transitions. |
-| R15–R17 | Compute outward grades from Crown and ETW points. Compare with direct links in the same section. Change only the comparison reference on the right by one percentage point and expect one right-side difference of −1 point. Read the Top-link check by baseline GUID and raw station with zero snap tolerance. |
+| R15–R17 | After W8 and W9, confirm the corridor is current. Resolve the two stock lanes at a built station from top links at the profile elevation. Match their point and link labels, including Hungarian Tető, FSSz and Tető. Compute outward grades independently from the point inventory. Change the right comparison by one percentage point and expect one right-side difference of −1 point. Check the discovered upper link by baseline GUID and raw key with zero snap tolerance. |
 | R16a | At the same station, override the right reference with an independent CubicOut span. The midpoint must use one eighth of the total grade change. Expect no deviation and complete comparison coverage. |
 | R18 | With result files and section comparison enabled, archive the same station twice. Check both drawing identities, two unchanged sides, no endpoint movement in XY and the persistent deliberate deviation on the right. |
 | W0a | A single-PVI creation with save requested returns `WRITE_REJECTED`, no commit, no save, no new profile, unchanged DBMOD, file time and size, and a released key. Any discrepancy stops the run. |
 | W0b | With the baseline identified in R12, read a sample crossing plan in preview. Recheck its key on a second page. A changed description prefix must give `WRITE_REJECTED` with no commit or save. An incomplete projection gets a warning and no reusable key. |
 | W6a | The retained status of W6 identifies the same drawing and write ID with commit and save both successful. A discrepancy stops the run before W7. |
 | W8 | Rebuild and save the generated corridor. |
+
+R9, R12 and R12a can observe an out-of-date corridor even after F7 rebuilt it
+inside its transaction. The R12 and D4 identity comparisons check configuration.
+R15 through R18 run only after the existing explicit W8 rebuild and W9 save
+check. They read the active drawing again. Missing geometry, ambiguous code
+choices and disabled rebuild participation cannot establish a passing section.
+When R15 fails, R16, R16a, R17 and R18 remain missing from the control set.
+The code discovery assumes only the two mirrored stock lanes of this fixture.
 
 D2–D4 read the W2 backup of the generated drawing. With result files disabled,
 D3 uses inline samples and S1b reports the missed page check. An empty transition

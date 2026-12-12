@@ -158,8 +158,12 @@ the difference between observations. The separate `road_section` targets and
 The plugin checks both files, their source paths and fingerprints, and the
 sampling definition. It matches requested raw stations and sides, verifies
 the built key and requires the same unambiguous region, assembly, subassembly
-and measurement method. Unavailable, stale, pending and unpaired observations
-have `changed: null`. A partial station page cannot give complete coverage for
+and measurement method. Unavailable, stale, rebuild-excluded and unpaired
+observations have `changed: null`. In Civil 3D 2025
+[NeedsProcessing](https://help.autodesk.com/cloudhelp/2025/ENU/Civil3D-API/files/html/bd8fb159-c2ae-f5f8-c0bb-64c08611ec27.htm)
+selects participation on both the baseline and its region. Inspect `corridor.outOfDate`
+and the individual `rebuildEnabled` flags separately. Capture both measurements
+again after upgrading from the earlier v2 section archives. A partial station page cannot give complete coverage for
 the whole range. Offsets refer to the joined rows. The default detail filter
 includes unknowns, changes, target crossings and persistent deviations. To see
 unchanged controls pass `where: {"changed":false}` instead.

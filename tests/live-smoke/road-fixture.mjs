@@ -10,6 +10,28 @@ export const instanceId = "d".repeat(32);
 export const writeId = "c".repeat(32);
 const resultRef = instanceId + "." + "e".repeat(32);
 
+// Include a lower course, reversed left link and a second label on each top
+// link. Only the upper points agree with the axis profile.
+function stockParts(civil) {
+  const [inner, outer, top, pave] = civil.codes ?? ["Crown", "ETW", "Top", "Pave"];
+  return [-1, 1].map((dir, i) => {
+    const crown = { codes: [inner], offset: 0, elevation: 101.9333 };
+    const edge = { codes: [outer], offset: dir * 3.6, elevation: 101.8613 };
+    const [a, b] = dir === 1 ? [crown, edge] : [edge, crown];
+    return { handle: String(91 + i),
+      points: [
+        { ...crown, codes: [inner + "_Ágyazat"], elevation: 101.7333 },
+        { ...edge, codes: [outer + "_Ágyazat"], elevation: 101.6613 },
+        edge, crown,
+      ],
+      links: [{ codes: [pave, top], pointCount: 2, startOffset: a.offset, startElevation: a.elevation,
+        endOffset: b.offset, endElevation: b.elevation },
+      { codes: ["Datum"], pointCount: 2, startOffset: 0, startElevation: 101.7333,
+        endOffset: edge.offset, endElevation: 101.6613 }],
+    };
+  });
+}
+
 export function roadData(civil, args) {
   const { alignment, design, surface, corridor, assembly } = civil.handles;
   const drawing = {
@@ -17,6 +39,8 @@ export function roadData(civil, args) {
   };
   const make = fields => ({ success: true, drawing, ...fields });
   const params = args.params;
+  const fresh = { corridorOutOfDate: false, referenceUnavailable: false,
+    baselineRebuildEnabled: true, rebuildDisabledStations: 0, uncertainRegions: 0 };
   switch (args.skill) {
     case "surface_volume": {
       assert.equal(params.surfaceName, "MCP_Volume");
@@ -96,7 +120,7 @@ export function roadData(civil, args) {
       assert.equal(params.corridorHandle, corridor);
       if (params.expectedTargetKeys) assert.deepEqual(params.expectedTargetKeys, [[region, targetKey]]);
       return make({
-        status: "complete", corridor: { handle: corridor },
+        status: "complete", corridor: { handle: corridor, outOfDate: true },
         baselines: [{ baselineGuid: baseline, alignment, profile: design }],
         regions: [{ assembly, built: { count: 15 }, regionGuid: region, mapping: { targetKey } }],
         verification: params.expectedTargetKeys ? { unchanged: 1, uncheckedCount: 0 } : null,
@@ -114,15 +138,25 @@ export function roadData(civil, args) {
     case "corridor_transition_audit":
       return make({ status: "noMatch", readErrors: 0, inspected: 0, baselineGuid: baseline });
 
-    case "corridor_points_by_code":
+    case "corridor_points_by_code": {
+      assert.equal(civil.rebuilt, true);
+      assert.equal(params.baselineGuid, baseline);
+      assert.equal(params.pointCodes, undefined);
+      const points = stockParts(civil).flatMap(part => part.points.map(p => ({ ...p, subassemblyHandle: part.handle })));
       return make({ coverage: "complete", baselineGuid: baseline, corridorOutOfDate: false,
-        rows: [{ stationKey: "50", profileElevation: 101.9333, points: [
-          { codes: ["Crown"], offset: 0, elevation: 101.9333 },
-          { codes: ["ETW"], offset: -3.6, elevation: 101.8613 },
-          { codes: ["ETW"], offset: 3.6, elevation: 101.8613 },
-        ] }] });
+        stationsRead: 1, stationsWithoutMatchingPoints: 0, pointCodesFound: [...new Set(points.flatMap(p => p.codes))],
+        rows: [{ stationKey: "50", profileElevation: 101.9333, assemblyHandle: assembly, regionGuids: [region], points }] });
+    }
+    case "corridor_applied_section":
+      assert.equal(params.stationSnapTolerance, 0);
+      assert.equal(params.station, "50");
+      assert.equal(params.baselineGuid, baseline);
+      return make({ geometryComplete: true, corridorOutOfDate: false, baselineGuid: baseline, stationKey: "50",
+        assemblyHandle: assembly, regions: [{ regionGuid: region }], subassemblies: stockParts(civil) });
 
     case "road_section":
+      assert.deepEqual([params.innerCode, params.outerCode, params.linkCode],
+        civil.codes?.slice(0, 3) ?? ["Crown", "ETW", "Top"]);
       assert.equal(params.baselineGuid, baseline);
       assert.deepEqual(params.stations, ["50"]);
       assert.ok(Math.abs(params.rightTargetPercent + 1) < 1e-8);
@@ -132,7 +166,7 @@ export function roadData(civil, args) {
         assert.deepEqual([side, start, end, curve], ["right", 49, 51, "CubicOut"]);
         assert.ok(Math.abs(from + 2.25) < 1e-8 && Math.abs(to + 0.25) < 1e-8);
         assert.equal(params.view, "table");
-        return make({ coverage: "complete", measured: 2, runCount: 0,
+        return make({ ...fresh, coverage: "complete", measured: 2, runCount: 0,
           statistics: [{ side: "right", schedule: { compared: 1, coverage: "complete" } }],
           columns: { sides: ["side", "status", "targetPercent"] },
           rows: [["50", null, [], "31", [["left", "within", -2], ["right", "within", -2]]]] });
@@ -140,9 +174,9 @@ export function roadData(civil, args) {
       if (params.view === "archive") {
         const key = instanceId + "." + (civil.sectionArchive ? "2" : "1").repeat(32);
         civil.sectionArchive = { key, drawing };
-        return make({ archive: { complete: true, rows: 2, resultRef: key } });
+        return make({ ...fresh, archive: { complete: true, rows: 2, resultRef: key } });
       }
-      return make({ coverage: "complete", measured: 2, runCount: 1, deviations: [{ side: "right" }],
+      return make({ ...fresh, coverage: "complete", measured: 2, runCount: 1, deviations: [{ side: "right" }],
         rows: [{ stationKey: "50", sides: [
           { side: "left", direct: true, width: 3.6, slopePercent: -2, deltaPoints: 0 },
           { side: "right", direct: true, width: 3.6, slopePercent: -2, deltaPoints: -1 },
@@ -151,7 +185,9 @@ export function roadData(civil, args) {
     case "corridor_section_check":
       assert.deepEqual(params.stationPlan, [[baseline, "50"]]);
       assert.equal(params.stationSnapTolerance, 0);
-      return make({ stationSource: "stationPlan", stationsChecked: 1, stationsEligible: 1, stationReadErrors: 0,
+      assert.deepEqual(params.overlapLinkCodes, [civil.codes?.[2] ?? "Top"]);
+      return make({ corridorOutOfDate: false, ruleCoverage: [{ rule: "overlap", code: params.overlapLinkCodes[0], stationsEvaluated: 1 }],
+        stationSource: "stationPlan", stationsChecked: 1, stationsEligible: 1, stationReadErrors: 0,
         notCorridorStationCount: 0, unmatchedPlan: [], coverage: "complete", findingCount: 0 });
   }
 }
@@ -162,7 +198,7 @@ export function readTable(civil, args) {
     assert.equal(args.slice.compareTo, instanceId + "." + "1".repeat(32));
     const { drawing } = civil.sectionArchive;
     return { snapshot: { before: drawing, after: drawing, comparison: {
-      coverage: "complete", reviewed: 2, changed: 0, movedInPlan: 0, maxPlanShift: 0, stillOutside: 1,
+      coverage: "complete", reviewed: 2, changed: 0, unknown: 0, movedInPlan: 0, maxPlanShift: 0, stillOutside: 1,
     } }, returned: 1, rows: [{ side: "right", changed: false, status: "outside" }] };
   }
   assert.equal(args.resultRef, resultRef);

@@ -28,6 +28,10 @@ are temporary. The child process removes its output directory on exit.
 6. Look up the group on the selected axis, then read one page of lines and resolve
    a material list by GUID. Distinguish the five increments ending at 560–600
    from the four intervals inside that window. Reconcile against a 101-row archive.
+7. Run the five built-lane controls R15–R18 (including R16a) on a separate synthetic
+   Hungarian BasicLane case. The upper links have two codes and reversed endpoints.
+   Each half is 3.60 units wide at −2%. The independent comparison must evaluate
+   both sides and preserve just the deliberate right-side discrepancy.
 
 `run.mjs` uses the real MCP client and tools. Its loopback listener forwards the expected read to
 a private .NET child that uses the production Roslyn executor, serializer, file store and page

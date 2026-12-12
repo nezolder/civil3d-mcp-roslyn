@@ -487,7 +487,10 @@ changes, missing evidence and crossings of the requested design tolerance.
 Distance includes each endpoint's XY shift, offset, elevation and strip width.
 `movedInPlan` counts sides where an endpoint moved in XY beyond tolerance.
 Inspect `delta.innerShift` and `delta.outerShift`. Invalid or missing corridor
-references leave changes unresolved.
+references leave changes unresolved. Check `road_context` for `corridor.outOfDate`
+and whether both the baseline and region participate in rebuilds. Excluded
+regions yield `rebuildDisabled` rather than a verified comparison. Re-capture
+both measurements after upgrading from the earlier v2 archive format.
 By default the comparison shows changed, unresolved and still-outside rows.
 Supply `where` to replace this filter, e.g. `{"changed":false}` for controls.
 Offsets refer to the union of both observation pages. Inspect `beforeIndex`

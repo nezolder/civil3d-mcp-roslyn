@@ -1,6 +1,8 @@
 // One synthetic road read through the MCP server, loopback transport, real
 // binder, Roslyn executor, result serializer and page reader. No Civil process.
 import assert from "node:assert/strict";
+import { inspectBuiltLanes } from "../../scripts/live-smoke/road-checks.mjs";
+import { samePath } from "../../scripts/live-smoke/lib.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import net from "node:net";
@@ -291,6 +293,28 @@ async function inspect(host) {
   const stationKeys = typed.rows.filter((_, i) => i % 2 === 0).map(row => row[1]);
   assert.deepEqual(stationKeys.map(Number), samples.stations);
   assert.equal(stationKeys[0], "1.234E-05");
+  // Reuse the live runner itself through the actual query binder and result
+  // reader. The controls must agree on the exact Hungarian top-link code even
+  // with a second link label, a lower layer and reversed endpoint order.
+  const steps = [];
+  await inspectBuiltLanes({
+    state: { baseline: baselineGuid, alignment: { startStation: 0 }, expectedDrawing: context.drawing,
+      target: [regionGuid], handles: { corridor: corridorHandle, assembly: context.regions[0].assembly }, compareSections: true },
+    samePath,
+    step: async (id, _title, run) => {
+      const details = {};
+      await run({ details });
+      steps.push(id);
+      if (id === "R15") {
+        assert.equal(details.stationKey, "25");
+        assert.deepEqual([details.innerCode, details.outerCode, details.linkCode], ["Tető", "FSSz", "Tető"]);
+      }
+      if (id === "R18") assert.equal(details.stillOutside, 1);
+    },
+    read: (skill, params) => query("stock-" + skill + (params.view ? "-" + params.view : ""), skill, params, "hungarian"),
+    page: (ref, slice, limit) => page("stock-comparison", ref, slice, limit),
+  });
+  assert.deepEqual(steps, ["R15", "R16", "R16a", "R17", "R18"]);
   process.env.CIVIL3D_MCP_QUERY_CACHE = "literal";
   const literal = await query("samples-literal", "road_samples", { ...samples, stations: stationKeys });
   assert.deepEqual(typed, literal, "binding must preserve the complete reply");

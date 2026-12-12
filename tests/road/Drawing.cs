@@ -49,6 +49,7 @@ namespace Civil3DMcpPlugin
     {
       Database.FingerprintGuid = "22222222-2222-2222-2222-222222222222";
       Transaction = new(Database);
+      var stock = phase == "hungarian";
       var main = new Corridor { Name = "Road A", IsOutOfDate = phase == "stale" };
       var alignment = new Alignment {
         Name = "Axis", EndingStation = 1000, EndingStationWithEquations = 1000, Length = 1000,
@@ -73,7 +74,7 @@ namespace Civil3DMcpPlugin
       {
         Alignment = axis, Profile = design, EndStation = 1000,
         BaselineGuid = Guid.Parse("33333333-3333-3333-3333-333333333333"),
-        Built = Enumerable.Range(0, 101).Select(i => i * 10d).ToArray(),
+        Built = stock ? [0, 25, 50, 75, 100] : Enumerable.Range(0, 101).Select(i => i * 10d).ToArray(),
       };
       main.Baselines.Add(baseline);
       // Constant fill area 10 at 10-unit intervals, with a zero initial row.
@@ -107,6 +108,17 @@ namespace Civil3DMcpPlugin
         foreach (var dir in new[] { -1, 1 })
         {
           var sub = new AppliedSubassembly { SubassemblyId = dir < 0 ? left : right };
+          if (stock)
+          {
+            sub.Points.AddRange([new(0, -0.2, "Tető_Ágyazat"), new(dir * 3.6, -0.272, "FSSz_Ágyazat"),
+              new(0, 0, "Tető") { East = station, North = 0 },
+              new(dir * 3.6, -0.072, "FSSz") { East = station, North = -dir * 3.6 }]);
+            sub.Links.Add(new("Datum", sub.Points[0], sub.Points[1]));
+            sub.Links.Add(new("Burkolat", sub.Points[3], sub.Points[2]));
+            sub.Links[1].CorridorCodes.Add("Tető");
+            applied.Subs.Add(sub);
+            continue;
+          }
           var slope = phase == "before" && dir > 0 && station is >= 570 and <= 590 ? -0.8 : -2.5;
           var moved = phase == "moved" && dir < 0 && station == 600;
           var x = station + (moved ? 0.003 : 0);

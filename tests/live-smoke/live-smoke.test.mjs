@@ -226,6 +226,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
         receipt(args, { added: { Corridor: 1, Assembly: 1 } }));
     }
     if (code.includes("rebuilds the fixture corridor")) {
+      civil.rebuilt = true;
       const reply = ok({ success: true, outOfDate: false }, receipt(args, { modified: { Corridor: 1 } }));
       civil.dirtyLater = true;
       return reply;
@@ -340,7 +341,7 @@ function simulatedCivil({ drawing = FIXTURE, corridorWarning = null, throwOn = n
       case "station_offset":
         return ok({ station: Math.hypot(130, 25), offset: 0 });
       case "corridor_summary":
-        return ok({ corridors: [{ name: NAMES.corridor }] });
+        return ok({ corridors: [{ name: NAMES.corridor, handle: civil.handles.corridor, isOutOfDate: true }] });
     }
     throw new Error(`unexpected query: ${JSON.stringify(args).slice(0, 120)}`);
   }
@@ -437,9 +438,9 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.deepEqual(
     report.steps.map((step) => step.id),
     ["S1", "S1b", "S2", "S3", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
-      "R10", "R11", "R11a", "R12", "R12a", "R13", "R14", "R15", "R16", "R16a", "R17", "R18",
+      "R10", "R11", "R11a", "R12", "R12a", "R13", "R14",
       "W0", "W0a", "W0b", "W1", "W2", "W2b", "W2c", "D1", "D2", "D3", "D4", "W3", "W4", "W5", "W6", "W6a",
-      "W7", "W7b", "W8", "W9", "W10", "G1", "G2", "E1",
+      "W7", "W7b", "W8", "W9", "R15", "R16", "R16a", "R17", "R18", "W10", "G1", "G2", "E1",
       "X1", "X2", "X3", "X4"]
   );
   // The fixture steps do not ask for a clean drawing, so a drawing Civil 3D
@@ -488,7 +489,7 @@ test("the actual named-recipe binder accepts the complete generated smoke run", 
   }
   for (const skill of ["profile_design_check", "road_context", "road_samples", "change_impact", "material_list_inventory", "road_locator",
     "create_tin_volume_surface", "surface_volume", "bounded_volumes",
-    "corridor_target_audit", "corridor_transition_audit", "corridor_points_by_code", "road_section", "corridor_section_check"])
+    "corridor_target_audit", "corridor_transition_audit", "corridor_points_by_code", "corridor_applied_section", "road_section", "corridor_section_check"])
     assert.ok(named.has(skill), skill);
   const status = civil.calls.filter(c => c.args.action === "status" && c.args.idempotencyKey);
   assert.equal(status.length, 2);
@@ -639,6 +640,44 @@ test("incorrect earthwork evidence fails the requested control and stops further
   }
 });
 
+test("Hungarian BasicLane codes are discovered from the fresh upper links after W8", async () => {
+  const civil = simulatedCivil();
+  civil.codes = ["Tető", "FSSz", "Tető", "Burkolat"];
+  const report = await run(civil, { earthwork: true });
+  const details = id => report.steps.find(step => step.id === id).details;
+  assert.equal(report.ok, true, JSON.stringify(report.steps.filter(step => step.status === "fail")));
+  assert.equal(report.roadChecks.passed, 28);
+  assert.equal(details("F7").outOfDate, false);
+  assert.equal(details("R9").outOfDate, true);
+  assert.equal(details("R12").outOfDate, true);
+  assert.equal(details("R15").corridorOutOfDate, false);
+  assert.deepEqual([details("R15").innerCode, details("R15").outerCode, details("R15").linkCode], civil.codes.slice(0, 3));
+  assert.deepEqual(details("R15").sides.map(s => s.width), [3.6, 3.6]);
+  assert.equal(details("R16").sides[1].deltaPoints, -1);
+  assert.equal(details("R16a").expected, -2);
+  assert.equal(details("R17").rules[0].code, "Tető");
+  assert.equal(details("R18").unknown, 0);
+  assert.equal(details("R18").maxPlanShift, 0);
+  assert.equal(details("R18").stillOutside, 1);
+  for (const { name, args } of civil.calls) {
+    if (!args.skill) continue;
+    assert.ok(resolveScriptCode(args, name).length > 10, args.skill);
+  }
+});
+
+test("stock controls refuse ambiguous shared link labels instead of guessing the first", async () => {
+  const civil = simulatedCivil();
+  civil.codes = ["C1", "C2", "C3", "C4"];
+  const report = await run(civil);
+  const failed = report.steps.find(step => step.id === "R15");
+  assert.equal(failed.status, "fail");
+  assert.match(failed.problems[0], /unique common top link/);
+  assert.equal(failed.details.laneCandidates.length, 2);
+  assert.deepEqual(report.roadChecks.missing, ["R16", "R16a", "R17", "R18"]);
+  assert.equal(report.roadChecks.complete, false);
+  assert.ok(!civil.calls.some(c => c.args.skill === "road_section"));
+});
+
 test("the runner catches wrong engineering values even in successful tool replies", async () => {
   const cases = [
     ["R5", a => a.skill === "section_inventory", d => { d.sampleLines[0].sectionCount = 0; }],
@@ -652,6 +691,20 @@ test("the runner catches wrong engineering values even in successful tool replie
     ["R13", a => a.skill === "change_impact", d => { d.edges[0].source = "AB"; }],
     ["R14", a => a.skill === "corridor_transition_audit", d => { d.readErrors = 1; }],
     ["R15", a => a.skill === "corridor_points_by_code", d => { d.rows[0].profileElevation = null; }],
+    ["R15", a => a.skill === "corridor_points_by_code", d => { d.corridorOutOfDate = true; }],
+    ["R15", a => a.skill === "corridor_points_by_code", d => { d.rows[0].points = []; }],
+    ["R15", a => a.skill === "corridor_points_by_code", d => { d.rowsComplete = false; }],
+    ["R15", a => a.skill === "corridor_applied_section", d => { d.corridorOutOfDate = true; }],
+    ["R15", a => a.skill === "corridor_applied_section", d => { d.stationKey = "50.000000000000085"; }],
+    ["R15", a => a.skill === "corridor_applied_section", d => { d.regions = []; }],
+    ["R15", a => a.skill === "corridor_applied_section", d => { d.geometryComplete = false; }],
+    ["R15", a => a.skill === "corridor_applied_section", d => { d.subassemblies[0].links.push(d.subassemblies[0].links[0]); }],
+    ["R15", a => a.skill === "corridor_applied_section", d => { d.subassemblies[1].links[0].codes = ["Unrelated"]; }],
+    ["R16", a => a.skill === "road_section" && a.params.view === "detail", d => { d.rebuildDisabledStations = 1; }],
+    ["R16a", a => a.params?.slopeSpans, d => { d.corridorOutOfDate = true; }],
+    ["R17", a => a.skill === "corridor_section_check", d => { d.ruleCoverage[0].stationsEvaluated = 0; }],
+    ["R18", a => a.action === "result" && a.slice.compareTo, d => { d.snapshot.comparison.maxPlanShift = null; }],
+    ["R18", a => a.skill === "road_section" && a.params.view === "archive", d => { d.baselineRebuildEnabled = false; }],
     ["R16", a => a.skill === "road_section" && a.params.view === "detail", d => { d.deviations[0].side = "left"; }],
     ["R16", a => a.skill === "road_section" && a.params.view === "detail", d => { d.rows[0].sides[1].deltaPoints = 1; }],
     ["R16a", a => a.params?.slopeSpans, d => { d.rows[0][4][1][2] = -1; }],

@@ -15,11 +15,11 @@ parameters:
   - name: innerCode
     type: string
     required: true
-    description: Inner point code for the intended strip, such as Crown for a single lane
+    description: Inner point code from the applied section (e.g. Crown or Tető on a stock lane)
   - name: outerCode
     type: string
     required: true
-    description: Outer point code for the same strip, such as ETW
+    description: Outer point code from the same strip (e.g. ETW or FSSz)
   - name: baselineGuid
     type: string
     required: false
@@ -545,6 +545,7 @@ return new
 
 ## Usage Notes
 
+- For unknown project codes, inspect `corridor_points_by_code` with an empty filter, then `corridor_applied_section` at one exact built station. Check the intended surface and direct connection. Hungarian BasicLane can use `Tető` for both a point and a link, `FSSz` for the outer point, and separate `_Ágyazat` labels for the lower course. These examples are drawing-dependent.
 - The archive records both endpoints in world XY. In a comparison, `moved` checks each endpoint's plan distance against the distance tolerance. Inspect `delta.innerShift` and `delta.outerShift`. Unavailable or stale corridor references cannot establish an unchanged section.
 - For before/after verification, capture this same archive again in a fresh query after rebuilding. Call `civil3d_skills` with `action: "result"`, the later `archive.resultRef` as `resultRef` and the earlier one as `slice.compareTo`. Inspect `snapshot.comparison` and both source stamps. Guide topic `results` explains tolerances and filters. Target assignments need their own `road_context` check.
 

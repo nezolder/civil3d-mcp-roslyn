@@ -5,7 +5,7 @@
 
 import path from "node:path";
 import { buildEarthwork, inspectEarthwork } from "./earthwork.mjs";
-import { inspectRoad } from "./road-checks.mjs";
+import { inspectBuiltLanes, inspectRoad } from "./road-checks.mjs";
 
 export const REPORT_SCHEMA = "civil3d-mcp-live-smoke/v1";
 /** The fixture drawing's file name always starts with this; nothing else is written to. */
@@ -789,6 +789,7 @@ export async function runSmoke(deps) {
   if (state.corridor) {
     await readRecipe("R9", "Corridor (corridor_summary)", "corridor_summary", { corridorName: NAMES.corridor }, (data, problems, details) => {
       const text = JSON.stringify(data);
+      details.outOfDate = data?.corridors?.find(c => c.handle === state.handles.corridor)?.isOutOfDate;
       details.summary = text.length > 400 ? `${text.slice(0, 400)}...` : text;
       check(text.includes(NAMES.corridor), "the corridor is not listed", problems);
     });
@@ -814,9 +815,9 @@ export async function runSmoke(deps) {
     });
   }
 
-  async function checkRoad(saved) {
+  async function checkRoad(saved, inspect = inspectRoad) {
     if (!hasFeature("roadMath") || !state.alignment || stopReason) return;
-    await inspectRoad({
+    await inspect({
       state, step, saved, samePath, ground: groundElevation, vertices: centerlineVertices(),
       pvis: designPvis(state.alignment.startStation, state.alignment.endStation),
       read: (skill, params) => readControl(saved, skill, params),
@@ -1126,7 +1127,7 @@ export async function runSmoke(deps) {
 
   if (state.corridor) {
     await settle("W7b", "Saved and still clean before the corridor rebuild");
-    await step("W8", "Corridor rebuild with save", async ({ problems, details }) => {
+    await required("W8", "Corridor rebuild with save", async ({ problems, details }) => {
       const result = await execute(guarded({
         ...writeSwitches,
         code: script("rebuild_corridor", { corridorHandle: state.handles.corridor }),
@@ -1135,10 +1136,13 @@ export async function runSmoke(deps) {
       if (!expectWrite(result, problems, { saved: true })) return;
       details.modified = result.receipt?.changes?.modified?.byType;
       details.outOfDate = result.data?.outOfDate;
+      check(result.data?.success === true && details.outOfDate === false, "Rebuild did not report a current corridor", problems);
     });
   }
 
   if (state.corridor) await settle("W9", "Saved and still clean after the corridor rebuild");
+
+  if (state.corridor && state.stockLanes) await checkRoad(false, inspectBuiltLanes);
 
   // A 3D polyline brings parts the drawing makes by itself (vertices, an end
   // marker). A field test saw a preview of such polylines reported as not

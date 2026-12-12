@@ -39,22 +39,79 @@ function checkGrid(values, { pvis, vertices, ground, start }) {
   }
 }
 
-function sideMeasurements(row) {
-  const points = row.points;
+// Identify the top of the two mirrored BasicLane parts by geometry first.
+// Point and link namespaces differ (Tető is both a point and a link).
+// Never select a bedding code by prefix or the first label in a code list.
+function commonCode(groups, preferred, field) {
+  const lower = code => code.toLowerCase();
+  const common = [...new Set(groups[0].map(lower))]
+    .filter(code => groups.every(group => group.some(c => lower(c) === code)));
+  const known = common.filter(code => preferred.includes(code));
+  const options = known.length ? known : common;
+  requireValue(options.length === 1, "No unique common " + field + " code: " + JSON.stringify(common));
+  return groups[0].find(c => lower(c) === options[0]);
+}
+
+function stockLanes(row, section, details) {
+  requireValue(Number.isFinite(row.profileElevation), "No profile elevation for the crown check");
+  const parts = section.subassemblies;
+  const isCrown = (offset, elevation) =>
+    offset === 0 && Number.isFinite(elevation) && Math.abs(elevation - row.profileElevation) <= 0.0002;
+  const lanes = [];
+  for (const part of parts) {
+    for (const link of part.links) {
+      if (link.pointCount !== 2) continue;
+      const ends = [[link.startOffset, link.startElevation], [link.endOffset, link.endElevation]];
+      if (isCrown(...ends[1])) ends.reverse();
+      const [[offset, crown], [outside, edge]] = ends;
+      if (!isCrown(offset, crown) || !Number.isFinite(outside) || Math.abs(outside) <= 1 || !Number.isFinite(edge)) continue;
+      const codes = (x, z) => part.points.filter(p => p.offset === x && p.elevation === z).flatMap(p => p.codes);
+      lanes.push({ handle: part.handle, outside, crown, edge, link: link.codes,
+        inner: codes(0, crown), outer: codes(outside, edge) });
+    }
+  }
+  lanes.sort((a, b) => a.outside - b.outside);
+  details.laneCandidates = lanes.slice(0, 4);
+  requireValue(lanes.length === 2 && lanes[0].outside < 0 && lanes[1].outside > 0 &&
+    lanes.every(lane => lane.handle) && lanes[0].handle !== lanes[1].handle,
+    "Expected a unique direct top link on each of the two stock lanes");
+  const innerCode = commonCode(lanes.map(lane => lane.inner), ["crown", "tető"], "inner point");
+  const outerCode = commonCode(lanes.map(lane => lane.outer), ["etw", "fssz"], "outer point");
+  const linkCode = commonCode(lanes.map(lane => lane.link), ["top", "tető"], "top link");
+  requireValue(innerCode.toLowerCase() !== outerCode.toLowerCase(), "Indistinguishable lane point codes");
   const coded = (p, code) => p.codes.some(c => c.toLowerCase() === code.toLowerCase());
-  const crowns = points.filter(p => coded(p, "Crown") && p.offset === 0);
-  requireValue(crowns.length > 0, "The built section has no axis crown");
-  const crown = crowns[0].elevation;
-  for (const p of crowns) near(p.elevation, crown, 0.0001, "coincident crown elevation");
-  near(crown, row.profileElevation, 0.0002, "crown compared with design profile");
-  return ["left", "right"].map((side, i) => {
-    const edges = points.filter(p => coded(p, "ETW") && (i === 0 ? p.offset < 0 : p.offset > 0));
-    requireValue(edges.length === 1, "Expected one outside edge on the " + side);
+  // Independent offset and elevation measurements from the point inventory.
+  const sides = lanes.map((lane, i) => {
+    const side = i === 0 ? "left" : "right";
+    const points = row.points.filter(p => p.subassemblyHandle === lane.handle);
+    const crowns = points.filter(p => coded(p, innerCode) && p.offset === 0);
+    const edges = points.filter(p => coded(p, outerCode) && (i === 0 ? p.offset < 0 : p.offset > 0));
+    requireValue(crowns.length > 0 && edges.length === 1, "Missing or ambiguous stock lane points on the " + side);
+    for (const p of crowns) near(p.elevation, lane.crown, 0.0001, "crown compared with link");
     const edge = edges[0];
+    near(edge.offset, lane.outside, 0.0001, "edge offset compared with link");
+    near(edge.elevation, lane.edge, 0.0001, "edge elevation compared with link");
     const width = Math.abs(edge.offset);
-    requireValue(width > 1, "Stock lane width is too small for a rounded-point comparison");
-    return { side, width, slope: 100 * (edge.elevation - crown) / width };
+    return { side, width, slope: 100 * (edge.elevation - crowns[0].elevation) / width };
   });
+  return { stationKey: row.stationKey, innerCode, outerCode, linkCode, sides };
+}
+
+function checkFresh(data, details) {
+  const flags = {
+    corridorOutOfDate: data.corridorOutOfDate, referenceStale: data.referenceStale,
+    referenceUnavailable: data.referenceUnavailable, baselineRebuildEnabled: data.baselineRebuildEnabled,
+    rebuildDisabledStations: data.rebuildDisabledStations, uncertainRegions: data.uncertainRegions,
+  };
+  Object.assign(details, flags);
+  requireValue(flags.corridorOutOfDate === false && !flags.referenceStale && flags.referenceUnavailable === false &&
+    flags.baselineRebuildEnabled === true && flags.rebuildDisabledStations === 0 && flags.uncertainRegions === 0,
+    "The built measurement is stale, excluded from rebuild or has uncertain region identity");
+}
+
+function checkSource(drawing, storage, path, samePath) {
+  requireValue(drawing?.storage === storage && samePath(drawing?.databaseFilename, path),
+    "Unexpected source drawing for " + storage + " observations");
 }
 
 export async function inspectRoad({
@@ -64,10 +121,7 @@ export async function inspectRoad({
   const start = state.alignment.startStation;
   const storage = saved ? "saved" : "active";
   const path = saved ? state.backupPath : state.expectedDrawing.databaseFilename;
-  const source = (drawing) => {
-    requireValue(drawing?.storage === storage && samePath(drawing?.databaseFilename, path),
-      "Unexpected source drawing for " + storage + " observations");
-  };
+  const source = drawing => checkSource(drawing, storage, path, samePath);
 
   await step(saved ? "D2" : "R10", "Design curve and tangent intersection (" + storage + ")", async ({ details }) => {
     const data = await read("profile_design_check", {
@@ -145,6 +199,8 @@ export async function inspectRoad({
     const baseline = data.baselines?.[0];
     const region = data.regions?.[0];
     Object.assign(details, { status: data.status, built: region?.built?.count, coverage: data.coverage,
+      outOfDate: data.corridor?.outOfDate, baselineSelected: baseline?.needsProcessing,
+      regionSelected: region?.needsProcessing, rebuildEnabled: region?.rebuildEnabled,
       verification: data.verification, assignments: data.assignments });
     requireValue(data.status === "complete" && data.corridor?.handle === corridor &&
       data.baselines?.length === 1 && data.regions?.length === 1 && baseline.alignment === alignment &&
@@ -196,17 +252,42 @@ export async function inspectRoad({
       transitions.baselineGuid === state.baseline, "Unexpected or unreadable transitions on the stock lane");
   });
 
+}
+
+// Called after the existing explicit W8 rebuild and W9 settle. An in-transaction
+// rebuild in F7 does not establish freshness after Civil processes dependencies.
+export async function inspectBuiltLanes({ state, step, read, page, samePath }) {
+  const { corridor, assembly } = state.handles;
+  const start = state.alignment.startStation;
+  const source = drawing => checkSource(drawing, "active", state.expectedDrawing.databaseFilename, samePath);
   let control;
   await step("R15", "Read the built lane points in the first tangent", async ({ details }) => {
+    requireValue(state.baseline && state.target, "R12 did not establish the baseline and region");
     const points = await read("corridor_points_by_code", {
-      corridorHandle: corridor, pointCodes: ["Crown", "ETW"], startStation: start, endStation: start + 100,
+      corridorHandle: corridor, baselineGuid: state.baseline, startStation: start, endStation: start + 100,
     });
-    requireValue(points.coverage === "complete" && points.baselineGuid === state.baseline &&
-      points.corridorOutOfDate === false, "Cannot use incomplete or stale corridor geometry");
+    Object.assign(details, { coverage: points.coverage, baselineMatches: points.baselineGuid === state.baseline,
+      corridorOutOfDate: points.corridorOutOfDate, pointCodes: points.pointCodesFound,
+      stationsRead: points.stationsRead, emptyStations: points.stationsWithoutMatchingPoints,
+      delivered: points.rows?.length });
+    requireValue(details.baselineMatches, "Unexpected point baseline after W8");
+    requireValue(points.corridorOutOfDate === false, "Corridor freshness not confirmed after W8 and W9");
+    requireValue(points.coverage === "complete" && points.rows?.length === points.stationsRead &&
+      points.rowsComplete !== false, "Incomplete corridor point inventory");
     const row = points.rows.find(item => Number(item.stationKey) > start && Number(item.stationKey) < start + 100);
     requireValue(row, "Stock corridor has no internal station on the first tangent");
-    const sides = sideMeasurements(row);
-    control = { stationKey: row.stationKey, sides };
+    details.stationKey = row.stationKey;
+    const section = await read("corridor_applied_section", {
+      corridorHandle: corridor, baselineGuid: state.baseline, station: row.stationKey, stationSnapTolerance: 0,
+    });
+    Object.assign(details, { geometryComplete: section.geometryComplete, sectionOutOfDate: section.corridorOutOfDate,
+      sectionBaselineMatches: section.baselineGuid === state.baseline, codesAtStation: section.codesAtStation });
+    requireValue(section.geometryComplete && section.corridorOutOfDate === false && details.sectionBaselineMatches &&
+      section.stationKey === row.stationKey && section.assemblyHandle === assembly && row.assemblyHandle === assembly &&
+      section.regions?.length === 1 && section.regions[0].regionGuid === state.target[0] &&
+      row.regionGuids?.length === 1 && row.regionGuids[0] === state.target[0],
+      "The applied section is incomplete, stale or comes from a different branch, region, assembly or station");
+    control = stockLanes(row, section, details);
     Object.assign(details, control);
   });
 
@@ -214,13 +295,15 @@ export async function inspectRoad({
   const [left, right] = control.sides;
   const sectionInputs = {
     corridorHandle: corridor, baselineGuid: state.baseline, stations: [control.stationKey],
-    innerCode: "Crown", outerCode: "ETW", leftTargetPercent: left.slope,
+    innerCode: control.innerCode, outerCode: control.outerCode, linkCode: control.linkCode, leftTargetPercent: left.slope,
     rightTargetPercent: right.slope + 1, tolerancePoints: 0.03,
   };
   await step("R16", "Control crossfall and a deliberate right-side comparison difference", async ({ details }) => {
     const data = await read("road_section", { ...sectionInputs, view: "detail" });
     const row = data.rows?.[0];
     Object.assign(details, { coverage: data.coverage, station: row?.stationKey, measured: data.measured, runs: data.deviations });
+    checkFresh(data, details);
+    details.sides = row?.sides;
     requireValue(data.coverage === "complete" && row?.stationKey === control.stationKey && data.measured === 2 &&
       data.runCount === 1 && data.deviations?.[0]?.side === "right", "Only the right-hand comparison should differ");
     for (const expected of control.sides) {
@@ -244,6 +327,7 @@ export async function inspectRoad({
     const expected = measured?.[key];
     const check = data.statistics?.find(group => group.side === "right")?.schedule;
     Object.assign(details, { station: row?.[0], expected, check });
+    checkFresh(data, details);
     requireValue(data.coverage === "complete" && data.measured === 2 && row?.[0] === control.stationKey &&
       data.runCount === 0 && measured?.[1] === "within" && check?.compared === 1 &&
       check.coverage === "complete" && key >= 0, "The reference span failed to override the side constant");
@@ -253,17 +337,22 @@ export async function inspectRoad({
   await step("R17", "Recheck the station by baseline GUID and exact raw key", async ({ details }) => {
     const check = await read("corridor_section_check", {
       corridorHandle: corridor, stationPlan: [[state.baseline, control.stationKey]], stationSnapTolerance: 0,
-      overlapLinkCodes: ["Top"], minLinkLength: 0,
+      overlapLinkCodes: [control.linkCode], minLinkLength: 0,
     });
     Object.assign(details, { source: check.stationSource, coverage: check.coverage, checked: check.stationsChecked,
       rules: check.ruleCoverage, findings: check.findingCount });
+    requireValue(check.corridorOutOfDate === false && check.ruleCoverage?.some(r =>
+      r.rule === "overlap" && r.code === control.linkCode && r.stationsEvaluated === 1),
+      "The chosen top-link code was not checked on a fresh corridor");
     requireValue(check.stationSource === "stationPlan" && check.stationsChecked === 1 && check.stationsEligible === 1 &&
       check.stationReadErrors === 0 && check.notCorridorStationCount === 0 && check.unmatchedPlan?.length === 0 &&
       check.coverage === "complete" && check.findingCount === 0, "The top-link check missed or flagged the control section");
   });
   if (state.compareSections) await step("R18", "Compare two independent section reads", async ({ details }) => {
     async function capture() {
-      const { archive } = await read("road_section", { ...sectionInputs, view: "archive" });
+      const data = await read("road_section", { ...sectionInputs, view: "archive" });
+      checkFresh(data, details);
+      const { archive } = data;
       requireValue(archive?.complete && archive.rows === 2 && archive.resultRef, "No complete section archive");
       return archive.resultRef;
     }
@@ -274,9 +363,12 @@ export async function inspectRoad({
     source(data.snapshot?.before);
     source(data.snapshot?.after);
     const comparison = data.snapshot?.comparison;
-    Object.assign(details, { coverage: comparison?.coverage, reviewed: comparison?.reviewed, changed: comparison?.changed });
+    Object.assign(details, { coverage: comparison?.coverage, reviewed: comparison?.reviewed,
+      changed: comparison?.changed, unknown: comparison?.unknown, reasons: comparison?.reasons,
+      maxPlanShift: comparison?.maxPlanShift, stillOutside: comparison?.stillOutside });
     requireValue(comparison?.coverage === "complete" && comparison.reviewed === 2 && comparison.changed === 0 &&
-      comparison.movedInPlan === 0 && comparison.maxPlanShift <= 1e-6 &&
+      comparison.unknown === 0 && comparison.movedInPlan === 0 && Number.isFinite(comparison.maxPlanShift) &&
+      comparison.maxPlanShift >= 0 && comparison.maxPlanShift <= 1e-6 &&
       comparison.stillOutside === 1 && data.returned === 1 && data.rows[0].side === "right" &&
       data.rows[0].status === "outside" && data.rows[0].changed === false, "Different geometry or missing control deviation");
   });
