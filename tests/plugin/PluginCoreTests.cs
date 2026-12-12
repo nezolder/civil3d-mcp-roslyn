@@ -3334,6 +3334,7 @@ internal static partial class PluginCoreTests
         "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus", "resultPages",
         "queryParameters",
         "sectionComparison",
+        "compactTables",
       }) == true,
       "health lists what this plugin build can do");
 

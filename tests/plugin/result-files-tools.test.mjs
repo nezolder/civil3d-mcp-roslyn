@@ -208,6 +208,33 @@ test("a script that calls SaveTable is not sent to a plugin without it", async (
   });
 });
 
+test("archive-capable recipes need the compact overload even for inline views", async () => {
+  for (const supported of [false, true]) {
+    const features = ["resultFiles", "resultPages", "roadMath", "drawingFile"];
+    if (supported) features.push("compactTables");
+    await withTools({ features }, async (client, requests) => {
+      for (const [skill, params] of [
+        ["material_quantity_report", { groupHandle: "AC", materialListGuid: expectedDrawing.fingerprintGuid,
+          startStation: 5, endStation: 10, view: "summary" }],
+        ["road_samples", { alignmentHandle: "AC", stations: [1, 2] }],
+        ["road_section", { corridorHandle: "AC", innerCode: "Origin", outerCode: "Edge" }],
+        ["corridor_points_by_code", { corridorHandle: "AC", pointCodes: ["ETW"] }],
+      ]) {
+        const reply = await client.callTool({ name: "civil3d_query", arguments: { skill, params } });
+        if (supported) assert.notEqual(reply.isError, true, JSON.stringify(reply.content));
+        else {
+          assert.equal(reply.isError, true, skill);
+          assert.equal(reply.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED");
+          assert.match(reply.content[0].text, /compactTables/);
+        }
+      }
+      assert.equal(requests.filter(r => r.method === "executeCode").length, supported ? 4 : 0);
+      const simple = await client.callTool({ name: "civil3d_query", arguments: { code: 'return SaveTable("rows", new[] { 1 });' } });
+      assert.notEqual(simple.isError, true);
+    });
+  }
+});
+
 test("road context needs DrawingFile support on active and saved drawing calls", async () => {
   for (const supported of [false, true]) {
     const features = supported ? ["roadMath", "drawingFile"] : ["roadMath"];

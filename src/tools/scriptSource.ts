@@ -60,6 +60,9 @@ export function resolveScript(
     const recipeFeatures = [
       ...(/\bRoad\s*\./.test(source) ? ["roadMath"] : []),
       ...(/\bDrawingFile\b/.test(source) ? ["drawingFile"] : []),
+      // The public ResultFilesEnabled global and the compact SaveTable overload
+      // arrived together. Roslyn resolves both even when the archive branch is off.
+      ...(/\bResultFilesEnabled\b|\bSaveTable\s*\([^;]*\bcompact\s*:/.test(source) ? ["compactTables"] : []),
     ];
     return { code, source, recipeFeatures };
   } catch (error) {

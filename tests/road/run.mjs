@@ -13,7 +13,7 @@ const { registerSkillsTool } = await import("../../build/tools/skillsTool.js");
 const { registerQueryTool } = await import("../../build/tools/queryTool.js");
 
 const instanceId = "abcdef01020304050607080901020304";
-const features = ["drawingFile", "roadMath", "resultFiles", "resultPages", "queryParameters", "sectionComparison"];
+const features = ["drawingFile", "roadMath", "resultFiles", "resultPages", "queryParameters", "sectionComparison", "compactTables"];
 
 async function fixture() {
   const child = spawn("dotnet", ["tests/road/bin/Release/net8.0/RoadWorkflow.dll"], { stdio: ["pipe", "pipe", "inherit"] });

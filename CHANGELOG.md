@@ -10,6 +10,16 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Check compact table compatibility before compiling a recipe
+
+Older plugins may provide the original `SaveTable` without its compact overload or the
+public `ResultFilesEnabled` flag. The server now checks the `compactTables` feature for
+named recipes using either, including calls that only return inline data.
+
+**Offline evidence.** With only the older features the first quantity read reached a
+loopback host before the fix. All four affected recipes now require the updated plugin.
+Two-argument `SaveTable` calls remain available. Native mixed-version testing is pending.
+
 ## 2026-12-12 · Locate plausible road branches from XY
 
 `road_locator` finds perpendicular feet on tangents and the near side of circular

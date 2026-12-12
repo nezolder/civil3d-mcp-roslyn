@@ -164,6 +164,8 @@ point shapes; NaN and Infinity become `null`) and writes it as one line of JSON 
 ```
 
 When your script supplies its own statistics, use `SaveTable(name, rows, compact: true)`.
+This overload and the public `ResultFilesEnabled` flag require the plugin's `compactTables`
+feature. A recipe that references either needs this support even in its inline views.
 For on-disk tables this skips the generic summary and sample. The returned `complete`
 flag covers file and row limits. Missing measurements still require separate counts.
 With files disabled the same inline fallback applies to both forms.
