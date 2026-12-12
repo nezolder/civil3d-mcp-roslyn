@@ -291,7 +291,7 @@ export function roadCoverageText(coverage) {
  * deps.wrongTokenClient optional; an MCP client that presents a wrong token.
  * deps.scripts         { name: C# body } from scripts/live-smoke/csharp.
  * deps.fileExists      (path) => boolean, for the backup copy.
- * deps.fileStamp       (path) => modification time and size of the saved fixture.
+ * deps.fileStamp       (path) => modification time and size of the saved fixture or backup.
  * deps.expectedPath    the fixture's full path when this run made it.
  * deps.port            the pinned port.
  * deps.earthwork       also build and check a TIN balance with two boundaries.
@@ -429,6 +429,17 @@ export async function runSmoke(deps) {
   // 42 ms after a saved write had reported 0). The fixture steps therefore do
   // not ask for a clean drawing; the write cases do, after settle().
   const fixtureSwitches = { requireClean: false, saveDrawing: true };
+  // File metadata is supplementary. A failed stat must never mask the
+  // transaction receipt, imply a rollback or trigger a new Civil call.
+  function fileStamp(path = state.expectedDrawing.databaseFilename) {
+    try { return deps.fileStamp(path); }
+    catch { return null; }
+  }
+
+  function stampChanged(before, after) {
+    return before == null || after == null ? null : before !== after;
+  }
+
   const sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 
   /**
@@ -582,15 +593,23 @@ export async function runSmoke(deps) {
     if (!expectWrite(result, problems, { saved: true, warnings })) return;
     state.handles.surface = result.data?.handle;
     details.handle = state.handles.surface;
+    details.pointCount = result.data?.pointCount;
+    check(details.pointCount === points.length, "Ground TIN point count", problems);
     details.added = result.receipt?.changes?.added?.byType;
     check(typeof state.handles.surface === "string", "no surface handle in the result", problems);
   });
 
   if (deps.earthwork) await buildEarthwork({
     state, required, points: surfacePoints(),
-    write: async (skill, params, label, { problems, warnings }) => {
-      const result = await execute(guarded({ ...fixtureSwitches, skill, params, description: "MCP smoke: " + label }));
-      if (expectWrite(result, problems, { saved: true, warnings })) return result.data;
+    read: (skill, params) => readControl(false, skill, params),
+    write: async (skill, params, label, { problems, warnings, details }) => {
+      const before = fileStamp();
+      try {
+        const result = await execute(guarded({ ...fixtureSwitches, skill, params, description: "MCP smoke: " + label }));
+        if (expectWrite(result, problems, { saved: true, warnings })) return result.data;
+      } finally {
+        details.fileStampChanged = stampChanged(before, fileStamp());
+      }
     },
   });
 
@@ -1202,11 +1221,12 @@ export async function runSmoke(deps) {
     });
   }
 
+  let beforeSwitchCounts;
   await step("E1", "Final state", async ({ problems, details }) => {
     const result = await query(guarded({ code: script("discover") }));
     if (result.isError) throw new Error(`final read failed: ${result.text}`);
     const found = result.data;
-    details.counts = found?.counts;
+    beforeSwitchCounts = details.counts = found?.counts;
     check(found?.dbmod === 0, `DBMOD is ${found?.dbmod} at the end`, problems);
     check(samePath(found?.databaseFilename, state.expectedDrawing.databaseFilename), "the active drawing changed", problems);
     check(found?.counts?.surfaces === (deps.earthwork ? 3 : 1) && found?.counts?.alignments === 1, "surface or alignment count is off", problems);
@@ -1217,7 +1237,10 @@ export async function runSmoke(deps) {
   if (hasFeature("drawingSwitch") && state.backupPath) {
     const switchTo = (filePath, expectedDrawing, description) =>
       execute({ expectedDrawing, skill: "switch_drawing", params: { filePath }, description });
+    let fixtureBefore, backupBefore;
     const switched = await step("X1", "Open the backup read-only (switch_drawing)", async ({ problems, details }) => {
+      fixtureBefore = fileStamp();
+      backupBefore = fileStamp(state.backupPath);
       const result = await switchTo(state.backupPath, state.expectedDrawing, "MCP smoke: open the backup read-only");
       if (!expectWrite(result, problems, { saved: false })) return null;
       const report = result.receipt?.drawingSwitch ?? {};
@@ -1254,17 +1277,35 @@ export async function runSmoke(deps) {
         check(report.done === true && report.opened === false, `the switch back did not finish (${report.error ?? "no error"})`, problems);
         check(samePath(report.activeDrawing?.databaseFilename, state.expectedDrawing.databaseFilename), "the fixture is not active again", problems);
       });
-      await step(
-        "X4",
-        "The fixture is still clean after it became active again",
-        async ({ problems, details }) => {
+      await step("X4", "Check the fixture after it became active again", async ({ problems, warnings, details }) => {
+        const inspect = async () => {
           const result = await query(guarded({ code: script("discover") }));
           if (result.isError) throw new Error(`read failed: ${result.text}`);
-          details.dbmod = result.data?.dbmod;
-          check(result.data?.dbmod === 0, `DBMOD is ${result.data?.dbmod} after switching back`, problems);
-        },
-        { optional: true }
-      );
+          const found = result.data;
+          if (!samePath(found?.databaseFilename, state.expectedDrawing.databaseFilename) ||
+              !found.fingerprintGuid || found.fingerprintGuid !== state.expectedDrawing.fingerprintGuid)
+            throw new Error("The fixture identity changed after switching back");
+          if (!Number.isInteger(found.dbmod) || found.dbmod < 0) throw new Error("Missing DBMOD after switching back");
+          details.counts = found.counts;
+          check(beforeSwitchCounts && Object.entries(beforeSwitchCounts).every(([k, v]) => found.counts?.[k] === v),
+            "Fixture counts changed after switching back", problems);
+          return found.dbmod;
+        };
+        details.dbmod = await inspect();
+        if (details.dbmod !== 0) {
+          // No silent save, even when the change appears to be view-only.
+          details.waitMs = 1500;
+          await sleep(details.waitMs);
+          details.dbmodLater = await inspect();
+          warnings.push(`DBMOD is ${details.dbmod} after switching back and ${details.dbmodLater} after ${details.waitMs} ms. No save requested.`);
+        }
+        details.fileStampChanged = stampChanged(fixtureBefore, fileStamp());
+        details.backupStampChanged = stampChanged(backupBefore, fileStamp(state.backupPath));
+        check(details.fileStampChanged !== true, "Fixture file metadata changed during switching", problems);
+        check(details.backupStampChanged !== true, "Backup file metadata changed during switching", problems);
+        if (details.fileStampChanged == null || details.backupStampChanged == null)
+          warnings.push("Could not compare both DWG file stamps");
+      });
     }
   }
 

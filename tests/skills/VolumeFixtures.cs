@@ -87,6 +87,35 @@ internal static partial class Cases
       return volume;
     }
 
+    var planes = recipes.Create("surfaces/compare_surface_elevations");
+    var ground = new Autodesk.Civil.DatabaseServices.TinSurface {
+      Name = "Ground", Elevations = (x, y) => 100 + (x - 1000) * 0.015 + (y - 2000) * 0.02,
+    };
+    var comparison = new Autodesk.Civil.DatabaseServices.TinSurface {
+      Name = "Comparison", Elevations = (x, y) => ground.Elevations(x, y) + (x - 1220) / 100,
+    };
+    planes.Database.Add(0xB1, ground);
+    planes.Database.Add(0xB2, comparison);
+    planes.Inputs["surfaceAHandle"] = "B1";
+    planes.Inputs["surfaceBHandle"] = "B2";
+    planes.Inputs["samplePoints"] = new (double x, double y)[] { (1100, 2050), (1220, 2050), (1300, 2050) };
+    planes.Inputs["tolerance"] = 0.001;
+    planes.Inputs["detailLimit"] = 3;
+    var checkPlanes = planes.Read();
+    var samples = checkPlanes["samples"]!;
+    Check((int?)checkPlanes["valid"] == 3 && (bool?)checkPlanes["truncated"] == false
+      && (string?)checkPlanes["surfaceA"]?["handle"] == "B1" && (string?)checkPlanes["surfaceB"]?["handle"] == "B2"
+      && Math.Abs((double)samples[0]!["difference"]! + 1.2) < 1e-8 && (double?)samples[1]?["difference"] == 0
+      && Math.Abs((double)samples[2]!["difference"]! - 0.8) < 1e-8, "compare the generated planes before V2");
+    foreach (var (a, b) in new[] { (true, false), (false, true), (true, true), (false, false) })
+    {
+      ground.IsOutOfDate = a;
+      comparison.IsOutOfDate = b;
+      var read = planes.Read();
+      Check((bool?)read["surfaceA"]?["isOutOfDate"] == a && (bool?)read["surfaceB"]?["isOutOfDate"] == b
+        && ground.IsOutOfDate == a && comparison.IsOutOfDate == b, "expose each stale TIN without refreshing it");
+    }
+
     var whole = recipes.Create("surfaces/surface_volume");
     var surface = AddSurface(whole);
     whole.Inputs["surfaceName"] = "balance";

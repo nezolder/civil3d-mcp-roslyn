@@ -42,6 +42,21 @@ export function roadData(civil, args) {
   const fresh = { corridorOutOfDate: false, referenceUnavailable: false,
     baselineRebuildEnabled: true, rebuildDisabledStations: 0, uncertainRegions: 0 };
   switch (args.skill) {
+    case "compare_surface_elevations": {
+      assert.deepEqual(params, { surfaceAHandle: surface, surfaceBHandle: civil.handles.comparison,
+        samplePoints: [[1100, 2050], [1220, 2050], [1300, 2050]], tolerance: 0.001, detailLimit: 3 });
+      return make({
+        surfaceA: { handle: surface, isOutOfDate: false },
+        surfaceB: { handle: civil.handles.comparison, isOutOfDate: false },
+        total: 3, valid: 3, truncated: false, units: "Meters",
+        samples: params.samplePoints.map(([x, y]) => {
+          const elevationA = 101 + (x - 1000) * 0.015;
+          const difference = (x - 1220) / 100;
+          return { x, y, elevationA, elevationB: elevationA + difference, difference,
+            statusA: "available", statusB: "available" };
+        }),
+      });
+    }
     case "surface_volume": {
       assert.equal(params.surfaceName, "MCP_Volume");
       const { handle, drawingUnits, volumeUnits, cutFactor, fillFactor } = civil.volume;

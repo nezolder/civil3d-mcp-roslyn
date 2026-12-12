@@ -93,8 +93,12 @@ there was one.
 8. **Switching drawings** (after the final state, since it changes the active drawing): the
    `switch_drawing` recipe opens that backup copy read-only (`X1`, receipt `drawingSwitch`),
    `status` lists both drawings with the copy active (`X2`), a second `switch_drawing` brings the
-   test drawing back (`X3`), and `X4` reports as a warning when Civil 3D marked it modified when it
-   became active again. The copy stays open read-only; nothing is written to it.
+   test drawing back (`X3`). X4 checks the fixture path, fingerprint and object counts and compares
+   file times and sizes for both drawings. A change to these values fails X4. A nonzero DBMOD
+   triggers one more read after 1.5 seconds and a warning, even if the second reading is zero.
+   The runner leaves the fixture open and the backup read-only. It saves neither drawing here.
+   Unavailable file metadata is reported as unknown. Unchanged metadata alone cannot verify
+   file contents.
 
 The C# bodies it sends are in `scripts/live-smoke/csharp/`. `npm run test:skills` compiles each of
 them like the plugin does, and `npm run test:smoke` runs the whole sequence against a simulated
@@ -155,6 +159,19 @@ closed 10 × 10 squares centred at (1100, 2050) and (1300, 2050). V5 reads
 the whole and bounded quantities in the active drawing. D5 repeats both reads
 against the W2 backup. Both check that the active fixture still has three
 surfaces and DBMOD is zero. A failed control stops later writes.
+
+Two additional reads help diagnose the intermittent failures seen on `d67e5bc`.
+Before creating the volume, V2 checks both TIN handles, freshness and the signed
+height differences of −1.2, 0 and +0.8 at X = 1100, 1220 and 1300 with Y = 2050.
+After V2 saves, V3 rereads the whole volume in the **active** drawing before
+creating the first boundary. A failed check prevents that write. These two
+reads can change timing. They leave the source surfaces and the save procedure
+unchanged. V1–V4 also record whether file time or size changed across each write.
+Use the receipt to distinguish an unsaved commit from a failed transaction.
+
+For a retest, use one new drawing without `--earthwork` first so a V2 or V3
+failure cannot hide the section results. Run the full test with `--earthwork`
+on another fresh drawing. Report each run separately.
 
 The zero line splits the 400 × 160 footprint into triangular prisms of
 width 220 and 180. Their maximum depths are 2.2 and 1.8. Each square's mean

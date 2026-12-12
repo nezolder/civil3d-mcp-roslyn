@@ -140,8 +140,8 @@ foreach (var p in samplePoints)
         });
 }
 return new {
-    success = true, surfaceA = new { handle = surfaceA.Handle.ToString(), name = surfaceA.Name },
-    surfaceB = new { handle = surfaceB.Handle.ToString(), name = surfaceB.Name },
+    success = true, surfaceA = new { handle = surfaceA.Handle.ToString(), name = surfaceA.Name, isOutOfDate = surfaceA.IsOutOfDate },
+    surfaceB = new { handle = surfaceB.Handle.ToString(), name = surfaceB.Name, isOutOfDate = surfaceB.IsOutOfDate },
     differenceDefinition = "B minus A", units = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString(),
     tolerance, total = samplePoints.Length, valid = differences.Count,
     missingA, missingB, lookupErrors, nonfiniteDifferences,
@@ -154,6 +154,7 @@ return new {
 ## Usage Notes
 
 - Supply explicit control points, or generate a finite grid outside Civil for a specifically agreed area. Verify drawing identity, XY coordinate system, drawing units and a common vertical datum first. This recipe does not guess boundaries, datum shifts or acceptable tolerances.
+- Inspect `surfaceA.isOutOfDate` and `surfaceB.isOutOfDate` before using the statistics. A stale local surface may still return elevations from its previous build. This query does not rebuild either TIN.
 - All requested unique points contribute to coverage/statistics, even when the detail list is truncated. Points missing either surface are excluded from difference statistics and counted explicitly; missing Z never becomes zero. A zero-valid-point comparison has `statistics: null`, not a zero-error result.
 - Differences are signed `B - A`; percentiles use linear interpolation at `(n-1)*p`; standard deviation uses the population denominator. Finite normalization avoids squaring overflow. Lookup exceptions other than out-of-surface are separately counted as errors and must be investigated before accepting the comparison.
 - A sampled comparison does not prove complete mesh/geometry equivalence or survey accuracy. Statistics do not authorize adopting either surface's elevations. This query never changes a TIN, reference or boundary and never writes a CSV/file inside Civil.

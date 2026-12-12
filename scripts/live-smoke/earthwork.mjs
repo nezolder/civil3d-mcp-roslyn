@@ -37,15 +37,45 @@ function checkSources(state, data, source) {
 
 function checkWhole(data, created, details) {
   const nativeNet = created ? data.unadjustedNet : data.netVolume;
-  Object.assign(details, { nativeNet, adjustedNet: data.adjustedNet, fillMinusCut: data.fillMinusCut,
-    adjustedFillMinusCut: data.adjustedFillMinusCut, units: data.drawingUnits });
+  Object.assign(details, {
+    cut: created ? data.unadjustedCut : data.cutVolume, fill: created ? data.unadjustedFill : data.fillVolume,
+    adjustedCut: data.adjustedCut, adjustedFill: data.adjustedFill,
+    nativeNet, adjustedNet: data.adjustedNet, fillMinusCut: data.fillMinusCut,
+    adjustedFillMinusCut: data.adjustedFillMinusCut, units: data.drawingUnits,
+  });
   // The explicit balances have a fixed sign. Record the native signs independently.
   checkAmounts(data, 38720, 25920, created ? "unadjustedCut" : "cutVolume", created ? "unadjustedFill" : "fillVolume");
   near(Math.abs(nativeNet), 12800, "absolute native net");
   near(Math.abs(data.adjustedNet), 23136, "absolute adjusted net");
 }
 
-export async function buildEarthwork({ state, required, write, points }) {
+// These probes describe the active drawing immediately before the two
+// intermittent failures. Neither probe changes a surface or retries a write.
+async function inspectPlanes(state, read, details) {
+  const { surface, comparison } = state.handles;
+  const control = [[1100, 102.5, 101.3], [1220, 104.3, 104.3], [1300, 105.5, 106.3]];
+  const data = await read("compare_surface_elevations", {
+    surfaceAHandle: surface, surfaceBHandle: comparison,
+    samplePoints: control.map(([x]) => [x, 2050]), tolerance: 0.001, detailLimit: control.length,
+  });
+  const { surfaceA, surfaceB, units, valid, total, samples, truncated } = data;
+  details.beforeCreate = { surfaceA, surfaceB, units, valid, total, samples, truncated };
+  check(surfaceA?.handle === surface && surfaceB?.handle === comparison, "Wrong plane order");
+  check(surfaceA.isOutOfDate === false && surfaceB.isOutOfDate === false, "TINs not confirmed current");
+  check(state.units && units === state.units, "Plane units do not match the drawing");
+  check(valid === control.length && total === valid && truncated === false && samples?.length === valid,
+    "Incomplete plane samples before volume creation");
+  for (const [i, [x, a, b]] of control.entries()) {
+    const row = samples[i];
+    check(row?.x === x && row.y === 2050 && row.statusA === "available" && row.statusB === "available",
+      "Missing plane sample at " + x);
+    near(row.elevationA, a, "base Z at " + x);
+    near(row.elevationB, b, "comparison Z at " + x);
+    near(row.difference, b - a, "comparison minus base at " + x);
+  }
+}
+
+export async function buildEarthwork({ state, required, read, write, points }) {
   const create = async (label, skill, params, step, key) => {
     const data = await write(skill, params, label, step);
     if (!data && step.problems.length) return;
@@ -59,9 +89,11 @@ export async function buildEarthwork({ state, required, write, points }) {
     const data = await create("comparison plane", "create_tin_surface", {
       surfaceName: "MCP_Comparison", points: points.map(([x, y, z]) => [x, y, z + (x - 1220) / 100]),
     }, step, "comparison");
+    step.details.pointCount = data?.pointCount;
     if (data) check(data.pointCount === points.length, "Comparison TIN point count");
   });
   await required("V2", "Create a volume surface and check both prisms", async step => {
+    await inspectPlanes(state, read, step.details);
     const data = await create("volume surface", "create_tin_volume_surface", {
       baseSurfaceHandle: state.handles.surface, comparisonSurfaceHandle: state.handles.comparison,
       volumeSurfaceName: volumeName, cutFactor, fillFactor,
@@ -73,6 +105,15 @@ export async function buildEarthwork({ state, required, write, points }) {
   });
   for (const [i, { x, label }] of squares.entries()) {
     await required("V" + (3 + i), "Create a closed " + label + " boundary", async step => {
+      if (i === 0) {
+        const whole = await read("surface_volume", { surfaceName: volumeName });
+        const { handle, baseSurfaceHandle, comparisonSurfaceHandle, isOutOfDate, cutFactor, fillFactor } = whole;
+        const before = step.details.beforeBoundary = {
+          handle, baseSurfaceHandle, comparisonSurfaceHandle, isOutOfDate, cutFactor, fillFactor,
+        };
+        checkWhole(whole, false, before);
+        checkSources(state, whole, whole);
+      }
       const vertices = [[x - 5, 2045, 0], [x + 5, 2045, 0], [x + 5, 2055, 0], [x - 5, 2055, 0]];
       const data = await create(label + " boundary", "create_polyline", { vertices, closed: true }, step, label);
       if (data) check(data.closed === true && data.vertexCount === 4, "Expected a closed four-vertex polyline");

@@ -415,6 +415,7 @@ function run(civil, overrides = {}) {
     expectedPath: FIXTURE,
     fileExists: (file) => civil.backups.includes(file),
     fileStamp: (file) => {
+      if (civil.backups.includes(file)) return "backup";
       assert.equal(file, civil.active);
       return String(civil.fileStamp);
     },
@@ -476,6 +477,70 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.match(markdown, /\| W1 \| Preview/);
 });
 
+test("X4 reports a transient or persistent DBMOD without saving either drawing", async () => {
+  for (const later of [0, 1]) {
+    const civil = simulatedCivil();
+    let sinceSwitch = false;
+    const after = [];
+    const report = await run(civil, {
+      client: {
+        async callTool(req, options) {
+          if (sinceSwitch) after.push(req.name);
+          const reply = await civil.client.callTool(req, options);
+          if (req.arguments.description === "MCP smoke: back to the fixture") {
+            civil.dbmod = 1;
+            sinceSwitch = true;
+          }
+          return reply;
+        },
+      },
+      sleep: async ms => {
+        if (sinceSwitch) {
+          assert.equal(ms, 1500);
+          civil.dbmod = later;
+        }
+      },
+    });
+    const step = report.steps.find(step => step.id === "X4");
+    assert.equal(report.ok, true);
+    assert.equal(step.status, "warn");
+    assert.equal(step.details.dbmod, 1);
+    assert.equal(step.details.dbmodLater, later);
+    assert.equal(step.details.fileStampChanged, false);
+    assert.equal(step.details.backupStampChanged, false);
+    assert.deepEqual(after, ["civil3d_query", "civil3d_query"]);
+  }
+});
+
+test("X4 fails when a file stamp or object count changes, or the wrong drawing replies", async () => {
+  for (const what of ["fixture", "backup", "count", "identity"]) {
+    const civil = simulatedCivil();
+    let back = false;
+    const report = await run(civil, {
+      fileStamp: file => {
+        const changed = civil.backups.includes(file) ? what === "backup" : what === "fixture";
+        return back && changed ? "changed" : "stamp";
+      },
+      client: {
+        async callTool(req, options) {
+          const reply = await civil.client.callTool(req, options);
+          if (back && what === "identity") {
+            const data = JSON.parse(reply.content[0].text);
+            reply.content[0] = text({ ...data, fingerprintGuid: "{F2}" });
+          }
+          if (req.arguments.description === "MCP smoke: back to the fixture") {
+            back = true;
+            if (what === "count") civil.counts.surfaces++;
+          }
+          return reply;
+        },
+      },
+    });
+    assert.equal(report.ok, false, what);
+    assert.equal(report.steps.find(step => step.id === "X4").status, "fail");
+  }
+});
+
 test("the actual named-recipe binder accepts the complete generated smoke run", async () => {
   const civil = simulatedCivil();
   const report = await run(civil, { earthwork: true });
@@ -488,7 +553,7 @@ test("the actual named-recipe binder accepts the complete generated smoke run", 
     named.add(args.skill);
   }
   for (const skill of ["profile_design_check", "road_context", "road_samples", "change_impact", "material_list_inventory", "road_locator",
-    "create_tin_volume_surface", "surface_volume", "bounded_volumes",
+    "create_tin_volume_surface", "surface_volume", "bounded_volumes", "compare_surface_elevations",
     "corridor_target_audit", "corridor_transition_audit", "corridor_points_by_code", "corridor_applied_section", "road_section", "corridor_section_check"])
     assert.ok(named.has(skill), skill);
   const status = civil.calls.filter(c => c.args.action === "status" && c.args.idempotencyKey);
@@ -504,6 +569,16 @@ test("the optional earthwork controls agree with independent cell integration on
   assert.equal(report.roadChecks.passed, 28);
   assert.equal(report.roadChecks.complete, true);
   const calls = civil.calls.map(c => c.args);
+  const details = id => report.steps.find(step => step.id === id).details;
+  assert.equal(details("F1").pointCount, 189);
+  assert.equal(details("V1").pointCount, 189);
+  assert.equal(details("V2").beforeCreate.valid, 3);
+  assert.equal(details("V3").beforeBoundary.fillMinusCut, -12800);
+  assert.equal(details("V3").fileStampChanged, true);
+  assert.equal(calls.filter(r => r.skill === "compare_surface_elevations").length, 1);
+  assert.equal(calls.filter(r => r.skill === "surface_volume").length, 3);
+  assert.equal(calls[calls.findIndex(r => r.skill === "create_tin_volume_surface") - 1].skill, "compare_surface_elevations");
+  assert.equal(calls[calls.findIndex(r => r.skill === "create_polyline") - 1].skill, "surface_volume");
   const [a, b] = calls.filter(r => r.skill === "create_tin_surface");
   assert.equal(a.params.points.length, 189);
   assert.equal(b.params.points.length, 189);
@@ -564,7 +639,11 @@ test("the live run distinguishes a rolled-back volume from an unsaved boundary a
     assert.equal(report.ok, false);
     assert.deepEqual(report.roadChecks.failed, [id]);
     assert.equal(afterError, 0);
-    const evidence = report.steps.find(step => step.id === id).details.writes;
+    const details = report.steps.find(step => step.id === id).details;
+    assert.equal(details.fileStampChanged, false);
+    if (id === "V2") assert.deepEqual(details.beforeCreate.samples.map(s => s.difference), [-1.2, 0, 0.8]);
+    else assert.equal(details.beforeBoundary.adjustedFillMinusCut, -23136);
+    const evidence = details.writes;
     assert.equal(evidence.length, 1);
     const [item] = evidence;
     assert.equal(item.errorCode, code);
@@ -607,8 +686,18 @@ test("even an optional corridor step stops all calls on a failed or uncertain sa
 
 test("incorrect earthwork evidence fails the requested control and stops further writes", async () => {
   for (const [id, skill, change] of [
+    ["V2", "compare_surface_elevations", d => { d.surfaceA.isOutOfDate = true; }],
+    ["V2", "compare_surface_elevations", d => { delete d.surfaceB.isOutOfDate; }],
+    ["V2", "compare_surface_elevations", d => { d.surfaceB = d.surfaceA; }],
+    ["V2", "compare_surface_elevations", d => { d.samples[0].difference *= -1; }],
+    ["V2", "compare_surface_elevations", d => { d.samples[1].elevationB = null; }],
+    ["V2", "compare_surface_elevations", d => { d.valid--; }],
+    ["V2", "compare_surface_elevations", d => { d.samples[1].statusA = "outside_surface"; }],
+    ["V2", "compare_surface_elevations", d => { d.units = "Feet"; }],
     ["V2", "create_tin_volume_surface", d => { d.baseSurface = d.comparisonSurface; }],
     ["V2", "create_tin_volume_surface", d => { d.adjustedFillMinusCut *= -1; }],
+    ["V3", "surface_volume", d => { d.isOutOfDate = true; }],
+    ["V3", "surface_volume", d => { d.fillVolume = 0; }],
     ["V5", "surface_volume", d => { d.fillMinusCut *= -1; }],
     ["V5", "bounded_volumes", d => { d.boundaries[0].adjustedCut = 120; }],
     ["V5", "bounded_volumes", d => { d.complete = false; }],
@@ -623,7 +712,8 @@ test("incorrect earthwork evidence fails the requested control and stops further
       async callTool(request, options) {
         const reply = await call(request, options);
         const args = request.arguments;
-        if (args.skill === skill && Boolean(args.drawingFile) === (id === "D5")) {
+        if (args.skill === skill && Boolean(args.drawingFile) === (id === "D5") &&
+            (id !== "V5" || civil.handles.cut)) {
           const data = JSON.parse(reply.content[0].text);
           change(data);
           reply.content[0] = text(data);
