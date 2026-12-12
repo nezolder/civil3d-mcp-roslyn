@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["mintavonalak létrehozása szelvényenként", "create sample lines at stations with left and right swath widths", "mintavonal csoport keresztszelvényekhez", "sample lines from a station list or interval"]
 workflow_tags: ["modeling", "drawing_view"]
 tested_civil_version: "2025"
-validation_summary: "Offline + live (Civil 3D 2025, disposable copy): 37 lines from interval, geometry points and explicit stations, saved, reopened; vertices, widths and ground sections read back. Station equations and skew lines unverified."
+validation_summary: "Offline + live (Civil 3D 2025, disposable copy): 37 lines from interval, geometry points and explicit stations, saved, reopened; vertices, widths and ground sections read back. Native station labels, station equations and skew lines unverified."
 verify_after: "Use `section_inventory` to match the group and raw stations. Check widths, vertex coordinates and sampled source identities separately."
 parameters:
   - name: alignmentHandle
@@ -53,6 +53,10 @@ parameters:
     type: string
     required: false
     description: Prefix of generated names (default "SL_")
+  - name: useCivilStationText
+    type: bool
+    required: false
+    description: Use the alignment's Civil display string for generated station text, preserving local formatting. Default false uses a padded number.
   - name: nameDecimals
     type: int
     required: false
@@ -77,6 +81,7 @@ var rangeEnd = double.NaN;
 var includeGeometryPoints = false;
 var sampledSources = new (string handle, string sectionStyleName)[] { };
 var namePrefix = "SL_";
+var useCivilStationText = false;
 var nameDecimals = 2;
 var nameIntegerDigits = 3;
 var tolerance = 1e-3;
@@ -132,6 +137,15 @@ if (!inAlignment(firstStation) || !inAlignment(lastStation) || lastStation < fir
 
 string FormatStation(double station)
 {
+    if (useCivilStationText)
+    {
+        try
+        {
+            var label = alignment.GetStationStringWithEquations(station);
+            return string.IsNullOrWhiteSpace(label) ? null : label;
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { return null; }
+    }
     var text = Math.Abs(station).ToString("F" + nameDecimals, System.Globalization.CultureInfo.InvariantCulture);
     var dot = text.IndexOf('.');
     var integerPart = dot < 0 ? text : text.Substring(0, dot);
@@ -139,7 +153,7 @@ string FormatStation(double station)
     return (station < 0 ? "-" : "") + text;
 }
 
-// Requested stations keyed to 1 mm; explicit rows win over generated ones.
+// Requested stations keyed to 0.001 drawing unit; explicit rows win over generated ones.
 var planned = new SortedDictionary<long, (double station, string name, string origin)>();
 void Plan(double station, string name, string origin)
 {
@@ -176,7 +190,10 @@ foreach (ObjectId id in alignment.GetSampleLineGroupIds())
 {
     var candidate = Transaction.GetObject(id, OpenMode.ForRead) as SampleLineGroup;
     if (candidate != null && !candidate.IsErased && candidate.Name.Equals(groupName, StringComparison.OrdinalIgnoreCase))
+    {
+        if (group != null) return RejectWrite("Several sample line groups match groupName. Verify the group before extending it.");
         group = candidate;
+    }
 }
 var existingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 var existingStations = new List<double>();
@@ -201,7 +218,11 @@ foreach (var item in planned.Values)
         skippedExisting.Add(new { item.station, reason = "A sample line already exists at this station in the group." });
         continue;
     }
-    toCreate.Add((item.station, item.name != "" ? item.name : namePrefix + FormatStation(item.station), item.origin));
+    var label = item.name == "" ? FormatStation(item.station) : item.name;
+    var name = item.name == "" ? namePrefix + label : item.name;
+    if (label == null || !isName(name))
+        return RejectWrite("Cannot generate a valid sample line name. Use an explicit name.", new { item.station });
+    toCreate.Add((item.station, name, item.origin));
 }
 var collisions = toCreate.GroupBy(c => c.name, StringComparer.OrdinalIgnoreCase)
     .Where(g => g.Count() > 1 || existingNames.Contains(g.Key)).Select(g => g.Key).ToList();
@@ -267,6 +288,7 @@ foreach (var item in toCreate)
         new Point2dCollection { new Point2d(leftX, leftY), new Point2d(rightX, rightY) });
     var line = (SampleLine)Transaction.GetObject(lineId, OpenMode.ForRead);
 
+    if (line.Name != item.name) throw new InvalidOperationException("The created sample line name differs from the planned name.");
     // Verify the actual vertices against the requested points; projecting
     // the end points back to a station is not reliable near curves.
     var vertices = line.Vertices.Cast<SampleLineVertex>().ToList();
@@ -307,6 +329,7 @@ foreach (SectionSource source in group.GetSectionSources())
 
 return new {
     success = true,
+    useCivilStationText,
     alignment = new { name = alignment.Name, handle = alignment.Handle.ToString() },
     group = new { name = group.Name, handle = group.Handle.ToString(), created = groupCreated, sampleLineCount = group.GetSampleLineIds().Count },
     leftWidth,
@@ -320,9 +343,11 @@ return new {
 
 ## Usage Notes
 
+- `useCivilStationText: true` uses `GetStationStringWithEquations` for the station text in generated names. Preview for duplicate or invalid names, especially when Civil rounds different stations to the same label. The numeric station remains the input to geometry. `nameDecimals` and `nameIntegerDigits` apply to numeric formatting only.
+
 - This is a write-capable template: confirm the full drawing identity first and run it with `civil3d_execute`; use `saveDrawing: true` only for an approved save.
-- Stations come from three places, merged and deduplicated to 1 mm: explicit `stations` rows such as `[[14.01, ""], [41.44, "KSZ_A"]]`, multiples of `interval` within `rangeStart..rangeEnd` plus both range ends, and with `includeGeometryPoints` the alignment's geometry points in that range. Stations already present in an existing group are skipped and listed.
+- Stations come from three places, merged and deduplicated to 0.001 drawing unit: explicit `stations` rows such as `[[14.01, ""], [41.44, "KSZ_A"]]`, multiples of `interval` within `rangeStart..rangeEnd` plus both range ends, and with `includeGeometryPoints` the alignment's geometry points in that range. Stations already present in an existing group are skipped and listed.
 - Each sample line is straight and perpendicular, from offset `-leftWidth` (left of the alignment in its stationing direction) to `+rightWidth`. The template checks the created vertices against the computed left, centre and right points and the reported station; it does not rely on projecting end points back to the alignment, which can jump to another station near tight curves.
-- Generated names are `namePrefix` plus the actual station, invariant culture and zero padded, for example `SL_014.01`. Collisions, including with names already in the group, stop the run before writing; raise `nameDecimals` or give explicit names. Names are labels only: after moving a sample line, its `Station` is the truth, not its name.
+- Default generated names are `namePrefix` plus the actual station, invariant culture and zero padded, for example `SL_014.01`. Collisions, including with names already in the group, stop the run before writing; raise `nameDecimals` or give explicit names. Names are labels only: after moving a sample line, its `Station` is the truth, not its name.
 - `sampledSources` lists the surfaces (or other section sources) to sample, each with an optional section style chosen by role, for example the existing-ground style for the existing ground surface. Pick sources by handle; several surfaces of the same type are not guessed.
 - A sample line group can then get a native section view group with `create_section_view_group`.

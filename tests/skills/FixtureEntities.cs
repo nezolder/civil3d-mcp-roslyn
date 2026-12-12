@@ -51,7 +51,9 @@ public class Alignment : Entity
   public List<AlignmentEntity> Components { get; } = new();
   public double Length { get; set; } = 200;
   public AlignmentEntity GetEntityByOrder(int index) => Components[index];
-  public string GetStationStringWithEquations(double raw) => "display-" + raw.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+  public Func<double, string>? StationText { get; set; }
+  public string GetStationStringWithEquations(double raw) => StationText != null ? StationText(raw)
+    : "display-" + raw.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
   public AlignmentEntity EntityAtStation(double raw) => new AlignmentArc();
   public void StationOffset(double x, double y, ref double station, ref double offset)
   {

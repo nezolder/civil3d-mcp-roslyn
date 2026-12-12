@@ -10,6 +10,23 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Separate drawing units, plotted sizes and station display
+
+The two template sheet recipes handle metre, international foot and US
+survey foot models with 1 to 1 millimetre or inch paper. Give a verified
+`paperMmPerUnit` for other setups and `bandMmPerUnit` when using bands
+in a foot drawing. The fit report considers top and bottom bands in
+each view. A null `fitsAll` means the fit could not be established.
+
+`useCivilStationText` opts into Civil's formatted station in sample line
+and group view names. Explicit `{km}` and `{m}` parts convert feet to
+metric lengths. `plot_view_image` can list local plot options, locate
+model space by type and take an explicit media name and file format.
+
+**Evidence.** 2025 API compilation and synthetic tests cover conversions,
+both band directions, display names and raster formats. Earlier live tests
+used metric sheets. Other units and the new options await live testing.
+
 ## 2026-12-12 · Select styles and survey codes from the actual drawing
 
 `road_design_readiness` lists 17 families with independent pages. It supports

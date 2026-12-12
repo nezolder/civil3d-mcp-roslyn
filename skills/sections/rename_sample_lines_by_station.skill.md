@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["mintavonalak átnevezése szelvény szerint", "rename sample lines by actual station", "mintavonal nevek frissítése a tényleges szelvényre", "sample line names follow station after moving lines"]
 workflow_tags: ["modeling", "drawing_view"]
 tested_civil_version: "2025"
-validation_summary: "Offline compile + live (Civil 3D 2025, disposable copy): 22 lines, 4 moved incl. a name swap; preview kept DBMOD=0, apply renamed 3, saved, reopened, read back. km+m format live, refusal paths and station equations unverified."
+validation_summary: "Offline compile + live (Civil 3D 2025, disposable copy): 22 lines, 4 moved incl. a name swap; preview kept DBMOD=0, apply renamed 3, saved, reopened, read back. Metric km+m live. Native display strings, foot conversion and station equations unverified in Civil."
 verify_after: "Compare `section_inventory` by line handle. Check new names against raw stations and verify unchanged neighbours."
 parameters:
   - name: sampleLineGroupHandle
@@ -17,6 +17,10 @@ parameters:
     type: string
     required: false
     description: New name pattern with {station} (zero padded station), {km} and {m} (kilometre and metre parts, as in 0+014.01); must contain {station} or {m} (default "SL_{station}")
+  - name: useCivilStationText
+    type: bool
+    required: false
+    description: Use the alignment's Civil display string for generated station text, preserving local formatting. Default false uses a padded number.
   - name: nameDecimals
     type: int
     required: false
@@ -48,6 +52,7 @@ parameters:
 ```csharp
 var sampleLineGroupHandle = "SAMPLE_LINE_GROUP_HANDLE";
 var nameFormat = "SL_{station}";
+var useCivilStationText = false;
 var nameDecimals = 2;
 var nameIntegerDigits = 3;
 var onlyNamePrefix = "";
@@ -113,9 +118,35 @@ var lastStation = double.IsNaN(rangeEnd) ? lines.Last().Station : rangeEnd;
 if (lastStation < firstStation)
     return RejectWrite("rangeEnd must not be smaller than rangeStart.");
 
+// {km} and {m} denote physical metric parts even when Civil stores raw stations in feet.
+var stationToMetres = 1.0;
+if (usesKmParts)
+{
+    var zone = CivilDoc.Settings.DrawingSettings.UnitZoneSettings;
+    stationToMetres = zone.DrawingUnits switch {
+        Autodesk.Civil.Settings.DrawingUnitType.Meters => 1.0,
+        Autodesk.Civil.Settings.DrawingUnitType.Feet => zone.ImperialToMetricConversion switch {
+            Autodesk.Civil.Settings.ImperialToMetricConversionType.InternationalFoot => 0.3048,
+            Autodesk.Civil.Settings.ImperialToMetricConversionType.UsSurveyFoot => 1200.0 / 3937.0,
+            _ => double.NaN
+        },
+        _ => double.NaN
+    };
+    if (!double.IsFinite(stationToMetres))
+        return RejectWrite("The drawing unit for kilometre names is unknown. Use {station}.");
+}
 var invariant = System.Globalization.CultureInfo.InvariantCulture;
 string FormatStation(double station)
 {
+    if (useCivilStationText)
+    {
+        try
+        {
+            var label = alignment.GetStationStringWithEquations(station);
+            return string.IsNullOrWhiteSpace(label) ? null : label;
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { return null; }
+    }
     var text = Math.Abs(station).ToString("F" + nameDecimals, invariant);
     var dot = text.IndexOf('.');
     var integerPart = dot < 0 ? text : text.Substring(0, dot);
@@ -124,16 +155,18 @@ string FormatStation(double station)
 }
 string BuildName(double station)
 {
-    var name = nameFormat.Replace("{station}", FormatStation(station));
+    var name = nameFormat;
     if (usesKmParts)
     {
         // Split the already rounded value, so 999.999 with 2 decimals gives 1+000.00.
-        var rounded = decimal.Parse(station.ToString("F" + nameDecimals, invariant), invariant);
+        var rounded = decimal.Parse((station * stationToMetres).ToString("F" + nameDecimals, invariant), invariant);
         var km = decimal.Floor(rounded / 1000m);
         var metres = (rounded - km * 1000m).ToString("000" + (nameDecimals > 0 ? "." + new string('0', nameDecimals) : ""), invariant);
         name = name.Replace("{km}", km.ToString("0", invariant)).Replace("{m}", metres);
     }
-    return name;
+    if (!placeholders.Contains("station")) return name;
+    var text = FormatStation(station);
+    return text == null ? null : name.Replace("{station}", text);
 }
 
 // Distance in plan from a point to the sample line's own vertex polyline.
@@ -222,16 +255,18 @@ if (apply && toRename.Count > 0)
 
 return new {
     success = true,
+    useCivilStationText,
     applied = apply,
     alignment = new { name = alignment.Name, handle = alignment.Handle.ToString() },
     group = new { name = group.Name, handle = group.Handle.ToString(), sampleLineCount = lines.Count },
     nameFormat,
+    stationToMetres = usesKmParts ? (double?)stationToMetres : null,
     renameCount = toRename.Count,
     unchangedCount = rows.Count(r => r.status == "unchanged"),
     keptCount = rows.Count(r => r.status.StartsWith("kept")),
     lines = rows.Select(r => new {
         handle = r.line.Handle.ToString(),
-        station = Math.Round(r.station, 4),
+        station = Math.Round(r.station, 4), stationKey = r.station.ToString("R", invariant),
         oldName = r.oldName,
         newName = r.newName,
         status = r.status == "rename" && apply ? "renamed" : r.status
@@ -241,9 +276,12 @@ return new {
 
 ## Usage Notes
 
+- `useCivilStationText: true` uses `GetStationStringWithEquations` for the station text in generated names. Preview for duplicate or invalid names, especially when Civil rounds different stations to the same label. The numeric station remains the input to geometry. `nameDecimals` and `nameIntegerDigits` apply to numeric formatting only.
+
 - This is a write-capable template: confirm the full drawing identity first and run it with `civil3d_execute`. Run it first with `apply: false` (the default), which only lists the planned names and opens nothing for write; then with `apply: true`, and `saveDrawing: true` only for an approved save.
-- The new name comes from each line's `Station`, which Civil 3D keeps current when a line is moved. Before renaming, the template checks that the alignment point at that station lies on the line's own vertices (within 1 mm); if any selected line fails this check, nothing is renamed and the lines are listed. It does not project the end points back to the alignment, which can jump to another station near tight curves.
-- `nameFormat` placeholders: `{station}` is the station with `nameIntegerDigits` zero padding (default `SL_{station}` gives `SL_014.01`, the same names `create_sample_lines` makes); `{km}` and `{m}` split it into kilometres and metres, so `KSZ_{km}+{m}` gives `KSZ_0+014.01` and `KSZ_1+000.00` at station 999.999 with 2 decimals. Text outside the braces is kept, invariant culture.
+- The new name comes from each line's `Station`, which Civil 3D keeps current when a line is moved. Before renaming, the template checks that the alignment point at that station lies on the line's own vertices (within 0.001 drawing unit); if any selected line fails this check, nothing is renamed and the lines are listed. It does not project the end points back to the alignment, which can jump to another station near tight curves.
+- `useCivilStationText` applies to `{station}`. `{km}` and `{m}` always mean metric parts, converted using the drawing’s foot definition where applicable. Use the Civil format for native foot-based stationing.
+- Default `nameFormat` placeholders: `{station}` is the station with `nameIntegerDigits` zero padding (default `SL_{station}` gives `SL_014.01`, the same names `create_sample_lines` makes); `{km}` and `{m}` split it into kilometres and metres, so `KSZ_{km}+{m}` gives `KSZ_0+014.01` and `KSZ_1+000.00` at station 999.999 with 2 decimals. Text outside the braces is kept, invariant culture.
 - Only lines inside `rangeStart..rangeEnd` whose current name starts with `onlyNamePrefix` are renamed; for example `onlyNamePrefix: "SL_"` leaves hand-named lines such as `KSZ_A` alone. Kept lines are listed with their reason, and their names count for the collision check.
 - Two lines at the same station (at the chosen decimals), or a new name equal to a kept name, stop the run before writing; raise `nameDecimals` or narrow the selection. Renaming goes through temporary names, so names can be swapped or shifted along the group in one run.
 - Sample line labels show the new names. Section view names are separate text and are not changed by this recipe. Alignments with station equations are refused.

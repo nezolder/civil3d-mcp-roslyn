@@ -322,6 +322,40 @@ internal static class EngineeringSkillInputTests
         Add(stringsFile, "literal blank code rejected", false, Change(strings, "codes", "new string[] { \"  \" }"));
         Add(stringsFile, "codes without coded sources", false, Change(Change(strings, "includeCogoPoints", "false"), "includeBlocks", "false"));
 
+        var layoutFile = "sections/plan_section_sheet_fit.skill.md";
+        var sheetInputs = new Dictionary<string, string> {
+            ["sampleLineGroupHandle"] = "\"A\"", ["referenceSourceHandle"] = "\"2B\"",
+            ["templatePath"] = "\"Template.dwt\"", ["sectionViewStyleName"] = "\"断面\""
+        };
+        Add(layoutFile, "paper and band conversion implicit", true, sheetInputs);
+        Add(layoutFile, "paper calibration needs a single layout", false,
+            Change(Change(sheetInputs, "paperMmPerUnit", "1.0"), "layoutNames", "\"A|B\""));
+        Add(layoutFile, "calibrated plate", true, Change(Change(sheetInputs, "paperMmPerUnit", "25.4"), "layoutNames", "\"A\""));
+        Add(layoutFile, "invalid band calibration", false, Change(sheetInputs, "bandMmPerUnit", "-1.0"));
+        var groupFile = "sections/create_section_view_group.skill.md";
+        var groupInputs = new Dictionary<string, string> {
+            ["sampleLineGroupHandle"] = "\"A\"", ["insertionX"] = "0.0", ["insertionY"] = "0.0"
+        };
+        Add(groupFile, "draft without template", true, groupInputs);
+        Add(groupFile, "draft has no sheet calibration", false, Change(groupInputs, "bandMmPerUnit", "1.0"));
+        Add(groupFile, "calibrated named placement", true, Change(Change(Change(groupInputs,
+            "templatePath", "\"Template.dwt\""), "layoutName", "\"A\""), "paperMmPerUnit", "25.4"));
+
+        var plotFile = "drawing/plot_view_image.skill.md";
+        probes.Add(new("pixel media names and custom drivers", plotFile, true, new() { ["deviceName"] = "\"図面 JPEG.pc3\"" },
+            """
+            return new { success = extension == "jpg" && pixelSize.IsMatch("Raster_(1600.00_x_1280.00_Pixels)")
+                && pixelSize.IsMatch("800,00 × 600,00 px") && pixelSize.IsMatch("900x600px")
+                && !pixelSize.IsMatch("DIN 210 x 297 mm") && !pixelSize.IsMatch("900.5 x 600 px")
+                && !pixelSize.IsMatch("400x300 pixelsomething") };
+            """));
+        probes.Add(new("custom raster PC3 format and language independent model tab", plotFile, true,
+            new() { ["deviceName"] = "\"Geodézia.pc3\"", ["imageFormat"] = "\"jpg\"", ["modelSpace"] = "true" },
+            "return new { success = extension == \"jpg\" };"));
+        Add(plotFile, "cannot request a named sheet and the model tab", false,
+            new() { ["modelSpace"] = "true", ["layoutName"] = "\"L-1\"" });
+        Add(plotFile, "wrong custom image extension", false, new() { ["imageFormat"] = "\"pdf\"" });
+
         var trees=new List<SyntaxTree>();
         for(var index=0;index<probes.Count;index++)
         {

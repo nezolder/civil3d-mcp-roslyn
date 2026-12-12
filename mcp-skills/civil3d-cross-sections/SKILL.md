@@ -43,7 +43,9 @@ Use a known recipe directly, adapt a template or write custom C# for the task.
 4. `create_section_view_group` with the planned `elevationHeight`: Civil 3D places the views on
    sheets from their size at creation, and a later height change does not move them to new sheets.
 5. `shift_section_view_elevations` in `belowLowest` mode with the same height sets each datum.
-6. Check a plot (`plot_layouts_to_pdf` or `plot_view_image`): `sheetFit` is a geometric check only.
+6. Check a plot (`plot_layouts_to_pdf` or `plot_view_image`). A null `sheetFit.fitsAll`
+   needs inspection. Reuse any verified `paperMmPerUnit` and `bandMmPerUnit`
+   from the planning call. Use `plot_view_image` with `listOptions: true` for local devices.
 
 ## Reading the answers
 

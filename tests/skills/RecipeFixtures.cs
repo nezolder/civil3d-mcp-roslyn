@@ -14,11 +14,11 @@ namespace RecipeFixtures;
 /// </summary>
 internal sealed class Recipes(string root, IReadOnlyList<MetadataReference> platform)
 {
-  private readonly Dictionary<string, Type> _compiled = new();
+  private readonly Dictionary<(string Recipe, Func<string, string>? Extract), Type> _compiled = new();
 
   internal Model Create(string recipe, Func<string, string>? extractGuard = null)
   {
-    var key = extractGuard == null ? recipe : recipe + "#guard";
+    var key = (recipe, extractGuard);
     if (!_compiled.TryGetValue(key, out var type))
     {
       var file = Path.Combine(root, "skills", recipe + ".skill.md");
@@ -166,7 +166,8 @@ public sealed partial class CivilDocument
   public CivilDocument Settings => this;
   public CivilDocument DrawingSettings => this;
   public CivilDocument UnitZoneSettings => this;
-  public string DrawingUnits => "Meters";
+  public Autodesk.Civil.Settings.DrawingUnitType DrawingUnits { get; set; }
+  public Autodesk.Civil.Settings.ImperialToMetricConversionType ImperialToMetricConversion { get; set; }
 }
 
 internal static partial class Cases
@@ -194,6 +195,7 @@ internal static partial class Cases
     SectionChecks(recipes);
     ProjectCodes(recipes);
     ProjectStyles(recipes);
+    SectionSheets(recipes);
     CrossingPlans(recipes);
     SectionPages(recipes);
     RoadContext(recipes);
