@@ -1,21 +1,19 @@
 ---
 name: civil3d-alignments-profiles
-description: Create, read and convert Civil 3D alignments and profiles through this server - alignments from PI coordinates or a polyline, dynamic offset alignments, station and offset of points, the lines, arcs and spirals of an alignment, design profiles from PVIs, ground profiles with a profile view, profile elevations at stations. Use it before writing own C# for alignment or profile work.
+description: Create, read and convert Civil 3D alignments and profiles through this server - alignments from PI coordinates or a polyline, dynamic offset alignments, station and offset of points, the lines, arcs and spirals of an alignment, design profiles from PVIs, ground profiles with a profile view, profile elevations at stations.
 ---
 
 # Alignments and profiles
 
-The server has reviewed recipes for the usual alignment and profile work. Run them by name instead
-of writing C#: they already handle the Civil 3D API traps listed at the end.
+Use a known recipe directly, adapt a template or write custom C# for the task.
 
-## Order of work
+## Finding the right objects
 
 1. `civil3d_skills` with `action: "status"` names the drawing; pass its `databaseFilename` and
    `fingerprintGuid` as `expectedDrawing` in every later call.
 2. `civil3d_query` with `skill: "list_alignments"` lists the alignments with their handles and
    station ranges; `list_profiles` lists the profiles of an alignment.
-3. Pick the recipe from the table, read its parameters with `civil3d_skills` `action: "get"`,
-   `view: "card"`, then run it with `skill` and `params`.
+3. For unfamiliar inputs, use `civil3d_skills` with `action: "get"` and `view: "card"`.
 
 ## Which recipe
 
@@ -58,8 +56,7 @@ before sending anything again.
 
 ## When no recipe fits
 
-Search the catalogue (`civil3d_skills` `action: "search"`) before writing C#. If own C# is needed,
-fetch the nearest recipe with `action: "get"` and adapt it. The traps they already handle:
+The recipe templates illustrate these Civil API details.
 
 - `Alignment.PointLocation`, `Alignment.StationOffset` and `Profile.ElevationAt` throw outside the
   object's range; compare with `StartingStation` and `EndingStation` first.

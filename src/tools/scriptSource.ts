@@ -12,17 +12,14 @@ export const skillNameSchema = z
   .string()
   .optional()
   .describe(
-    "Instead of code: the name of a civil3d_skills skill whose run_by_name is true. " +
-      "Its reviewed template runs with params bound; all other inputs apply as with code."
+    "Recipe with run_by_name=true. Mutually exclusive with code."
   );
 
 export const skillParamsSchema = z
   .record(z.string(), z.unknown())
   .optional()
   .describe(
-    "Values for the skill's parameters by name, as listed by civil3d_skills get with view='card'. " +
-      "Omitted optional parameters keep the template default. A 'rows' parameter takes objects with exactly " +
-      "the listed fields or positional arrays; a plain list such as double[] takes an array of values."
+    "Named recipe inputs per card. Rows accept objects or positional arrays."
   );
 
 interface ScriptSourceArgs {

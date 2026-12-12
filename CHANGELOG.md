@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Reduce tool descriptions and allow direct execution of familiar recipes
+
+Short descriptions and the core guide leave the choice of a named recipe, an adapted template
+or custom C# to the caller. They distinguish transaction rollback from external effects and the
+receipt from independent verification. Set `CIVIL3D_MCP_TOOL_DETAILS=full` for extra examples.
+
+**Offline** — In a stdio snapshot the three tools' serialized schemas and core instructions
+dropped from 4,745 to 2,190 tokens (`o200k_base`). All fields apart from descriptive text matched.
+Tests also compare compact and expanded modes.
+**Unverified** — Actual agent actions, billed tokens, task accuracy and latency in clients.
+
 ## 2026-12-12 · Rank recipe searches and optionally include a card
 
 Search now ranks exact names, aliases and engineering terminology before slicing pages. It

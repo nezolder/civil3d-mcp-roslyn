@@ -1,3 +1,4 @@
+import { toolHelp } from "./toolHelp.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -435,11 +436,6 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
   const usageTopics: readonly string[] = GUIDE_TOPICS;
   const taskGuideNames = [...(options.taskGuides?.keys() ?? [])].filter((name) => !usageTopics.includes(name));
   const topics = [...GUIDE_TOPICS, ...taskGuideNames] as [string, ...string[]];
-  const taskGuideTopicText =
-    taskGuideNames.length > 0
-      ? ` Or the name of a task guide (${taskGuideNames.join(", ")}): the order of work, the recipes and the traps ` +
-        "of that kind of task, the same text as its skill:// resource."
-      : "";
   const readInstances = options.listInstances ?? listInstances;
   const apiLookup = options.apiLookup ?? ((parameters: ApiLookupParameters, instanceId?: string) =>
     withApplicationConnection(
@@ -451,71 +447,38 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
   server.registerTool(
     "civil3d_skills",
     {
-      description:
-    "Browse and read Civil 3D code skills (documented C# code templates). " +
-      "Use 'list' to see available skills, 'search' to find by keyword, " +
-      "'get' to read the full skill with code template, 'api_lookup' to search public metadata from already-loaded Civil 3D host assemblies, " +
-      "'status' to see the server's version and every running Civil 3D instance with its instanceId, active drawing, " +
-      "other open drawings, running operation and whether its plugin build matches (runs no command in Civil 3D), " +
-      "or 'guide' to read how to work with this server: the working order, and with a topic the details on " +
-      "identifying the target drawing, writing, errors and C# scripts. Read the guide before the first write. " +
-      "Search ranks Hungarian/English terms across names, aliases and metadata, flagging partial matches. " +
-      "List/search give name, category, description, write scope and run_by_name; the card adds the tested Civil version " +
-      "and the scoped validation summary (null when there is no evidence). " +
-      "Skills are pre-built C# patterns you can adapt and execute via civil3d_execute or civil3d_query. " +
-      "When run_by_name is true, read its parameter card with get and view='card' (type, default and row fields " +
-      "of every parameter), then pass skill and params to civil3d_query (read skills) or civil3d_execute " +
-      "(write skills) instead of sending the code; get with includeCode=false adds the usage notes without the code. " +
-      "A recipe's guides names the task guides of its task (skill://<name>/SKILL.md: the order of work, the reading of " +
-      "the answers and the traps): before the first call of that task read the guide, as an MCP resource or with " +
-      "action 'guide' and topic <name>.",
+      description: toolHelp(
+        "Civil 3D recipes, status and API. Use 'status' for active drawings and running operations, " +
+        "'guide' to read how to work with this server, 'api_lookup' for already-loaded Civil 3D host assemblies. " +
+        "Search English or Hungarian terms. Check partial and requires_write. Use get and view='card' for inputs " +
+        "or run known recipes directly via civil3d_query or civil3d_execute.",
+        "Status needs no drawing command. Search ranks names and aliases first. Cards include defaults, row fields " +
+        "and validation_summary. Guides link to task resources also available through action 'guide' and topic. " +
+        "Use get with includeCode=false for notes or full code to adapt a template."
+      ),
     inputSchema: {
-      action: z
-        .enum(["list", "search", "get", "api_lookup", "status", "guide"])
-        .describe(
-          "list = browse skill metadata, search = find by keyword, get = read full skill, " +
-            "api_lookup = read-only public API metadata search, status = server and plugin versions plus running instances, " +
-            "guide = how to work with this server (working order; details, or a task guide, with topic)"
-        ),
-      topic: z
-        .enum(topics)
-        .optional()
-        .describe(
-          "For 'guide': drawing = identify the target drawing and read, writing = safety inputs, receipt and readback, " +
-            "errors = outcomes, time limits and uncertain results, csharp = script rules and API pitfalls, " +
-            "civil = Civil 3D behaviour (modified flag, data shortcuts, sections, profiles, corridors)." +
-            taskGuideTopicText +
-            " Omit it for the short working order."
-        ),
-      category: z.string().optional().describe("Filter by category (surfaces, alignments, points, etc.)"),
-      query: z.string().optional().describe("Search query for 'search' or 'api_lookup' action"),
-      skillName: z.string().optional().describe("Skill name for 'get' action"),
-      includeCode: z
-        .boolean()
-        .optional()
-        .describe("For 'get': false omits the code template (default true). Use it for skills you run by name."),
-      view: z
-        .enum(["card", "full"])
-        .optional()
-        .describe(
-          "For 'get': card = only what is needed to run the skill by name (each parameter's type, default, " +
-            "row fields and one-line description); full = the whole skill (default). Search with card adds " +
-            "the first result's parameters on this page. For 'status', 'list', " +
-            "'search' and 'api_lookup': full = every field (default: the compact form)."
-        ),
-      assembly: z.string().optional().describe("Allowlisted loaded host assembly filter for api_lookup"),
-      namespace: z.string().optional().describe("Namespace prefix filter for api_lookup"),
+      action: z.enum(["list", "search", "get", "api_lookup", "status", "guide"]),
+      topic: z.enum(topics).optional().describe("Guide topic or task guide name. Omit for core instructions."),
+      category: z.string().optional().describe("Recipe category filter."),
+      query: z.string().optional().describe("Terms for search or api_lookup."),
+      skillName: z.string().optional().describe("Recipe name for get."),
+      includeCode: z.boolean().optional().describe("For get, false returns notes without code."),
+      view: z.enum(["card", "full"]).optional().describe(
+        "card gives parameters for get or the first search result. Defaults to full for get, compact elsewhere."
+      ),
+      assembly: z.string().optional().describe("Loaded assembly for api_lookup."),
+      namespace: z.string().optional().describe("Namespace prefix for api_lookup."),
       instanceId: instanceIdSchema,
       limit: z
         .number()
         .optional()
         .describe(
-          `Maximum list/search/api_lookup results to return (integer 1-${MAX_PAGE_LIMIT}; default ${DEFAULT_SEARCH_LIMIT} for search, ${DEFAULT_PAGE_LIMIT} otherwise)`
+          `Page size 1-${MAX_PAGE_LIMIT}. Default ${DEFAULT_SEARCH_LIMIT} for search, ${DEFAULT_PAGE_LIMIT} otherwise.`
         ),
       cursor: z
         .string()
         .optional()
-        .describe("Opaque nextCursor from a prior list/search call with the same filters"),
+        .describe("nextCursor with unchanged list/search filters."),
     },
     annotations: { title: "Civil 3D skills and API lookup", readOnlyHint: true, openWorldHint: false },
     },

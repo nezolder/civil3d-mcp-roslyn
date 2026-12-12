@@ -1,21 +1,19 @@
 ---
 name: civil3d-cross-sections
-description: Make and check Civil 3D cross sections through this server - sample lines (also on cross rows a surveyor measured), the surfaces and corridors a sample line group samples, section view groups sized to sheets, view elevations, names after stations, quantities of a material list. Use it before writing own C# for sample lines or section views.
+description: Make and check Civil 3D cross sections through this server - sample lines (also on cross rows a surveyor measured), the surfaces and corridors a sample line group samples, section view groups sized to sheets, view elevations, names after stations, quantities of a material list.
 ---
 
 # Cross sections: sample lines, sources and section views
 
-The server has reviewed recipes for the usual cross-section work. Run them by name instead of
-writing C#: they already handle the Civil 3D API traps listed at the end.
+Use a known recipe directly, adapt a template or write custom C# for the task.
 
-## Order of work
+## Finding the right objects
 
 1. `civil3d_skills` with `action: "status"` names the drawing; pass its `databaseFilename` and
    `fingerprintGuid` as `expectedDrawing` in every later call.
 2. `civil3d_query` with `skill: "section_inventory"` lists the sample line groups with their
    alignment, lines, sections and views; `list_alignments` gives the alignment handles.
-3. Pick the recipe from the table, read its parameters with `civil3d_skills` `action: "get"`,
-   `view: "card"`, then run it with `skill` and `params`.
+3. For unfamiliar inputs, use `civil3d_skills` with `action: "get"` and `view: "card"`.
 
 ## Which recipe
 
@@ -64,8 +62,7 @@ source on makes Civil 3D compute sections at every sample line of the group: giv
 
 ## When no recipe fits
 
-Search the catalogue (`civil3d_skills` `action: "search"`) before writing C#. If own C# is needed,
-fetch the nearest recipe with `action: "get"` and adapt it. The traps they already handle:
+The recipe templates illustrate these Civil API details.
 
 - Create views as one section view group. Batch-editing individually created views has crashed
   Civil 3D 2025, and so has erasing a group's views one by one: remove an old group as a whole.

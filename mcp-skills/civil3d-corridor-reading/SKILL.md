@@ -1,21 +1,19 @@
 ---
 name: civil3d-corridor-reading
-description: Read, check or rebuild a Civil 3D corridor through this server - offsets and elevations of coded corridor points along stations, one built section in full, regions, targets, assemblies, section faults, out-of-date corridors. Use it before writing own C# for any corridor question.
+description: Read, check or rebuild a Civil 3D corridor through this server - offsets and elevations of coded corridor points along stations, one built section in full, regions, targets, assemblies, section faults, out-of-date corridors.
 ---
 
 # Reading and rebuilding corridors
 
-The server has reviewed recipes for the usual corridor questions. Run them by name instead of
-writing C#: they already handle the Civil 3D API traps listed at the end.
+Use a known recipe directly, adapt a template or write custom C# for the task.
 
-## Order of work
+## Finding the right objects
 
 1. `civil3d_skills` with `action: "status"` names the drawing; pass its `databaseFilename` and
    `fingerprintGuid` as `expectedDrawing` in every later call.
 2. `civil3d_query` with `skill: "corridor_summary"` lists the corridors with their handles,
    baselines, regions and whether each is out of date. Every other recipe takes a handle from here.
-3. Pick the recipe from the table, read its parameters with `civil3d_skills` `action: "get"`,
-   `view: "card"`, then run it with `skill` and `params`.
+3. For unfamiliar inputs, use `civil3d_skills` with `action: "get"` and `view: "card"`.
 
 ## Which recipe
 
@@ -50,8 +48,7 @@ happened before sending anything again.
 
 ## When no recipe fits
 
-Search the catalogue (`civil3d_skills` `action: "search"`) before writing C#. If own C# is needed,
-fetch the nearest recipe with `action: "get"` and adapt it. The traps it already handles:
+The recipe templates illustrate these Civil API details.
 
 - `Baseline.GetAppliedAssemblyAtStation` needs an exact built station from
   `Baseline.SortedStations()`; any other value throws.

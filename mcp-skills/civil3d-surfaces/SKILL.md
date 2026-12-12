@@ -1,22 +1,20 @@
 ---
 name: civil3d-surfaces
-description: Build, check and measure Civil 3D TIN surfaces through this server - the surfaces and how each was built, elevations at points, two surfaces compared, breaklines from surveyed strings, wrong points removed, volume surfaces and cut and fill inside boundaries. Use it before writing own C# for a surface or an earthwork volume question.
+description: Build, check and measure Civil 3D TIN surfaces through this server - the surfaces and how each was built, elevations at points, two surfaces compared, breaklines from surveyed strings, wrong points removed, volume surfaces and cut and fill inside boundaries.
 ---
 
 # Surfaces and volumes
 
-The server has reviewed recipes for the usual surface questions. Run them by name instead of
-writing C#: they already handle the Civil 3D API traps listed at the end.
+Use a known recipe directly, adapt a template or write custom C# for the task.
 
-## Order of work
+## Finding the right objects
 
 1. `civil3d_skills` with `action: "status"` names the drawing; pass its `databaseFilename` and
    `fingerprintGuid` as `expectedDrawing` in every later call.
 2. `civil3d_query` with `skill: "list_surfaces"` lists the surfaces with their type and
    elevation range; `surface_definition_summary` tells how a TIN was built and whether it is out of
    date.
-3. Pick the recipe from the table, read its parameters with `civil3d_skills` `action: "get"`,
-   `view: "card"`, then run it with `skill` and `params`.
+3. For unfamiliar inputs, use `civil3d_skills` with `action: "get"` and `view: "card"`.
 
 ## Which recipe
 
@@ -63,8 +61,7 @@ belongs in its source drawing, and only on the user's request.
 
 ## When no recipe fits
 
-Search the catalogue (`civil3d_skills` `action: "search"`) before writing C#. If own C# is needed,
-fetch the nearest recipe with `action: "get"` and adapt it. The traps they already handle:
+The recipe templates illustrate these Civil API details.
 
 - Do not create a temporary volume surface in a query: rolled back, it still left the drawing
   marked modified in Civil 3D 2025.

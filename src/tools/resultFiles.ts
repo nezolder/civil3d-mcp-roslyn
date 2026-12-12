@@ -27,8 +27,5 @@ export function usesSaveTable(code: string): boolean {
  * files are on: a client that cannot read them gets today's rules alone.
  */
 export const RESULT_FILES_RULE =
-  "Result files are on: for a list of more than 50 rows call SaveTable(name, rows) in the script and return what " +
-  "it gives, {file, rows, columns, sample, summary} (per column count, empty, min, max, distinct); a result cut " +
-  "for size is also written whole and the reply adds fullResult {file, characters}. The files are JSON on the " +
-  "Civil 3D computer, one row per line: search or read the lines you need instead of asking again; if you " +
-  "cannot read local files, filter in the script instead. ";
+  "SaveTable(name, rows) returns a summary and a JSONL path on the Civil 3D machine. " +
+  "Filter in C# if you cannot read local files.";

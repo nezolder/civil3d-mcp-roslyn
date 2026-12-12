@@ -20,34 +20,19 @@ attempts are allowed, how results are reported) are not part of it.
 <!-- topic: core -->
 ## Working order
 
-1. Before the first drawing call, call `civil3d_skills` with `action: "status"`. It runs no command
-   in Civil 3D and lists every running instance: `instanceId`, plugin build, the full path and
-   `fingerprintGuid` of its active drawing, and whether an operation is running. Do not send a
-   drawing call behind a running operation.
-2. Identify the target drawing by full path and fingerprint and pass both as `expectedDrawing` on
-   every later call. A window title or "the one I opened" is not an identification.
-3. Read with `civil3d_query`. Reading needs no save and no backup. Keep queries bounded and say so
-   when a result was truncated.
-4. Prefer a catalog skill: `civil3d_skills` `search`, then `get` with `view: "card"`; first read
-   the task guide its `guides` names. When `run_by_name` is true, run it with `skill` and `params`
-   instead of sending code.
-5. Write with one `civil3d_execute` call that carries its own checks: `expectedDrawing`,
-   `requireClean: true`, `backup: true`, `saveDrawing: true` when the change should reach the file,
-   and a one-line `description`. The script must not save by itself (`Database.SaveAs`, `QSAVE`).
-   Send a large or unfamiliar change with `preview: true` first.
-6. Read the `receipt` in the reply (`committed`, `saved`, `dbmodAfter`, `backupPath`, `changes`),
-   then read the changed objects back with a separate query.
-7. On an error read `outcome`: `not_started` means nothing ran, `reported_error` means the
-   operation ended and the receipt says whether the change went in, `unknown` means stop. Never
-   resend a write whose outcome is unknown.
+1. Use `civil3d_skills` with `action: "status"` for the target instance, drawing and activity.
+   Pass its full `databaseFilename` and `fingerprintGuid` as `expectedDrawing`. Recheck after a switch.
+2. Read with `civil3d_query`. Use a known `skill` with `params` directly or write synchronous C#.
+   For discovery, `search` or `get` with `view: "card"` gives inputs. Filter by handle or station.
+   Check freshness, coverage and truncation. Distinguish built geometry from estimates.
+3. Use `civil3d_execute` for authorized changes. Choose `requireClean`, `backup` and `preview`
+   to suit the risk. Preserve requested safeguards. Only `saveDrawing: true` requests a disk save.
+   Never save in code. Query and preview roll back their transaction. External effects can persist.
+4. Check the `receipt` for `committed`, `saved` and `changes`. Verify the intended geometry by query.
+   On error check `outcome` and the receipt. Never repeat an unknown write.
 
-Details: `civil3d_skills` with `action: "guide"` and a `topic`:
-
-- `drawing`: identifying the target drawing, and reading.
-- `writing`: read before the first write. Switches, receipt, several drawings.
-- `errors`: read after any error, timeout or crash.
-- `csharp`: read before sending new C#. Compile check and known API pitfalls.
-- `civil`: Civil 3D behaviour: modified flag, data shortcuts, sections, profiles.
+For details use `action: "guide"` with topic `drawing`, `writing`, `errors`, `csharp`, `civil`
+or a task guide name.
 
 <!-- topic: drawing -->
 ## Target drawing and reading
@@ -96,10 +81,8 @@ Details: `civil3d_skills` with `action: "guide"` and a `topic`:
 
 - A read needs no saved state, no `DBMOD` check and no backup. The query transaction is never
   committed. `civil3d_query` still runs the code it is given, so send only code meant to read.
-- Bound each query: name the objects or the area, the fields, and a maximum count; page through
-  long lists. Process large geometry inside the script and return the summary. Count and
-  summarize first, then list what the task needs, rounded, without text drawings: a
-  40000-character reply costs 25000 to 35000 tokens and stays in the conversation.
+- For large results, choose useful fields, aggregate in the script or page by scope.
+  Preserve the identities and station precision needed for follow-up calls.
 - A result is kept below 40000 characters. A collection keeps at most 1000 items, and a result
   that is still too long loses the end of its largest lists, then of long texts. The reply is
   then wrapped as `{result, truncated: [{path, returned, total}]}`, with `reason: "size"` on a
@@ -153,12 +136,10 @@ Rules for the script:
 - `WBLOCK`, `-WBLOCK` and `Database.Wblock()` are not backups.
 - It runs on the main thread inside the provided `Transaction`, which the call commits. Do not
   start parallel work or send two writes at once.
-- Check the postcondition inside the script and throw when it does not hold. The transaction is
-  then rolled back, so a successful reply never hides a half-made change.
-- Split a risky change with several steps (clone, move to another layer, delete) into small
-  separate calls and read the state back between them.
+- Check postconditions inside the script. Throw or return `RejectWrite(reason, details)`
+  on failure. Keep related changes atomic when a partial edit would be invalid.
 
-In a series of writes to one drawing, request the backup on the first call only. After a new
+Choose a backup point that preserves the required state. After a new
 copy the plugin removes its older copies of that drawing in that folder, except the last days'
 and each older day's first (`backupThinning`); an earlier `backupPath` can be gone. Do not add
 copies by hand. `requireClean` can stay on a later call only when the previous call also saved.
@@ -331,8 +312,8 @@ Returning a plain object with `success = false` does not stop a commit.
 
 ### Before sending new code
 
-- Prefer a catalog skill to new code. An unchanged skill needs no extra check; `get` with
-  `view: "card"` lists its parameters with type, default and row fields.
+- Choose a named recipe, adapt its template or write custom code. Use `view: "card"` on
+  `get` or `search` for parameter types, defaults and row fields.
 - For an API member you are not sure of, use `civil3d_skills` with `action: "api_lookup"`. It
   searches the public metadata of the loaded Civil 3D assemblies and runs nothing. Do not dump
   whole assemblies or objects.
