@@ -7,6 +7,16 @@ import path from "node:path";
 import { buildEarthwork, inspectEarthwork } from "./earthwork.mjs";
 import { inspectBuiltLanes, inspectRoad } from "./road-checks.mjs";
 
+/** Prefer the requested product language only on an exact directory match.
+ * Civil's /language codes and regional template packs can differ. */
+export function selectStockTemplate(options, language) {
+  const preferred = options.filter(o => language && o.folder.toLowerCase() === language.toLowerCase());
+  if (preferred.length === 1) return preferred[0].file;
+  if (options.length < 2) return options[0]?.file ?? null;
+  throw new Error("Several stock templates found. Choose --template explicitly. Folders: " +
+    options.map(o => o.folder).join(", "));
+}
+
 export const REPORT_SCHEMA = "civil3d-mcp-live-smoke/v1";
 /** The fixture drawing's file name always starts with this; nothing else is written to. */
 export const FIXTURE_PREFIX = "mcp_smoke";

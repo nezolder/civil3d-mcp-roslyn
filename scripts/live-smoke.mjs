@@ -26,6 +26,7 @@ import {
   roadCoverageText,
   runSmoke,
   samePath,
+  selectStockTemplate,
   startupScript,
 } from "./live-smoke/lib.mjs";
 
@@ -102,19 +103,23 @@ async function status(client) {
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Finds the template Civil 3D ships when none is given. */
-function defaultTemplate() {
+function defaultTemplate(language) {
   const base = path.join(process.env.LOCALAPPDATA ?? "", "Autodesk", "C3D 2025");
   if (!fs.existsSync(base)) return null;
   // The stock file is named "_Autodesk Civil 3D ..." in recent releases and
   // "_AutoCAD Civil 3D ..." in older ones.
   const names = ["_Autodesk Civil 3D (Metric) NCS.dwt", "_AutoCAD Civil 3D (Metric) NCS.dwt"];
-  for (const language of fs.readdirSync(base)) {
+  const options = [];
+  for (const folder of fs.readdirSync(base)) {
     for (const name of names) {
-      const candidate = path.join(base, language, "Template", name);
-      if (fs.existsSync(candidate)) return candidate;
+      const file = path.join(base, folder, "Template", name);
+      if (fs.existsSync(file)) {
+        options.push({ folder, file });
+        break;
+      }
     }
   }
-  return null;
+  return selectStockTemplate(options, language);
 }
 
 function isRunning(pid) {
@@ -134,7 +139,7 @@ async function startCivil(options, outDir, drawingPath) {
   if (process.platform !== "win32") throw new Error("--start-civil works on Windows only.");
   const acadPath = options.acad ?? process.env.CIVIL3D_ACAD_EXE ?? DEFAULT_ACAD;
   if (!fs.existsSync(acadPath)) throw new Error(`acad.exe was not found: ${acadPath} (use --acad).`);
-  const template = options.template ?? defaultTemplate();
+  const template = options.template ?? defaultTemplate(options.language);
   if (!template || !fs.existsSync(template)) {
     throw new Error("No template was found; give one with --template.");
   }

@@ -10,6 +10,16 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Choose a stock fixture consistently across installations
+
+The Windows runner respects `--template` and prefers an exact folder
+match to `--language` among multiple stock templates. With several
+choices and no match it lists the folders for an explicit selection.
+The [template guide](docs/TEMPLATES.md) covers project-specific checks.
+
+**Evidence.** Offline tests cover both folder orders, no templates,
+one language and ambiguous installations.
+
 ## 2026-12-12 · Identify model viewports in sheet templates
 
 Sheet planning and group creation use `Layout.GetViewports()` to exclude

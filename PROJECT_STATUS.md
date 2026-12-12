@@ -25,8 +25,10 @@ Legacy Windows counts above refer to the earlier runner.
 The style inventory covers 17 families. The generated run checks six fixture
 names at S2 and calls the public polyline alignment recipe at F3. The four
 newly required style arguments and exact survey codes are described in the
-[changelog](CHANGELOG.md). Sheet unit handling, native station text and
-plot device discovery also have offline evidence only.
+[template guide](docs/TEMPLATES.md). Sheet units, multiple template windows,
+native station text, plot device discovery, exact object and GIS field selection,
+COGO frequencies and explicit description key dispatch have offline evidence
+only. A positive style name check does not verify its visual contents.
 
 ## At a glance
 

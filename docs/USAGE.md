@@ -359,6 +359,12 @@ Reported from field use, not covered by this repository's tests; treat them as w
 
 Seen in live Civil 3D 2025 work. A point not proven by this repository's own tests says so.
 
+### Project conventions
+
+- Query `road_design_readiness` for the needed style families. Copy exact names.
+  Use `list_cogo_points` with `view: "codes"` for raw survey descriptions.
+  Verify units and local plot devices before checking a sheet.
+
 ### The modified flag
 
 - `DBMOD` shows that the open drawing differs from its file, not that the user has unsaved work.

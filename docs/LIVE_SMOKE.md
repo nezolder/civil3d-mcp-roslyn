@@ -40,6 +40,13 @@ the test. To undo the change, close Civil 3D, move the test bundle outside
 `ApplicationPlugins` and copy the saved bundle back to the original path if
 there was one.
 
+The generated two-lane test uses a metric drawing and the installed
+BasicLane component. Supply `--template` for a different file name.
+With several stock language folders the runner prefers a unique match
+to `--language`, otherwise supply the intended file explicitly. The
+first style in each collection is used only on this disposable drawing.
+See [template conventions](TEMPLATES.md) for a project-specific check.
+
 ## What it does
 
 1. **Start** (`--start-civil`, Windows): a first `acad.exe` start makes a new drawing from the

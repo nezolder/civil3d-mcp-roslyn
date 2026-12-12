@@ -87,6 +87,8 @@ The catalog contains **68 skills**. A recipe ("skill") is a reviewed, documented
 `skills/<category>/`. Recipes marked `run_by_name` (68 of 68, every recipe) can run directly with
 `skill` and `params` instead of `code`, so the template is not sent back and forth; an assistant can
 also fetch a recipe and adapt its code. The full list is in **[docs/RECIPES.md](docs/RECIPES.md)**.
+For a different language, country kit or office standard, see
+[working with project templates](docs/TEMPLATES.md) for styles, codes, units and plot settings.
 
 | Area | Examples of what the recipes do |
 | --- | --- |

@@ -11,6 +11,7 @@ Start with the [README](../README.md) for what the project is and how to install
 | [RECIPES.md](RECIPES.md) | Every recipe in the catalogue, by category |
 | [SKILL_CATALOG.md](SKILL_CATALOG.md) | How recipes are found and run by name, their metadata, the task guides, the API lookup |
 | [ENGINEERING_SKILLS.md](ENGINEERING_SKILLS.md) | Engineering workflows, limits and upstream attribution |
+| [TEMPLATES.md](TEMPLATES.md) | Style and code discovery, project-specific names, measurement and plot units, local validation |
 | [CORRIDOR_CODES.md](CORRIDOR_CODES.md) | Discover point, link and shape codes from templates, assemblies and built geometry, including different labels on each side |
 
 ## Reference

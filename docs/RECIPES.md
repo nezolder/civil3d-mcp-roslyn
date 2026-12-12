@@ -14,6 +14,9 @@ tested on is in its own file (`validation_summary` and notes) and in
 `tests/skills/documented-counts.test.mjs` compares this list with the `skills/` folder, so a recipe
 cannot be added or removed without its row.
 
+See [template conventions](TEMPLATES.md) before choosing styles, codes,
+survey keys or sheet dimensions for a different drawing.
+
 ## Drawing, pictures and files
 
 Folder `skills/drawing/`.

@@ -22,6 +22,7 @@ import {
   readToolResult,
   renderMarkdown,
   runSmoke,
+  selectStockTemplate,
   startupScript,
   surfacePoints,
 } from "../../scripts/live-smoke/lib.mjs";
@@ -1053,6 +1054,17 @@ test("a plugin from another build is a warning, not a stop", async () => {
   assert.equal(report.steps.find((step) => step.id === "S1b").status, "warn");
   assert.equal(report.counts.fail, 0);
   assert.equal(report.ok, true);
+});
+
+test("automatic stock DWT selection is independent of directory order", () => {
+  const hu = { folder: "hun", file: "sablon.dwt" };
+  const en = { folder: "enu", file: "template.dwt" };
+  assert.equal(selectStockTemplate([]), null);
+  assert.equal(selectStockTemplate([hu]), hu.file);
+  assert.equal(selectStockTemplate([en, hu], "HUN"), hu.file);
+  assert.equal(selectStockTemplate([hu, en], "ENU"), en.file);
+  assert.throws(() => selectStockTemplate([hu, en]), /--template/);
+  assert.throws(() => selectStockTemplate([hu, en], "unknown"), /--template/);
 });
 
 test("script parameters are filled in exactly", () => {
