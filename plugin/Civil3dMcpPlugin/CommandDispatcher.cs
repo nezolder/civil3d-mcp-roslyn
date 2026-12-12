@@ -65,6 +65,11 @@ public static class CommandDispatcher
     var timeLimit = ReadScriptTimeLimit(parameters);
     // The caller can use local files or ask for an immutable page through the server.
     var resultFiles = PluginRuntime.GetOptionalBool(parameters, "resultFiles") ?? false;
+    // This is only a cache hint. Values come from the original C# literals.
+    string[]? queryNames = null;
+    if (readOnly && parameters?["queryParameters"] is JsonArray { Count: > 0 } names &&
+        names.All(n => n is JsonValue value && value.TryGetValue<string>(out _)))
+      queryNames = names.Select(n => n!.GetValue<string>()).ToArray();
     ReadWriteSafetyOptions(parameters, readOnly, saveDrawing, record);
     // Keep the plugin debug output free of caller-provided description text.
     System.Diagnostics.Debug.WriteLine($"[C3D-MCP] {(readOnly ? "QUERY" : "EXECUTE")}");
@@ -83,12 +88,14 @@ public static class CommandDispatcher
         var sideContext = new ScriptContext(doc, side.CivilDocument, side.Database, side.Transaction, drawingFile, null)
         {
           ResultFilesEnabled = resultFiles,
+          QueryNames = queryNames,
         };
         return RunScript(sideContext);
       }
       return RunScript(new ScriptContext(doc, civilDoc, db, tr, null, drawingSwitch)
       {
         ResultFilesEnabled = resultFiles,
+        QueryNames = queryNames,
       });
     }, write: !readOnly, expectedDrawing, benchmarkMeasurement, saveDrawing, progress, cancellationToken, record);
 
@@ -374,6 +381,7 @@ public static class CommandDispatcher
   {
     "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
     "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus", "resultPages",
+    "queryParameters",
   };
 
   /// <summary>

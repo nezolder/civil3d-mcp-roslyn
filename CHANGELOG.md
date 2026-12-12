@@ -10,6 +10,20 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Reuse the compiled body of a named query
+
+Different station numbers, handles, lists or tuple rows can share compiled C#.
+Only named reads pass a hint. The audit keeps the literal source hash. Each
+execution gets its own inputs and reads the drawing again. The server setting
+`CIVIL3D_MCP_QUERY_CACHE=literal` provides a control for comparisons.
+
+**Offline** — Compiled 36 parameterized queries against Civil 3D 2025 metadata.
+Roslyn tests compare typed values and mutated arrays with literal results,
+including escaped names, empty and populated tables, compile diagnostics,
+read guards and a runtime failure. Dispatcher tests cover active and saved
+reads and ignore the hint on writes.
+**Unverified** — Performance, assembly loading and equality on live drawings.
+
 ## 2026-12-12 · Prepare the next Civil 3D run
 
 The generated smoke test now checks the design parabola, station and offset grids,

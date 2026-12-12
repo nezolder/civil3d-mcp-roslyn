@@ -51,6 +51,7 @@ internal static class SingleCodeCheck
     object RejectWrite(string reason, object details = null) => new { success = false, error = reason, details };
     string NewImagePath(string extension = "png") => extension;
     bool ResultFilesEnabled = true;
+    T QueryInput<T>(int index) => default;
     System.Collections.Generic.Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows, bool compact = false) => null;
     string DrawingFile = null;
     string ActivateDrawingAfterCall(string path, bool openReadOnly = true) => path;

@@ -142,6 +142,10 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
         return createStructuredToolErrorResult(error, "Query failed: ");
       }
       const { code } = script;
+      // Only a hint naming supplied initializers. An older plugin can ignore
+      // it and run the very same fully bound C# used in the audit.
+      const inputs = args.skill && args.params && process.env.CIVIL3D_MCP_QUERY_CACHE !== "literal"
+        ? Object.keys(args.params) : [];
       const audit = createOperationAuditContext("civil3d_query", code, performance.now());
       let images: ResultImage[] = [];
       let apiNotes: ApiNote[] = [];
@@ -154,6 +158,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
               {
                 code,
                 readOnly: true,
+                ...(inputs.length > 0 ? { queryParameters: inputs } : {}),
                 expectedDrawing: args.expectedDrawing,
                 drawingFile: args.drawingFile,
                 timeoutSeconds: args.timeoutSeconds,

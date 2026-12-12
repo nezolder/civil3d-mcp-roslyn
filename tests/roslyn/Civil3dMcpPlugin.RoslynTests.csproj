@@ -21,6 +21,7 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ResultSlice.cs" Link="ResultSlice.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScratchFiles.cs" Link="ScratchFiles.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\RoslynExecutor.cs" Link="RoslynExecutor.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\QueryParameters.cs" Link="QueryParameters.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptCache.cs" Link="ScriptCache.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptImage.cs" Link="ScriptImage.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptCancellation.cs" Link="ScriptCancellation.cs" />
@@ -35,6 +36,7 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNote.cs" Link="ApiNote.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNotes.cs" Link="ApiNotes.cs" />
     <Compile Include="RoslynTestStubs.cs" />
+    <Compile Include="QueryCacheMeasurement.cs" />
     <Compile Include="RoslynExecutorTests.cs" />
   </ItemGroup>
 </Project>

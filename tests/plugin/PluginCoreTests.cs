@@ -99,6 +99,7 @@ internal static partial class PluginCoreTests
       ("an image file returned by a script travels next to the result", ScriptImageReplyAsync),
       ("result files are written only when the server asks for them", ResultFilesReplyAsync),
       ("result snapshots keep original rows, filtering, provenance and integrity", ResultPagesAsync),
+      ("query parameters reach active and saved reads only", QueryInputsAsync),
       ("idempotency completes only after a successful committed write", IdempotencyFirstSuccessAndCompletedDuplicateAsync),
       ("idempotency rejects an in-progress duplicate before Civil execution", IdempotencyInProgressDuplicateAsync),
       ("idempotency rejects conflicting bindings before Civil execution", IdempotencyConflictAsync),
@@ -121,7 +122,7 @@ internal static partial class PluginCoreTests
       IdempotencyFirstSuccessAndCompletedDuplicateAsync, IdempotencyInProgressDuplicateAsync,
       UncertainCommitKeepsKeyAsync, RejectWriteAsync, KeyedWriteStatusAsync,
       IdempotencyConflictAsync, IdempotencyFailureReleasesKeyAsync, IdempotencyCapacityEvictionAsync,
-      IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync, ResultPagesAsync,
+      IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync, ResultPagesAsync, QueryInputsAsync,
     };
 
     // Optional: run only the cases whose name contains this text.
@@ -489,6 +490,30 @@ internal static partial class PluginCoreTests
       "private identity must use one read transaction");
     Assert(CurrentDatabase.TransactionManager.CommittedCount == 0,
       "private identity must not commit a transaction");
+  }
+
+  private static async Task QueryInputsAsync()
+  {
+    ClearSafetyFiles();
+    var file = CreateTestDrawingFile("SideInput.dwg");
+    ResetEnvironment();
+    RoslynExecutor.Handler = (code, context) =>
+    {
+      Assert(code == "var x = 7; return x;", "no wire rewrite, the original code remains available for logging its hash");
+      return Task.FromResult<object?>(context.QueryNames?.Single() ?? "literal");
+    };
+    foreach (var mode in new[] { "active", "saved", "write", "invalid" })
+    {
+      const string source = "var x = 7; return x;";
+      var request = JsonNode.Parse(mode == "write"
+        ? CreateGuardedWriteRequest("binding", source)
+        : CreateRequest("binding", readOnly: true, code: source))!;
+      request["params"]!["queryParameters"] = mode == "invalid" ? new JsonArray(4) : new JsonArray("x");
+      if (mode == "saved") request["params"]!["drawingFile"] = file;
+      var answer = JsonNode.Parse(await SendAsync(request.ToJsonString()))!;
+      Assert((string?)answer["result"] == (mode is "write" or "invalid" ? "literal" : "x"),
+        $"parameter cache hint on {mode}: {answer.ToJsonString()}");
+    }
   }
 
   private static async Task ResultFilesReplyAsync()
@@ -3307,6 +3332,7 @@ internal static partial class PluginCoreTests
       {
         "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
         "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus", "resultPages",
+        "queryParameters",
       }) == true,
       "health lists what this plugin build can do");
 

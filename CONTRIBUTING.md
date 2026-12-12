@@ -40,6 +40,15 @@ the regional setting hu-HU, so text built from numbers must use `CultureInfo.Inv
 - After changing `packaging/codex-plugin/`: `node scripts/package-connector.mjs`, then
   `node scripts/check-codex-install.mjs --codex-js <@openai/codex>/bin/codex.js` (CI runs it too)
 
+To measure repeated named reads locally after `npm run build`, run
+`node tests/roslyn/measure-query-cache.mjs`. Five rounds alternate the order of
+three separate .NET processes. Each warms the compiler, clears the cache and
+checks 100 coordinate pairs on a simulated straight alignment. The JSON
+includes all runs and medians for different literal inputs, different
+parameterized inputs and one repeated literal. This measures script execution
+and serialization with the real Roslyn compiler. Civil 3D and network costs
+are outside this experiment.
+
 Offline tests and a successful compile are not evidence of how Civil 3D behaves; a change that
 touches live behaviour needs a live test.
 

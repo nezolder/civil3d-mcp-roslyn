@@ -19,5 +19,6 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNote.cs" Link="ApiNote.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNotes.cs" Link="ApiNotes.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptInstrumentation.cs" Link="ScriptInstrumentation.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\QueryParameters.cs" Link="QueryParameters.cs" />
   </ItemGroup>
 </Project>

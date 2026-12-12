@@ -63,6 +63,23 @@ A template is runnable by name when every parameter in its frontmatter is declar
 
 `get` has three sizes. Without further input it returns the whole recipe with its template. `includeCode: false` leaves the template out and keeps the scope, limits and result notes. `view: "card"` returns only what a run by name needs: the name, description and write scope, and for each parameter its `type` (`string`, `int`, `long`, `double`, `bool`, a plain list such as `double[]`, or `rows`), `required`, the `default` of an optional parameter, the `fields` of a row, and its one-line description. Type, default and fields are read from the template itself, so the card states what binding accepts. Read the notes (`includeCode: false`) before the first write with a recipe; the card does not carry them.
 
+### Repeated reads with different inputs
+
+The server still sends and hashes the complete C# with its literal arguments.
+For a named query it also gives the plugin the names of supplied parameters.
+Recent plugins can reuse one compiled script across different values of the
+same typed inputs. Each call gets fresh arguments, a fresh context and a
+fresh result. A change to the recipe body, a default left in the code,
+the parameter types or the loaded assemblies changes the compiled key.
+Omitting a parameter and supplying its default can therefore use two entries.
+
+The plugin extracts simple scalar, array and tuple-array literals only.
+Unsupported declarations keep their literal source. If the generated form
+fails to compile, the plugin tries the original source before running anything.
+A runtime failure never triggers another execution. Older plugins can ignore
+the hint. Free C# and writes keep the original exact-source cache. Set
+`CIVIL3D_MCP_QUERY_CACHE=literal` and restart the server to compare.
+
 ## Authoring the optional frontmatter
 
 The existing lightweight parser is retained. New discovery fields use JSON-compatible inline YAML: string arrays and quoted single-line strings (or `null`). No new YAML dependency is installed.

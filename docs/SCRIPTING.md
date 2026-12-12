@@ -27,6 +27,9 @@ Code executed via `civil3d_execute` or `civil3d_query` has access to:
 | `RejectWrite(reason, details)` | function | Return this value directly to end a write before commit, save and drawing switch. The second argument is optional. |
 | `Road` | `RoadMath` | Index built stations and preserve raw coordinates. Available with the `roadMath` plugin feature. |
 
+`QueryInput<T>(index)` is reserved for the plugin's [named query cache](SKILL_CATALOG.md#repeated-reads-with-different-inputs).
+Write recipe parameters as ordinary declarations. Free C# receives no argument array.
+
 ### Built stations
 
 Build one index per baseline. For data-referenced corridors the 2025 API documents

@@ -21,7 +21,7 @@ public static class RoslynExecutor
 
   private static readonly object _optionsSync = new();
   private static ScriptEnvironment? _environment;
-  private static int _optionsAssemblyCount = -1;
+  private static WeakReference<Assembly>[] _references = Array.Empty<WeakReference<Assembly>>();
 
   /// <summary>Longest script limit one call may ask for.</summary>
   public const int MaxTimeoutSeconds = 1_800;
@@ -52,7 +52,11 @@ public static class RoslynExecutor
   /// aliases carry over to later submissions, and the caller's text stays
   /// untouched, so line and column numbers do not move.
   /// </summary>
-  private sealed record ScriptEnvironment(ScriptOptions Options, Script? AliasPrelude);
+  private sealed record ScriptEnvironment(ScriptOptions Options, Script? AliasPrelude)
+  {
+    // A changed reference set or prelude must not reuse a parameterized plan.
+    internal string CachePrefix { get; } = "query-v1/" + Guid.NewGuid().ToString("N") + "/";
+  }
 
   /// <summary>
   /// Return the script environment referencing every loaded assembly. It is
@@ -65,14 +69,24 @@ public static class RoslynExecutor
 
     lock (_optionsSync)
     {
-      if (_environment is null || _optionsAssemblyCount != loadedAssemblies.Length)
+      if (_environment is null || !SameReferences(loadedAssemblies))
       {
         var options = BuildOptions(loadedAssemblies);
         _environment = new ScriptEnvironment(options, BuildAliasPrelude(options, loadedAssemblies));
-        _optionsAssemblyCount = loadedAssemblies.Length;
+        _references = Array.ConvertAll(loadedAssemblies, a => new WeakReference<Assembly>(a));
       }
       return _environment;
     }
+  }
+
+  // Compare identities even when a host swaps one assembly for another.
+  // Keep no additional strong references to collectible plugin assemblies.
+  private static bool SameReferences(Assembly[] loaded)
+  {
+    if (_references.Length != loaded.Length) return false;
+    for (var i = 0; i < loaded.Length; i++)
+      if (!_references[i].TryGetTarget(out var known) || !ReferenceEquals(known, loaded[i])) return false;
+    return true;
   }
 
   /// <summary>
@@ -176,8 +190,20 @@ public static class RoslynExecutor
     progress?.SetStage(OperationStage.PreparingScript);
     ScriptSandbox.Validate(code);
 
-    // Try cache first
-    var cacheHit = _scriptCache.TryGet(code, out var script);
+    // Free C#, writes and old clients keep the exact-text path. The original
+    // code with all inputs has already been measured at the RPC boundary.
+    var original = code;
+    ScriptEnvironment? environment = null;
+    var cacheKey = code;
+    if (readOnly && QueryParameters.Prepare(code, context.QueryNames, cancellationToken) is { } prepared)
+    {
+      environment = GetEnvironment();
+      code = prepared.Code;
+      context.QueryValues = prepared.Values;
+      cacheKey = environment.CachePrefix + code;
+    }
+
+    var cacheHit = _scriptCache.TryGet(cacheKey, out var script);
     var compileFailed = false;
     benchmarkMeasurement?.RecordCacheLookup(cacheHit);
     if (!cacheHit)
@@ -196,8 +222,17 @@ public static class RoslynExecutor
       try
       {
         // Pre-compile for better error messages.
-        script = Compile(code, GetEnvironment(), out failed);
+        script = Compile(code, environment ?? GetEnvironment(), out failed);
         benchmarkMeasurement?.RecordCompilationAttempt(failed);
+        if (failed && environment != null)
+        {
+          // A naming conflict in generated code must not break a valid
+          // recipe. Retry compilation only. Never run either script twice.
+          code = cacheKey = original;
+          context.QueryValues = Array.Empty<object>();
+          script = Compile(code, environment, out failed);
+          benchmarkMeasurement?.RecordCompilationAttempt(failed);
+        }
       }
       catch
       {
@@ -210,7 +245,7 @@ public static class RoslynExecutor
         // The guard reads what the compiler resolved, so it runs after a
         // successful compile and before the script can run or be cached.
         ScriptSandbox.Validate(script.GetCompilation());
-        _scriptCache.Add(code, script);
+        _scriptCache.Add(cacheKey, script);
       }
       compileFailed = failed;
     }

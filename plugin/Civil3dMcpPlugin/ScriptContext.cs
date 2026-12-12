@@ -26,6 +26,11 @@ public class ScriptContext
   public Database Database { get; }
   public Transaction Transaction { get; }
   public RoadMath Road { get; } = new();
+  // Supplied by the named-read optimization only, never by a cached script.
+  internal string[]? QueryNames { get; init; }
+  internal object[] QueryValues { get; set; } = Array.Empty<object>();
+  /// <summary>Reads one typed argument from this execution of a named query.</summary>
+  public T QueryInput<T>(int index) => (T)QueryValues[index];
   /// <summary>The active drawing's editor. Not available when the call reads drawingFile.</summary>
   public Editor Editor => _editor ?? throw new InvalidOperationException(NoDocumentMessage);
 

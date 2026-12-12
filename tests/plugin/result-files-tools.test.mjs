@@ -210,6 +210,33 @@ test("status names the setting only when it is off", () => {
   assert.equal(compactStatus(status(false)).server.resultFiles, false);
 });
 
+test("only named reads suggest literal names, and a literal comparison run preserves the same source", async () => {
+  const previous = process.env.CIVIL3D_MCP_QUERY_CACHE;
+  try {
+    delete process.env.CIVIL3D_MCP_QUERY_CACHE;
+    await withTools({ features: [] }, async (client, requests) => {
+      const args = { skill: "station_offset", params: { alignmentName: "Főút", station: 1.25 } };
+      for (const [name, params] of [
+        ["civil3d_query", args],
+        ["civil3d_execute", { ...args, expectedDrawing }],
+        ["civil3d_query", { code: "var station = 1.25d; return station;" }],
+      ]) assert.notEqual((await client.callTool({ name, arguments: params })).isError, true);
+      process.env.CIVIL3D_MCP_QUERY_CACHE = "literal";
+      await client.callTool({ name: "civil3d_query", arguments: args });
+      const sent = requests.filter(r => r.method === "executeCode").map(r => r.params);
+      assert.equal(sent.length, 4);
+      assert.deepEqual(sent[0].queryParameters.sort(), ["alignmentName", "station"]);
+      assert.ok(sent.slice(1).every(p => !("queryParameters" in p)));
+      assert.equal(sent[0].code, sent[1].code);
+      assert.equal(sent[0].code, sent[3].code);
+      assert.match(sent[0].code, /var station = 1\.25d;/);
+    });
+  } finally {
+    if (previous === undefined) delete process.env.CIVIL3D_MCP_QUERY_CACHE;
+    else process.env.CIVIL3D_MCP_QUERY_CACHE = previous;
+  }
+});
+
 test("a station recipe checks for roadMath before dispatch, on either tool", async () => {
   for (const supported of [false, true]) {
     await withTools({ features: supported ? ["roadMath"] : [] }, async (client, requests) => {

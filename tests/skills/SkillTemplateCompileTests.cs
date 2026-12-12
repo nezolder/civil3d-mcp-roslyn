@@ -81,6 +81,7 @@ var codeBlockPattern = new Regex(
 var syntaxTrees = new List<SyntaxTree>();
 var scriptFailures = new List<string>();
 var blockCount = 0;
+var preparedCount = 0;
 
 foreach (var skillPath in Directory.EnumerateFiles(
   Path.Combine(repositoryRoot, "skills"),
@@ -101,6 +102,22 @@ foreach (var skillPath in Directory.EnumerateFiles(
     // Also check each submission with the same globals as an individual probe.
     if (SingleCodeCheck.Check(code, $"{relativePath}#csharp-{index + 1}", references, out var diagnostic) != 0)
       scriptFailures.Add(diagnostic);
+    if (index == 0 && markdown.Contains("requires_write: false", StringComparison.Ordinal))
+    {
+      var names = Regex.Matches(markdown[..matches[0].Index], @"(?m)^  - name: (\w+)\s*$")
+        .Select(match => match.Groups[1].Value).ToArray();
+      if (names.Length > 0)
+      {
+        // A supplied double uses a finite literal in place of its NaN sentinel.
+        var bound = Regex.Replace(code, @"(?m)^((?:var|double) \w+ = )double\.NaN;", "${1}0.5d;");
+        var plan = Civil3DMcpPlugin.QueryParameters.Prepare(bound, names);
+        if (plan == null || plan.Value.Values.Length != names.Length)
+          scriptFailures.Add($"Could not prepare every input of {relativePath}");
+        else if (SingleCodeCheck.Check(plan.Value.Code, $"{relativePath}#prepared", references, out diagnostic) != 0)
+          scriptFailures.Add(diagnostic);
+        else preparedCount++;
+      }
+    }
     var className = $"SkillTemplate{blockCount}";
     var source = $$"""
       #nullable disable
@@ -161,6 +178,7 @@ if (scriptFailures.Count != 0)
   return;
 }
 Console.WriteLine($"All {blockCount} recipe blocks compiled as Roslyn scripts with the plugin imports and globals.");
+Console.WriteLine($"Also compiled {preparedCount} parameterized named reads against the same references.");
 
 var compilation = CSharpCompilation.Create(
   "Civil3dSkillTemplateChecks",

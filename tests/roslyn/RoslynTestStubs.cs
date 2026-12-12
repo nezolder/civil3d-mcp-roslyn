@@ -63,6 +63,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public Handle Handle => _handle;
   }
 
+  public enum OpenMode { ForRead }
   public class DBObject { }
 
   public class Entity
@@ -82,6 +83,8 @@ namespace Autodesk.Civil.DatabaseServices
   public class Alignment : Autodesk.AutoCAD.DatabaseServices.Entity
   {
     public double Length => 12.5;
+    public void PointLocation(double s, double d, ref double x, ref double y) { x = s + 1000; y = 2000 - d; }
+    public void StationOffset(double x, double y, ref double s, ref double d) { s = x - 1000; d = 2000 - y; }
     public double StartingStation => 0;
   }
 
@@ -119,6 +122,15 @@ namespace Civil3DMcpPlugin
   {
     public int Value { get; set; } = 41;
     public RoadMath Road { get; } = new();
+    internal string[]? QueryNames { get; init; }
+    internal object[] QueryValues { get; set; } = Array.Empty<object>();
+    public T QueryInput<T>(int index) => (T)QueryValues[index];
+    public ScriptContext CivilDoc => this;
+    public ScriptContext Transaction => this;
+    public Autodesk.AutoCAD.DatabaseServices.ObjectId[] GetAlignmentIds()
+      => new[] { new Autodesk.AutoCAD.DatabaseServices.ObjectId(new(10)) };
+    public object GetObject(Autodesk.AutoCAD.DatabaseServices.ObjectId id, Autodesk.AutoCAD.DatabaseServices.OpenMode mode)
+      => new Autodesk.Civil.DatabaseServices.Alignment { Name = "Főút" };
   }
 
   /// <summary>Same shape as the plugin's exception in PluginRuntime.cs.</summary>
