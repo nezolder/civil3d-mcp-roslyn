@@ -13,7 +13,15 @@ public class Entity : DbObject
   public string Layer => "0";
   public void UpgradeOpen() { }
 }
-public class Alignment : Entity { }
+public class Alignment : Entity
+{
+  public double Origin { get; init; }
+  public void StationOffset(double x, double y, ref double station, ref double offset)
+  {
+    station = Origin + x;
+    offset = y;
+  }
+}
 public class Profile : Entity { }
 public class FeatureLine : Entity { }
 public class Surface : Entity

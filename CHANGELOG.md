@@ -10,6 +10,20 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Check sample crossings in the corridor drawing
+
+`add_sample_line_stations_to_corridor` returns the source group and drawing identity separately
+from the target corridor. Its `stationPlan` carries a baseline GUID and exact raw station for each
+discovered in-region crossing, including those already present. Pass this list directly to
+`corridor_section_check` after rebuilding. `planOnly` allows planning and pagination without
+calling AddStation. The write resolves the original baseline and region by GUID before applying.
+
+**Offline** — Two drawing fixtures with a colliding handle, same-name baselines, a shared
+endpoint and a pre-existing station passed planning, simulated addition, repetition and
+independent section readback. The scripts compiled against the 2025 API.
+**Unverified** — Native side-database access, post-rebuild GUID stability and real intersections.
+The offset sign-change algorithm can miss tangencies and multiple crossings in a segment.
+
 ## 2026-12-12 · Separate attempted, resolved and evaluated sections
 
 The `Road` script global indexes exact built stations once. A tie stays unresolved and a

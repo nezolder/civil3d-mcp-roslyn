@@ -103,7 +103,7 @@ public readonly record struct ObjectId(Handle Handle)
   public bool IsNull => this == Null;
   public bool IsErased => false;
 }
-public enum OpenMode { ForRead }
+public enum OpenMode { ForRead, ForWrite }
 public class DbObject
 {
   public string Name { get; set; } = "";
@@ -111,7 +111,7 @@ public class DbObject
   public ObjectId ObjectId => new(Handle);
   public bool IsErased { get; set; }
 }
-public sealed class Database
+public sealed partial class Database
 {
   internal readonly Dictionary<ObjectId, DbObject> Objects = new();
   public ObjectId Add(long handle, DbObject item)
@@ -131,10 +131,14 @@ public sealed class Database
     return Objects.ContainsKey(id);
   }
 }
-public sealed class Transaction(Database database)
+public sealed class Transaction(Database database) : IDisposable
 {
+  public int WriteOpens { get; private set; }
+  public void Commit() { }
+  public void Dispose() { }
   public DbObject GetObject(ObjectId id, OpenMode mode)
   {
+    if (mode == OpenMode.ForWrite) WriteOpens++;
     if (id.IsNull || database.Objects[id].IsErased) throw new InvalidOperationException("Unavailable object");
     return database.Objects[id];
   }
@@ -167,5 +171,6 @@ internal static partial class Cases
     Inventory(recipes);
     DependencyGuard(recipes);
     SectionChecks(recipes);
+    CrossingPlans(recipes);
   }
 }

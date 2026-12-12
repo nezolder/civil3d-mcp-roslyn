@@ -9,6 +9,7 @@ The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags,
 | Work problem | Recipe | Inputs and scope |
 | --- | --- | --- |
 | Create a design profile from approved breakpoints | `create_design_profile_from_pvis` | One local alignment, explicit PVI stations/elevations/symmetric curve lengths, named existing styles. Creates a new profile. |
+| Verify sample crossings after a rebuild | `add_sample_line_stations_to_corridor` → `corridor_section_check` | Match the target drawing and corridor, then pass the nonempty `stationPlan` and the same snap tolerance to the check. Source handles belong to the sample drawing. Review projection failures and unmatched GUIDs. |
 | Place individual cross-section views (for group editing and sheets prefer `create_section_view_group`) | `create_section_views` | One existing sampled group, station window, named view/band styles, origin and grid gaps. Creates at most 50 views; existing views refuse the selected batch. |
 | Read Civil's material quantities | `material_quantity_report` | Exact sample-line group, existing material-list GUID and station window. Reads native cumulative/incremental results; does not calculate or replace material lists. |
 | Compare elevations at specified XY locations | `compare_surface_elevations` | Two TIN handles, at most 2000 explicit points and a tolerance. Reports signed B−A statistics, coverage and missing/error counts. |
