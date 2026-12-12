@@ -46,6 +46,7 @@ internal static class WriteJournal
       {
         ["timeUtc"] = nowUtc.ToString("o", CultureInfo.InvariantCulture),
         ["instanceId"] = PluginRuntime.InstanceId,
+        ["writeId"] = record.WriteId,
         ["processId"] = Environment.ProcessId,
         ["pluginCommit"] = BuildInfo.Commit,
         ["drawing"] = record.DatabaseFilename,

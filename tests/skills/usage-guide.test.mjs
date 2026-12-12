@@ -249,7 +249,8 @@ test("the inputs, receipt, journal and status fields in the guide are the real o
     assert.ok(backticked.has(field) && journal.includes(`["${field}"]`), `journal field ${field}`);
   }
   const status = read("src", "utils", "ConnectionManager.ts");
-  for (const field of ["instanceId", "activeDrawingKnown", "activeDrawing", "operationInProgress", "queueDepth"]) {
+  for (const field of ["instanceId", "activeDrawingKnown", "activeDrawing", "operationInProgress", "queueDepth",
+    "currentOperation", "operationStage", "operationElapsedMs", "stageElapsedMs"]) {
     assert.ok(backticked.has(field) && new RegExp(`\\b${field}\\b`).test(status), `status field ${field}`);
   }
 

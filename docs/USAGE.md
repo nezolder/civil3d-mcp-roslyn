@@ -218,17 +218,16 @@ server never repeats a call by itself.
 
 1. Stop: no write, no save, no retry. A timeout, a responsive Civil 3D window or the Esc key
    proves neither a rollback nor a completion.
-2. Call `civil3d_skills` with `action: "status"`. It works outside the drawing execution queue
-   and shows whether an operation is still running (`operationInProgress`, `queueDepth`). Do not
-   queue drawing calls behind it. If the action is unavailable, say so; do not replace it with a
-   new C# call. If it keeps showing a running operation while Civil 3D is idle, the user can
-   type `C3DMCPRESET` there. It releases an operation whose script has ended, never a running
-   one; that call ends with `CIVIL3D.COMMAND_FAILED` (`reported_error`).
-3. Once the operation has ended, the write journal on the computer that runs Civil 3D
-   (`%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl`) has one line per write
-   request with `timeUtc`, `description`, `ok`, `errorCode`, `committed`, `saved` and
-   `backupPath`. Reading it is not a drawing call. Ask the user for it if you cannot read files
-   on that computer.
+2. Use `civil3d_skills` with `action: "status"` outside the drawing queue. Check
+   `operationInProgress`, `queueDepth` and, while busy, `currentOperation`, `operationStage`,
+   `operationElapsedMs`, `stageElapsedMs`. Avoid queuing more calls or probing with C#.
+   If Civil is idle but the call is stuck, the user can type `C3DMCPRESET`. Only a call whose
+   script has ended can be released (`CIVIL3D.COMMAND_FAILED`).
+3. If the write used an `idempotencyKey`, pass it with the original `instanceId` to status.
+   Check `writeStatus` for pending, committed or uncertain writes. Neither `notRetained`
+   nor `unavailable` proves rollback. Match `writeId` with the receipt and local journal
+   `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl`. Its entries include
+   `timeUtc`, `description`, `ok`, `errorCode`, `committed`, `saved` and `backupPath`.
 4. Identify the drawing again and compare the real objects and the saved state with what the
    write intended. Only then decide whether anything has to be sent again.
 5. A repeated `idempotencyKey` can return `CIVIL3D.IDEMPOTENCY_COMPLETED`, `_IN_PROGRESS`,
@@ -266,8 +265,7 @@ has reopened the drawing (or the recovered file), with a fresh `status`, path, f
 | `CIVIL3D.RESULT_SERIALIZATION_FAILED` | `reported_error` | The return value could not be turned into JSON, before the commit (`committed: false`); return simpler values. |
 | `CIVIL3D.SAVE_FAILED` | `reported_error` | Committed in the open drawing, not saved. Do not repeat the change or close the drawing; resolve the save with the user. |
 
-For a fix, change one thing with a stated reason and a checkable result. Do not send the same
-failed idea again in another wrapping without new evidence.
+Base a retry on fresh evidence and check its result.
 
 <!-- topic: csharp -->
 ## Writing C# for the scripts

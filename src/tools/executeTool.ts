@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
 import { withApplicationConnection } from "../utils/ConnectionManager.js";
+import { idempotencyKeySchema } from "../utils/writeStatus.js";
 import { COMMAND_TIMEOUT_MS, readTimeoutEnvironment } from "../utils/SocketClient.js";
 import { createLogger } from "../utils/logger.js";
 import {
@@ -61,15 +62,6 @@ function readReceipt(response: Record<string, unknown>): Record<string, unknown>
     : undefined;
 }
 const SAVE_COMMAND_TIMEOUT_MS = readTimeoutEnvironment("CIVIL3D_SAVE_TIMEOUT", 600_000);
-const idempotencyKeySchema = z
-  .string()
-  .min(1)
-  .max(128)
-  .regex(/^[A-Za-z0-9._:-]+$/)
-  .optional()
-  .describe(
-    "Unique per intended write in this session. Never replay an unknown outcome."
-  );
 
 /**
  * civil3d_execute — Executes C# code in Civil 3D with WRITE access.
@@ -112,7 +104,9 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
       ),
       expectedDrawing: expectedDrawingSchema,
       instanceId: instanceIdSchema,
-      idempotencyKey: idempotencyKeySchema,
+      idempotencyKey: idempotencyKeySchema.describe(
+        "Unique per intended write in this session. Never replay an unknown outcome."
+      ),
       saveDrawing: z
         .boolean()
         .optional()

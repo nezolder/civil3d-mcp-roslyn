@@ -5,6 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { SERVER_BUILD, SERVER_VERSION, buildsDiffer, serverVersionLabel } from "../../build/buildInfo.js";
 import { SKILLS_DIR, registerSkillsTool } from "../../build/tools/skillsTool.js";
+import { readWriteStatus } from "../../build/utils/writeStatus.js";
 
 const OTHER_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const FIRST_INSTANCE = "11111111111141118111111111111111";
@@ -32,7 +33,7 @@ function instance(overrides) {
   };
 }
 
-async function readStatus(listInstances, view) {
+async function readStatus(listInstances, view, lookup = {}) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const server = new McpServer({ name: "status-test", version: "1.0.0" });
   registerSkillsTool(server, { listInstances });
@@ -42,13 +43,54 @@ async function readStatus(listInstances, view) {
     await client.connect(clientTransport);
     return await client.callTool({
       name: "civil3d_skills",
-      arguments: view ? { action: "status", view } : { action: "status" },
+      arguments: { action: "status", ...(view ? { view } : {}), ...lookup },
     });
   } finally {
     await client.close();
     await server.close();
   }
 }
+
+test("write status preserves unknown commit and cannot present contradictory replies as success", () => {
+  const pending = {
+    state: "pending", writeId: FIRST_INSTANCE, drawing: {
+      databaseFilename: "target.dwg", fingerprintGuid: "{AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE}",
+    }, saveRequested: true, committed: null, saved: null,
+  };
+  const uncertain = {
+    ...pending, state: "uncertain", saved: false, dbmodAfter: null, settledClean: null,
+    hadError: true, finishedAtUtc: "2026-12-10T09:00:00Z",
+  };
+  for (const item of [pending, uncertain, { state: "notRetained" }]) {
+    assert.deepEqual(readWriteStatus({ ...item, unexpected: "other data" }), item);
+  }
+  for (const invalid of [null, {}, { ...pending, saved: true }, { ...uncertain, committed: true },
+    { ...uncertain, state: "committed" }, { ...uncertain, committed: false }, { ...uncertain, writeId: "bad" }]) {
+    assert.deepEqual(readWriteStatus(invalid), { state: "unavailable" });
+  }
+});
+
+test("status checks an explicit key only with the original instance and preserves the reply", async () => {
+  const lookup = { instanceId: FIRST_INSTANCE, idempotencyKey: "write:just-this-one" };
+  const calls = [];
+  const list = async (target) => {
+    calls.push(target);
+    return [instance({ writeStatus: { state: "notRetained" } })];
+  };
+  for (const args of [{ idempotencyKey: lookup.idempotencyKey }, { ...lookup, idempotencyKey: "invalid key" }]) {
+    const invalid = await readStatus(list, undefined, args);
+    assert.equal(invalid.isError, true);
+  }
+  assert.deepEqual(calls, []);
+  for (const view of [undefined, "full"]) {
+    const response = await readStatus(list, view, lookup);
+    assert.notEqual(response.isError, true);
+    const text = response.content[0].text;
+    assert.equal(JSON.parse(text).instances[0].writeStatus.state, "notRetained");
+    assert.ok(!text.includes(lookup.idempotencyKey));
+  }
+  assert.deepEqual(calls, [lookup, lookup]);
+});
 
 test("status names the server build, its skills folder and every running instance", async () => {
   const instances = [
@@ -166,6 +208,18 @@ test("the version label carries the commit only when it is known", () => {
   assert.equal(buildsDiffer(known, { ...known, commit: OTHER_COMMIT.toUpperCase() }), false);
   assert.equal(buildsDiffer(known, { ...known, commit: "f".repeat(40) }), true);
   assert.equal(buildsDiffer(known, unknown), null, "an unknown side makes no claim either way");
+});
+
+test("compact and full status keep timings for a busy Civil session", async () => {
+  const fields = {
+    operationInProgress: true, currentOperation: "executeCode", operationStage: "SavingDrawing",
+    operationElapsedMs: 2900, stageElapsedMs: 0,
+  };
+  for (const view of [undefined, "full"]) {
+    const result = await readStatus(async () => [instance(fields)], view);
+    const [busy] = JSON.parse(result.content[0].text).instances;
+    for (const [field, value] of Object.entries(fields)) assert.equal(busy[field], value);
+  }
 });
 
 test("the default status is compact and keeps what a call is decided on", async () => {

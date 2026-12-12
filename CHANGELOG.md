@@ -10,6 +10,18 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Inspect the outcome of a keyed write
+
+While busy, status passes on the current stage and elapsed times. With the original
+instance and idempotency key it looks up one reservation without entering the Civil
+queue. A fresh write ID links this observation to its receipt and journal. The key,
+code and script result are excluded. Absence of an entry establishes no outcome.
+
+**Offline** — Exercised blocked and completed calls, refused writes, save failure,
+uncertain commit, duplicate requests and eviction in plugin tests. Verified routing
+between two loopback instances and status delivery in both MCP views.
+**Unverified** — A lost reply and subsequent reconciliation in running Civil 3D.
+
 ## 2026-12-12 · Verify a design profile independently
 
 `profile_design_check` accepts the ordered inputs of the profile creation recipe.

@@ -158,6 +158,75 @@ test("a call that needs a newer plugin is refused before anything is sent", asyn
   );
 });
 
+test("status passes only active fixed progress markers without entering the Civil queue", async () => {
+  const active = {
+    currentOperation: "executeCode", operationStage: "SettlingSave",
+    operationElapsedMs: 1329.6, stageElapsedMs: 0.02,
+    completionDiagnostics: { callbackEnteredElapsedMs: 0.2 }, operationInProgress: true,
+  };
+  await withInstances([
+    { instanceId: FIRST_INSTANCE, processId: 41001, health: active },
+    { instanceId: SECOND_INSTANCE, processId: 41002, health: { ...active, operationInProgress: false } },
+  ], async (plugins) => {
+    const instances = await listInstances();
+    const busy = instances.find((item) => item.instanceId === FIRST_INSTANCE);
+    const idle = instances.find((item) => item.instanceId === SECOND_INSTANCE);
+    assert.equal(busy.currentOperation, "executeCode");
+    assert.equal(busy.operationStage, "SettlingSave");
+    assert.equal(busy.operationElapsedMs, 1330);
+    assert.equal(busy.stageElapsedMs, 0);
+    assert.equal(busy.completionDiagnostics, undefined);
+    assert.equal(idle.operationElapsedMs, undefined);
+    assert.equal(idle.operationStage, undefined);
+    for (const plugin of plugins) assert.deepEqual(plugin.methods, ["getCivil3DHealth"]);
+  });
+  await withInstances([
+    { instanceId: FIRST_INSTANCE, processId: 41001, health: { ...active, authorized: false } },
+    { instanceId: SECOND_INSTANCE, processId: 41002, health: {
+      ...active, operationStage: "other data", currentOperation: "other", operationElapsedMs: -1, stageElapsedMs: "15",
+    } },
+  ], async () => {
+    for (const item of await listInstances()) {
+      for (const field of ["operationElapsedMs", "stageElapsedMs", "operationStage", "currentOperation"]) {
+        assert.equal(Object.hasOwn(item, field), false);
+      }
+    }
+  });
+});
+
+test("keyed status goes only to the original live instance and never invokes a drawing command", async () => {
+  const lookup = { instanceId: SECOND_INSTANCE, idempotencyKey: "write:sample" };
+  const writeStatus = {
+    state: "committed", writeId: FIRST_INSTANCE, drawing: SECOND_DRAWING,
+    committed: true, saveRequested: true, saved: false, dbmodAfter: 1, settledClean: null, hadError: true,
+    finishedAtUtc: "2026-12-11T12:23:34.1123456+00:00",
+  };
+  const health = { authorized: true, features: ["writeStatus"], writeStatus: { ...writeStatus, unexpected: "ignored" } };
+  await withInstances([
+    { instanceId: FIRST_INSTANCE, processId: 41001, health },
+    { instanceId: SECOND_INSTANCE, processId: 41002, health },
+  ], async ([first, second]) => {
+    assert.ok((await listInstances()).every((item) => item.writeStatus === undefined));
+    const [instance, ...extra] = await listInstances(lookup);
+    assert.equal(extra.length, 0);
+    assert.equal(instance.instanceId, SECOND_INSTANCE);
+    assert.deepEqual(instance.writeStatus, writeStatus);
+    assert.deepEqual(second.lookups, [lookup]);
+    process.env.CIVIL3D_PORT = String(first.port);
+    await assert.rejects(listInstances(lookup), /instance/i);
+    assert.deepEqual(first.lookups, []);
+    assert.deepEqual(second.lookups, [lookup]);
+    assert.ok([...first.methods, ...second.methods].every((method) => method === "getCivil3DHealth"));
+  });
+  for (const legacy of [{}, { ...health, authorized: false }, { ...health, features: [] }]) {
+    await withInstances([{ instanceId: SECOND_INSTANCE, processId: 41002, health: legacy }], async ([plugin]) => {
+      const [instance] = await listInstances(lookup);
+      assert.deepEqual(instance.writeStatus, { state: "unavailable" });
+      assert.deepEqual(plugin.lookups, []);
+    });
+  }
+});
+
 test("the instance list shows each plugin build and whether it matches the server", async () => {
   await withInstances(
     [
@@ -322,8 +391,9 @@ async function withInstances(definitions, run) {
  * reportsDrawing=false models a plugin from before the health reply carried
  * the active drawing, the build and the feature list.
  */
-async function startMockPlugin({ instanceId, processId, drawing, reportsDrawing, drawingKnown = true, build }) {
+async function startMockPlugin({ instanceId, processId, drawing, reportsDrawing, drawingKnown = true, build, health }) {
   const methods = [];
+  const lookups = [];
   let port = 0;
   const server = net.createServer((socket) => {
     const chunks = [];
@@ -335,6 +405,7 @@ async function startMockPlugin({ instanceId, processId, drawing, reportsDrawing,
 
       const request = JSON.parse(frame.subarray(0, delimiter).toString("utf8"));
       methods.push(request.method);
+      if (request.params?.idempotencyKey !== undefined) lookups.push(request.params);
       let result;
       if (request.method === "getCivil3DHealth") {
         result = {
@@ -381,6 +452,7 @@ async function startMockPlugin({ instanceId, processId, drawing, reportsDrawing,
                 features: ["activeDrawing", "writeSafety"],
               }
             : {}),
+          ...health,
         };
       } else if (request.method === "getActiveDrawingIdentity") {
         result = { instanceId, ...(drawing ?? { databaseFilename: "", fingerprintGuid: "" }) };
@@ -402,6 +474,7 @@ async function startMockPlugin({ instanceId, processId, drawing, reportsDrawing,
     processId,
     port,
     methods,
+    lookups,
     close: () => new Promise((resolve, reject) =>
       server.close((error) => error ? reject(error) : resolve())
     ),

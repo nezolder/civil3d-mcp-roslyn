@@ -15,6 +15,8 @@ internal sealed class ExecutionRecord
 
   // ── Request ──
   internal bool IsWrite { get; private set; }
+  /// <summary>Random correlation id for an acquired idempotency reservation. Never the key.</summary>
+  internal string? WriteId { get; set; }
   internal bool RequireClean { get; set; }
   /// <summary>The caller did not ask for the check itself; a backup request brought it along.</summary>
   internal bool RequireCleanFromBackup { get; set; }
@@ -144,6 +146,7 @@ internal sealed class ExecutionRecord
       ["fileBytes"] = FileBytes,
       ["backupPath"] = BackupPath,
     };
+    if (WriteId != null) receipt["writeId"] = WriteId;
     if (BackupPath != null) receipt["backupReused"] = BackupReused;
     if (BackupThinning is { RemovedCount: > 0 }) receipt["backupThinning"] = BackupThinning.ToJson();
     if (SaveSettle != null) receipt["saveSettle"] = SaveSettle.ToJson();

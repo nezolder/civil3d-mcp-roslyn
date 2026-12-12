@@ -102,3 +102,23 @@ receipt, and `commitUncertain: true` in the receipt. A duplicate cannot enter Ci
 `CIVIL3D.IDEMPOTENCY_UNCERTAIN`. Reconcile the drawing and saved state before deciding how to
 proceed. The plugin keeps no result and retains only the last 256 completed or uncertain keys.
 Restarting Civil 3D clears the registry.
+
+### Looking up a keyed write after losing a reply
+
+Use `civil3d_skills` with `action: "status"`, the original `instanceId` and
+`idempotencyKey`. This asks that instance for one reservation, outside the
+drawing queue. Ordinary status does not list keys. A random `writeId` connects the
+reservation to the receipt and journal without writing the key to disk. The drawing
+identity in the lookup is the normalized binding supplied with the original request.
+
+| `writeStatus.state` | Evidence |
+|---|---|
+| `pending` | Reserved, possibly still waiting for Civil or for command completion. No conclusion about commit yet. |
+| `committed` | Commit was observed. Read `saveRequested`, `saved`, `dbmodAfter`, `settledClean` and `hadError` separately. |
+| `uncertain` | A commit was attempted. Its outcome is unknown. |
+| `notRetained` | No current entry. The key may be unused, released after refusal, or evicted. |
+| `unavailable` | The session could not provide this evidence, for example on an older plugin. |
+
+`operationStage` and the elapsed times refer to the current operation in the instance.
+It can be another caller's work. A completed entry remains a historical observation.
+Compare the actual geometry and saved state before any further write.

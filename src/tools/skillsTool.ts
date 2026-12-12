@@ -10,6 +10,7 @@ import { InstanceStatus, listInstances, withApplicationConnection } from "../uti
 import { SERVER_BUILD, SERVER_VERSION, UNKNOWN_COMMIT } from "../buildInfo.js";
 import { Civil3dMcpError, createStructuredToolErrorResult } from "../errors/structuredError.js";
 import { instanceIdSchema } from "./instanceSelection.js";
+import { idempotencyKeySchema } from "../utils/writeStatus.js";
 import { describeParameters, isRunnableByName, omitCodeTemplate } from "./skillBinding.js";
 import { compactStatus, groupApiLookup } from "./compactReplies.js";
 import { searchSkills } from "./skillSearch.js";
@@ -40,7 +41,7 @@ interface SkillsToolOptions {
   // Internal fixture directory only; this is not a public MCP input.
   skillsDirectory?: string;
   // Narrow test seam; production asks the running Civil 3D instances for their health.
-  listInstances?: () => Promise<InstanceStatus[]>;
+  listInstances?: typeof listInstances;
   // Recipe name -> URIs of the MCP skills (task guides) that name it.
   guides?: ReadonlyMap<string, string[]>;
   // Task guide (MCP skill) name -> its SKILL.md text, also served by action "guide".
@@ -469,6 +470,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
       assembly: z.string().optional().describe("Loaded assembly for api_lookup."),
       namespace: z.string().optional().describe("Namespace prefix for api_lookup."),
       instanceId: instanceIdSchema,
+      idempotencyKey: idempotencyKeySchema.describe("For status with the original instanceId. Inspect one write without replay."),
       limit: z
         .number()
         .optional()
@@ -666,15 +668,19 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
           }
 
           case "status": {
+            if (args.idempotencyKey && !args.instanceId) {
+              throw new Civil3dMcpError("CIVIL3D.INVALID_INPUT", "Use the original instanceId with idempotencyKey.",
+                "validation", "node", "not_started");
+            }
+            const lookup = args.idempotencyKey && args.instanceId
+              ? { instanceId: args.instanceId.toLowerCase(), idempotencyKey: args.idempotencyKey }
+              : undefined;
+            const status = buildStatus(await readInstances(lookup), skillsDirectory);
             return {
               content: [
                 {
                   type: "text" as const,
-                  text: JSON.stringify(
-                    args.view === "full"
-                      ? buildStatus(await readInstances(), skillsDirectory)
-                      : compactStatus(buildStatus(await readInstances(), skillsDirectory))
-                  ),
+                  text: JSON.stringify(args.view === "full" ? status : compactStatus(status)),
                 },
               ],
             };

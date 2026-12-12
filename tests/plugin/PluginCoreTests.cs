@@ -73,6 +73,7 @@ internal static partial class PluginCoreTests
       ("idempotency survives a native completion fault after commit and save", PostCommitFailureKeepsKeyAsync),
       ("idempotency blocks replay after an uncertain commit", UncertainCommitKeepsKeyAsync),
       ("explicit rejection prevents commit, save, switch and key consumption", RejectWriteAsync),
+      ("keyed write status outside the Civil queue", KeyedWriteStatusAsync),
       ("failed listener start does not report running", FailedListenerStartDoesNotReportRunningAsync),
       ("listener fallback publishes and removes a per-instance endpoint", EndpointRegistrationLifecycleAsync),
       ("a new session removes endpoint records of processes that are gone", StaleEndpointRecordsAsync),
@@ -117,7 +118,7 @@ internal static partial class PluginCoreTests
       HealthBypassesSerializedQueueAsync, ApiLookupBypassesSerializedQueueAsync,
       CancellationAndErrorCleanupAsync, GateWaitMeasurementAsync, ExecuteResultSerializationAsync,
       IdempotencyFirstSuccessAndCompletedDuplicateAsync, IdempotencyInProgressDuplicateAsync,
-      UncertainCommitKeepsKeyAsync, RejectWriteAsync,
+      UncertainCommitKeepsKeyAsync, RejectWriteAsync, KeyedWriteStatusAsync,
       IdempotencyConflictAsync, IdempotencyFailureReleasesKeyAsync, IdempotencyCapacityEvictionAsync,
       IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync,
     };
@@ -3215,6 +3216,8 @@ internal static partial class PluginCoreTests
         && !limited.ContainsKey("currentOperation") && !limited.ContainsKey("operationInProgress"),
         "the short health reply tells nothing about the drawing or the running operation");
       Assert(!limited.ToJsonString().Contains(token!, StringComparison.Ordinal), "the token is never sent back");
+      var hidden = JsonNode.Parse(await Transport(WriteStatusRequest("write:not-visible")))!["result"]!.AsObject();
+      Assert(!hidden.ContainsKey("writeStatus"), "the short health reply excludes all write details");
 
       // With the token everything works as before.
       var full = JsonNode.Parse(await Transport(WithAuth(CreateHealthRequest("token-health-ok"), token)))!["result"]!.AsObject();
@@ -3301,7 +3304,7 @@ internal static partial class PluginCoreTests
       new[]
       {
         "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath",
+        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus",
       }) == true,
       "health lists what this plugin build can do");
 
@@ -3475,6 +3478,9 @@ internal static partial class PluginCoreTests
       "a save failure duplicate must not repeat the committed drawing modification");
     Assert(CurrentDatabase.SaveAsCallCount == 1,
       "a save failure duplicate must not repeat the save attempt implicitly");
+    var status = await WriteStatusAsync(key);
+    Assert(status["committed"]!.GetValue<bool>() && status["saveRequested"]!.GetValue<bool>()
+      && !status["saved"]!.GetValue<bool>() && status["hadError"]!.GetValue<bool>(), "save and commit are distinct");
   }
 
   private static async Task IdempotencyFirstSuccessAndCompletedDuplicateAsync()
@@ -3625,6 +3631,8 @@ internal static partial class PluginCoreTests
       );
     }
 
+    Assert((await WriteStatusAsync("write:capacity:0"))["state"]!.GetValue<string>() == "notRetained",
+      "eviction cannot manufacture a negative commit outcome");
     AssertError(
       await SendAsync(CreateIdempotentWriteRequest(
         "idempotency-capacity-newest", "write:capacity:256", "capacity-256"
@@ -3869,6 +3877,7 @@ internal static partial class PluginCoreTests
         "operationStage",
         "operationElapsedMs",
         "stageElapsedMs",
+        "writeStatus",
         "completionDiagnostics",
         "lastCompletionDiagnostics",
         "queueDepth",

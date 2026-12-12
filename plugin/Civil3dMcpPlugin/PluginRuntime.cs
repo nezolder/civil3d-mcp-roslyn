@@ -223,6 +223,7 @@ public static class PluginRuntime
       else
       {
         reservation = ReserveWriteIdempotency(method, parameters);
+        if (record != null) record.WriteId = reservation.WriteId;
         using (var lease = await OperationGate.EnterAsync(method, cancellationToken, benchmarkMeasurement))
         {
           result = await CommandDispatcher.DispatchAsync(
@@ -270,7 +271,7 @@ public static class PluginRuntime
     {
       // The transaction can finish before command completion, save or
       // response handling fails. Only a known pre-commit failure frees a key.
-      reservation.Finish(record?.CommitOutcome);
+      reservation.Finish(record, journalErrorCode != null);
       if (record is { IsWrite: true })
       {
         WriteJournal.Append(
@@ -280,6 +281,15 @@ public static class PluginRuntime
   }
 
   internal static void ResetIdempotencyForTests() => Idempotency.ResetForTests();
+
+  internal static object? InspectWrite(JsonObject? parameters)
+  {
+    var key = IdempotencyRegistry.ParseOptionalKey(parameters);
+    if (key == null) return null;
+    if (!string.Equals(GetOptionalString(parameters, "instanceId"), InstanceId, StringComparison.OrdinalIgnoreCase))
+      throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", "Use the original instanceId with idempotencyKey.");
+    return Idempotency.Inspect(key);
+  }
 
   private static IdempotencyReservation ReserveWriteIdempotency(
     string method,

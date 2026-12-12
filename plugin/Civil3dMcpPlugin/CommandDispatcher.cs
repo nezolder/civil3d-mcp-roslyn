@@ -27,7 +27,7 @@ public static class CommandDispatcher
     return method switch
     {
       "executeCode" => await ExecuteCodeAsync(parameters, benchmarkMeasurement, progress, record, cancellationToken),
-      "getCivil3DHealth" => await GetHealthAsync(),
+      "getCivil3DHealth" => await GetHealthAsync(parameters),
       "getActiveDrawingIdentity" => await GetActiveDrawingIdentityAsync(progress, cancellationToken),
       "apiLookup" => ApiLookup.Lookup(parameters),
 
@@ -259,7 +259,7 @@ public static class CommandDispatcher
   /// Returns listener and serialized-operation status without touching the
   /// Civil API, command context, active document, document lock, or transaction.
   /// </summary>
-  private static Task<object?> GetHealthAsync()
+  private static Task<object?> GetHealthAsync(JsonObject? parameters)
   {
     var status = PluginRuntime.GetStatus();
     var observation = ActiveDrawingTracker.Current;
@@ -273,6 +273,7 @@ public static class CommandDispatcher
       operationStage = status.OperationStage,
       operationElapsedMs = status.OperationElapsedMs,
       stageElapsedMs = status.StageElapsedMs,
+      writeStatus = PluginRuntime.InspectWrite(parameters),
       completionDiagnostics = status.CompletionDiagnostics,
       lastCompletionDiagnostics = status.LastCompletionDiagnostics,
       queueDepth = status.QueueDepth,
@@ -358,7 +359,7 @@ public static class CommandDispatcher
   internal static readonly string[] Features =
   {
     "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath",
+    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus",
   };
 
   /// <summary>
