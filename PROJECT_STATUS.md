@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-12-10
+Updated: 2026-12-12
 
 What this repository contains today and how far each part is proven. The dated history, with the
 evidence boundaries of every change, is in [CHANGELOG.md](CHANGELOG.md); the records of the live
@@ -22,7 +22,8 @@ tests are in [docs/validation/](docs/validation/README.md).
   Claude, Codex and Antigravity. No Autodesk file is distributed.
 - **Checks:** every pull request runs the Node and plugin tests on Windows under hu-HU, builds the
   plugin, compiles every recipe against Autodesk's public Civil 3D 2025 reference assemblies and
-  builds the release package.
+  builds the release package. The plugin core (test doubles) and all benchmark tests also run
+  offline on Linux.
 
 ## Current catalogue
 

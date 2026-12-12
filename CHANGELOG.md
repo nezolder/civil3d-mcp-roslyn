@@ -10,6 +10,13 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Run the plugin core and all benchmark tests offline on Linux
+
+The test drawings and output paths now follow the test host's path conventions. The production
+drawing guard and output path checks are unchanged. **Offline:** the plugin core suite including
+both dispatch backends, and all 11 read-only runner cases passed on Linux with test doubles.
+Windows CI still covers Windows paths. These tests make no calls to Civil 3D.
+
 ## 2026-12-10 · GIS file exchange: axis out, images and GeoJSON in
 
 - **Why:** downloading map services, clipping national datasets and transforming coordinates

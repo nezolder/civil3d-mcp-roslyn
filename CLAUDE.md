@@ -51,7 +51,9 @@ The checks expected before a pull request are listed in [CONTRIBUTING.md](CONTRI
 short: `npm ci`, then
 
 ```bash
-node --test tests/errors/*.test.mjs tests/skills/*.test.mjs tests/transport/*.test.mjs tests/plugin/*.test.mjs tests/benchmark/benchmark.test.mjs
+node --test tests/errors/*.test.mjs tests/skills/*.test.mjs tests/transport/*.test.mjs tests/plugin/*.test.mjs tests/benchmark/*.test.mjs
+npm run test:plugin
+npm run test:transport
 npm run test:skills    # builds, then compiles every recipe against the Civil 3D 2025 DLLs
 npm run test:mcp
 npm run test:smoke     # live smoke runner against a simulated Civil 3D
@@ -66,9 +68,8 @@ npm run test:packaging # connector plugin: files, privacy check, marketplace upd
 - Reference DLLs: `node scripts/fetch-autodesk-references.mjs` takes them from Autodesk's public
   NuGet packages (versions and hashes pinned in the script) into `C_References/`.
 - Plugin build: `dotnet build plugin/Civil3dMcpPlugin -c Release -p:EnableWindowsTargeting=true`.
-- Everything above passes on Linux. `npm run test:plugin` (plugin core tests) and two tests in
-  `tests/benchmark/read-only-live-runner.test.mjs` assume Windows and fail on Linux, on `main`
-  too. CI (`.github/workflows/ci.yml`, Windows, regional setting hu-HU) runs them on every pull
+- The plugin core and benchmark tests use host-native fixture paths and can run on Linux.
+  CI (`.github/workflows/ci.yml`, Windows, regional setting hu-HU) runs them on every pull
   request; its `compile` job also fetches the DLLs, builds the plugin, runs `npm run test:skills`
   and builds the release package.
 - The Autodesk assemblies are mixed-mode and cannot be loaded on Linux: compile, do not run.

@@ -11,7 +11,9 @@ namespace Civil3DMcpPlugin;
 internal static class PluginCoreTests
 {
   private static ModalTestHost? _modalHost;
-  private const string ActualPath = @"C:\Projects\Plans\Target.dwg";
+  // Exercise the real path checks with an absolute path on both test hosts.
+  private static readonly string Plans = OperatingSystem.IsWindows() ? @"C:\Projects\Plans" : "/Projects/Plans";
+  private static readonly string ActualPath = Path.Combine(Plans, "Target.dwg");
   private static readonly Guid ActualFingerprint =
     Guid.Parse("11111111-2222-4333-8444-555555555555");
   private static readonly string EndpointDirectory = Path.Combine(
@@ -116,8 +118,7 @@ internal static class PluginCoreTests
       IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync,
     };
 
-    // Optional: run only the cases whose name contains this text. Useful on a
-    // machine where some cases cannot run (several need Windows paths).
+    // Optional: run only the cases whose name contains this text.
     var filter = Environment.GetEnvironmentVariable("CIVIL3D_MCP_TEST_FILTER");
     if (!string.IsNullOrWhiteSpace(filter))
     {
@@ -683,9 +684,9 @@ internal static class PluginCoreTests
 
   private static async Task DrawingIdentityOrderingAsync()
   {
-    ResetEnvironment(actualPath: @"c:\projects\plans\target.dwg");
+    ResetEnvironment(actualPath: ActualPath.ToLowerInvariant());
     var normalizedCaseVariant = Guard(
-      @"C:\Projects\Plans\Archive\..\Target.dwg",
+      Path.Combine(Plans, "Archive", "..", "Target.dwg"),
       ActualFingerprint
     );
     AssertResult(
@@ -708,7 +709,7 @@ internal static class PluginCoreTests
         "wrong-path",
         readOnly: false,
         includeExpectedDrawing: true,
-        expectedDrawing: Guard(@"C:\Projects\Plans\Other.dwg", ActualFingerprint)
+        expectedDrawing: Guard(Path.Combine(Plans, "Other.dwg"), ActualFingerprint)
       )),
       "CIVIL3D.DRAWING_MISMATCH"
     );
@@ -1749,7 +1750,7 @@ internal static class PluginCoreTests
 
   private static async Task SaveRequestValidationAsync()
   {
-    const string templatePath = @"C:\Users\test\AppData\Local\Autodesk\C3D 2025\Template\mt_2025.dwt";
+    var templatePath = Path.Combine(Plans, "C3D 2025", "Template", "mt_2025.dwt");
     ResetEnvironment(actualPath: templatePath, dwgTitled: false);
     AssertError(
       await SendAsync(CreateRequest(
@@ -3325,7 +3326,7 @@ internal static class PluginCoreTests
         $"health lists the one open drawing as active, got: {single?.ToJsonString()}");
 
       // Switching to another drawing shows up at the next look.
-      const string otherPath = @"C:\Projects\Plans\Other.dwg";
+      var otherPath = Path.Combine(Plans, "Other.dwg");
       var first = CurrentDocument;
       var other = new Document(new Database
       {
@@ -3348,7 +3349,7 @@ internal static class PluginCoreTests
         $"health lists every open drawing in order with the active and read-only marks, got: {both?.ToJsonString()}");
 
       // A drawing opened in the background shows up although the active one stayed.
-      var third = new Document(new Database { Filename = @"C:\Projects\Plans\Third.dwg", FingerprintGuid = "{third}" });
+      var third = new Document(new Database { Filename = Path.Combine(Plans, "Third.dwg"), FingerprintGuid = "{third}" });
       Application.DocumentManager.OpenDocuments.Add(third);
       ActiveDrawingTracker.Refresh();
       Assert((await GetHealthAsync())["openDrawings"]?.AsArray().Count == 3,
@@ -3474,7 +3475,7 @@ internal static class PluginCoreTests
       CreateIdempotentWriteRequest("idempotency-completed", key, "first-success")
     )!.AsObject();
     normalizedDuplicate["params"]!.AsObject()["expectedDrawing"] = Guard(
-      @"c:\projects\plans\archive\..\target.dwg",
+      Path.Combine(Plans, "Archive", "..", "Target.dwg").ToLowerInvariant(),
       ActualFingerprint
     );
     AssertError(
@@ -4172,9 +4173,10 @@ internal static class PluginCoreTests
   }
 
   private static void ResetEnvironment(
-    string actualPath = ActualPath,
+    string? actualPath = null,
     bool? dwgTitled = null)
   {
+    actualPath ??= ActualPath;
     CivilExecution.UseNativeBackendOverrideForTests = _modalHost == null;
     CivilExecution.SaveSettleOverrideForTests = CivilExecution.SaveSettleOptions.Off;
     Application.DocumentManager.BeforeCommandContextAsync = null;

@@ -22,13 +22,14 @@ dotnet build plugin/Civil3dMcpPlugin -c Release
 
 Needs Node.js 22 or later and the .NET 8 SDK. The reference assemblies are described in
 [C_References/README.md](C_References/README.md); they are never committed. On Linux add
-`-p:EnableWindowsTargeting=true` to the plugin build: everything compiles there, but the Autodesk
-assemblies cannot be loaded, and `npm run test:plugin` assumes Windows. CI runs on Windows with
+`-p:EnableWindowsTargeting=true` to the plugin build. The plugin core tests use test doubles and
+run on Linux too. The Autodesk assemblies themselves cannot be loaded there. CI runs on Windows with
 the regional setting hu-HU, so text built from numbers must use `CultureInfo.InvariantCulture`.
 
 ## Checks before a pull request
 
-- `node --test tests/errors/*.test.mjs tests/skills/*.test.mjs tests/transport/*.test.mjs tests/plugin/*.test.mjs tests/benchmark/benchmark.test.mjs`
+- `node --test tests/errors/*.test.mjs tests/skills/*.test.mjs tests/transport/*.test.mjs tests/plugin/*.test.mjs tests/benchmark/*.test.mjs`
+- `npm run test:plugin` and `npm run test:transport` include the .NET tests
 - `npm run test:skills` compiles every recipe against the Civil 3D 2025 reference assemblies
   (see [C_References/README.md](C_References/README.md); without Civil 3D,
   `node scripts/fetch-autodesk-references.mjs` fetches them). CI runs it on every pull request too.
