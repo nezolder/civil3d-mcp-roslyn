@@ -1,0 +1,81 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace Civil3DMcpPlugin;
+
+/// <summary>Road calculations for scripts. No drawing or station state survives a call.</summary>
+public sealed class RoadMath
+{
+  /// <summary>A raw station that survives the result serializer's significant-digit limit.</summary>
+  public string StationKey(double station)
+  {
+    if (!double.IsFinite(station)) throw new ArgumentOutOfRangeException(nameof(station));
+    return station == 0 ? "0" : station.ToString("R", CultureInfo.InvariantCulture);
+  }
+
+  /// <summary>Build once per baseline, then reuse the index for all requests.</summary>
+  public BuiltStationIndex Stations(IEnumerable<double> stations) => new(stations);
+}
+
+public readonly record struct StationMatch(
+  string Status, double Requested, double? Built, double? Before, double? After);
+
+/// <summary>Exact raw station values, including shared region endpoints only once.</summary>
+public sealed class BuiltStationIndex
+{
+  private readonly double[] _stations;
+  public IReadOnlyList<double> Values { get; }
+  public int Count => _stations.Length;
+
+  internal BuiltStationIndex(IEnumerable<double> values)
+  {
+    ArgumentNullException.ThrowIfNull(values);
+    _stations = values.Distinct().ToArray();
+    if (_stations.Any(s => !double.IsFinite(s)))
+      throw new ArgumentException("A built station is not finite.", nameof(values));
+    Array.Sort(_stations);
+    Values = Array.AsReadOnly(_stations);
+  }
+
+  /// <summary>Closed interval. A snap tolerance for a point never widens a range.</summary>
+  public IEnumerable<double> Between(double from, double to)
+  {
+    if (double.IsNaN(from) || double.IsNaN(to) || to < from)
+      throw new ArgumentException("Expected an ordered station interval.");
+    var index = Array.BinarySearch(_stations, from);
+    if (index < 0) index = ~index;
+    for (var i = index; i < Count && _stations[i] <= to; i++) yield return _stations[i];
+  }
+
+  /// <summary>Find a unique nearest built station within tolerance, with strict neighbours.</summary>
+  public StationMatch Locate(double requested, double tolerance = 0)
+  {
+    if (!double.IsFinite(requested)) throw new ArgumentOutOfRangeException(nameof(requested));
+    if (!double.IsFinite(tolerance) || tolerance < 0) throw new ArgumentOutOfRangeException(nameof(tolerance));
+    var index = Array.BinarySearch(_stations, requested);
+    var exact = index >= 0;
+    var left = (exact ? index : ~index) - 1;
+    var right = exact ? index + 1 : ~index;
+    double? before = left >= 0 ? _stations[left] : null;
+    double? after = right < Count ? _stations[right] : null;
+    if (exact) return new("exact", requested, _stations[index], before, after);
+
+    var lower = before.HasValue ? requested - before.Value : double.PositiveInfinity;
+    var upper = after.HasValue ? after.Value - requested : double.PositiveInfinity;
+    if (Math.Min(lower, upper) > tolerance)
+      return new("notBuilt", requested, null, before, after);
+    if (Math.Max(lower, upper) <= tolerance)
+    {
+      // Decimal midpoints such as 0.2 between 0.1 and 0.3 need not be exact
+      // in binary. Scale the tie test to the raw coordinates, never a drawing unit.
+      var scale = Math.Max(Math.Abs(before!.Value), Math.Abs(after!.Value));
+      var ulp = scale - Math.BitDecrement(scale);
+      if (Math.Abs(lower - upper) <= ulp)
+        return new("ambiguous", requested, null, before, after);
+    }
+    return new("snapped", requested, lower < upper ? before : after, before, after);
+  }
+}

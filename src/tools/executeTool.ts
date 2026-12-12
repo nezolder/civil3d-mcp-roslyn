@@ -24,7 +24,8 @@ import { instanceIdSchema } from "./instanceSelection.js";
 import { commandWaitMs, timeoutSecondsSchema } from "./scriptTimeout.js";
 import {
   ScriptSourceOptions,
-  resolveScriptCode,
+  resolveScript,
+  type ResolvedScript,
   skillNameSchema,
   skillParamsSchema,
 } from "./scriptSource.js";
@@ -164,12 +165,13 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         );
       }
       const benchmarkFallbackStartedAt = benchmarkTrace ? performance.now() : undefined;
-      let code: string;
+      let script: ResolvedScript;
       try {
-        code = resolveScriptCode(args, "civil3d_execute", options);
+        script = resolveScript(args, "civil3d_execute", options);
       } catch (error) {
         return createStructuredToolErrorResult(error, "Execution failed: ");
       }
+      const { code, source } = script;
       const audit = createOperationAuditContext("civil3d_execute", code, performance.now());
       const usesWriteSafety =
         args.requireClean === true || args.backup === true || args.backupDirectory !== undefined;
@@ -177,9 +179,10 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         ...(usesWriteSafety ? [WRITE_SAFETY_FEATURE] : []),
         ...(args.preview === true ? [PREVIEW_FEATURE] : []),
         ...(args.changeItems !== undefined ? [CHANGE_LIST_FEATURE] : []),
-        ...(code.includes("ActivateDrawingAfterCall") ? [DRAWING_SWITCH_FEATURE] : []),
-        ...(/\bRejectWrite\s*\(/.test(code) ? ["rejectWrite"] : []),
-        ...(usesSaveTable(code) ? [RESULT_FILES_FEATURE] : []),
+        ...(source.includes("ActivateDrawingAfterCall") ? [DRAWING_SWITCH_FEATURE] : []),
+        ...(/\bRejectWrite\s*\(/.test(source) ? ["rejectWrite"] : []),
+        ...(usesSaveTable(source) ? [RESULT_FILES_FEATURE] : []),
+        ...script.recipeFeatures,
       ];
       let receipt: Record<string, unknown> | undefined;
       let rejection: unknown;

@@ -118,6 +118,7 @@ namespace Civil3DMcpPlugin
   public class ScriptContext
   {
     public int Value { get; set; } = 41;
+    public RoadMath Road { get; } = new();
   }
 
   /// <summary>Same shape as the plugin's exception in PluginRuntime.cs.</summary>

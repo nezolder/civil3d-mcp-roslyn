@@ -280,6 +280,9 @@ and `return`. Common AutoCAD and Civil 3D namespaces are imported. No `await`.
 To refuse a write before commit, `return RejectWrite("reason", new { handle });`.
 Returning a plain object with `success = false` does not stop a commit.
 
+With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` gives
+`Status`, nullable `Built`, `Before` and `After`. Preserve precision with `Road.StationKey(raw)`.
+
 - Returnable: primitives, strings, `Guid`, dates and times, anonymous objects and classes or
   records declared in the script, arrays, lists and other sequences (LINQ included), tuples,
   `Dictionary<string, ...>`, `ObjectId`, `Handle`, `Point2d/3d`, `Vector2d/3d`, `Extents2d/3d`.

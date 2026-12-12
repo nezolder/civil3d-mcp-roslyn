@@ -3301,7 +3301,7 @@ internal static partial class PluginCoreTests
       new[]
       {
         "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite",
+        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath",
       }) == true,
       "health lists what this plugin build can do");
 

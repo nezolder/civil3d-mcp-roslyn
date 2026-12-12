@@ -5,6 +5,7 @@ using Civil3DMcpPlugin;
 var tests = new (string Name, Func<Task> Run)[]
 {
   ("repeated script is served from the cache", RepeatedScriptIsCachedAsync),
+  ("road stations can be indexed and matched in a script", RoadStationsAsync),
   ("failed compilation is reported every time and never cached", FailedCompilationIsNotCachedAsync),
   ("cache stays bounded and keeps recent scripts", CacheIsBoundedAsync),
   ("runtime failure reports exception type and script line", RuntimeFailureLineAsync),
@@ -57,6 +58,16 @@ foreach (var (name, run) in tests)
 }
 
 static ScriptContext Context() => new();
+
+static async Task RoadStationsAsync()
+{
+  var result = await RoslynExecutor.ExecuteAsync("""
+    var index = Road.Stations(new[] { 4.0, 3.75, 4.0, 2.0 });
+    var match = index.Locate(3.7501, 0.02);
+    return match.Status + "/" + Road.StationKey(match.Built.Value) + "/" + index.Count;
+    """, Context());
+  Assert(Equals(result, "snapped/3.75/3"), "the Road helper must preserve raw station values");
+}
 
 static async Task<JsonRpcDispatchException> FailAsync(string code)
 {

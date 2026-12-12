@@ -25,6 +25,7 @@ public class ScriptContext
   public CivilDocument CivilDoc { get; }
   public Database Database { get; }
   public Transaction Transaction { get; }
+  public RoadMath Road { get; } = new();
   /// <summary>The active drawing's editor. Not available when the call reads drawingFile.</summary>
   public Editor Editor => _editor ?? throw new InvalidOperationException(NoDocumentMessage);
 

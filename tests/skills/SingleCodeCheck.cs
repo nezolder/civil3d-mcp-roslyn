@@ -46,6 +46,7 @@ internal static class SingleCodeCheck
     Database Database = null;
     Transaction Transaction = null;
     Editor Editor = null;
+    Civil3DMcpPlugin.RoadMath Road = new();
     object ImageFile(string path) => path;
     object RejectWrite(string reason, object details = null) => new { success = false, error = reason, details };
     string NewImagePath(string extension = "png") => extension;
@@ -74,6 +75,7 @@ internal static class SingleCodeCheck
     var cases = new (string Name, string Code, int Expected, string Expect)[]
     {
       ("plain body", "return Database.Filename;", 0, "passed"),
+      ("road stations", "return Road.StationKey(Road.Stations(new[] { 10.1 }).Locate(10.1).Built.Value);", 0, "passed"),
       ("own using line and record",
         "using Autodesk.Civil.DatabaseServices.Styles;\nrecord Row(string Name);\nSurfaceStyle style = null;\nreturn new Row(\"a\");",
         0, "passed"),

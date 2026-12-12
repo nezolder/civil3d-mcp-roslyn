@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor keresztszelvények ellenőrzése dupla szegély átfedő link hiányzó réteg", "corridor section check duplicate codes overlapping links missing shapes", "nyomterv szelvényellenőrző rövid linkek", "corridor cross section quality check by station"]
 workflow_tags: ["audit"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025, copy of a real project): 30 sample line stations checked, snapped to corridor stations; no finding fired on that data, so the finding kinds are proven offline only. Report: docs/validation/street-recipes-d6eb7e8-2026-11-24.md."
+validation_summary: "Previous 2025 live read at 30 sample lines. Current coverage, DREF selection, snap ties, failure isolation and findings verified offline against the 2025 API and synthetic corridors. Live retest pending."
 parameters:
   - name: corridorHandle
     type: string
@@ -20,6 +20,10 @@ parameters:
     type: string
     required: false
     description: Hex handle of a sample line group; when given, only its stations are checked, on baselines that follow its alignment (default "")
+  - name: stationPlan
+    type: array
+    required: false
+    description: Optional pairs of baselineGuid and stationKey (raw invariant text) from add_sample_line_stations_to_corridor, including side roads. Use instead of a sample group, name or range.
   - name: startStation
     type: double
     required: false
@@ -59,7 +63,15 @@ parameters:
   - name: maxStations
     type: int
     required: false
-    description: Maximum stations checked over all baselines, 1 to 2000 (default 500)
+    description: Maximum requests attempted across all baselines, 1 to 2000 (default 500)
+  - name: stationOffset
+    type: int
+    required: false
+    description: Skip this many eligible requests in unchanged inputs to resume a scan (default 0)
+  - name: findingOffset
+    type: int
+    required: false
+    description: Skip this many findings from the same station page before listing details (default 0)
   - name: limit
     type: int
     required: false
@@ -72,6 +84,7 @@ parameters:
 var corridorHandle = "CORRIDOR_HANDLE";
 var baselineNameFilter = "";
 var sampleLineGroupHandle = "";
+var stationPlan = new (string baselineGuid, string stationKey)[] { };
 var startStation = double.NaN;
 var endStation = double.NaN;
 var uniqueLinkCodes = new string[] { };
@@ -82,12 +95,37 @@ var minLinkLength = 0.30;
 var overlapTolerance = 0.01;
 var stationSnapTolerance = 0.02;
 var maxStations = 500;
+var stationOffset = 0;
+var findingOffset = 0;
 var limit = 200;
 
-uniqueLinkCodes ??= new string[] { };
-overlapLinkCodes ??= new string[] { };
-requiredShapeCodes ??= new string[] { };
-shortLinkCodes ??= new string[] { };
+string[] Unique(string[] codes) => (codes ?? Array.Empty<string>()).Where(c => !string.IsNullOrWhiteSpace(c))
+    .Select(c => c.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+uniqueLinkCodes = Unique(uniqueLinkCodes);
+overlapLinkCodes = Unique(overlapLinkCodes);
+requiredShapeCodes = Unique(requiredShapeCodes);
+shortLinkCodes = Unique(shortLinkCodes);
+stationPlan ??= Array.Empty<(string baselineGuid, string stationKey)>();
+if (stationOffset < 0 || findingOffset < 0)
+    return new { success = false, error = "stationOffset and findingOffset cannot be negative." };
+if (double.IsInfinity(startStation) || double.IsInfinity(endStation))
+    return new { success = false, error = "Station bounds must be finite when set." };
+var plan = new Dictionary<Guid, List<double>>();
+if (stationPlan.Length > 0)
+{
+    if (!string.IsNullOrWhiteSpace(sampleLineGroupHandle) || !string.IsNullOrWhiteSpace(baselineNameFilter)
+        || double.IsFinite(startStation) || double.IsFinite(endStation))
+        return new { success = false, error = "Use stationPlan without a sample group, name or station bounds." };
+    foreach (var row in stationPlan)
+    {
+        if (!Guid.TryParse(row.baselineGuid, out var guid) || guid == Guid.Empty
+            || !double.TryParse(row.stationKey, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var raw)
+            || !double.IsFinite(raw))
+            return new { success = false, error = "Each stationPlan row needs a baseline GUID and a finite raw station key using a decimal point." };
+        if (!plan.TryGetValue(guid, out var values)) plan[guid] = values = new List<double>();
+        values.Add(raw);
+    }
+}
 if (maxStations < 1 || maxStations > 2000) return new { success = false, error = "maxStations must be between 1 and 2000." };
 if (limit < 1 || limit > 500) return new { success = false, error = "limit must be between 1 and 500." };
 if (!double.IsFinite(stationSnapTolerance) || stationSnapTolerance < 0 || stationSnapTolerance > 1)
@@ -110,6 +148,7 @@ var corridor = corridorId.IsNull ? null : Transaction.GetObject(corridorId, Open
 if (corridor == null) return new { success = false, error = "corridorHandle does not resolve to a corridor in this drawing." };
 
 List<double> sampleStations = null;
+var sampleReadErrors = 0;
 ObjectId sampleAlignmentId = ObjectId.Null;
 if (!string.IsNullOrWhiteSpace(sampleLineGroupHandle))
 {
@@ -117,36 +156,40 @@ if (!string.IsNullOrWhiteSpace(sampleLineGroupHandle))
     var group = groupId.IsNull ? null : Transaction.GetObject(groupId, OpenMode.ForRead) as SampleLineGroup;
     if (group == null) return new { success = false, error = "sampleLineGroupHandle does not resolve to a sample line group." };
     sampleAlignmentId = group.ParentAlignmentId;
-    sampleStations = group.GetSampleLineIds().Cast<ObjectId>()
-        .Select(id => Transaction.GetObject(id, OpenMode.ForRead) as SampleLine)
-        .Where(line => line != null)
-        .Select(line => line.Station)
-        .OrderBy(s => s)
-        .ToList();
+    sampleStations = new List<double>();
+    foreach (ObjectId id in group.GetSampleLineIds())
+    {
+        try
+        {
+            var line = Transaction.GetObject(id, OpenMode.ForRead) as SampleLine;
+            if (line == null || !double.IsFinite(line.Station)) sampleReadErrors++;
+            else sampleStations.Add(line.Station);
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { sampleReadErrors++; }
+    }
+    sampleStations.Sort();
 }
 
-bool Has(string[] codes, CorridorCodeCollection actual)
-{
-    for (var i = 0; i < actual.Count; i++)
-        if (codes.Any(c => string.Equals(c, actual[i], StringComparison.OrdinalIgnoreCase))) return true;
-    return false;
-}
 List<string> CodesOf(CorridorCodeCollection actual)
 {
     var list = new List<string>();
-    for (var i = 0; i < actual.Count; i++) list.Add(actual[i]);
+    for (var i = 0; i < actual.Count; i++)
+        if (!string.IsNullOrWhiteSpace(actual[i])) list.Add(actual[i]);
     return list;
 }
 
 var findings = new List<Dictionary<string, object>>();
 var findingCounts = new Dictionary<string, int>();
-void Report(string kind, string baseline, double station, string side, double offset, string code, string subassembly, object detail)
+var findingCount = 0;
+void Report(string kind, string baseline, Guid baselineGuid, double station, string side, double offset, string code, string subassembly, object detail)
 {
     findingCounts[kind] = findingCounts.TryGetValue(kind, out var n) ? n + 1 : 1;
-    if (findings.Count >= limit) return;
+    findingCount++;
+    if (findingCount <= findingOffset || findings.Count >= limit) return;
     findings.Add(new Dictionary<string, object>
     {
-        ["finding"] = kind, ["baseline"] = baseline, ["station"] = Math.Round(station, 4), ["side"] = side,
+        ["finding"] = kind, ["baseline"] = baseline, ["baselineGuid"] = baselineGuid,
+        ["station"] = Math.Round(station, 4), ["stationKey"] = Road.StationKey(station), ["side"] = side,
         ["offset"] = Math.Round(offset, 4), ["code"] = code, ["subassembly"] = subassembly, ["detail"] = detail
     });
 }
@@ -156,158 +199,272 @@ string SubassemblyName(ObjectId id)
 {
     if (id.IsNull) return null;
     if (subassemblyNames.TryGetValue(id, out var name)) return name;
-    try { name = (Transaction.GetObject(id, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Subassembly)?.Name; } catch (System.Exception) { name = null; }
+    try { name = (Transaction.GetObject(id, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Subassembly)?.Name; } catch (System.Exception ex) when (ex is not OperationCanceledException) { name = null; }
     subassemblyNames[id] = name;
     return name;
 }
 
 var codesSeen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-var checkedStations = 0;
-var notCorridorStations = new List<object>();
-var notCorridorStationCount = 0;
-var snapped = 0;
-var stationsWithoutAssembly = 0;
-var truncated = false;
-var baselineRows = new List<object>();
-foreach (Baseline baseline in corridor.Baselines)
+var rules = new List<(string rule, string code)>();
+foreach (var code in uniqueLinkCodes) rules.Add(("unique", code));
+foreach (var code in overlapLinkCodes) rules.Add(("overlap", code));
+foreach (var code in requiredShapeCodes) rules.Add(("shape", code));
+if (minLinkLength > 0)
 {
-    if (!string.IsNullOrWhiteSpace(baselineNameFilter) && !string.Equals(baseline.Name, baselineNameFilter.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
-    if (sampleStations != null && baseline.AlignmentId != sampleAlignmentId)
+    if (shortLinkCodes.Length == 0) rules.Add(("length", null));
+    foreach (var code in shortLinkCodes) rules.Add(("length", code));
+}
+var evaluated = new int[rules.Count];
+
+void Inspect(AppliedAssembly applied, string name, Guid guid, double station)
+{
+    // Stage every Civil read before contributing any counts for this station.
+    var shapeCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var linkCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var links = new List<(string sub, ObjectId subId, List<string> codes, double minOffset, double maxOffset, double length, double midOffset, Point2d first, Point2d last)>();
+    foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
     {
-        baselineRows.Add(new { baseline = baseline.Name, skipped = "does not follow the sample line group's alignment" });
-        continue;
-    }
-    var from = double.IsNaN(startStation) ? baseline.StartStation : Math.Max(startStation, baseline.StartStation);
-    var to = double.IsNaN(endStation) ? baseline.EndStation : Math.Min(endStation, baseline.EndStation);
-    var stations = (sampleStations ?? baseline.SortedStations().ToList()).Where(s => s >= from - 1e-6 && s <= to + 1e-6).ToList();
-    var checkedHere = 0;
-    var built = baseline.SortedStations();
-    foreach (var requested in stations)
-    {
-        // GetAppliedAssemblyAtStation needs the exact corridor station.
-        var station = requested;
-        if (sampleStations != null && built.Length > 0)
+        foreach (CalculatedLink link in sub.Links)
         {
-            var nearest = built.OrderBy(b => Math.Abs(b - requested)).First();
-            if (Math.Abs(nearest - requested) <= stationSnapTolerance) { if (nearest != requested) snapped++; station = nearest; }
-        }
-        if (checkedStations >= maxStations) { truncated = true; break; }
-        checkedStations++;
-        checkedHere++;
-        AppliedAssembly applied;
-        try { applied = baseline.GetAppliedAssemblyAtStation(station); }
-        catch (System.ArgumentException)
-        {
-            // "Station not processed": not a station of the built corridor, so no section was built there.
-            applied = null;
-            if (notCorridorStations.Count < limit) notCorridorStations.Add(new { baseline = baseline.Name, station = Math.Round(station, 4) });
-            notCorridorStationCount++;
-            continue;
-        }
-        catch (System.Exception) { applied = null; }
-        if (applied == null) { stationsWithoutAssembly++; continue; }
-
-        // Every link with its offset range and the subassembly it belongs to.
-        var links = new List<(string sub, ObjectId subId, List<string> codes, double minOffset, double maxOffset, double length, double midOffset, Point2d first, Point2d last)>();
-        foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
-        {
-            foreach (CalculatedLink link in sub.Links)
-            {
-                var pts = new List<Point3d>();
-                foreach (CalculatedPoint p in link.CalculatedPoints) pts.Add(p.StationOffsetElevationToBaseline);
-                if (pts.Count < 2) continue;
-                double length = 0;
-                for (var i = 1; i < pts.Count; i++)
-                    length += Math.Sqrt(Math.Pow(pts[i].Y - pts[i - 1].Y, 2) + Math.Pow(pts[i].Z - pts[i - 1].Z, 2));
-                var offsets = pts.Select(p => p.Y).ToList();
-                var codes = CodesOf(link.CorridorCodes);
-                foreach (var c in codes) codesSeen[c] = codesSeen.TryGetValue(c, out var seen) ? seen + 1 : 1;
-                links.Add((SubassemblyName(sub.SubassemblyId), sub.SubassemblyId, codes, offsets.Min(), offsets.Max(), length, (offsets.Min() + offsets.Max()) / 2,
-                    new Point2d(pts[0].Y, pts[0].Z), new Point2d(pts[pts.Count - 1].Y, pts[pts.Count - 1].Z)));
-            }
-        }
-        string Side(double offset) => offset < 0 ? "left" : "right";
-
-        // A code given as unique must form one connected run of links per side; two separate runs
-        // (for example a second curb) are reported, whether they come from one subassembly or several.
-        foreach (var code in uniqueLinkCodes.Where(c => !string.IsNullOrWhiteSpace(c)))
-        {
-            var coded = links.Where(l => l.codes.Any(c => string.Equals(c, code, StringComparison.OrdinalIgnoreCase))).ToList();
-            var parent = Enumerable.Range(0, coded.Count).ToArray();
-            int Find(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
-            bool Touch(Point2d a, Point2d b) => a.GetDistanceTo(b) <= Math.Max(overlapTolerance, 1e-4);
-            for (var i = 0; i < coded.Count; i++)
-                for (var j = i + 1; j < coded.Count; j++)
-                    if (Touch(coded[i].first, coded[j].first) || Touch(coded[i].first, coded[j].last) || Touch(coded[i].last, coded[j].first) || Touch(coded[i].last, coded[j].last))
-                        parent[Find(i)] = Find(j);
-            var runs = Enumerable.Range(0, coded.Count).GroupBy(Find).Select(g => g.Select(i => coded[i]).ToList()).ToList();
-            foreach (var side in runs.GroupBy(r => Side((r.Min(l => l.minOffset) + r.Max(l => l.maxOffset)) / 2)).Where(g => g.Count() > 1))
-            {
-                var ordered = side.OrderBy(r => r.Min(l => Math.Abs(l.midOffset))).ToList();
-                Report("REPEATED_CODE_ON_ONE_SIDE", baseline.Name, station, side.Key, ordered[1].Min(l => l.minOffset), code,
-                    string.Join(", ", side.SelectMany(r => r.Select(l => l.sub)).Distinct()),
-                    new { runs = side.Count(), offsets = ordered.Select(r => new[] { Math.Round(r.Min(l => l.minOffset), 3), Math.Round(r.Max(l => l.maxOffset), 3) }).ToList() });
-            }
-        }
-
-        // Links with the same code whose offset ranges overlap by more than the tolerance, within one subassembly or across.
-        foreach (var code in overlapLinkCodes.Where(c => !string.IsNullOrWhiteSpace(c)))
-        {
-            var coded = links.Where(l => l.codes.Any(c => string.Equals(c, code, StringComparison.OrdinalIgnoreCase))).OrderBy(l => l.minOffset).ToList();
-            for (var i = 0; i < coded.Count; i++)
-                for (var j = i + 1; j < coded.Count; j++)
-                {
-                    var overlap = Math.Min(coded[i].maxOffset, coded[j].maxOffset) - Math.Max(coded[i].minOffset, coded[j].minOffset);
-                    if (overlap > overlapTolerance)
-                        Report("OVERLAPPING_LINKS", baseline.Name, station, Side(coded[j].minOffset + overlap / 2), coded[j].minOffset, code,
-                            coded[i].subId == coded[j].subId ? coded[i].sub : coded[i].sub + " / " + coded[j].sub,
-                            new { overlap = Math.Round(overlap, 4), sameSubassembly = coded[i].subId == coded[j].subId });
-                }
-        }
-
-        if (requiredShapeCodes.Length > 0)
-        {
-            var shapes = applied.Shapes;
-            foreach (var code in requiredShapeCodes.Where(c => !string.IsNullOrWhiteSpace(c)))
-            {
-                var found = false;
-                foreach (CalculatedShape shape in shapes)
-                    if (Has(new[] { code }, shape.CorridorCodes)) { found = true; break; }
-                if (!found) Report("MISSING_SHAPE_CODE", baseline.Name, station, null, 0, code, null, null);
-            }
-        }
-
-        if (minLinkLength > 0)
-        {
-            foreach (var l in links.Where(l => l.codes.Count > 0 && l.length < minLinkLength
-                && (shortLinkCodes.Length == 0 || l.codes.Any(c => shortLinkCodes.Any(s => string.Equals(s, c, StringComparison.OrdinalIgnoreCase))))))
-                Report("SHORT_LINK", baseline.Name, station, Side(l.midOffset), l.midOffset, string.Join(",", l.codes), l.sub, new { length = Math.Round(l.length, 4) });
+            var pts = new List<Point3d>();
+            foreach (CalculatedPoint p in link.CalculatedPoints) pts.Add(p.StationOffsetElevationToBaseline);
+            if (pts.Count < 2 || pts.Any(p => !double.IsFinite(p.Y) || !double.IsFinite(p.Z)))
+                throw new InvalidOperationException("Incomplete link geometry.");
+            double length = 0;
+            for (var i = 1; i < pts.Count; i++)
+                length += Math.Sqrt(Math.Pow(pts[i].Y - pts[i - 1].Y, 2) + Math.Pow(pts[i].Z - pts[i - 1].Z, 2));
+            var offsets = pts.Select(p => p.Y).ToList();
+            var codes = CodesOf(link.CorridorCodes);
+            linkCodes.UnionWith(codes);
+            links.Add((SubassemblyName(sub.SubassemblyId), sub.SubassemblyId, codes, offsets.Min(), offsets.Max(), length, (offsets.Min() + offsets.Max()) / 2,
+                new Point2d(pts[0].Y, pts[0].Z), new Point2d(pts[pts.Count - 1].Y, pts[pts.Count - 1].Z)));
         }
     }
-    baselineRows.Add(new { baseline = baseline.Name, from = Math.Round(from, 4), to = Math.Round(to, 4), stationsChecked = checkedHere });
-    if (truncated) break;
+    if (requiredShapeCodes.Length > 0)
+        foreach (CalculatedShape shape in applied.Shapes)
+            shapeCodes.UnionWith(CodesOf(shape.CorridorCodes));
+
+    foreach (var l in links)
+        foreach (var c in l.codes) codesSeen[c] = codesSeen.TryGetValue(c, out var seen) ? seen + 1 : 1;
+    for (var i = 0; i < rules.Count; i++)
+        if (rules[i].rule == "shape" || (rules[i].code == null ? linkCodes.Count > 0 : linkCodes.Contains(rules[i].code)))
+            evaluated[i]++;
+    string Side(double offset) => offset < 0 ? "left" : "right";
+
+    // A code given as unique must form one connected run of links per side; two separate runs
+    // (for example a second curb) are reported, whether they come from one subassembly or several.
+    foreach (var code in uniqueLinkCodes)
+    {
+        var coded = links.Where(l => l.codes.Any(c => string.Equals(c, code, StringComparison.OrdinalIgnoreCase))).ToList();
+        var parent = Enumerable.Range(0, coded.Count).ToArray();
+        int Find(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
+        bool Touch(Point2d a, Point2d b) => a.GetDistanceTo(b) <= Math.Max(overlapTolerance, 1e-4);
+        for (var i = 0; i < coded.Count; i++)
+            for (var j = i + 1; j < coded.Count; j++)
+                if (Touch(coded[i].first, coded[j].first) || Touch(coded[i].first, coded[j].last) || Touch(coded[i].last, coded[j].first) || Touch(coded[i].last, coded[j].last))
+                    parent[Find(i)] = Find(j);
+        var runs = Enumerable.Range(0, coded.Count).GroupBy(Find).Select(g => g.Select(i => coded[i]).ToList()).ToList();
+        foreach (var side in runs.GroupBy(r => Side((r.Min(l => l.minOffset) + r.Max(l => l.maxOffset)) / 2)).Where(g => g.Count() > 1))
+        {
+            var ordered = side.OrderBy(r => r.Min(l => Math.Abs(l.midOffset))).ToList();
+            Report("REPEATED_CODE_ON_ONE_SIDE", name, guid, station, side.Key, ordered[1].Min(l => l.minOffset), code,
+                string.Join(", ", side.SelectMany(r => r.Select(l => l.sub)).Distinct()),
+                new { runs = side.Count(), offsets = ordered.Select(r => new[] { Math.Round(r.Min(l => l.minOffset), 3), Math.Round(r.Max(l => l.maxOffset), 3) }).ToList() });
+        }
+    }
+
+    // Links with the same code whose offset ranges overlap by more than the tolerance, within one subassembly or across.
+    foreach (var code in overlapLinkCodes)
+    {
+        var coded = links.Where(l => l.codes.Any(c => string.Equals(c, code, StringComparison.OrdinalIgnoreCase))).OrderBy(l => l.minOffset).ToList();
+        for (var i = 0; i < coded.Count; i++)
+            for (var j = i + 1; j < coded.Count; j++)
+            {
+                if (coded[j].minOffset >= coded[i].maxOffset) break;
+                var overlap = Math.Min(coded[i].maxOffset, coded[j].maxOffset) - Math.Max(coded[i].minOffset, coded[j].minOffset);
+                if (overlap > overlapTolerance)
+                    Report("OVERLAPPING_LINKS", name, guid, station, Side(coded[j].minOffset + overlap / 2), coded[j].minOffset, code,
+                        coded[i].subId == coded[j].subId ? coded[i].sub : coded[i].sub + " / " + coded[j].sub,
+                        new { overlap = Math.Round(overlap, 4), sameSubassembly = coded[i].subId == coded[j].subId });
+            }
+    }
+
+    foreach (var code in requiredShapeCodes)
+        if (!shapeCodes.Contains(code)) Report("MISSING_SHAPE_CODE", name, guid, station, null, 0, code, null, null);
+
+    if (minLinkLength > 0)
+    {
+        foreach (var l in links.Where(l => l.codes.Count > 0 && l.length < minLinkLength
+            && (shortLinkCodes.Length == 0 || l.codes.Any(c => shortLinkCodes.Any(s => string.Equals(s, c, StringComparison.OrdinalIgnoreCase))))))
+            Report("SHORT_LINK", name, guid, station, Side(l.midOffset), l.midOffset, string.Join(",", l.codes), l.sub, new { length = Math.Round(l.length, 4) });
+    }
 }
 
+var checkedStations = 0;
+var attempted = 0;
+var eligible = 0;
+var duplicateRequests = 0;
+var ambiguousStations = 0;
+var notCorridorStations = new List<object>();
+var notCorridorStationCount = 0;
+var stationReadErrors = 0;
+var baselineReadErrors = 0;
+var snapped = 0;
+var snaps = new List<object>();
+var stationsWithoutAssembly = 0;
+var baselineRows = new List<object>();
+var issues = new List<object>();
+var issueCount = 0;
+var matchedPlan = new HashSet<Guid>();
+
+void Issue(string status, string baseline, Guid guid, double requested, double? station = null, string reason = null,
+    double? before = null, double? after = null)
+{
+    issueCount++;
+    if (issues.Count < limit) issues.Add(new { status, baseline, baselineGuid = guid, requested = Road.StationKey(requested),
+        stationKey = station.HasValue ? Road.StationKey(station.Value) : null, reason,
+        before = before.HasValue ? Road.StationKey(before.Value) : null, after = after.HasValue ? Road.StationKey(after.Value) : null });
+}
+
+foreach (Baseline baseline in corridor.Baselines)
+{
+    var name = baseline.Name;
+    if (!string.IsNullOrWhiteSpace(baselineNameFilter) && !string.Equals(name, baselineNameFilter.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+    var guid = baseline.BaselineGuid;
+    if (plan.Count > 0 && !plan.ContainsKey(guid)) continue;
+    if (plan.Count > 0 && !matchedPlan.Add(guid)) return new { success = false, error = "Duplicate baseline GUID in this corridor.", guid };
+    Civil3DMcpPlugin.BuiltStationIndex built;
+    double from, to;
+    try
+    {
+        if (sampleStations != null && (baseline.IsFeatureLineBased() || baseline.AlignmentId != sampleAlignmentId))
+        {
+            baselineRows.Add(new { baseline = name, baselineGuid = guid, skipped = "does not follow the sample line group's alignment" });
+            continue;
+        }
+        from = double.IsNaN(startStation) ? baseline.StartStation : Math.Max(startStation, baseline.StartStation);
+        to = double.IsNaN(endStation) ? baseline.EndStation : Math.Min(endStation, baseline.EndStation);
+        if (!double.IsFinite(from) || !double.IsFinite(to)) throw new InvalidOperationException("Invalid baseline bounds.");
+        built = Road.Stations(corridor.IsReferenceObject
+            ? baseline.BaselineRegions.Cast<BaselineRegion>().SelectMany(r => r.AppliedAssemblies.Stations())
+            : baseline.SortedStations());
+    }
+    catch (System.Exception ex) when (ex is not OperationCanceledException)
+    {
+        baselineReadErrors++;
+        baselineRows.Add(new { baseline = name, baselineGuid = guid, readError = ex.Message });
+        continue;
+    }
+    var stations = plan.Count > 0 ? plan[guid].OrderBy(s => s).ToList()
+        : sampleStations != null ? sampleStations.Where(s => s >= from && s <= to).ToList()
+        : from <= to ? built.Between(from, to).ToList() : new List<double>();
+    var checkedBefore = checkedStations;
+    var attemptedBefore = attempted;
+    var visited = new HashSet<double>();
+    var skip = Math.Clamp(stationOffset - eligible, 0, stations.Count);
+    var take = Math.Min(maxStations - attempted, stations.Count - skip);
+    eligible += stations.Count;
+    // Keep an earlier page's requested stations in the deduplication set.
+    for (var i = 0; take > 0 && i < skip + take; i++)
+    {
+        var requested = stations[i];
+        var match = built.Locate(requested, stationSnapTolerance);
+        var inRange = requested >= from && requested <= to && match.Built >= from && match.Built <= to;
+        var first = inRange && visited.Add(match.Built.Value);
+        if (i < skip) continue;
+        attempted++;
+        if (match.Status == "ambiguous")
+        {
+            ambiguousStations++;
+            Issue(match.Status, name, guid, requested, before: match.Before, after: match.After);
+            continue;
+        }
+        if (!inRange)
+        {
+            notCorridorStationCount++;
+            if (notCorridorStations.Count < limit) notCorridorStations.Add(new { baseline = name, baselineGuid = guid,
+                station = Math.Round(requested, 4), stationKey = Road.StationKey(requested), reason = match.Built.HasValue ? "outsideRange" : match.Status,
+                before = match.Before.HasValue ? Road.StationKey(match.Before.Value) : null,
+                after = match.After.HasValue ? Road.StationKey(match.After.Value) : null });
+            continue;
+        }
+        var station = match.Built.Value;
+        if (match.Status == "snapped")
+        {
+            snapped++;
+            if (snaps.Count < limit) snaps.Add(new { baselineGuid = guid, requested = Road.StationKey(requested),
+                stationKey = Road.StationKey(station), delta = station - requested, duplicate = !first });
+        }
+        if (!first) { duplicateRequests++; continue; }
+
+        try
+        {
+            AppliedAssembly applied;
+            try { applied = baseline.GetAppliedAssemblyAtStation(station); }
+            catch (System.ArgumentException ex) when (ex is not ArgumentOutOfRangeException) { applied = null; }
+            if (applied == null)
+            {
+                stationsWithoutAssembly++;
+                Issue("noAssembly", name, guid, requested, station);
+                continue;
+            }
+            Inspect(applied, name, guid, station);
+            checkedStations++;
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException)
+        {
+            stationReadErrors++;
+            Issue("readError", name, guid, requested, station, ex.Message);
+        }
+    }
+    baselineRows.Add(new { baseline = name, baselineGuid = guid, from = Math.Round(from, 4), to = Math.Round(to, 4),
+        stationsEligible = stations.Count, stationsAttempted = attempted - attemptedBefore, stationsChecked = checkedStations - checkedBefore });
+}
+var unmatchedPlan = plan.Keys.Where(guid => !matchedPlan.Contains(guid)).ToList();
+var skippedBefore = Math.Min(stationOffset, eligible);
+var skippedByLimit = eligible - skippedBefore - attempted;
+var coverage = checkedStations == 0 || rules.Count == 0 ? "unknown"
+    : sampleReadErrors + baselineReadErrors + stationReadErrors + stationsWithoutAssembly + ambiguousStations
+        + notCorridorStationCount + skippedBefore + skippedByLimit + unmatchedPlan.Count > 0 || evaluated.Any(n => n < checkedStations)
+    ? "partial" : "complete";
 return new
 {
     success = true,
     corridor = corridor.Name,
     corridorOutOfDate = corridor.IsOutOfDate,
-    stationSource = sampleStations != null ? "sampleLineGroup" : "corridorStations",
-    baselines = baselineRows,
+    stationSource = plan.Count > 0 ? "stationPlan" : sampleStations != null ? "sampleLineGroup" : "corridorStations",
+    coverage,
+    stationsEligible = eligible,
+    stationsAttempted = attempted,
     stationsChecked = checkedStations,
+    duplicateRequests,
     stationsWithoutAssembly,
     sampleStationsSnapped = snapped,
-    // Sample line stations where the corridor has no station: nothing was checked there.
+    snapsComplete = snaps.Count == snapped,
     notCorridorStationCount,
-    notCorridorStations,
-    stationLimitReached = truncated,
-    findingCounts,
-    // Codes given in a parameter that no checked link carries: such a check found nothing because it had nothing to look at.
-    codesNotSeen = uniqueLinkCodes.Concat(overlapLinkCodes).Concat(shortLinkCodes).Where(c => !string.IsNullOrWhiteSpace(c) && !codesSeen.ContainsKey(c))
-        .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-    linkCodesSeen = codesSeen.OrderByDescending(p => p.Value).Take(40).ToDictionary(p => p.Key, p => p.Value),
+    ambiguousStations,
+    stationReadErrors,
+    sampleReadErrors,
+    baselineReadErrors,
+    unmatchedPlan,
+    skippedBefore, skippedByLimit,
+    stationLimitReached = skippedByLimit > 0,
+    nextStationOffset = skippedByLimit > 0 ? skippedBefore + attempted : (int?)null,
+    findingCount, findingCounts,
     findingsListed = findings.Count,
+    findingsComplete = findings.Count == findingCount,
+    nextFindingOffset = findingOffset < findingCount - findings.Count ? findingOffset + findings.Count : (int?)null,
+    ruleCoverage = rules.Select((r, i) => new { r.rule, r.code, stationsEvaluated = evaluated[i] }).ToList(),
+    codesNotSeen = rules.Where(r => r.rule != "shape" && r.code != null && !codesSeen.ContainsKey(r.code))
+        .Select(r => r.code).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+    linkCodesSeen = codesSeen.OrderByDescending(p => p.Value).Take(40).ToDictionary(p => p.Key, p => p.Value),
+    linkCodeCount = codesSeen.Count,
+    issuesComplete = issues.Count == issueCount,
+    notBuiltComplete = notCorridorStations.Count == notCorridorStationCount,
+    baselines = baselineRows,
+    notCorridorStations,
+    issues,
+    snaps,
     findings
 };
 ```
@@ -315,9 +472,11 @@ return new
 ## Usage Notes
 
 - Read-only: it reads the corridor as it was last built and changes nothing. With `corridorOutOfDate` true the result is not a fresh build (after a profile change the points can already sit at the new profile's elevation); ask the user to rebuild first.
-- Stations: by default the corridor's own stations of each matching baseline; with `sampleLineGroupHandle` exactly the sample line stations, on baselines that follow the group's alignment, which is what the section sheets will show. Offset baselines are not checked.
+- Use raw stations. Select all built stations, a same-drawing sample group on its own alignment, or the `stationPlan` rows returned by the addition recipe. A plan uses baseline GUIDs and round-trip station strings, so it also selects crossings on side roads. Check the target drawing identity first. Unmatched GUIDs remain visible. Offset baselines are outside the scan.
+- `stationsEligible` counts requests in the selected ranges on readable baselines. `stationsAttempted` counts this page, including duplicates and failures. `stationsChecked` counts distinct sections fully read. Only a section with a complete read contributes any findings. Resume with `nextStationOffset` on unchanged inputs. A duplicate on a later page is not checked twice.
+- `coverage` describes the selected checks. A partial page, inaccessible input or link code missing from any checked section prevents complete coverage. Shape absence is a finding. With no evaluated sections or no active checks, coverage is unknown. A complete scan can contain findings or reflect an out-of-date corridor. `ruleCoverage` counts evaluated sections per rule. Use `nextFindingOffset` with the same station page to see more findings.
 - Checks, each switched on by its input: `uniqueLinkCodes` (links with a code, such as a curb's, that form two or more separate runs on the same side; links sharing an end point are one run: `REPEATED_CODE_ON_ONE_SIDE`), `overlapLinkCodes` (links with the code covering the same offsets, also inside one subassembly; `sameSubassembly` in the detail tells which: `OVERLAPPING_LINKS`), `requiredShapeCodes` (`MISSING_SHAPE_CODE` at a station without such a shape), `minLinkLength` with `shortLinkCodes` (`SHORT_LINK`; a short link often gives an unreadable label).
-- Sections are read with `GetAppliedAssemblyAtStation`, which needs the exact corridor station; a sample line station within `stationSnapTolerance` of a corridor station is read there (counted in `sampleStationsSnapped`; seen live: sample line and corridor stations differing by 0.1 to 8 mm). A sample line station with no corridor station that close has no section to check (Civil 3D answers "Station not processed"); it is counted in `notCorridorStationCount` and listed in `notCorridorStations`. `add_sample_line_stations_to_corridor` adds such stations; rebuild the corridor and check again.
+- `GetAppliedAssemblyAtStation` receives the exact built station. Listed requests within `stationSnapTolerance` can snap to a unique nearest match inside the range. Equal candidates are ambiguous. Missing stations include neighbouring keys. A listed built station can still lack an applied assembly. Data references use the regions' applied station lists.
 - Side is by offset sign: negative is left. A link is placed by the middle of its offset range; length is measured along its points in the section plane (offset and elevation).
 - Codes and lengths are the caller's: the recipe holds no office or standard values, and the default `Top` is only the stock subassemblies' code. `linkCodesSeen` lists the codes of the checked links with counts and `codesNotSeen` the given codes that no link carries; a check whose code is not seen found nothing because it had nothing to look at, so run once, read `linkCodesSeen` and run again with the drawing's own codes. Which findings matter is an engineering decision; the result lists where to look.
 - One assembly built from a single Subassembly Composer subassembly with all links (seen live: 8 to 42 links per station) is checked the same way as one built from several stock subassemblies.

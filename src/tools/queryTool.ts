@@ -24,7 +24,8 @@ import { instanceIdSchema } from "./instanceSelection.js";
 import { commandWaitMs, timeoutSecondsSchema } from "./scriptTimeout.js";
 import {
   ScriptSourceOptions,
-  resolveScriptCode,
+  resolveScript,
+  type ResolvedScript,
   skillNameSchema,
   skillParamsSchema,
 } from "./scriptSource.js";
@@ -54,10 +55,11 @@ function readDrawingFile(response: Record<string, unknown>): Record<string, unkn
     : undefined;
 }
 
-function requiredQueryFeatures(readsDrawingFile: boolean, code: string): string[] | undefined {
+function requiredQueryFeatures(readsDrawingFile: boolean, script: ResolvedScript): string[] | undefined {
   const features = [
     ...(readsDrawingFile ? [DRAWING_FILE_FEATURE] : []),
-    ...(usesSaveTable(code) ? [RESULT_FILES_FEATURE] : []),
+    ...(usesSaveTable(script.source) ? [RESULT_FILES_FEATURE] : []),
+    ...script.recipeFeatures,
   ];
   return features.length > 0 ? features : undefined;
 }
@@ -132,12 +134,13 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
         );
       }
       const benchmarkFallbackStartedAt = benchmarkTrace ? performance.now() : undefined;
-      let code: string;
+      let script: ResolvedScript;
       try {
-        code = resolveScriptCode(args, "civil3d_query", options);
+        script = resolveScript(args, "civil3d_query", options);
       } catch (error) {
         return createStructuredToolErrorResult(error, "Query failed: ");
       }
+      const { code } = script;
       const audit = createOperationAuditContext("civil3d_query", code, performance.now());
       let images: ResultImage[] = [];
       let apiNotes: ApiNote[] = [];
@@ -169,7 +172,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
             expectedDrawing: args.expectedDrawing,
             instanceId: args.instanceId,
             signal: ctx.mcpReq.signal,
-            requiredFeatures: requiredQueryFeatures(args.drawingFile !== undefined, code),
+            requiredFeatures: requiredQueryFeatures(args.drawingFile !== undefined, script),
           }
         );
         const result = benchmarkTrace

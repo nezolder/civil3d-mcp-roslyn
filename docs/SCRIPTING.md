@@ -24,6 +24,27 @@ Code executed via `civil3d_execute` or `civil3d_query` has access to:
 | `SaveTable(name, rows)` | function | Writes a long list to a JSON Lines file in the plugin's result folder and returns a summary to return instead of the rows; see [long tables and result files](#long-tables-and-result-files) |
 | `ActivateDrawingAfterCall(path, openReadOnly)` | function | Write only: opens or activates a `.dwg` once the call has ended (read-only by default); used by the `switch_drawing` recipe |
 | `RejectWrite(reason, details)` | function | Return this value directly to end a write before commit, save and drawing switch. The second argument is optional. |
+| `Road` | `RoadMath` | Index built stations and preserve raw coordinates. Available with the `roadMath` plugin feature. |
+
+### Built stations
+
+Build one index per baseline. For data-referenced corridors the 2025 API documents
+`SortedStations()` as unavailable. Use the individual regions' applied station lists.
+
+```csharp
+var index = Road.Stations(corridor.IsReferenceObject
+    ? baseline.BaselineRegions.Cast<BaselineRegion>().SelectMany(r => r.AppliedAssemblies.Stations())
+    : baseline.SortedStations());
+var match = index.Locate(requested, tolerance);
+return new { match.Status, match.Before, match.After,
+    stationKey = match.Built.HasValue ? Road.StationKey(match.Built.Value) : null };
+```
+
+`Values` is sorted with exact duplicates removed. `Between(from, to)` uses closed bounds.
+`Locate` returns the strict neighbours and one of `exact`, `snapped`, `ambiguous` or
+`notBuilt`. A midpoint tie within floating-point precision has no chosen station. Only
+pass `Built.Value` to an applied assembly lookup after checking `HasValue`. Use the invariant
+text key for a later lookup. Display labels can repeat under station equations.
 
 ## Type names
 

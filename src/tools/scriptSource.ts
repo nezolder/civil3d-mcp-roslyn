@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Civil3dMcpError } from "../errors/structuredError.js";
-import { SkillBindingError, bindSkillCode } from "./skillBinding.js";
+import { SkillBindingError, bindSkillCode, extractCodeTemplate } from "./skillBinding.js";
 import { SKILLS_DIR, findSkill } from "./skillsTool.js";
 
 export interface ScriptSourceOptions {
@@ -28,19 +28,23 @@ interface ScriptSourceArgs {
   params?: Record<string, unknown>;
 }
 
-/**
- * Returns the C# code to send: the caller's code, or a skill template with
- * the caller's parameter values bound. Throws a not-started validation error.
- */
-export function resolveScriptCode(
+export interface ResolvedScript {
+  code: string;
+  /** Check plugin helpers before binding. Parameter strings are data. */
+  source: string;
+  recipeFeatures: string[];
+}
+
+/** Free C# stays under the caller's control. Only catalogue code requires the Road global. */
+export function resolveScript(
   args: ScriptSourceArgs,
   tool: "civil3d_query" | "civil3d_execute",
   options: ScriptSourceOptions = {}
-): string {
+): ResolvedScript {
   if (args.skill === undefined) {
     if (args.params !== undefined) throw invalidInput("Parameter 'params' is only valid together with 'skill'.");
     if (args.code === undefined) throw invalidInput("Provide either 'code' or 'skill'.");
-    return args.code;
+    return { code: args.code, source: args.code, recipeFeatures: [] };
   }
   if (args.code !== undefined) throw invalidInput("Provide either 'code' or 'skill', not both.");
 
@@ -51,7 +55,9 @@ export function resolveScriptCode(
   }
 
   try {
-    return bindSkillCode(skill.metadata.name, skill.content, skill.metadata.parameters, args.params);
+    const code = bindSkillCode(skill.metadata.name, skill.content, skill.metadata.parameters, args.params);
+    const source = extractCodeTemplate(skill.content)!;
+    return { code, source, recipeFeatures: /\bRoad\s*\./.test(source) ? ["roadMath"] : [] };
   } catch (error) {
     if (error instanceof SkillBindingError) throw invalidInput(error.message);
     throw error;

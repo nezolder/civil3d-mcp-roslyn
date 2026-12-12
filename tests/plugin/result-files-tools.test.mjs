@@ -147,3 +147,29 @@ test("status names the setting only when it is off", () => {
   assert.equal("resultFiles" in compactStatus(status(true)).server, false);
   assert.equal(compactStatus(status(false)).server.resultFiles, false);
 });
+
+test("a station recipe checks for roadMath before dispatch, on either tool", async () => {
+  for (const supported of [false, true]) {
+    await withTools({ features: supported ? ["roadMath"] : [] }, async (client, requests) => {
+      const params = {
+        corridorHandle: "AC",
+        stationPlan: [{ baselineGuid: expectedDrawing.fingerprintGuid, stationKey: "123.456789012345" }],
+        requiredShapeCodes: ["SaveTable(", "ActivateDrawingAfterCall", "RejectWrite("],
+      };
+      for (const name of ["civil3d_query", "civil3d_execute"]) {
+        const reply = await client.callTool({ name, arguments: { expectedDrawing, skill: "corridor_section_check", params } });
+        if (supported) assert.notEqual(reply.isError, true, JSON.stringify(reply.content));
+        else {
+          assert.equal(reply.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED");
+          assert.match(reply.content[0].text, /roadMath/);
+        }
+      }
+      const sent = requests.filter((request) => request.method === "executeCode");
+      assert.equal(sent.length, supported ? 2 : 0);
+      for (const request of sent) assert.match(request.params.code, /"123\.456789012345"/);
+      // Similar-looking strings or a local variable in free C# are the caller's choice.
+      const plain = await client.callTool({ name: "civil3d_query", arguments: { code: 'return "Road.Stations(1)";' } });
+      assert.notEqual(plain.isError, true);
+    });
+  }
+});

@@ -10,6 +10,21 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-12 · Separate attempted, resolved and evaluated sections
+
+The `Road` script global indexes exact built stations once. A tie stays unresolved and a
+raw key survives numeric display rounding. Catalogue scripts using it require the plugin's
+`roadMath` feature. The server checks the template before substituting parameter strings.
+The section check distinguishes eligibility, attempts, duplicates, unavailable assemblies,
+read failures and rule coverage. Findings can be paged independently. A baseline-GUID plan
+can select a set of crossings on different alignments.
+
+**Offline** — Compared index results to 2000 full scans and exercised the helper in Roslyn.
+With ten requests the complete recipe counted seven checks, two unbuilt stations and one
+late failure. Other fixtures covered all four finding kinds, pages, cancellation and DREF
+selection. Metadata compilation and both MCP tool paths passed.
+**Unverified** — The new counts, plans and read paths on a live Civil 3D 2025 drawing.
+
 ## 2026-12-12 · Preserve mixed corridor branches and count beyond display limits
 
 The summary and region inventory identify baseline sources by type and handle. The region scan

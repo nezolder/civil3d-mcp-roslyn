@@ -49,13 +49,22 @@ if (missingCivilReferences.Length > 0)
 var trustedPlatformAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?
   .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
   ?? Array.Empty<string>();
-var references = trustedPlatformAssemblies
+var platform = trustedPlatformAssemblies
   // Keep the host-free test doubles out of real Autodesk API compilation.
   .Where(path => path != typeof(RecipeFixtures.Model).Assembly.Location)
   .Concat(civilReferencePaths)
   .Distinct(StringComparer.OrdinalIgnoreCase)
   .Select(path => MetadataReference.CreateFromFile(path))
   .ToArray();
+// Expose the actual script helper without referencing the assembly containing Civil doubles.
+var helper = Path.Combine(repositoryRoot, "plugin", "Civil3dMcpPlugin", "RoadMath.cs");
+var support = CSharpCompilation.Create("Civil3dRecipeSupport",
+  new[] { CSharpSyntaxTree.ParseText(File.ReadAllText(helper), path: helper) },
+  platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+using var image = new MemoryStream();
+var emitted = support.Emit(image);
+if (!emitted.Success) throw new InvalidOperationException(string.Join(Environment.NewLine, emitted.Diagnostics));
+var references = platform.Append(MetadataReference.CreateFromImage(image.ToArray())).ToArray();
 
 if (singleCodePath is not null)
 {
@@ -111,6 +120,7 @@ foreach (var skillPath in Directory.EnumerateFiles(
       {
         // Stand-ins for the script helpers of the plugin (ScriptContext).
         static object ImageFile(string path) => path;
+        static Civil3DMcpPlugin.RoadMath Road = new();
         static object RejectWrite(string reason, object details = null) => new { success = false, error = reason, details };
         static string NewImagePath(string extension = "png") => extension;
         static Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows) => null;

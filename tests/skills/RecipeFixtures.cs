@@ -87,6 +87,7 @@ public abstract class Model
   protected T Input<T>(string name, T defaultValue) => Inputs.TryGetValue(name, out var input) ? (T)input : defaultValue;
   protected object RejectWrite(string reason, object? details = null) => new { success = false, error = reason, details };
   public readonly CivilDocument CivilDoc = new();
+  public readonly Civil3DMcpPlugin.RoadMath Road = new();
   public readonly Database Database = new();
   public readonly Transaction Transaction;
   protected Model() => Transaction = new Transaction(Database);
@@ -160,9 +161,11 @@ internal static partial class Cases
     var references = platform.Append(typeof(Model).Assembly.Location)
       .Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path)).ToArray();
     var recipes = new Recipes(root, references);
+    StationMath();
     Volumes(recipes);
     Targets(recipes);
     Inventory(recipes);
     DependencyGuard(recipes);
+    SectionChecks(recipes);
   }
 }
