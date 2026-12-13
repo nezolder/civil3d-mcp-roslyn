@@ -120,7 +120,15 @@ test("compact tool help preserves safety facts and expanded mode changes only he
     assert.match(execute.inputSchema.properties.code.description, /RejectWrite/);
     assert.match(execute.inputSchema.properties.preview.description, /External effects can persist/);
     assert.match(find("civil3d_query").description, /external effects can persist/);
-    assert.match(core, /known .*directly or write synchronous C#/);
+    // Reviewed recipes first, and the default checks of a write, stay in the
+    // short texts every session reads.
+    assert.match(core, /Prefer a reviewed recipe/);
+    assert.match(core, /requireClean: true/);
+    assert.match(core, /`backup: true` on the first write/);
+    assert.match(core, /topic `writing` before the first write and `errors` after any error/);
+    assert.match(execute.description, /preferably with a fitting recipe/);
+    assert.match(execute.description, /requireClean=true/);
+    assert.match(execute.description, /backup=true on the first write/);
     assert.doesNotMatch(core, /first read the task guide/);
     process.env[key] = "full";
     const expanded = await snapshot();

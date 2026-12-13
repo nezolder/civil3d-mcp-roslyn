@@ -5,7 +5,8 @@ description: Create, read and convert Civil 3D alignments and profiles through t
 
 # Alignments and profiles
 
-Use a known recipe directly, adapt a template or write custom C# for the task.
+Prefer the reviewed recipes below: run the fitting one by name with `skill` and `params`. Adapt the
+nearest template or write C# only when no recipe fits.
 
 ## Finding the right objects
 

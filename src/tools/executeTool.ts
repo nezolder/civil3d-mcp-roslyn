@@ -84,8 +84,11 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
     "civil3d_execute",
     {
       description: toolHelp(
-        "Edit Civil 3D with skill + params or synchronous C#. Use civil3d_skills with action 'status' for expectedDrawing. " +
-        "See action 'guide', topic 'writing' or topic 'errors'. Consider preview=true for unfamiliar edits. " +
+        "Edit Civil 3D, preferably with a fitting recipe (skill + params), else synchronous C#. " +
+        "Use civil3d_skills with action 'status' for expectedDrawing. Read action 'guide' topic 'writing' before the first write " +
+        "and topic 'errors' after any error or timeout. Defaults: requireClean=true, saveDrawing=true for a change to keep, " +
+        "backup=true on the first write to a drawing in a session and before a large or risky change. " +
+        "Consider preview=true for unfamiliar edits. " +
         "Check receipt for committed, saved and changes (added, modified and erased). Verify geometry by query. " +
         "Check outcome on error. Never repeat an unknown write. To change drawings use switch_drawing.",
         "A successful script commits after result serialization. A plain success=false value does not prevent commit. " +

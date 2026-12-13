@@ -5,7 +5,8 @@ description: Read, check or rebuild a Civil 3D corridor through this server - of
 
 # Reading and rebuilding corridors
 
-Use a known recipe directly, adapt a template or write custom C# for the task.
+Prefer the reviewed recipes below: run the fitting one by name with `skill` and `params`. Adapt the
+nearest template or write C# only when no recipe fits.
 
 ## Finding the right objects
 

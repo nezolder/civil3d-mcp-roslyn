@@ -13,6 +13,19 @@ date, and a newer record replaces its conclusions where the code changed.
   [CONTRIBUTING.md](../../CONTRIBUTING.md).
 - The records name no client or project and hold no personal path. Branch names in the early
   records are those of the development branches of the time.
+- The three generated-road records of 2026-12-12 and 2026-12-13 name the build id that the tested
+  server and plugin reported. Those builds came from local commits whose author identities were
+  replaced before publication, so the ids are not in this repository's history. According to the
+  author of that work, each has a public commit with the same Git tree (the local commits are not
+  public, so this was not checked here). The server and plugin source and the C# of every recipe
+  at `c8a890d` are identical to `70e342b`, the last commit of that work; only documentation and
+  tests changed in between.
+
+  | Build id in the record | Public commit with the same tree |
+  | --- | --- |
+  | `d67e5bc` | `c70fd76` |
+  | `174834f` | `2caeed7` |
+  | `20428f9` | `c8a890d` |
 
 | Date | Record | Tested commit |
 | --- | --- | --- |

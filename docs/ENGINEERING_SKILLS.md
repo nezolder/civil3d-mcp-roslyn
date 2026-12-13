@@ -31,7 +31,7 @@ The [catalogue contract](SKILL_CATALOG.md) explains task aliases, workflow tags,
 
 ## Routine use
 
-1. Identify the drawing and the necessary objects. Call a known recipe directly, use a card for its inputs, or write a focused C# query for a project-specific question.
+1. Identify the drawing and the necessary objects. Run a fitting recipe by name, using its card for the inputs. Write a focused C# query only for a project-specific question that no recipe covers.
 2. Supply project-approved values. The recipes do not invent design criteria, a vertical datum, material mapping, style names or allowable tolerances.
 3. Read and write in the order of the [usage guide](USAGE.md) (`civil3d_skills` with `action: "guide"`): status, target drawing, one write call with its safety inputs, receipt, independent readback, and its rules for errors and timeouts. The recipes add nothing to that order and change nothing in it.
 4. In the readback, check the returned objects and the requested engineering values. For views, inspect bands, clipping and readability visually before delivery.

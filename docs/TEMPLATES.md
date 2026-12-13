@@ -160,5 +160,6 @@ units and a plotted page. Test edits on disposable copies. Verify the saved
 drawing after reopening and retain the original installation.
 
 Machine keys such as recipe names, family IDs and options remain stable.
-Search vocabulary is primarily English and Hungarian. A client can call
-a known recipe directly, adapt a template or use a focused C# script.
+Search vocabulary is primarily English and Hungarian. A client runs a
+fitting recipe by name, and adapts a template or writes a focused C# script
+only when no recipe fits.

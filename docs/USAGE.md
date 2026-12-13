@@ -22,17 +22,20 @@ attempts are allowed, how results are reported) are not part of it.
 
 1. Use `civil3d_skills` with `action: "status"` for the target instance, drawing and activity.
    Pass its full `databaseFilename` and `fingerprintGuid` as `expectedDrawing`. Recheck after a switch.
-2. Read with `civil3d_query`. Use a known `skill` with `params` directly or write synchronous C#.
-   For discovery, `search` or `get` with `view: "card"` gives inputs. Filter by handle or station.
-   Check freshness, coverage and truncation. Distinguish built geometry from estimates.
-3. Use `civil3d_execute` for authorized changes. Choose `requireClean`, `backup` and `preview`
-   to suit the risk. Preserve requested safeguards. Only `saveDrawing: true` requests a disk save.
-   Never save in code. Query and preview roll back their transaction. External effects can persist.
-4. Check the `receipt` for `committed`, `saved` and `changes`. Verify the intended geometry by query.
+2. Prefer a reviewed recipe: `search`, `get` with `view: "card"`, then run it by name with `skill`
+   and `params`. Adapt the nearest template or write synchronous C# only when no recipe fits.
+3. Read with `civil3d_query`. Filter by handle or station. Check freshness, coverage and
+   truncation. Distinguish built geometry from estimates.
+4. Write authorized changes with `civil3d_execute`, each with `requireClean: true`, `saveDrawing:
+   true` for a change to keep and a one-line `description`. Add `backup: true` on the first write
+   to a drawing in a session and before a large or risky change (deleting, many objects,
+   rebuilding). Preview an unfamiliar change first. Never save in code. Query and preview roll
+   back their transaction. External effects can persist.
+5. Check the `receipt` for `committed`, `saved` and `changes`. Verify the intended geometry by query.
    On error check `outcome` and the receipt. Never repeat an unknown write.
 
-For details use `action: "guide"` with topic `drawing`, `writing`, `errors`, `csharp`, `civil`, `results`
-or a task guide name.
+Read topic `writing` before the first write and `errors` after any error or timeout. Other topics
+of `action: "guide"`: `drawing`, `csharp` (before new C#), `civil`, `results`, or a task guide name.
 
 <!-- topic: drawing -->
 ## Target drawing and reading
@@ -137,9 +140,13 @@ Rules for the script:
 - It runs on the main thread inside the provided `Transaction`, which the call commits. Do not
   start parallel work or send two writes at once.
 - Check postconditions inside the script. Throw or return `RejectWrite(reason, details)`
-  on failure. Keep related changes atomic when a partial edit would be invalid.
+  on failure. Keep related changes atomic when a partial edit would be invalid; split a risky
+  change of independent steps (clone, move to another layer, delete) into separate calls and
+  read the state back between them.
 
-Choose a backup point that preserves the required state. After a new
+Request `backup: true` on the first write to a drawing in a session and before a large or risky
+change (deleting, many objects, rebuilding a corridor or alignment). A later small write in a
+series that saved after each step needs no new copy. After a new
 copy the plugin removes its older copies of that drawing in that folder, except the last days'
 and each older day's first (`backupThinning`); an earlier `backupPath` can be gone. Do not add
 copies by hand. `requireClean` can stay on a later call only when the previous call also saved.
@@ -312,8 +319,9 @@ With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` g
 
 ### Before sending new code
 
-- Choose a named recipe, adapt its template or write custom code. Use `view: "card"` on
-  `get` or `search` for parameter types, defaults and row fields.
+- Prefer a named recipe when one fits; otherwise adapt the nearest template, and write new code
+  only when none does. Use `view: "card"` on `get` or `search` for parameter types, defaults and
+  row fields.
 - For an API member you are not sure of, use `civil3d_skills` with `action: "api_lookup"`. It
   searches the public metadata of the loaded Civil 3D assemblies and runs nothing. Do not dump
   whole assemblies or objects.

@@ -10,6 +10,23 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-13 · Default write checks and reviewed recipes first, again
+
+The shortened startup texts of the previous entries had left the write checks and the choice
+between a recipe and new C# to the assistant. They are back in the working order, the
+`civil3d_execute` and `civil3d_query` descriptions and the four task guides, with a lighter backup
+rule: every write carries `requireClean: true` and, for a change to keep, `saveDrawing: true`;
+`backup: true` is asked for on the first write to a drawing in a session and before a large or
+risky change, not on each small write of a saved series. Where a reviewed recipe fits, it runs by
+name; new C# is for what no recipe covers. The working order again says to read the `writing`
+topic before the first write and the `errors` topic after an error or timeout. The
+[validation index](docs/validation/README.md) maps the build ids of the generated-road records to
+public commits.
+
+**Evidence.** Offline only: the usage-guide tests check the restored rules in the instructions and
+the tool description and keep the size limits (startup texts about 9.8 kB, instructions 1.4 kB).
+No plugin or recipe code changed.
+
 ## 2026-12-13 · Check the destination after a drawing switch
 
 The [20428f9 test](docs/validation/live-smoke-20428f9-2026-12-13.md)

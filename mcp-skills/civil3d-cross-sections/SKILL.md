@@ -5,7 +5,8 @@ description: Make and check Civil 3D cross sections through this server - sample
 
 # Cross sections: sample lines, sources and section views
 
-Use a known recipe directly, adapt a template or write custom C# for the task.
+Prefer the reviewed recipes below: run the fitting one by name with `skill` and `params`. Adapt the
+nearest template or write C# only when no recipe fits.
 
 ## Finding the right objects
 

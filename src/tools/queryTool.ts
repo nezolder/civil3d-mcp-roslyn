@@ -90,7 +90,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
     "civil3d_query",
     {
       description: toolHelp(
-        "Read Civil 3D with skill + params or synchronous C#. Transaction rolls back, external effects can persist. " +
+        "Read Civil 3D, preferably with a fitting recipe (skill + params), else synchronous C#. Transaction rolls back, external effects can persist. " +
         "Use civil3d_skills with action 'status' for expectedDrawing. Omit only to identify an unknown active drawing. " +
         "See action 'guide' for drawing or csharp. Summarize and filter by handle or station. " + scriptRules(resultFiles),
         "For a bootstrap query return new { Database.Filename, Database.FingerprintGuid }. " +
