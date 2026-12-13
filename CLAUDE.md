@@ -62,6 +62,8 @@ npm run test:packaging # connector plugin: files, privacy check, marketplace upd
 ```
 
 `npm run build` must run before the Node tests (the `test:*` scripts do it themselves).
+`global.json` pins the .NET 8 SDK (`latestFeature`); `civil3d-mcp-roslyn.sln` lists the six
+`.csproj` files, so add a new project there too.
 
 **On Linux (cloud containers)** there is no Civil 3D and no Autodesk install:
 

@@ -10,6 +10,23 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-13 · .NET 8 SDK pinned, solution file
+
+`global.json` in the repository root pins the .NET 8 SDK (`8.0.100`, `rollForward:
+latestFeature`), so `dotnet` inside the checkout uses the newest installed 8.0.x SDK even where a
+.NET 10 SDK is installed and would otherwise be picked. `civil3d-mcp-roslyn.sln` (classic format)
+lists the plugin and the five test projects, so `dotnet build civil3d-mcp-roslyn.sln` builds them
+all and editors and C# language servers find the projects from the root. CI and the release
+workflow already install 8.0.x and build single projects; they are unchanged.
+
+**Evidence.** Offline only: in a Linux container with SDKs 8.0.428 and 10.0.405, `dotnet --version`
+in the repository gives 8.0.428 (10.0.405 before), `dotnet build civil3d-mcp-roslyn.sln` (Debug and
+Release, with `-p:EnableWindowsTargeting=true`) has no warning or error, and the offline test
+scripts pass; csharp-ls 0.28.0 started in the root loads all six projects in about 5 seconds.
+Read-only checks on two of the three Windows development PCs found SDK 8.0.428 next to 10.0.x and
+no separate SDK install; the third PC was not reachable and is unverified. No plugin, server or
+recipe code changed.
+
 ## 2026-12-13 · Milestone copies and keyed long writes in the guide
 
 The `writing` topic now says that backup thinning deletes only the plugin's own unchanged copies,
