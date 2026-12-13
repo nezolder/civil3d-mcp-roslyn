@@ -20,7 +20,10 @@ node scripts/fetch-autodesk-references.mjs   # or copy the DLLs from a Civil 3D 
 dotnet build plugin/Civil3dMcpPlugin -c Release
 ```
 
-Needs Node.js 22 or later and the .NET 8 SDK. The reference assemblies are described in
+Needs Node.js 22 or later and the .NET 8 SDK. `global.json` pins the 8.0 SDK (any 8.0.x feature
+band), so `dotnet` uses it in the repository even where a newer SDK is installed.
+`civil3d-mcp-roslyn.sln` holds the plugin and the five test projects, for `dotnet build
+civil3d-mcp-roslyn.sln` and for editors and language servers. The reference assemblies are described in
 [C_References/README.md](C_References/README.md); they are never committed. On Linux add
 `-p:EnableWindowsTargeting=true` to the plugin build. The plugin core tests use test doubles and
 run on Linux too. The Autodesk assemblies themselves cannot be loaded there. CI runs on Windows with
