@@ -131,7 +131,7 @@ separate calls.
 | `changeItems` | How many objects the receipt lists by handle and name in each group, 0 to 100, default 10. |
 | `description` | One line about the change. Shown on the Civil 3D command line and kept in the write journal. |
 | `timeoutSeconds` | Script time limit, 1 to 1800 seconds, default 120. Set it in advance for a known long operation. |
-| `idempotencyKey` | Optional. See the `errors` topic. |
+| `idempotencyKey` | Optional. Use one on a long or timeout-prone write (rebuild, many objects, reference swap), so that `status` can report its outcome. See `errors`. |
 
 Rules for the script:
 
@@ -146,10 +146,10 @@ Rules for the script:
 
 Request `backup: true` on the first write to a drawing in a session and before a large or risky
 change (deleting, many objects, rebuilding a corridor or alignment). A later small write in a
-series that saved after each step needs no new copy. After a new
-copy the plugin removes its older copies of that drawing in that folder, except the last days'
-and each older day's first (`backupThinning`); an earlier `backupPath` can be gone. Do not add
-copies by hand. `requireClean` can stay on a later call only when the previous call also saved.
+series that saved after each step needs no new copy. After a new copy the plugin removes its
+older copies of that drawing in that folder, except the last days' and each older day's first
+(`backupThinning`); an earlier `backupPath` can be gone. It deletes only its own unchanged
+copies, so a named milestone copy kept in that folder stays. Do not add routine copies by hand. `requireClean` can stay on a later call only when the previous call also saved.
 Civil 3D can mark a saved drawing modified by itself (topic `civil`).
 
 ### Several drawings
@@ -165,9 +165,8 @@ per drawing which ones were changed and saved.
 Every write that reached the drawing returns a receipt as a second text block,
 `{"receipt": {...}}`, failed and refused ones too, also in `structuredContent.receipt`.
 Fields: `dbmodBefore`, `dbmodAfter`, `preview`, `committed`, `saved`, `fileLastWriteUtc`,
-`backupPath`, `changes`, `saveSettle`. Fields that do not apply are left out (`preview` only when
-true, `saveSettle` only after an extra save or stop), and `drawing` (`databaseFilename`,
-`fingerprintGuid`) when it is the `expectedDrawing`.
+`backupPath`, `changes`, `saveSettle`, and `drawing` when it is not the `expectedDrawing`. Fields
+that do not apply are left out.
 
 - `committed` says whether the change is in the open drawing, `saved` whether this call wrote the
   file. Take the save state (`saved: true`, `dbmodAfter: 0`) and the backup location from the
