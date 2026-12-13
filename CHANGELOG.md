@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-13 · Milestone copies and keyed long writes in the guide
+
+The `writing` topic now says that backup thinning deletes only the plugin's own unchanged copies,
+so a named milestone copy kept in the same folder stays, and that only routine copies should not
+be added by hand. It also recommends an `idempotencyKey` on long or timeout-prone writes, so that
+`status` can report their outcome after a lost reply. The receipt paragraph now says correctly
+that `drawing` appears when the written drawing is not the `expectedDrawing`.
+
+**Evidence.** Offline only: usage-guide size and content tests. The thinning statement follows
+`DrawingBackup.cs` (`RemoveCopy`) and the existing description in WRITE_SAFETY.md. No code changed.
+
 ## 2026-12-13 · Default write checks and reviewed recipes first, again
 
 The shortened startup texts of the previous entries had left the write checks and the choice
