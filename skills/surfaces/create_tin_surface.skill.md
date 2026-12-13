@@ -3,10 +3,11 @@ name: create_tin_surface
 category: surfaces
 description: Create a new TIN surface and optionally add 3D points to it
 requires_write: true
-aliases: ["TIN felület készítése megadott 3D pontokból", "create TIN surface from 3D points", "új terepfelület létrehozása koordinátákból"]
+aliases: ["TIN felület készítése megadott 3D pontokból", "create TIN surface from 3D points", "új terepfelület létrehozása koordinátákból", "terepmodell létrehozása felmérési pontokból"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Offline: 2025 API compilation. Recipe-specific live coverage is not recorded here; verify the required case before use."
+verify_after: "Check the returned handle and point count in `list_surfaces`. Use `surface_elevation` for controls inside the triangulation."
 parameters:
   - name: surfaceName
     type: string
@@ -30,22 +31,22 @@ var points = new (double x, double y, double z)[] { };
 var description = "";
 
 if (string.IsNullOrWhiteSpace(surfaceName) || surfaceName != surfaceName.Trim() || surfaceName.Length > 255)
-    return new { success = false, error = "surfaceName must be a name without leading or trailing spaces." };
+    return RejectWrite("surfaceName must be a name without leading or trailing spaces.");
 if (points == null || points.Length > 5000)
-    return new { success = false, error = "points must hold at most 5000 rows." };
+    return RejectWrite("points must hold at most 5000 rows.");
 for (var index = 0; index < points.Length; index++)
 {
     var point = points[index];
     if (double.IsNaN(point.x) || double.IsInfinity(point.x)
         || double.IsNaN(point.y) || double.IsInfinity(point.y)
         || double.IsNaN(point.z) || double.IsInfinity(point.z))
-        return new { success = false, error = $"points[{index}] must have finite x, y and z." };
+        return RejectWrite($"points[{index}] must have finite x, y and z.");
 }
 foreach (ObjectId existingId in CivilDoc.GetSurfaceIds())
 {
     var existing = Transaction.GetObject(existingId, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Surface;
     if (existing != null && existing.Name.Equals(surfaceName, StringComparison.OrdinalIgnoreCase))
-        return new { success = false, error = "A surface with this name already exists." };
+        return RejectWrite("A surface with this name already exists.");
 }
 
 // Create the TIN surface

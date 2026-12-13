@@ -14,6 +14,15 @@ internal static class EngineeringSkillInputTests
     internal static void Run(string root, IEnumerable<MetadataReference> references)
     {
         var probes = new List<Probe>();
+        var fromPolyline = "alignments/create_alignment_from_polyline.skill.md";
+        var polyline = new Dictionary<string, string> {
+            ["sourceHandle"] = "\"F0A\"", ["alignmentName"] = "\"軸\"",
+            ["alignmentStyleName"] = "\"Väg · I\"", ["alignmentLabelSetName"] = "\"Légende\""
+        };
+        Add(fromPolyline, "explicit alignment style and label set", true, polyline);
+        Add(fromPolyline, "missing alignment style", false, Change(polyline, "alignmentStyleName", "\"\""));
+        Add(fromPolyline, "blank alignment label set", false, Change(polyline, "alignmentLabelSetName", "\" \""));
+
         var pvis = "profiles/create_design_profile_from_pvis.skill.md";
         var profile = new Dictionary<string, string> {
             ["alignmentHandle"] = "\"AB12\"", ["profileName"] = "\"Design-01\"",
@@ -93,6 +102,10 @@ internal static class EngineeringSkillInputTests
         Add(quantities,"zero quantity row limit refused",false,Change(quantity,"limit","0"));
         Add(quantities,"over-limit quantity report refused",false,Change(quantity,"limit","1001"));
         Add(quantities,"reversed quantity range refused",false,Change(quantity,"startStation","101.0"));
+        Add(quantities,"negative quantity page refused",false,Change(quantity,"rowOffset","-1"));
+        Add(quantities,"missing scan budget refused",false,Change(quantity,"scanLimit","0"));
+        Add(quantities,"unknown quantity view refused",false,Change(quantity,"view","\"csv\""));
+        Add(quantities,"archive offset refused",false,Change(Change(quantity,"view","\"archive\""),"rowOffset","2"));
 
         var target="corridors/corridor_target_audit.skill.md";
         var targetValues=new Dictionary<string,string>{["corridorHandle"]="\"AB12\""};
@@ -102,6 +115,10 @@ internal static class EngineeringSkillInputTests
         Add(target,"signed-overflow corridor handle refused",false,Change(targetValues,"corridorHandle","\"FFFFFFFFFFFFFFFF\""));
         Add(target,"zero target limit refused",false,Change(targetValues,"targetLimit","0"));
         Add(target,"over-limit mapped objects refused",false,Change(targetValues,"targetObjectLimit","26"));
+        Add(target,"negative mapping offset refused",false,Change(targetValues,"targetOffset","-1"));
+        Add(target,"negative object offset refused",false,Change(targetValues,"targetObjectOffset","-1"));
+        Add(target,"malformed baseline guid refused",false,Change(targetValues,"baselineGuid","\"Main\""));
+        Add(target,"empty region guid refused",false,Change(targetValues,"regionGuid","\"00000000-0000-0000-0000-000000000000\""));
 
         var dref="references/data_reference_audit.skill.md";
         Add(dref,"default bounded reference audit accepted",true,new());
@@ -240,6 +257,121 @@ internal static class EngineeringSkillInputTests
             +" && !HeightsDisagree(97.5,0.0) && !HeightsDisagree(0.0,97.5) && !HeightsDisagree(null,97.5) && !HeightsDisagree(97.5,null)"
             +" && !HeightsDisagree(null,null) && IsZeroHeight(0.0) && IsZeroHeight(-0.0) && !IsZeroHeight(null) && !IsZeroHeight(0.001) };"));
 
+        probes.Add(new("literal filters preserve spaces and punctuation across tags", rowsFile, true,
+            Change(rowValues, "codes", """new string[] {"a"," A ","K*","尾|B"}"""),
+            """
+            return new { success = attributesMatch(new[]{("K","a")}) && !attributesMatch(new[]{("K","A")})
+                && attributesMatch(new[]{("RawDescription"," A ")}) && attributesMatch(new[]{("K","K*")})
+                && !attributesMatch(new[]{("K","K7")}) && attributesMatch(new[]{("K","尾|B")})
+                && !attributesMatch(new[]{("K","B")}) && !attributesMatch(new (string tag,string value)[0]) };
+            """));
+        probes.Add(new("survey code and pattern must match on the same tag", rowsFile, true,
+            Change(Change(rowValues, "codes", """new string[] {"a","B"}"""), "attributeFilter", "\"B*\""),
+            """
+            return new { success = !attributesMatch(new[]{("X","a"),("Y","Beta")})
+                && attributesMatch(new[]{("K","B")}) };
+            """));
+
+        var stringsFile = "surfaces/create_breaklines_from_survey_strings.skill.md";
+        var strings = new Dictionary<string, string> { ["polylineLayer"] = "\"Projected\"", ["codeAttributeTag"] = "\"KÓD\"" };
+        probes.Add(new("same point is kept for different survey strings", stringsFile, true, strings,
+            """
+            Collect(5, 6, 8, "S", "a");
+            Collect(5, 6, 8, "s", "b");
+            Collect(5, 6, 8, " S ", "c");
+            Collect(5, 6, 10, "S", "d");
+            Collect(5, 6, 8, "", "e");
+            Collect(5, 6, 8, null, "f");
+            Collect(10, 6, 9, "S", "g");
+            var grouped = points.GroupBy(p => p.key, keyComparer);
+            return new { success = points.Count == 4 && grouped.Count() == 3 && grouped.First().Count() == 2
+                && points[0].z == 8 && duplicates == 1 && heightConflicts == 1 && withoutCode == 2 };
+            """));
+        probes.Add(new("opt in to trim and ignore case in survey grouping", stringsFile, true, Change(strings, "exactCodes", "false"),
+            """
+            Collect(1, 2, 4, " S ", "a");
+            Collect(1, 2, 4, "s", "b");
+            Collect(4, 2, 4, "s", "c");
+            return new { success = duplicates == 1 && points.Count == 2 && points.GroupBy(p => p.key, keyComparer).Count() == 1 };
+            """));
+        probes.Add(new("wildcard and xref rules stay on layers", stringsFile, true,
+            Change(Change(strings, "codeAttributeTag", "\"\""), "codeFilter", "\"K*\""),
+            """
+            Collect(3, 5, 0, "A|kerb", "a");
+            Collect(3, 5, 0, "A|KERB", "b");
+            Collect(3, 5, 0, "B|KERB", "c");
+            Collect(3, 5, 0, "B|road", "d");
+            return new { success = !usingCodes && points.Count == 2 && duplicates == 1 && filteredOut == 1 };
+            """));
+        probes.Add(new("literal COGO values imply code mode", stringsFile, true,
+            Change(Change(strings, "codeAttributeTag", "\"\""), "codes", """new string[] { "K*", " X|? " }"""),
+            """
+            Collect(1, 1, 4, "K1", "a");
+            Collect(1, 1, 4, "K*", "b");
+            Collect(1, 1, 4, " X|? ", "c");
+            Collect(1, 1, 4, "X|?", "d");
+            return new { success = usingCodes && points.Count == 2 && filteredOut == 2 && points[1].key == " X|? " };
+            """));
+        probes.Add(new("survey codes do not acquire xref prefix rules", stringsFile, true, Change(strings, "codeFilter", "\"K*\""),
+            """
+            Collect(1, 1, 4, "A|K1", "a");
+            Collect(1, 1, 4, "K1", "b");
+            return new { success = filteredOut == 1 && points.Single().key == "K1"
+                && ParseNumber(" 25,8 ") == 25.8 && ParseNumber("25.8") == 25.8 && ParseNumber("1.234,56") == null };
+            """));
+        Add(stringsFile, "literal blank code rejected", false, Change(strings, "codes", "new string[] { \"  \" }"));
+        Add(stringsFile, "codes without coded sources", false, Change(Change(strings, "includeCogoPoints", "false"), "includeBlocks", "false"));
+
+        var layoutFile = "sections/plan_section_sheet_fit.skill.md";
+        var sheetInputs = new Dictionary<string, string> {
+            ["sampleLineGroupHandle"] = "\"A\"", ["referenceSourceHandle"] = "\"2B\"",
+            ["templatePath"] = "\"Template.dwt\"", ["sectionViewStyleName"] = "\"断面\""
+        };
+        Add(layoutFile, "paper and band conversion implicit", true, sheetInputs);
+        Add(layoutFile, "viewport check needs a single layout", false, Change(sheetInputs, "checkViewportHandle", "\"B3\""));
+        Add(layoutFile, "viewport check on a named layout", true,
+            Change(Change(sheetInputs, "checkViewportHandle", "\"B3\""), "layoutNames", "\"単面\""));
+        Add(layoutFile, "paper calibration needs a single layout", false,
+            Change(Change(sheetInputs, "paperMmPerUnit", "1.0"), "layoutNames", "\"A|B\""));
+        Add(layoutFile, "calibrated plate", true, Change(Change(sheetInputs, "paperMmPerUnit", "25.4"), "layoutNames", "\"A\""));
+        Add(layoutFile, "invalid band calibration", false, Change(sheetInputs, "bandMmPerUnit", "-1.0"));
+        var groupFile = "sections/create_section_view_group.skill.md";
+        var groupInputs = new Dictionary<string, string> {
+            ["sampleLineGroupHandle"] = "\"A\"", ["insertionX"] = "0.0", ["insertionY"] = "0.0"
+        };
+        Add(groupFile, "draft without template", true, groupInputs);
+        Add(groupFile, "draft has no template viewport", false, Change(groupInputs, "checkViewportHandle", "\"A1\""));
+        Add(groupFile, "draft has no sheet calibration", false, Change(groupInputs, "bandMmPerUnit", "1.0"));
+        Add(groupFile, "calibrated named placement", true, Change(Change(Change(groupInputs,
+            "templatePath", "\"Template.dwt\""), "layoutName", "\"A\""), "paperMmPerUnit", "25.4"));
+
+        var plotFile = "drawing/plot_view_image.skill.md";
+        probes.Add(new("pixel media names and custom drivers", plotFile, true, new() { ["deviceName"] = "\"図面 JPEG.pc3\"" },
+            """
+            return new { success = extension == "jpg" && pixelSize.IsMatch("Raster_(1600.00_x_1280.00_Pixels)")
+                && pixelSize.IsMatch("800,00 × 600,00 px") && pixelSize.IsMatch("900x600px")
+                && !pixelSize.IsMatch("DIN 210 x 297 mm") && !pixelSize.IsMatch("900.5 x 600 px")
+                && !pixelSize.IsMatch("400x300 pixelsomething") };
+            """));
+        probes.Add(new("custom raster PC3 format and language independent model tab", plotFile, true,
+            new() { ["deviceName"] = "\"Geodézia.pc3\"", ["imageFormat"] = "\"jpg\"", ["modelSpace"] = "true" },
+            "return new { success = extension == \"jpg\" };"));
+        Add(plotFile, "cannot request a named sheet and the model tab", false,
+            new() { ["modelSpace"] = "true", ["layoutName"] = "\"L-1\"" });
+        Add(plotFile, "wrong custom image extension", false, new() { ["imageFormat"] = "\"pdf\"" });
+
+        var imagesFile = "gis/insert_georeferenced_images.skill.md";
+        const string worldTail = """
+            var valid = worldDecimalSeparator == "," ? "152,25" : "152.25";
+            var other = worldDecimalSeparator == "." ? "152,25" : "152.25";
+            return new { success = ReadWorldNumber(valid, out var v) && v == 152.25 &&
+                !ReadWorldNumber(other, out _) && !ReadWorldNumber("1.234,56", out _) &&
+                ReadWorldNumber("-12e-2", out var d) && d == -0.12 && !ReadWorldNumber("NaN", out _) };
+            """;
+        probes.Add(new("invariant world file by default", imagesFile, true, new(), worldTail));
+        probes.Add(new("explicit decimal comma world file", imagesFile, true, new() { ["worldDecimalSeparator"] = "\",\"" }, worldTail));
+        Add(imagesFile, "unknown decimal separator", false, new() { ["worldDecimalSeparator"] = "\" \"" });
+
         var trees=new List<SyntaxTree>();
         for(var index=0;index<probes.Count;index++)
         {
@@ -248,7 +380,8 @@ internal static class EngineeringSkillInputTests
             var code=Regex.Match(text,"```csharp\\s*\\r?\\n([\\s\\S]*?)\\r?\\n```").Groups[1].Value;
             var boundary=code.IndexOf("// Host access starts here.",StringComparison.Ordinal);
             if(boundary<0) throw new InvalidOperationException(probe.File+" needs a validation/host boundary.");
-            var source="using System; using System.Linq; using System.Collections.Generic; public static class Probe"+index+" { public static object Run(){\n"
+            var source="using System; using System.Linq; using System.Collections.Generic; public static class Probe"+index+" { "
+                +"static object RejectWrite(string reason, object details = null) => new { success=false, error=reason, details }; public static object Run(){\n"
                 +code[..boundary]+"\n"+(probe.Tail??"return new {success=true};")+"\n}}";
             var syntax=CSharpSyntaxTree.ParseText(source,new CSharpParseOptions(LanguageVersion.Latest)).GetRoot();
             foreach(var (name,value) in probe.Values)

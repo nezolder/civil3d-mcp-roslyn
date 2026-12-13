@@ -235,6 +235,38 @@ test("every recipe runs by name", () => {
   }
 });
 
+test("raw station keys can move unchanged between opted-in read parameters", () => {
+  const keys = ["0", "-125.625", "1234.5678901234567", "1E-05", "-3.141592653589793E-06", "1E+17", "5E-324"];
+  const bindRead = (name, args) => {
+    const skill = findSkill(name);
+    return bindSkillCode(name, skill.content, skill.metadata.parameters, args);
+  };
+  const context = (startStation) => bindRead("road_context", { corridorHandle: "AB", startStation, endStation: startStation });
+  const samples = (stations) => bindRead("road_samples", { alignmentHandle: "CD", stations });
+  for (const key of keys) assert.equal(context(key), context(Number(key)), key);
+  assert.equal(samples([...keys, 4]), samples([...keys.map(Number), 4]));
+  for (const text of ["", " ", "12\n", "1+200", "12,5", "1.2000", "0x10", "1d", "1; return 2;",
+    "NaN", "Infinity", "1E+309", "1E-325", "9999999999999999999999", "1.0000000000000001"]) {
+    assert.throws(() => context(text), /startStation.*stationKey/, text);
+    assert.throws(() => samples([0, text]), /stations\[1\].*stationKey/, text);
+  }
+  assert.throws(() => bindRead("road_samples", { alignmentHandle: "CD", reportedStations: ["12"] }),
+    /reportedStations\[0\].*finite number/);
+  assert.throws(() => bindRead("road_samples", { alignmentHandle: "CD", step: "5" }), /step.*finite number/);
+  let count = 0;
+  for (const name of skillNames()) {
+    const { content, metadata } = findSkill(name);
+    for (const p of describeParameters(content, metadata.parameters)) {
+      if (!p.accepts_station_key) continue;
+      assert.equal(metadata.requires_write, false, name);
+      assert.ok(["station", "stations", "startStation", "endStation"].includes(p.name), name);
+      assert.equal(p.type, p.name === "stations" ? "double[]" : "double", name);
+      count++;
+    }
+  }
+  assert.ok(count >= 20, count);
+});
+
 test("the fixed-primitive replacement binds its audit and plan rows", () => {
   const name = "replace_alignment_with_fixed_primitives";
   const skill = findSkill(name);
@@ -314,7 +346,9 @@ async function startMockPlugin() {
       if (delimiter < 0) return;
       const request = JSON.parse(buffered.subarray(0, delimiter).toString("utf8"));
       requests.push(request);
-      socket.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { ok: true } }) + "\n");
+      const result = request.method === "getCivil3DHealth"
+        ? { connected: true, features: ["rejectWrite"] } : { ok: true };
+      socket.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
     });
   });
   await new Promise((resolve, reject) => {
@@ -379,7 +413,8 @@ test("query and execute send the bound template; invalid sources never reach the
       name: "civil3d_execute",
       arguments: {
         skill: "create_alignment_from_polyline",
-        params: { sourceHandle: "3C", alignmentName: "Tengely 1" },
+        params: { sourceHandle: "3C", alignmentName: "Tengely 1",
+          alignmentStyleName: "Ö_01|軸", alignmentLabelSetName: "Piquets [A, B]" },
         expectedDrawing,
       },
     });
@@ -387,9 +422,25 @@ test("query and execute send the bound template; invalid sources never reach the
     const sentWrite = plugin.executed().at(-1).params;
     assert.equal(sentWrite.readOnly, false);
     assert.ok(sentWrite.code.includes('var alignmentName = "Tengely 1";'));
+    assert.ok(sentWrite.code.includes('var alignmentStyleName = "\\u00d6_01|\\u8ef8";'));
+    assert.ok(sentWrite.code.includes('var alignmentLabelSetName = "Piquets [A, B]";'));
+
+    const styles = await client.callTool({ name: "civil3d_query", arguments: {
+      skill: "road_design_readiness", params: { requiredStyles: [["alignment", "Ö_01|軸"], ["alignmentLabelSet", "Piquets [A, B]"]] },
+    } });
+    assert.notEqual(styles.isError, true, JSON.stringify(styles));
+    const styleRead = plugin.executed().at(-1).params;
+    assert.equal(styleRead.readOnly, true);
+    assert.ok(styleRead.code.includes('("alignment", "\\u00d6_01|\\u8ef8"), ("alignmentLabelSet", "Piquets [A, B]")'));
 
     const before = plugin.executed().length;
     for (const [name, args, message] of [
+      ["civil3d_execute", { skill: "create_alignment_from_polyline", params: { sourceHandle: "3C", alignmentName: "A" }, expectedDrawing },
+        /requires parameters 'alignmentStyleName', 'alignmentLabelSetName'/],
+      ["civil3d_execute", { skill: "create_surface_profile_view", params: {
+        alignmentHandle: "3C", surfaceHandle: "4B", profileName: "EG", profileViewName: "V", insertionX: 0, insertionY: 0,
+        profileLabelSetName: "l", bandSetStyleName: "b" }, expectedDrawing },
+        /requires parameters 'profileStyleName', 'profileViewStyleName'/],
       ["civil3d_query", { skill: "create_alignment_from_polyline", params: { sourceHandle: "3C", alignmentName: "A" } },
         /writes to the drawing; run it with civil3d_execute/],
       ["civil3d_query", { code: "return 1;", skill: "drawing_info" }, /either 'code' or 'skill', not both/],
@@ -452,7 +503,13 @@ test("query and execute send the bound template; invalid sources never reach the
       name: "civil3d_skills",
       arguments: { action: "get", skillName: "create_polyline", view: "card" },
     })).content[0].text);
-    assert.match(writeCard.next, /^Pass skill and params to civil3d_execute\. .*before the first write/);
+    assert.match(writeCard.next, /^Pass skill and params to civil3d_execute\. .*get with includeCode=false\.$/);
+    assert.match(writeCard.verify_after, /handle.*vertices/);
+    const discovery = JSON.parse((await client.callTool({
+      name: "civil3d_skills",
+      arguments: { action: "search", query: "create_design_profile_from_pvis", view: "card" },
+    })).content[0].text);
+    assert.match(discovery.results[0].verify_after, /profile_design_check.*pviData.*curveMode/);
 
     const replacement = JSON.parse((await client.callTool({
       name: "civil3d_skills",

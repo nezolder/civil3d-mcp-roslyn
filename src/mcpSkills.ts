@@ -34,11 +34,13 @@ export function skillUri(name: string): string {
 
 /**
  * Recipe names a skill text mentions: written in backticks, lower case with
- * underscores (`corridor_summary`). Tool names are left out.
+ * underscores (`corridor_summary`) or as an explicit `skill: "corridor_summary"`
+ * parameter. Tool names are left out.
  */
 export function recipeNamesIn(text: string): string[] {
   const tools = new Set(["civil3d_query", "civil3d_execute", "civil3d_skills"]);
-  const names = [...text.matchAll(/`([a-z0-9]+(?:_[a-z0-9]+)+)`/g)].map((match) => match[1]);
+  const names = [...text.matchAll(/`(?:skill:\s*("))?([a-z0-9]+(?:_[a-z0-9]+)+)\1`/g)]
+    .map((match) => match[2]);
   return [...new Set(names)].filter((name) => !tools.has(name));
 }
 

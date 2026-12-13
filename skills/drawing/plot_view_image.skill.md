@@ -6,12 +6,20 @@ requires_write: false
 aliases: ["kép a rajz egy részéről", "lap képe ellenőrzéshez", "picture of the model space or a layout", "plot a window to a PNG image", "nézetkép készítése"]
 workflow_tags: ["drawing_view", "quality_control"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025): model space window and extents, wide and tall, PNG and JPEG, a plot style table, sheets current and not current, the refusals. A window on a sheet and twisted views are unverified. A plot can raise DBMOD."
+validation_summary: "Earlier live 2025 checks covered PNG and JPEG, layouts, windows and extents in plan. New driver and model tab options are offline only. Sheet windows and twisted views are unverified. Plotting can raise DBMOD."
 parameters:
   - name: layoutName
     type: string
     required: false
-    description: Layout to picture, "Model" for the model space; empty means the layout that is current now (default "")
+    description: Actual layout name. Empty uses the current layout unless modelSpace is true.
+  - name: modelSpace
+    type: bool
+    required: false
+    description: Find model space by layout type in any language. Leave layoutName empty.
+  - name: listOptions
+    type: bool
+    required: false
+    description: List actual layouts, plot devices and CTB/STB tables without plotting or switching layouts (default false).
   - name: xmin
     type: double
     required: false
@@ -36,6 +44,14 @@ parameters:
     type: string
     required: false
     description: Raster plot device that writes the picture (default "PublishToWeb PNG.pc3")
+  - name: imageFormat
+    type: string
+    required: false
+    description: png or jpg for a custom PC3. Empty infers jpg from JPG or JPEG in the device name, otherwise png.
+  - name: mediaName
+    type: string
+    required: false
+    description: Exact canonical size on this device. Empty selects a size up to maxPixels. Unrecognized names need device-confirmed pixel units.
   - name: plotStyleTable
     type: string
     required: false
@@ -46,14 +62,24 @@ parameters:
 
 ```csharp
 var layoutName = "";
+var modelSpace = false;
+var listOptions = false;
 var xmin = double.NaN;
 var ymin = double.NaN;
 var xmax = double.NaN;
 var ymax = double.NaN;
 var maxPixels = 1600;
 var deviceName = "PublishToWeb PNG.pc3";
+var imageFormat = "";
+var mediaName = "";
 var plotStyleTable = "";
 
+if (modelSpace && !string.IsNullOrEmpty(layoutName))
+    return new { success = false, error = "Choose either modelSpace or layoutName." };
+if (imageFormat != "" && imageFormat != "jpg" && imageFormat != "png")
+    return new { success = false, error = "Use jpg, png or an empty imageFormat." };
+if (mediaName == null || mediaName.Any(char.IsControl))
+    return new { success = false, error = "mediaName must be a canonical media name or empty." };
 if (layoutName == null || layoutName.Length > 255 || layoutName.Any(char.IsControl))
     return new { success = false, error = "layoutName must be a layout name, or empty for the current layout." };
 if (string.IsNullOrWhiteSpace(deviceName) || deviceName.Length > 255 || deviceName.Any(char.IsControl)
@@ -67,6 +93,26 @@ if (!hasWindow && edges.Any(value => !double.IsNaN(value)))
     return new { success = false, error = "Give all four of xmin, ymin, xmax and ymax, or none of them." };
 if (hasWindow && (xmax <= xmin || ymax <= ymin))
     return new { success = false, error = "The window needs xmax > xmin and ymax > ymin." };
+var extension = imageFormat != "" ? imageFormat :
+    deviceName.Contains("jpg", StringComparison.OrdinalIgnoreCase) || deviceName.Contains("jpeg", StringComparison.OrdinalIgnoreCase) ? "jpg" : "png";
+var pixelSize = new System.Text.RegularExpressions.Regex(
+    @"(?<![\d.,])([1-9][0-9]{0,5})(?:[.,]0+)?[_ ]*[x×][_ ]*([1-9][0-9]{0,5})(?:[.,]0+)?[_ ]*(?:pixels?|px)(?![a-z])",
+    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+// Host access starts here.
+var layouts = (DBDictionary)Transaction.GetObject(Database.LayoutDictionaryId, OpenMode.ForRead);
+var validator = PlotSettingsValidator.Current;
+if (listOptions)
+{
+    var names = new List<object>();
+    foreach (DBDictionaryEntry entry in layouts)
+    {
+        var item = (Layout)Transaction.GetObject(entry.Value, OpenMode.ForRead);
+        names.Add(new { name = item.LayoutName, modelSpace = item.ModelType });
+    }
+    return new { success = true, layouts = names, devices = validator.GetPlotDeviceList().Cast<string>().ToList(),
+        plotStyleTables = validator.GetPlotStyleSheetList().Cast<string>().ToList() };
+}
 if (Autodesk.AutoCAD.PlottingServices.PlotFactory.ProcessPlotState
     != Autodesk.AutoCAD.PlottingServices.ProcessPlotState.NotPlotting)
     return new { success = false, error = "A plot is already running in Civil 3D. Try again when it has finished." };
@@ -74,7 +120,13 @@ if (Autodesk.AutoCAD.PlottingServices.PlotFactory.ProcessPlotState
 var layoutManager = LayoutManager.Current;
 var currentLayout = layoutManager.CurrentLayout;
 var targetLayout = layoutName.Length == 0 ? currentLayout : layoutName;
-var layouts = (DBDictionary)Transaction.GetObject(Database.LayoutDictionaryId, OpenMode.ForRead);
+if (modelSpace)
+{
+    var model = (BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(Database), OpenMode.ForRead);
+    var modelLayout = (Layout)Transaction.GetObject(model.LayoutId, OpenMode.ForRead);
+    if (!modelLayout.ModelType) return new { success = false, error = "The model layout could not be verified." };
+    targetLayout = modelLayout.LayoutName;
+}
 if (!layouts.Contains(targetLayout))
 {
     var known = new List<string>();
@@ -83,7 +135,6 @@ if (!layouts.Contains(targetLayout))
 }
 var layout = (Layout)Transaction.GetObject(layouts.GetAt(targetLayout), OpenMode.ForRead);
 
-var validator = PlotSettingsValidator.Current;
 // The settings are a copy: the page setup stored in the layout is not changed.
 using (var settings = new PlotSettings(layout.ModelType))
 {
@@ -104,10 +155,6 @@ using (var settings = new PlotSettings(layout.ModelType))
         };
     }
 
-    // The device names its paper sizes by their pixel size; take the largest one that is not above maxPixels.
-    var pixelSize = new System.Text.RegularExpressions.Regex(
-        @"(\d+(?:\.\d+)?)[_ ]x[_ ](\d+(?:\.\d+)?)[_ ]Pixels",
-        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     var mediaNames = validator.GetCanonicalMediaNameList(settings).Cast<string>().ToList();
     // A size that lies the way the pictured area does (wide or tall) leaves the least empty margin.
     var wantLandscape = true;
@@ -145,11 +192,28 @@ using (var settings = new PlotSettings(layout.ModelType))
     double mediaWidth = 0, mediaHeight = 0;
     foreach (var name in mediaNames)
     {
+        if (mediaName != "" && name != mediaName) continue;
         var match = pixelSize.Match(name);
-        if (!match.Success) continue;
-        var width = double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        var height = double.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
-        if (Math.Max(width, height) > maxPixels) continue;
+        double width, height;
+        if (match.Success)
+        {
+            width = double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            height = double.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            // A custom canonical name may have no unit text. Use only a device-confirmed pixel size.
+            if (mediaName == "") continue;
+            try
+            {
+                validator.SetCanonicalMediaName(settings, name);
+                if (settings.PlotPaperUnits != PlotPaperUnit.Pixels) continue;
+                width = settings.PlotPaperSize.X;
+                height = settings.PlotPaperSize.Y;
+            }
+            catch (System.Exception ex) when (ex is not OperationCanceledException) { continue; }
+        }
+        if (!(width > 0 && height > 0 && Math.Max(width, height) <= maxPixels)) continue;
         var fits = (width >= height) == wantLandscape;
         if (media == null || (fits && !mediaFits) || (fits == mediaFits && width * height > mediaWidth * mediaHeight))
         {
@@ -163,7 +227,7 @@ using (var settings = new PlotSettings(layout.ModelType))
         return new
         {
             success = false,
-            error = "The device offers no picture size in pixels at or below maxPixels. Use a raster device such as the PNG one, or raise maxPixels.",
+            error = "No verified pixel size matches. Check deviceName, select an exact mediaName from sizes, or adjust maxPixels.",
             deviceName,
             maxPixels,
             sizes = mediaNames,
@@ -186,7 +250,7 @@ using (var settings = new PlotSettings(layout.ModelType))
     }
 
     var switched = !string.Equals(currentLayout, targetLayout, StringComparison.OrdinalIgnoreCase);
-    var path = NewImagePath(deviceName.IndexOf("jpg", StringComparison.OrdinalIgnoreCase) >= 0 ? "jpg" : "png");
+    var path = NewImagePath(extension);
     var backgroundPlot = Autodesk.AutoCAD.ApplicationServices.Application.GetSystemVariable("BACKGROUNDPLOT");
     var dbmodBefore = Convert.ToInt32(Autodesk.AutoCAD.ApplicationServices.Application.GetSystemVariable("DBMOD"));
     object plottedWindow = null;
@@ -262,6 +326,7 @@ using (var settings = new PlotSettings(layout.ModelType))
     {
         success = true,
         layout = targetLayout,
+        modelSpace = layout.ModelType,
         plotted = hasWindow ? "window" : "extents",
         displayWindow = plottedWindow,
         device = deviceName,
@@ -278,6 +343,8 @@ using (var settings = new PlotSettings(layout.ModelType))
 
 ## Usage Notes
 
+- Use `listOptions: true` for a local inventory before choosing a raster `deviceName`, layout or style table. Use `modelSpace: true` with an empty `layoutName` for the model tab in any language. Set `imageFormat` explicitly if the device name does not indicate its file format.
+
 - This is a read-only template: run it with `civil3d_query`. It writes no object; it plots to a picture file and returns that picture next to the JSON result, where `picture` holds its number, type and pixel size.
 - Civil 3D can mark the drawing as modified by the plot although no object is written: `dbmodBefore` and `dbmodAfter` show it. In live sessions a picture of the current sheet left `DBMOD` at 0; a picture of the model space raised it (the graphics generation of a model space page does that, with or without Civil objects in the window, and an extents picture also recomputes the drawing extents); making another layout current for the plot raised it further. A write with `requireClean` is refused after that until the drawing is saved, so take pictures after the writes they are meant to check, or expect to save in between.
 - The picture comes from the plot engine, not from the screen. It shows what a plot would show: plot style table, lineweights and paper space included, and it does not depend on the zoom or the size of the Civil 3D window.
@@ -288,6 +355,6 @@ using (var settings = new PlotSettings(layout.ModelType))
 - One result can carry at most 4 pictures of 2 MB each. A picture above that is refused with a message; lower `maxPixels` then.
 - Limits:
   - A window in the model space needs a plan view (seen from above). A twisted plan view is supported by picturing the box around the turned window.
-  - The pixel sizes are read from the names of the device's paper sizes ("... 1600.00 x 1280.00 Pixels"); a device that names them differently is refused with the list of its sizes.
+  - Automatic selection reads px or pixel dimensions from canonical media names. For another naming system pass the exact `mediaName` from `sizes`. The device must report pixel units and a size within `maxPixels`. Verify a new driver with a small plot.
   - A picture of a whole sheet with its paper edge is not offered: plotting the layout area with fit-to-size came out small in a corner in a live session. A window on a sheet was not run live.
   - Nothing here measures: read coordinates and sizes with a query, and use the picture to judge the look.

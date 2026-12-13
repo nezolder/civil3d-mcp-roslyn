@@ -185,11 +185,19 @@ export function aggregateBenchmarkRuns(
   }
 
   const runIds = new Set<string>();
+  const retryDefinitions = new Set<string>();
   const iterationIdentities = new Set<string>();
   const grouped = new Map<string, AnyBenchmarkRunRecord[]>();
   for (const run of rawRuns) {
     assertBenchmarkRunRecord(run);
     assertBenchmarkRunMatchesManifest(run, binding);
+    const retries = run.metrics.compilation_retries;
+    if (retries.value !== null) {
+      retryDefinitions.add(retries.source === "derived_from_compile_attempts" ? "attempts" : "outcomes");
+      if (retryDefinitions.size > 1) {
+        throw new Error("Benchmark aggregate cannot mix legacy and outcome-based compilation retries");
+      }
+    }
     if (runIds.has(run.run_id)) throw new Error(`Duplicate run_id: ${run.run_id}`);
     runIds.add(run.run_id);
 

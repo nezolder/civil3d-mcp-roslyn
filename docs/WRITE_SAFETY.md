@@ -40,7 +40,23 @@ Every write that reached the drawing returns a **receipt** next to its result. T
     "complete": true}}}
 ```
 
-`committed` says whether the change is in the open drawing, `saved` whether this call wrote the file, and `fileLastWriteUtc` describes the file on disk after the call. A refused or failed write carries the same block (and `structuredContent.receipt`), so a failed save is visibly a committed, unsaved change. Queries have no receipt.
+`committed` says whether the change is in the open drawing, `saved` whether this call wrote the file, and `fileLastWriteUtc` describes the file on disk after the call. A refused or failed write that reached the drawing carries the same block (and `structuredContent.receipt`), so a failed save is visibly a committed, unsaved change. Queries have no receipt.
+
+For `switch_drawing` the transaction belongs to the **source drawing**.
+Its `dbmodAfter`, change list and save flags are recorded before the
+destination becomes active. Match `drawingSwitch.activeDrawing` by path
+and fingerprint in the same instance's `status`. Even a new status request
+can return a cached observation. In the [live trace](validation/live-smoke-20428f9-2026-12-13.md),
+the destination showed `dbmod=0` in status and 1 by the next script's
+first statement. For edits that depend on a clean drawing, `requireClean`
+checks DBMOD in the write command before locking the document. Resolve
+unexpected changes before saving or closing.
+
+Catalogue writes use `return RejectWrite(reason, details)` for a failed precondition. With plugin
+feature `rejectWrite` this returns `CIVIL3D.WRITE_REJECTED` and aborts the transaction, including
+in a preview. The journal records the error code. Optional diagnostic values travel only in the
+reply. A valid operation that has nothing to change can still succeed. The host does not interpret
+field names in ordinary return values. See [return values](SCRIPTING.md#return-values).
 
 The server passes the receipt on in a compact form, because every reply stays in the assistant's context for the rest of a session: fields without a value are left out (no `backupPath` without a copy), `preview` and `backupReused` appear only when true, `saveSettle` only when the drawing needed an extra save or the step stopped, and the file size is dropped. The `drawing` block (`databaseFilename`, `fingerprintGuid`) appears only when the written drawing is not the call's `expectedDrawing`, which the plugin has already checked before the script ran. The write journal on the Civil 3D computer keeps the plugin's full record.
 
@@ -66,7 +82,7 @@ The rule is set per computer with `CIVIL3D_MCP_BACKUP_THINNING` (`all`, `own`, `
 - For a committed write the list is made after the commit, by reading the drawing again in a separate short transaction, so it shows what is in the drawing and not what the script intended.
 - **`complete`** is false, with a `note`, when the list can miss something: a preview (see below), more than 2,000,000 new handles, more than 200,000 touched objects, or the notifications switched off with `CIVIL3D_MCP_CHANGE_EVENTS=0`.
 - When the list cannot be made, `changes` is `{"available": false, "reason": "…"}`. The write itself is never failed or changed by the list.
-- After a script or a commit that failed there is no list either, but the plugin checks that nothing the script added is left in the drawing: `{"available": false, "reason": "…", "rolledBack": true}`; with `rolledBack: false`, `leftBehind` counts what stayed and `leftTypes` gives its types.
+- After a failed script the plugin checks for remaining additions and erasures. With `rolledBack: false`, `leftBehind` counts what stayed and `leftTypes` gives its types. If the commit itself threw, `rolledBack` is omitted. Checking additions cannot establish the state of edited objects.
 
 The list tells which objects were touched, not whether their geometry is right; reading the result back with a query stays necessary.
 
@@ -88,4 +104,31 @@ The plugin appends one line per write request to a local **journal**, `%LOCALAPP
 
 ## Idempotency key
 
-`civil3d_execute` accepts an optional opaque `idempotencyKey` (1–128 ASCII letters, digits, `.`, `_`, `:`, `-`). In one plugin session it binds the key to the UTF-8 C# SHA-256, normalized `expectedDrawing` identity, and `saveDrawing` choice. A duplicate is rejected as in-progress, conflicting, or already committed; committed entries retain no result and callers must reconcile with a read-only query. A save failure occurs after the in-memory write commit, so its key is kept as completed to prevent an accidental duplicate modification. The session keeps at most 256 completed keys, evicting the oldest deterministically. This adds neither persistence nor automatic retry or exactly-once semantics.
+`civil3d_execute` accepts an optional opaque `idempotencyKey` (1–128 ASCII letters, digits, `.`, `_`, `:`, `-`). In one plugin session it binds the key to the UTF-8 C# SHA-256, normalized `expectedDrawing` identity, and `saveDrawing` choice. A preview never consumes a key. A failure before commit releases the reservation.
+
+A successful commit keeps the key even when saving or finishing the host command fails.
+An interrupted commit reports `CIVIL3D.COMMIT_UNCERTAIN`, `committed: null` in the journal and
+receipt, and `commitUncertain: true` in the receipt. A duplicate cannot enter Civil 3D and returns
+`CIVIL3D.IDEMPOTENCY_UNCERTAIN`. Reconcile the drawing and saved state before deciding how to
+proceed. The plugin keeps no result and retains only the last 256 completed or uncertain keys.
+Restarting Civil 3D clears the registry.
+
+### Looking up a keyed write after losing a reply
+
+Use `civil3d_skills` with `action: "status"`, the original `instanceId` and
+`idempotencyKey`. This asks that instance for one reservation, outside the
+drawing queue. Ordinary status does not list keys. A random `writeId` connects the
+reservation to the receipt and journal without writing the key to disk. The drawing
+identity in the lookup is the normalized binding supplied with the original request.
+
+| `writeStatus.state` | Evidence |
+|---|---|
+| `pending` | Reserved, possibly still waiting for Civil or for command completion. No conclusion about commit yet. |
+| `committed` | Commit was observed. Read `saveRequested`, `saved`, `dbmodAfter`, `settledClean` and `hadError` separately. |
+| `uncertain` | A commit was attempted. Its outcome is unknown. |
+| `notRetained` | No current entry. The key may be unused, released after refusal, or evicted. |
+| `unavailable` | The session could not provide this evidence, for example on an older plugin. |
+
+`operationStage` and the elapsed times refer to the current operation in the instance.
+It can be another caller's work. A completed entry remains a historical observation.
+Compare the actual geometry and saved state before any further write.

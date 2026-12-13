@@ -13,9 +13,25 @@ date, and a newer record replaces its conclusions where the code changed.
   [CONTRIBUTING.md](../../CONTRIBUTING.md).
 - The records name no client or project and hold no personal path. Branch names in the early
   records are those of the development branches of the time.
+- The three generated-road records of 2026-12-12 and 2026-12-13 name the build id that the tested
+  server and plugin reported. Those builds came from local commits whose author identities were
+  replaced before publication, so the ids are not in this repository's history. According to the
+  author of that work, each has a public commit with the same Git tree (the local commits are not
+  public, so this was not checked here). The server and plugin source and the C# of every recipe
+  at `c8a890d` are identical to `70e342b`, the last commit of that work; only documentation and
+  tests changed in between.
+
+  | Build id in the record | Public commit with the same tree |
+  | --- | --- |
+  | `d67e5bc` | `c70fd76` |
+  | `174834f` | `2caeed7` |
+  | `20428f9` | `c8a890d` |
 
 | Date | Record | Tested commit |
 | --- | --- | --- |
+| 2026-12-13 | [Generated road and first DBMOD reading after switching back](live-smoke-20428f9-2026-12-13.md) | `20428f9` |
+| 2026-12-12 | [Generated road and earthwork, three complete runs with X4 warnings](live-smoke-174834f-2026-12-12.md) | `174834f` |
+| 2026-12-12 | [Generated road and volume tests, three incomplete runs](live-smoke-d67e5bc-2026-12-12.md) | `d67e5bc` |
 | 2026-12-10 | [GIS exchange recipes: live check (059e520, 2026-12-10)](gis-exchange-recipes-059e520-2026-12-10.md) | `059e520` |
 | 2026-12-08 | [Long tables and results in a file: live check (93d2f0c, 2026-12-08)](result-files-93d2f0c-2026-12-08.md) | `93d2f0c` |
 | 2026-12-05 | [Prebuilt release package: install and live smoke (fac04e7, 2026-12-05)](release-package-fac04e7-2026-12-05.md) | `fac04e7` |

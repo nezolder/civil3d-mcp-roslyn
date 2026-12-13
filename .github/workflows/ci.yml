@@ -1,7 +1,7 @@
 name: CI
 
-# Host-independent checks only: no Civil 3D. The plugin core tests use Windows
-# paths, so they need a Windows runner. The compile job builds the plugin and
+# Host-independent checks only: no Civil 3D. Windows exercises the target
+# platform's file and path conventions. The compile job builds the plugin and
 # compiles every recipe against Autodesk's public NuGet reference assemblies,
 # then builds the release package the same way the release workflow does and
 # keeps it as a workflow artifact.
@@ -46,6 +46,8 @@ jobs:
         run: npm run test:transport
       - name: Plugin core and Roslyn tests
         run: npm run test:plugin
+      - name: Synthetic road via MCP and Roslyn
+        run: npm run test:road
       - name: Benchmark tests
         run: npm run test:benchmark
       - name: Skill catalogue tests (Node part)

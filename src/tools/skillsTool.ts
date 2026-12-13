@@ -1,5 +1,7 @@
+import { toolHelp } from "./toolHelp.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { createLogger } from "../utils/logger.js";
@@ -8,9 +10,12 @@ import { InstanceStatus, listInstances, withApplicationConnection } from "../uti
 import { SERVER_BUILD, SERVER_VERSION, UNKNOWN_COMMIT } from "../buildInfo.js";
 import { Civil3dMcpError, createStructuredToolErrorResult } from "../errors/structuredError.js";
 import { instanceIdSchema } from "./instanceSelection.js";
-import { describeParameters, isRunnableByName, omitCodeTemplate } from "./skillBinding.js";
+import { idempotencyKeySchema } from "../utils/writeStatus.js";
+import { describeParameters, isRunnableByName, omitCodeTemplate, type SkillParameter } from "./skillBinding.js";
 import { compactStatus, groupApiLookup } from "./compactReplies.js";
+import { searchSkills } from "./skillSearch.js";
 import { resultFilesEnabled } from "./resultFiles.js";
+import { readResultPage } from "./resultPages.js";
 import { GUIDE_POINTER, GUIDE_TOPICS, GUIDE_UNAVAILABLE_TEXT, type GuideTopic, usageGuideText } from "../usageGuide.js";
 
 const log = createLogger("SkillsTool");
@@ -19,9 +24,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const SKILLS_DIR = path.resolve(__dirname, "..", "..", "skills");
 const DEFAULT_PAGE_LIMIT = 20;
+const DEFAULT_SEARCH_LIMIT = 5;
 const MAX_PAGE_LIMIT = 50;
 const MAX_CURSOR_LENGTH = 256;
-const CURSOR_VERSION = 1;
+const CURSOR_VERSION = 2;
 
 interface ApiLookupParameters extends Record<string, unknown> {
   query: string;
@@ -36,7 +42,7 @@ interface SkillsToolOptions {
   // Internal fixture directory only; this is not a public MCP input.
   skillsDirectory?: string;
   // Narrow test seam; production asks the running Civil 3D instances for their health.
-  listInstances?: () => Promise<InstanceStatus[]>;
+  listInstances?: typeof listInstances;
   // Recipe name -> URIs of the MCP skills (task guides) that name it.
   guides?: ReadonlyMap<string, string[]>;
   // Task guide (MCP skill) name -> its SKILL.md text, also served by action "guide".
@@ -52,12 +58,8 @@ interface SkillMetadata {
   workflow_tags: string[];
   tested_civil_version: string | null;
   validation_summary: string | null;
-  parameters: Array<{
-    name: string;
-    type: string;
-    required: boolean;
-    description?: string;
-  }>;
+  verify_after?: string;
+  parameters: SkillParameter[];
 }
 
 export interface SkillFile {
@@ -71,6 +73,7 @@ type PaginatedAction = "list" | "search";
 interface PaginationOptions {
   action: PaginatedAction;
   category?: string;
+  requiresWrite?: boolean;
   query?: string;
   limit?: number;
   cursor?: string;
@@ -78,21 +81,30 @@ interface PaginationOptions {
 
 const cursorSchema = z
   .object({
-    version: z.literal(CURSOR_VERSION),
+    v: z.literal(CURSOR_VERSION),
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-    action: z.enum(["list", "search"]),
-    category: z.string().nullable(),
-    query: z.string().nullable(),
+    f: z.string().length(16),
+    c: z.string().length(16),
   })
   .strict();
+
+// Keep only the last directory scan. Re-read all files, including the C#
+// on an execution path. Equal mtime and length cannot establish equal code.
+type ParsedFile = { raw: string; skill: SkillFile };
+let previousScan = new Map<string, ParsedFile>();
 
 /**
  * Parse a .skill.md file into metadata + content.
  * Format: YAML frontmatter between --- delimiters, then markdown body.
  */
-function parseSkillFile(filePath: string): SkillFile | null {
+function parseSkillFile(filePath: string, scan: Map<string, ParsedFile>): SkillFile | null {
   try {
     const raw = fs.readFileSync(filePath, "utf-8");
+    const previous = previousScan.get(filePath);
+    if (previous?.raw === raw) {
+      scan.set(filePath, previous);
+      return previous.skill;
+    }
     const frontmatterMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
 
     if (!frontmatterMatch) {
@@ -102,21 +114,26 @@ function parseSkillFile(filePath: string): SkillFile | null {
 
     const yamlBlock = frontmatterMatch[1];
     const content = frontmatterMatch[2].trim();
+    const write = extractYamlValue(yamlBlock, "requires_write") === "true";
+    const verify = write ? extractDiscoveryString(yamlBlock, "verify_after", 160) : null;
 
     // Simple YAML parsing (no dependency needed for our format)
     const metadata: SkillMetadata = {
       name: extractYamlValue(yamlBlock, "name") ?? path.basename(filePath, ".skill.md"),
       category: extractYamlValue(yamlBlock, "category") ?? "general",
       description: extractYamlValue(yamlBlock, "description") ?? "",
-      requires_write: extractYamlValue(yamlBlock, "requires_write") === "true",
+      requires_write: write,
       aliases: extractDiscoveryStrings(yamlBlock, "aliases"),
       workflow_tags: extractDiscoveryStrings(yamlBlock, "workflow_tags"),
       tested_civil_version: extractDiscoveryString(yamlBlock, "tested_civil_version", 40),
       validation_summary: extractDiscoveryString(yamlBlock, "validation_summary", 280),
+      ...(verify ? { verify_after: verify } : {}),
       parameters: extractYamlParameters(yamlBlock),
     };
 
-    return { metadata, content, filePath };
+    const skill = { metadata, content, filePath };
+    scan.set(filePath, { raw, skill });
+    return skill;
   } catch (error) {
     log.error("Error parsing skill file", { filePath, error: String(error) });
     return null;
@@ -199,11 +216,11 @@ function parameterCard(skill: SkillFile) {
     // What was proven, so the choice to run it rests on the card alone.
     tested_civil_version: metadata.tested_civil_version,
     validation_summary: metadata.validation_summary,
+    ...(metadata.verify_after ? { verify_after: metadata.verify_after } : {}),
     parameters: describeParameters(skill.content, metadata.parameters),
     next: runByName
       ? `Pass skill and params to ${metadata.requires_write ? "civil3d_execute" : "civil3d_query"}. ` +
-        "Scope, limits and result notes: get with includeCode=false" +
-        (metadata.requires_write ? "; read them before the first write with this skill." : ".")
+        "For scope and limits, get with includeCode=false."
       : "This skill does not run by name: read it with get and adapt its code.",
   };
 }
@@ -224,7 +241,9 @@ function extractYamlParameters(yaml: string): SkillMetadata["parameters"] {
     const required = extractYamlValue(lines, "required") === "true";
     const description = extractYamlValue(lines, "description");
     if (name) {
-      params.push({ name, type, required, description });
+      const param: SkillParameter = { name, type, required, description };
+      if (extractYamlValue(lines, "accepts_station_key") === "true") param.accepts_station_key = true;
+      params.push(param);
     }
   }
 
@@ -254,99 +273,35 @@ function findSkillFiles(dir: string): string[] {
 
 /** Find one skill by case-insensitive name. */
 export function findSkill(name: string, skillsDirectory = SKILLS_DIR): SkillFile | undefined {
-  return getSkills(undefined, undefined, skillsDirectory).find(
+  const found = getSkills(undefined, skillsDirectory).find(
     (skill) => skill.metadata.name.toLowerCase() === name.toLowerCase()
   );
+  // Keep the parsed record private even when a caller edits its copy.
+  return found && structuredClone(found);
 }
 
 /**
- * Get all available skills, optionally filtered by category or search query.
+ * Narrow the catalogue before scoring complete and partial matches.
  */
-function getSkills(category?: string, query?: string, skillsDirectory = SKILLS_DIR): SkillFile[] {
+function getSkills(category?: string, skillsDirectory = SKILLS_DIR, requiresWrite?: boolean): SkillFile[] {
   const files = findSkillFiles(skillsDirectory);
-  let skills = files.map(parseSkillFile).filter((s): s is SkillFile => s !== null);
+  const scan = new Map<string, ParsedFile>();
+  let skills = files.map(file => parseSkillFile(file, scan)).filter((s): s is SkillFile => s !== null);
+  previousScan = scan;
 
+  if (requiresWrite !== undefined) {
+    skills = skills.filter(s => s.metadata.requires_write === requiresWrite);
+  }
   if (category) {
     skills = skills.filter(
       (s) => s.metadata.category.toLowerCase() === category.toLowerCase()
     );
   }
 
-  if (query) return searchSkills(skills, query).skills;
-
-  return skills;
-}
-
-/** Shorter words are too likely to match inside unrelated words to rank a partial match. */
-const MIN_PARTIAL_WORD_LENGTH = 3;
-
-interface SkillSearchResult {
-  skills: SkillFile[];
-  /** Set when no skill contains every word and the closest matches are returned instead. */
-  partial?: { matchedWords: number; queryWords: number };
-}
-
-/**
- * Every whitespace-separated word must occur somewhere in the skill's
- * metadata. Underscores count as spaces so "surface volume" finds
- * surface_volume, and word order does not matter. When no skill has every
- * word, the closest skills are returned and flagged as partial, so one extra
- * or unknown word does not hide the whole catalog. Closeness is the total
- * length of the matched words: a long domain word outweighs short filler
- * words, which match by accident inside other words.
- */
-function searchSkills(skills: SkillFile[], query: string): SkillSearchResult {
-  const tokens = [...new Set(normalizeSearchText(query).split(" ").filter(Boolean))];
-  if (tokens.length === 0) return { skills: [] };
-
-  const scored = skills.map((skill) => {
-    const haystack = normalizeSearchText(
-      [
-        skill.metadata.name,
-        skill.metadata.category,
-        skill.metadata.description,
-        ...skill.metadata.aliases,
-        ...skill.metadata.workflow_tags,
-        ...skill.metadata.parameters.map((p) => `${p.name} ${p.description ?? ""}`),
-      ].join(" ")
-    );
-    const matched = tokens.filter((token) => haystack.includes(token));
-    return {
-      skill,
-      matched: matched.length,
-      weight: matched.reduce(
-        (sum, token) => sum + (token.length >= MIN_PARTIAL_WORD_LENGTH ? token.length : 0),
-        0
-      ),
-    };
-  });
-
-  const complete = scored.filter((entry) => entry.matched === tokens.length);
-  if (complete.length > 0) return { skills: complete.map((entry) => entry.skill) };
-
-  const bestWeight = Math.max(0, ...scored.map((entry) => entry.weight));
-  if (bestWeight === 0) return { skills: [] };
-  const closest = scored.filter((entry) => entry.weight === bestWeight);
-  return {
-    skills: closest.map((entry) => entry.skill),
-    partial: {
-      matchedWords: Math.max(...closest.map((entry) => entry.matched)),
-      queryWords: tokens.length,
-    },
-  };
-}
-
-function normalizeSearchText(value: string): string {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
-    .replace(/[_\s\-\u2010-\u2015]+/g, " ").trim();
-}
-
-function sortSkills(skills: SkillFile[]): SkillFile[] {
-  return [...skills].sort((left, right) => {
-    const leftJson = JSON.stringify(left.metadata);
-    const rightJson = JSON.stringify(right.metadata);
-    const leftKey = `${leftJson.toLowerCase()}\0${leftJson}`;
-    const rightKey = `${rightJson.toLowerCase()}\0${rightJson}`;
+  // Unique stable names define list order and the final search tie-break.
+  return skills.sort((left, right) => {
+    const leftKey = left.metadata.name.toLowerCase();
+    const rightKey = right.metadata.name.toLowerCase();
     return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
   });
 }
@@ -355,20 +310,22 @@ function normalizeCursorFilter(value: string | undefined): string | null {
   return value ? value.toLowerCase() : null;
 }
 
-function encodeCursor(offset: number, options: PaginationOptions): string {
-  const payload = {
-    version: CURSOR_VERSION,
-    offset,
-    action: options.action,
-    category: normalizeCursorFilter(options.category),
-    query:
-      options.action === "search" ? normalizeCursorFilter(options.query) : null,
-  };
-
-  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+// Cursors are page positions, never authorization. Bind them to the normalized
+// filters and ordered metadata without round-tripping arbitrary query text.
+function digest(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("base64url").slice(0, 16);
 }
 
-function decodeCursor(cursor: string, options: PaginationOptions): number {
+function cursorKeys(options: PaginationOptions, sorted: SkillFile[]) {
+  return {
+    f: digest([options.action, normalizeCursorFilter(options.category),
+      options.action === "search" ? normalizeCursorFilter(options.query) : null,
+      ...(options.requiresWrite === undefined ? [] : [options.requiresWrite])]),
+    c: digest(sorted.map((skill) => skill.metadata)),
+  };
+}
+
+function decodeCursor(cursor: string, keys: ReturnType<typeof cursorKeys>): number {
   if (
     cursor.length === 0 ||
     cursor.length > MAX_CURSOR_LENGTH ||
@@ -388,21 +345,18 @@ function decodeCursor(cursor: string, options: PaginationOptions): number {
     throw new Error("Parameter 'cursor' is invalid.");
   }
 
-  const expectedQuery =
-    options.action === "search" ? normalizeCursorFilter(options.query) : null;
-  if (
-    payload.action !== options.action ||
-    payload.category !== normalizeCursorFilter(options.category) ||
-    payload.query !== expectedQuery
-  ) {
+  if (payload.f !== keys.f) {
     throw new Error("Parameter 'cursor' does not match the current action and filters.");
+  }
+  if (payload.c !== keys.c) {
+    throw new Error("The matching catalogue changed. Restart without 'cursor' to see current results.");
   }
 
   return payload.offset;
 }
 
-function getPageLimit(limit: number | undefined): number {
-  if (limit === undefined) return DEFAULT_PAGE_LIMIT;
+function getPageLimit(options: PaginationOptions): number {
+  const limit = options.limit ?? (options.action === "search" ? DEFAULT_SEARCH_LIMIT : DEFAULT_PAGE_LIMIT);
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_LIMIT) {
     throw new Error(
       `Parameter 'limit' must be an integer between 1 and ${MAX_PAGE_LIMIT}.`
@@ -411,10 +365,10 @@ function getPageLimit(limit: number | undefined): number {
   return limit;
 }
 
-function paginateSkills(skills: SkillFile[], options: PaginationOptions) {
-  const sortedSkills = sortSkills(skills);
-  const limit = getPageLimit(options.limit);
-  const offset = options.cursor ? decodeCursor(options.cursor, options) : 0;
+function paginateSkills(sortedSkills: SkillFile[], options: PaginationOptions) {
+  const limit = getPageLimit(options);
+  const keys = cursorKeys(options, sortedSkills);
+  const offset = options.cursor !== undefined ? decodeCursor(options.cursor, keys) : 0;
 
   if (options.cursor && offset >= sortedSkills.length) {
     throw new Error("Parameter 'cursor' is outside the filtered result set.");
@@ -428,7 +382,9 @@ function paginateSkills(skills: SkillFile[], options: PaginationOptions) {
     items,
     total: sortedSkills.length,
     truncated,
-    nextCursor: truncated ? encodeCursor(nextOffset, options) : null,
+    nextCursor: truncated
+      ? Buffer.from(JSON.stringify({ v: CURSOR_VERSION, offset: nextOffset, ...keys })).toString("base64url")
+      : null,
   };
 }
 
@@ -439,7 +395,7 @@ const shortCommit = (commit: string) => (commit === UNKNOWN_COMMIT ? commit : co
  * it can reach with which plugin build. Reads health replies only.
  */
 function buildStatus(instances: InstanceStatus[], skillsDirectory: string) {
-  const skills = getSkills(undefined, undefined, skillsDirectory);
+  const skills = getSkills(undefined, skillsDirectory);
   const warnings: string[] = [];
   if (SERVER_BUILD.commit === UNKNOWN_COMMIT) {
     warnings.push("The MCP server does not know which commit it was built from.");
@@ -504,11 +460,6 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
   const usageTopics: readonly string[] = GUIDE_TOPICS;
   const taskGuideNames = [...(options.taskGuides?.keys() ?? [])].filter((name) => !usageTopics.includes(name));
   const topics = [...GUIDE_TOPICS, ...taskGuideNames] as [string, ...string[]];
-  const taskGuideTopicText =
-    taskGuideNames.length > 0
-      ? ` Or the name of a task guide (${taskGuideNames.join(", ")}): the order of work, the recipes and the traps ` +
-        "of that kind of task, the same text as its skill:// resource."
-      : "";
   const readInstances = options.listInstances ?? listInstances;
   const apiLookup = options.apiLookup ?? ((parameters: ApiLookupParameters, instanceId?: string) =>
     withApplicationConnection(
@@ -520,81 +471,53 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
   server.registerTool(
     "civil3d_skills",
     {
-      description:
-    "Browse and read Civil 3D code skills (documented C# code templates). " +
-      "Use 'list' to see available skills, 'search' to find by keyword, " +
-      "'get' to read the full skill with code template, 'api_lookup' to search public metadata from already-loaded Civil 3D host assemblies, " +
-      "'status' to see the server's version and every running Civil 3D instance with its instanceId, active drawing, " +
-      "other open drawings, running operation and whether its plugin build matches (runs no command in Civil 3D), " +
-      "or 'guide' to read how to work with this server: the working order, and with a topic the details on " +
-      "identifying the target drawing, writing, errors and C# scripts. Read the guide before the first write. " +
-      "Search matches every word across metadata, Hungarian/English aliases and workflow tags, ignoring accents and hyphens; " +
-      "when no skill has every word it returns the closest ones with partial=true. " +
-      "List/search give name, category, description, write scope and run_by_name; the card adds the tested Civil version " +
-      "and the scoped validation summary (null when there is no evidence). " +
-      "Skills are pre-built C# patterns you can adapt and execute via civil3d_execute or civil3d_query. " +
-      "When run_by_name is true, read its parameter card with get and view='card' (type, default and row fields " +
-      "of every parameter), then pass skill and params to civil3d_query (read skills) or civil3d_execute " +
-      "(write skills) instead of sending the code; get with includeCode=false adds the usage notes without the code. " +
-      "A recipe's guides names the task guides of its task (skill://<name>/SKILL.md: the order of work, the reading of " +
-      "the answers and the traps): before the first call of that task read the guide, as an MCP resource or with " +
-      "action 'guide' and topic <name>.",
+      description: toolHelp(
+        "Civil 3D recipes, status and API. Use 'status' for active drawings and running operations, 'result' for snapshot rows, " +
+        "'guide' to read how to work with this server, 'api_lookup' for already-loaded Civil 3D host assemblies. " +
+        "Search English or Hungarian terms. Check partial and requires_write. Use get and view='card' for inputs " +
+        "or run known recipes directly via civil3d_query or civil3d_execute.",
+        "Status needs no drawing command. Search ranks names and aliases first. Cards include defaults, row fields " +
+        "and validation_summary. Guides link to task resources also available through action 'guide' and topic. " +
+        "Use get with includeCode=false for notes or full code to adapt a template."
+      ),
     inputSchema: {
-      action: z
-        .enum(["list", "search", "get", "api_lookup", "status", "guide"])
-        .describe(
-          "list = browse skill metadata, search = find by keyword, get = read full skill, " +
-            "api_lookup = read-only public API metadata search, status = server and plugin versions plus running instances, " +
-            "guide = how to work with this server (working order; details, or a task guide, with topic)"
-        ),
-      topic: z
-        .enum(topics)
-        .optional()
-        .describe(
-          "For 'guide': drawing = identify the target drawing and read, writing = safety inputs, receipt and readback, " +
-            "errors = outcomes, time limits and uncertain results, csharp = script rules and API pitfalls, " +
-            "civil = Civil 3D behaviour (modified flag, data shortcuts, sections, profiles, corridors)." +
-            taskGuideTopicText +
-            " Omit it for the short working order."
-        ),
-      category: z.string().optional().describe("Filter by category (surfaces, alignments, points, etc.)"),
-      query: z.string().optional().describe("Search query for 'search' or 'api_lookup' action"),
-      skillName: z.string().optional().describe("Skill name for 'get' action"),
-      includeCode: z
-        .boolean()
-        .optional()
-        .describe("For 'get': false omits the code template (default true). Use it for skills you run by name."),
-      view: z
-        .enum(["card", "full"])
-        .optional()
-        .describe(
-          "For 'get': card = only what is needed to run the skill by name (each parameter's type, default, " +
-            "row fields and one-line description); full = the whole skill (default). For 'status', 'list', " +
-            "'search' and 'api_lookup': full = every field (default: the compact form)."
-        ),
-      assembly: z.string().optional().describe("Allowlisted loaded host assembly filter for api_lookup"),
-      namespace: z.string().optional().describe("Namespace prefix filter for api_lookup"),
+      action: z.enum(["list", "search", "get", "api_lookup", "status", "guide", "result"]),
+      topic: z.enum(topics).optional().describe("Guide topic or task guide name. Omit for core instructions."),
+      category: z.string().optional().describe("Recipe category filter."),
+      requiresWrite: z.boolean().optional().describe("Filter list/search by requires_write."),
+      query: z.string().optional().describe("Terms for search or api_lookup."),
+      skillName: z.string().optional().describe("Recipe name for get."),
+      includeCode: z.boolean().optional().describe("For get, false returns notes without code."),
+      view: z.enum(["card", "full"]).optional().describe(
+        "card gives parameters for get or the first search result. Defaults to full for get, compact elsewhere."
+      ),
+      assembly: z.string().optional().describe("Loaded assembly for api_lookup."),
+      namespace: z.string().optional().describe("Namespace prefix for api_lookup."),
       instanceId: instanceIdSchema,
+      idempotencyKey: idempotencyKeySchema.describe("For status with the original instanceId. Inspect one write without replay."),
+      resultRef: z.string().optional().describe("For result, from SaveTable or fullResult. Reads a snapshot without running Civil."),
+      slice: z.record(z.string(), z.unknown()).optional().describe("For result: collection, offset, select[], where with values or min/max. compareTo for road_section archives. See guide results."),
       limit: z
         .number()
         .optional()
         .describe(
-          `Maximum list/search/api_lookup results to return (integer 1-${MAX_PAGE_LIMIT}; default ${DEFAULT_PAGE_LIMIT})`
+          `Page size 1-${MAX_PAGE_LIMIT} (result 1-200). Default ${DEFAULT_SEARCH_LIMIT} for search, ${DEFAULT_PAGE_LIMIT} otherwise.`
         ),
       cursor: z
         .string()
         .optional()
-        .describe("Opaque nextCursor from a prior list/search call with the same filters"),
+        .describe("nextCursor with unchanged list/search filters."),
     },
     annotations: { title: "Civil 3D skills and API lookup", readOnlyHint: true, openWorldHint: false },
     },
-    async (args) => {
+    async (args, ctx) => {
       try {
         switch (args.action) {
           case "list": {
-            const page = paginateSkills(getSkills(args.category, undefined, skillsDirectory), {
+            const page = paginateSkills(getSkills(args.category, skillsDirectory, args.requiresWrite), {
               action: "list",
               category: args.category,
+              requiresWrite: args.requiresWrite,
               limit: args.limit,
               cursor: args.cursor,
             });
@@ -639,28 +562,37 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
             }
 
             const found = searchSkills(
-              getSkills(args.category, undefined, skillsDirectory),
+              getSkills(args.category, skillsDirectory, args.requiresWrite),
               args.query
             );
             const page = paginateSkills(found.skills, {
               action: "search",
               category: args.category,
+              requiresWrite: args.requiresWrite,
               query: args.query,
               limit: args.limit,
               cursor: args.cursor,
             });
-            const results = page.items.map((s) =>
-              args.view === "full"
+            const results = page.items.map((s, index) => {
+              const matched = found.partial?.matches.get(s);
+              const details = {
+                ...guidesFor(s.metadata.name),
+                ...(matched !== found.partial?.matchedWords ? { matchedWords: matched } : {}),
+              };
+              if (args.view === "card" && index === 0) {
+                return { ...parameterCard(s), category: s.metadata.category, ...details };
+              }
+              return args.view === "full"
                 ? {
                     name: s.metadata.name,
                     category: s.metadata.category,
                     description: s.metadata.description,
                     requires_write: s.metadata.requires_write,
                     ...discoverySummary(s),
-                    ...guidesFor(s.metadata.name),
+                    ...details,
                   }
-                : { ...compactSummary(s), ...guidesFor(s.metadata.name) }
-            );
+                : { ...compactSummary(s), ...details };
+            });
 
             return {
               content: [
@@ -695,7 +627,7 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
               };
             }
 
-            const allSkills = getSkills(undefined, undefined, skillsDirectory);
+            const allSkills = getSkills(undefined, skillsDirectory);
             const skill = allSkills.find(
               (s) => s.metadata.name.toLowerCase() === args.skillName!.toLowerCase()
             );
@@ -768,18 +700,27 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
           }
 
           case "status": {
+            if (args.idempotencyKey && !args.instanceId) {
+              throw new Civil3dMcpError("CIVIL3D.INVALID_INPUT", "Use the original instanceId with idempotencyKey.",
+                "validation", "node", "not_started");
+            }
+            const lookup = args.idempotencyKey && args.instanceId
+              ? { instanceId: args.instanceId.toLowerCase(), idempotencyKey: args.idempotencyKey }
+              : undefined;
+            const status = buildStatus(await readInstances(lookup), skillsDirectory);
             return {
               content: [
                 {
                   type: "text" as const,
-                  text: JSON.stringify(
-                    args.view === "full"
-                      ? buildStatus(await readInstances(), skillsDirectory)
-                      : compactStatus(buildStatus(await readInstances(), skillsDirectory))
-                  ),
+                  text: JSON.stringify(args.view === "full" ? status : compactStatus(status)),
                 },
               ],
             };
+          }
+
+          case "result": {
+            const page = await readResultPage(args, ctx.mcpReq.signal);
+            return { content: [{ type: "text" as const, text: JSON.stringify(page) }] };
           }
 
           case "guide": {
@@ -802,6 +743,9 @@ export function registerSkillsTool(server: McpServer, options: SkillsToolOptions
         }
         if (args.action === "status") {
           return createStructuredToolErrorResult(error, "Status failed: ");
+        }
+        if (args.action === "result") {
+          return createStructuredToolErrorResult(error, "Result page failed: ");
         }
         return {
           content: [{ type: "text" as const, text: `Skills error: ${message}` }],

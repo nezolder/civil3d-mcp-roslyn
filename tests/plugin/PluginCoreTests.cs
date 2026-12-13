@@ -8,10 +8,12 @@ using Autodesk.Civil.ApplicationServices;
 
 namespace Civil3DMcpPlugin;
 
-internal static class PluginCoreTests
+internal static partial class PluginCoreTests
 {
   private static ModalTestHost? _modalHost;
-  private const string ActualPath = @"C:\Projects\Plans\Target.dwg";
+  // Exercise the real path checks with an absolute path on both test hosts.
+  private static readonly string Plans = OperatingSystem.IsWindows() ? @"C:\Projects\Plans" : "/Projects/Plans";
+  private static readonly string ActualPath = Path.Combine(Plans, "Target.dwg");
   private static readonly Guid ActualFingerprint =
     Guid.Parse("11111111-2222-4333-8444-555555555555");
   private static readonly string EndpointDirectory = Path.Combine(
@@ -52,6 +54,7 @@ internal static class PluginCoreTests
       ("save rejects unsupported request states before Roslyn", SaveRequestValidationAsync),
       ("save into a read-only drawing is refused before the script runs", ReadOnlyDrawingSaveAsync),
       ("requireClean refuses a drawing with unsaved changes before the script runs", RequireCleanAsync),
+      ("a clean status snapshot cannot satisfy a later requireClean or backup check", CachedCleanStatusAsync),
       ("backup copies the saved drawing first and fails closed", BackupBeforeWriteAsync),
       ("an unchanged drawing is not copied again and older copies of the plugin are thinned", BackupReuseAndThinningAsync),
       ("a write returns a receipt next to its result and a query does not", WriteReceiptAsync),
@@ -68,6 +71,10 @@ internal static class PluginCoreTests
       ("health reports the cached active drawing and the build without a command", HealthActiveDrawingAsync),
       ("script time limit parameter is validated and forwarded", ScriptTimeLimitParameterAsync),
       ("save failure preserves committed idempotency state", SaveFailureCompletesIdempotencyAsync),
+      ("idempotency survives a native completion fault after commit and save", PostCommitFailureKeepsKeyAsync),
+      ("idempotency blocks replay after an uncertain commit", UncertainCommitKeepsKeyAsync),
+      ("explicit rejection prevents commit, save, switch and key consumption", RejectWriteAsync),
+      ("keyed write status outside the Civil queue", KeyedWriteStatusAsync),
       ("failed listener start does not report running", FailedListenerStartDoesNotReportRunningAsync),
       ("listener fallback publishes and removes a per-instance endpoint", EndpointRegistrationLifecycleAsync),
       ("a new session removes endpoint records of processes that are gone", StaleEndpointRecordsAsync),
@@ -92,6 +99,8 @@ internal static class PluginCoreTests
       ("execute results use bounded serialization and structured failures", ExecuteResultSerializationAsync),
       ("an image file returned by a script travels next to the result", ScriptImageReplyAsync),
       ("result files are written only when the server asks for them", ResultFilesReplyAsync),
+      ("result snapshots keep original rows, filtering, provenance and integrity", ResultPagesAsync),
+      ("query parameters reach active and saved reads only", QueryInputsAsync),
       ("idempotency completes only after a successful committed write", IdempotencyFirstSuccessAndCompletedDuplicateAsync),
       ("idempotency rejects an in-progress duplicate before Civil execution", IdempotencyInProgressDuplicateAsync),
       ("idempotency rejects conflicting bindings before Civil execution", IdempotencyConflictAsync),
@@ -105,19 +114,20 @@ internal static class PluginCoreTests
       DirectGuardContractAsync, DrawingIdentityOrderingAsync, PrivateDrawingIdentityAsync,
       SaveAfterCommitOrderingAsync, SaveRequestValidationAsync, SaveFailureCompletesIdempotencyAsync,
       ReadOnlyDrawingSaveAsync, ScriptTimeLimitParameterAsync,
-      RequireCleanAsync, BackupBeforeWriteAsync, BackupReuseAndThinningAsync, WriteReceiptAsync, WriteJournalAsync, DescriptionEchoAsync,
+      RequireCleanAsync, CachedCleanStatusAsync, BackupBeforeWriteAsync, BackupReuseAndThinningAsync,
+      WriteReceiptAsync, WriteJournalAsync, DescriptionEchoAsync,
       ChangeListReceiptAsync, SaveSettleAsync, ApiNotesReplyAsync, PreviewKeepsNothingAsync,
       DrawingFileReadAsync, DrawingSwitchAfterWriteAsync,
       SerializedDispatchStatusAsync, RunningScriptProgressAndCancellationAsync, ProgressCleanupAsync,
       HealthBypassesSerializedQueueAsync, ApiLookupBypassesSerializedQueueAsync,
       CancellationAndErrorCleanupAsync, GateWaitMeasurementAsync, ExecuteResultSerializationAsync,
       IdempotencyFirstSuccessAndCompletedDuplicateAsync, IdempotencyInProgressDuplicateAsync,
+      UncertainCommitKeepsKeyAsync, RejectWriteAsync, KeyedWriteStatusAsync,
       IdempotencyConflictAsync, IdempotencyFailureReleasesKeyAsync, IdempotencyCapacityEvictionAsync,
-      IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync,
+      IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync, ResultPagesAsync, QueryInputsAsync,
     };
 
-    // Optional: run only the cases whose name contains this text. Useful on a
-    // machine where some cases cannot run (several need Windows paths).
+    // Optional: run only the cases whose name contains this text.
     var filter = Environment.GetEnvironmentVariable("CIVIL3D_MCP_TEST_FILTER");
     if (!string.IsNullOrWhiteSpace(filter))
     {
@@ -484,6 +494,30 @@ internal static class PluginCoreTests
       "private identity must not commit a transaction");
   }
 
+  private static async Task QueryInputsAsync()
+  {
+    ClearSafetyFiles();
+    var file = CreateTestDrawingFile("SideInput.dwg");
+    ResetEnvironment();
+    RoslynExecutor.Handler = (code, context) =>
+    {
+      Assert(code == "var x = 7; return x;", "no wire rewrite, the original code remains available for logging its hash");
+      return Task.FromResult<object?>(context.QueryNames?.Single() ?? "literal");
+    };
+    foreach (var mode in new[] { "active", "saved", "write", "invalid" })
+    {
+      const string source = "var x = 7; return x;";
+      var request = JsonNode.Parse(mode == "write"
+        ? CreateGuardedWriteRequest("binding", source)
+        : CreateRequest("binding", readOnly: true, code: source))!;
+      request["params"]!["queryParameters"] = mode == "invalid" ? new JsonArray(4) : new JsonArray("x");
+      if (mode == "saved") request["params"]!["drawingFile"] = file;
+      var answer = JsonNode.Parse(await SendAsync(request.ToJsonString()))!;
+      Assert((string?)answer["result"] == (mode is "write" or "invalid" ? "literal" : "x"),
+        $"parameter cache hint on {mode}: {answer.ToJsonString()}");
+    }
+  }
+
   private static async Task ResultFilesReplyAsync()
   {
     ResetEnvironment();
@@ -531,9 +565,11 @@ internal static class PluginCoreTests
     ResetEnvironment();
     var folder = Path.Combine(Path.GetTempPath(), "civil3d-mcp-image-test-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(folder);
+    var previous = Environment.GetEnvironmentVariable(ScriptImages.DirectoryEnvironmentVariable);
+    Environment.SetEnvironmentVariable(ScriptImages.DirectoryEnvironmentVariable, folder);
     try
     {
-      var file = Path.Combine(folder, "view.png");
+      var file = ScriptImages.NewPath("png", DateTime.Now);
       var bytes = ResultSerializerTests.PngBytes(1600, 1280, 500);
       File.WriteAllBytes(file, bytes);
       RoslynExecutor.Handler = (_, context) => Task.FromResult<object?>(
@@ -555,6 +591,18 @@ internal static class PluginCoreTests
       Assert(!response["result"]!.ToJsonString().Contains(Convert.ToBase64String(bytes)[..40]),
         "the image data never sits inside the JSON result");
 
+      string? generated = null;
+      RoslynExecutor.Handler = (_, context) =>
+      {
+        generated = context.NewImagePath();
+        File.WriteAllBytes(generated, bytes);
+        return Task.FromResult<object?>(context.ImageFile(generated));
+      };
+      var plotted = JsonNode.Parse(await SendAsync(CreateRequest("image-plotted", readOnly: true)))!.AsObject();
+      Assert(plotted["result"]?["image"]?.GetValue<int>() == 1 && File.Exists(generated), "a newly plotted image is returned");
+      ScriptImages.Prune(folder, DateTime.Now.AddDays(2));
+      Assert(!File.Exists(generated) && File.Exists(file), "only NewImagePath grants ownership, ImageFile does not");
+
       // A reply without an image has no images field at all.
       RoslynExecutor.Handler = (_, _) => Task.FromResult<object?>("ok");
       var plain = JsonNode.Parse(await SendAsync(CreateRequest("image-none", readOnly: true)))!.AsObject();
@@ -571,6 +619,7 @@ internal static class PluginCoreTests
     }
     finally
     {
+      Environment.SetEnvironmentVariable(ScriptImages.DirectoryEnvironmentVariable, previous);
       RoslynExecutor.Handler = (_, _) => Task.FromResult<object?>("ok");
       Directory.Delete(folder, recursive: true);
     }
@@ -683,9 +732,9 @@ internal static class PluginCoreTests
 
   private static async Task DrawingIdentityOrderingAsync()
   {
-    ResetEnvironment(actualPath: @"c:\projects\plans\target.dwg");
+    ResetEnvironment(actualPath: ActualPath.ToLowerInvariant());
     var normalizedCaseVariant = Guard(
-      @"C:\Projects\Plans\Archive\..\Target.dwg",
+      Path.Combine(Plans, "Archive", "..", "Target.dwg"),
       ActualFingerprint
     );
     AssertResult(
@@ -708,7 +757,7 @@ internal static class PluginCoreTests
         "wrong-path",
         readOnly: false,
         includeExpectedDrawing: true,
-        expectedDrawing: Guard(@"C:\Projects\Plans\Other.dwg", ActualFingerprint)
+        expectedDrawing: Guard(Path.Combine(Plans, "Other.dwg"), ActualFingerprint)
       )),
       "CIVIL3D.DRAWING_MISMATCH"
     );
@@ -1293,7 +1342,7 @@ internal static class PluginCoreTests
     CurrentDatabase.TransactionManager.CommitException = new InvalidOperationException("expected commit failure");
     AssertError(
       await SendAsync(CreateGuardedWriteRequest("completion-outcome-commit", "commit-failure")),
-      "CIVIL3D.TRANSACTION_FAILED"
+      "CIVIL3D.COMMIT_UNCERTAIN"
     );
     var commitFailure = PluginRuntime.GetStatus().LastCompletionDiagnostics;
     Assert(commitFailure?.CapturedException == true &&
@@ -1338,7 +1387,7 @@ internal static class PluginCoreTests
         PostRegistrationNativeIsCompleted: false,
       });
     releaseNativeCompletion.SetResult();
-    AssertError(await nativeFault, "CIVIL3D.TRANSACTION_FAILED");
+    AssertError(await nativeFault, "CIVIL3D.COMMAND_FAILED");
     var nativeFaultSnapshot = PluginRuntime.GetStatus().LastCompletionDiagnostics;
     Assert(nativeFaultSnapshot?.CapturedException == false &&
       nativeFaultSnapshot.ContinuationInvocations == 1 &&
@@ -1749,7 +1798,7 @@ internal static class PluginCoreTests
 
   private static async Task SaveRequestValidationAsync()
   {
-    const string templatePath = @"C:\Users\test\AppData\Local\Autodesk\C3D 2025\Template\mt_2025.dwt";
+    var templatePath = Path.Combine(Plans, "C3D 2025", "Template", "mt_2025.dwt");
     ResetEnvironment(actualPath: templatePath, dwgTitled: false);
     AssertError(
       await SendAsync(CreateRequest(
@@ -2327,6 +2376,40 @@ internal static class PluginCoreTests
     AssertNoCivilResourcesOpened();
   }
 
+  private static async Task CachedCleanStatusAsync()
+  {
+    // X4 on 20428f9 observed a clean snapshot and then DBMOD 1 on entry to
+    // the next script. Model the two observations without assuming a cause.
+    ClearSafetyFiles();
+    var path = CreateTestDrawingFile("Reactivated.dwg");
+    foreach (var guard in new[] { "requireClean", "backup" })
+    {
+      ResetEnvironment(actualPath: path);
+      ActiveDrawingTracker.Refresh();
+      Application.DbMod = 1;
+      var snapshot = (await GetHealthAsync())["activeDrawing"];
+      Assert(snapshot?["databaseFilename"]?.GetValue<string>() == path
+        && snapshot["dbmod"]?.GetValue<int>() == 0, "health still reports the last clean observation");
+
+      var reply = await SendAsync(CreateSafetyWriteRequest("cached-" + guard, "must-not-run", path, p =>
+      {
+        p[guard] = true;
+        p["saveDrawing"] = true;
+      }));
+      AssertError(reply, "CIVIL3D.DRAWING_NOT_CLEAN");
+      AssertNoCivilResourcesOpened();
+      var receipt = JsonNode.Parse(reply)!["receipt"];
+      Assert(receipt?["dbmodBefore"]?.GetValue<int>() == 1
+        && receipt["committed"]?.GetValue<bool>() == false && receipt["saved"]?.GetValue<bool>() == false,
+        $"{guard} checks the drawing in the write command");
+      Assert(CurrentDatabase.SaveAsCallCount == 0 && DrawingModifiedFlag.ClearCount == 0
+        && (!Directory.Exists(BackupDirectory) || !Directory.EnumerateFiles(BackupDirectory).Any()),
+        "the refused write leaves the drawing and backup folder alone");
+      Assert((await GetHealthAsync())["activeDrawing"]?["dbmod"]?.GetValue<int>() == 1,
+        "the refusal refreshes status with the modified state");
+    }
+  }
+
   private static async Task BackupBeforeWriteAsync()
   {
     ClearSafetyFiles();
@@ -2354,7 +2437,7 @@ internal static class PluginCoreTests
     Assert(Path.GetFileName(backupPath)!.StartsWith("Út terv.", StringComparison.Ordinal)
       && backupPath!.EndsWith(".dwg", StringComparison.Ordinal),
       "the copy keeps the drawing name and extension around a time stamp");
-    Assert(File.ReadAllText(backupPath) == "saved drawing content", "the copy must equal the saved file");
+    Assert(File.ReadAllText(backupPath!) == "saved drawing content", "the copy must equal the saved file");
 
     // A second copy in the same second gets its own name; nothing is overwritten.
     var first = DrawingBackup.Create(drawingPath, null, new DateTime(2026, 11, 11, 9, 30, 0));
@@ -2918,7 +3001,7 @@ internal static class PluginCoreTests
     var commitFailed = JsonNode.Parse(await SendAsync(Write("changes-commit-failed", "x")))!.AsObject();
     Assert(commitFailed["error"] != null
       && commitFailed["receipt"]!["changes"]!["available"]!.GetValue<bool>() == false
-      && commitFailed["receipt"]!["changes"]!["rolledBack"]!.GetValue<bool>()
+      && commitFailed["receipt"]!["changes"]!["rolledBack"] == null
       && DrawingChangeTracker.DisposeCount == 1,
       "a failed commit reports no changes and releases the tracker");
     Assert(DrawingModifiedFlag.ClearCount == 0 && commitFailed["receipt"]!["dbmodAfter"]?.GetValue<int>() == 1,
@@ -3195,6 +3278,9 @@ internal static class PluginCoreTests
         && !limited.ContainsKey("currentOperation") && !limited.ContainsKey("operationInProgress"),
         "the short health reply tells nothing about the drawing or the running operation");
       Assert(!limited.ToJsonString().Contains(token!, StringComparison.Ordinal), "the token is never sent back");
+      var hidden = JsonNode.Parse(await Transport(WriteStatusRequest("write:not-visible")))!["result"]!.AsObject();
+      Assert(!hidden.ContainsKey("writeStatus"), "the short health reply excludes all write details");
+      AssertError(await Transport(PageRequest(new { resultRef = "unavailable" })), SessionAuth.RefusalCode);
 
       // With the token everything works as before.
       var full = JsonNode.Parse(await Transport(WithAuth(CreateHealthRequest("token-health-ok"), token)))!["result"]!.AsObject();
@@ -3281,7 +3367,11 @@ internal static class PluginCoreTests
       new[]
       {
         "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles",
+        "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus", "resultPages",
+        "queryParameters",
+        "sectionComparison",
+        "compactTables",
+        "corridorCodes",
       }) == true,
       "health lists what this plugin build can do");
 
@@ -3325,7 +3415,7 @@ internal static class PluginCoreTests
         $"health lists the one open drawing as active, got: {single?.ToJsonString()}");
 
       // Switching to another drawing shows up at the next look.
-      const string otherPath = @"C:\Projects\Plans\Other.dwg";
+      var otherPath = Path.Combine(Plans, "Other.dwg");
       var first = CurrentDocument;
       var other = new Document(new Database
       {
@@ -3348,7 +3438,7 @@ internal static class PluginCoreTests
         $"health lists every open drawing in order with the active and read-only marks, got: {both?.ToJsonString()}");
 
       // A drawing opened in the background shows up although the active one stayed.
-      var third = new Document(new Database { Filename = @"C:\Projects\Plans\Third.dwg", FingerprintGuid = "{third}" });
+      var third = new Document(new Database { Filename = Path.Combine(Plans, "Third.dwg"), FingerprintGuid = "{third}" });
       Application.DocumentManager.OpenDocuments.Add(third);
       ActiveDrawingTracker.Refresh();
       Assert((await GetHealthAsync())["openDrawings"]?.AsArray().Count == 3,
@@ -3455,6 +3545,9 @@ internal static class PluginCoreTests
       "a save failure duplicate must not repeat the committed drawing modification");
     Assert(CurrentDatabase.SaveAsCallCount == 1,
       "a save failure duplicate must not repeat the save attempt implicitly");
+    var status = await WriteStatusAsync(key);
+    Assert(status["committed"]!.GetValue<bool>() && status["saveRequested"]!.GetValue<bool>()
+      && !status["saved"]!.GetValue<bool>() && status["hadError"]!.GetValue<bool>(), "save and commit are distinct");
   }
 
   private static async Task IdempotencyFirstSuccessAndCompletedDuplicateAsync()
@@ -3474,7 +3567,7 @@ internal static class PluginCoreTests
       CreateIdempotentWriteRequest("idempotency-completed", key, "first-success")
     )!.AsObject();
     normalizedDuplicate["params"]!.AsObject()["expectedDrawing"] = Guard(
-      @"c:\projects\plans\archive\..\target.dwg",
+      Path.Combine(Plans, "Archive", "..", "Target.dwg").ToLowerInvariant(),
       ActualFingerprint
     );
     AssertError(
@@ -3605,6 +3698,8 @@ internal static class PluginCoreTests
       );
     }
 
+    Assert((await WriteStatusAsync("write:capacity:0"))["state"]!.GetValue<string>() == "notRetained",
+      "eviction cannot manufacture a negative commit outcome");
     AssertError(
       await SendAsync(CreateIdempotentWriteRequest(
         "idempotency-capacity-newest", "write:capacity:256", "capacity-256"
@@ -3849,6 +3944,7 @@ internal static class PluginCoreTests
         "operationStage",
         "operationElapsedMs",
         "stageElapsedMs",
+        "writeStatus",
         "completionDiagnostics",
         "lastCompletionDiagnostics",
         "queueDepth",
@@ -4172,9 +4268,10 @@ internal static class PluginCoreTests
   }
 
   private static void ResetEnvironment(
-    string actualPath = ActualPath,
+    string? actualPath = null,
     bool? dwgTitled = null)
   {
+    actualPath ??= ActualPath;
     CivilExecution.UseNativeBackendOverrideForTests = _modalHost == null;
     CivilExecution.SaveSettleOverrideForTests = CivilExecution.SaveSettleOptions.Off;
     Application.DocumentManager.BeforeCommandContextAsync = null;

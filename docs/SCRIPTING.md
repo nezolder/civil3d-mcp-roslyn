@@ -22,7 +22,75 @@ Code executed via `civil3d_execute` or `civil3d_query` has access to:
 | `ImageFile(path)` | function | Marks a PNG or JPEG file as a picture to return; see [pictures](#pictures) |
 | `NewImagePath(extension)` | function | A fresh file path in the plugin's image folder for a plot or export (`"png"` by default, also `"jpg"` and `"pdf"`) |
 | `SaveTable(name, rows)` | function | Writes a long list to a JSON Lines file in the plugin's result folder and returns a summary to return instead of the rows; see [long tables and result files](#long-tables-and-result-files) |
+| `ResultFilesEnabled` | bool | Whether this call can write a table or full-result file. Read only. |
 | `ActivateDrawingAfterCall(path, openReadOnly)` | function | Write only: opens or activates a `.dwg` once the call has ended (read-only by default); used by the `switch_drawing` recipe |
+| `RejectWrite(reason, details)` | function | Return this value directly to end a write before commit, save and drawing switch. The second argument is optional. |
+| `Road` | `RoadMath` | Index built stations and preserve raw coordinates with `roadMath`. The `corridorCodes` feature adds `Road.Codes()` and link-only measurements. See [project codes](CORRIDOR_CODES.md). |
+
+`QueryInput<T>(index)` is reserved for the plugin's [named query cache](SKILL_CATALOG.md#repeated-reads-with-different-inputs).
+Write recipe parameters as ordinary declarations. Free C# receives no argument array.
+
+### Offset targets
+
+Use `Road.OffsetPath()` to collect a target's plan geometry once. Add line
+segments with `Line(x0,y0,x1,y1)`, circular arcs with
+`Arc(x0,y0,x1,y1,centerX,centerY,clockwise)` or signed world-XY bulges with
+`Bulge(x0,y0,x1,y1,bulge)`. The first call to
+`Intersect(axisX,axisY,rightX,rightY)` builds a range index. Supply a
+direction vector pointing toward **positive offset**. Inspect the signed
+`Offsets` and the separate `Overlap` flag. For the subassembly side, subtract
+its applied attachment offset. See the `corridor_offset_check` recipe.
+
+### Built stations
+
+Build one index per baseline. For data-referenced corridors the 2025 API documents
+`SortedStations()` as unavailable. Use the individual regions' applied station lists.
+
+```csharp
+var index = Road.Stations(corridor.IsReferenceObject
+    ? baseline.BaselineRegions.Cast<BaselineRegion>().SelectMany(r => r.AppliedAssemblies.Stations())
+    : baseline.SortedStations());
+var match = index.Locate(requested, tolerance);
+return new { match.Status, match.Before, match.After,
+    stationKey = match.Built.HasValue ? Road.StationKey(match.Built.Value) : null };
+```
+
+`Values` is sorted with exact duplicates removed. `Between(from, to)` uses closed bounds.
+`Locate` returns the strict neighbours and one of `exact`, `snapped`, `ambiguous` or
+`notBuilt`. A midpoint tie within floating-point precision has no chosen station. Only
+pass `Built.Value` to an applied assembly lookup after checking `HasValue`. Use the invariant
+text key for a later lookup. Display labels can repeat under station equations.
+
+`Road.StationRange(start, end, step, maxCount)` returns a closed grid without
+accumulating the step. `Road.Stationing(start, end, endWithEquations, equations)`
+accepts tuples of raw station, back station, ahead station and whether the outgoing
+segment increases. Its `RawCandidates(number)` can return none, one, or several
+raw stations. Use numeric values before display rounding. See `road_samples`.
+
+`Road.ComparisonKey(fields)` hashes a sequence of UTF-8 strings with length prefixes.
+Null and empty fields are distinct. Order and case matter. Use invariant text for numbers.
+Keep the same field selection for both observations. For example, `road_context` compares
+configured target assignments independently of measured geometry.
+
+Use `Road.Section()` for a single built cross section. Create a part with
+`AddPart(handle)` for each applied subassembly occurrence. On that part call `Inner`
+and `Outer` with signed offset and world Z for the chosen point codes, then
+`Link(offsetA, zA, offsetB, zB)` for each eligible segment. The section's
+`Measure("left")` or `Measure("right")` returns the status and the unique outward
+pair if available. See `road_section` for ambiguity handling and the optional chord.
+
+`Road.Dependencies()` creates a drawing-local graph. Call `Link(source, dependent)`
+with handles, then `Trace(changedHandles)`. Its `Layers` contain schedulable handles in
+dependency order. `Cycles` groups mutually reachable members, including self-loops.
+`Blocked` names downstream handles whose prerequisites lie in a cycle. The graph has
+only the links supplied by the script. It does not read or rebuild a drawing.
+
+`Road.ProfileDesign(pviData, useK: true)` builds an independent vertical layout from
+ordered `(double station, double elevation, double curveLength)` tuples. The third
+value means K in length per percentage point when `useK` is true. Otherwise it is
+length. Endpoint values must be zero. `Points` describes tangent intersections
+and symmetric curves. Evaluate `ElevationAt(rawStation)` at `Controls` or any
+station in the design. Compare against native elevations with `profile_design_check`.
 
 ## Type names
 
@@ -39,13 +107,27 @@ A full name, the script's own `using X = …;` alias or a type the script declar
 
 ## Return values
 
+For example, `return RejectWrite("No such corridor.", new { handle });` produces the tool error
+`CIVIL3D.WRITE_REJECTED` with the receipt and optional `rejection` details. The plugin checks
+this marker only as the script's return value. A nested marker or an ordinary object such as
+`new { success = false }` cannot stop a commit. Use simple JSON-compatible diagnostics. An
+already created backup or an external file written by the script remains on disk.
+
 Return a value to get it back as JSON. Supported: primitives, strings, `Guid`, dates and times (ISO 8601 text), anonymous objects and classes or records declared in the script (public properties and fields, camelCase names), arrays, lists and any other sequence including LINQ queries without `.ToList()`, tuples (as arrays; element names do not exist at run time), `Dictionary<string, …>`, `ObjectId`, `Handle`, `Point2d/3d`, `Vector2d/3d` and `Extents2d/3d` (as `{"min": …, "max": …}`). Enums return as their names (`"Tangent"`; combined flags as `"A, B"`). `DBObject` instances are refused.
 
 Replies are kept small for the assistant that reads them. A `double` is rounded to 10 significant digits, and its whole part is never rounded: `650123.456789012` returns as `650123.4568`, `0.30000000000000004` as `0.3`. That is a tenth of a millimetre on a seven-digit coordinate and far finer than any angle or slope in a drawing; a script that needs every digit returns the number as text. `float` and `decimal` values are returned as they are.
 
 A collection with more than 1000 items keeps its first 1000, and the reply is then wrapped as `{"result": …, "truncated": [{"path": "$.items", "returned": 1000, "total": 5234}]}`; `total` is `null` for a lazy sequence whose length is unknown. A lazy sequence runs the script's own code while the result is read, still inside the transaction and under the same loop checkpoints and timeout; an exception there is reported with its type and path.
 
-The whole result is limited to 40000 characters of JSON, which is roughly 10000 to 16000 tokens. A longer result is shortened instead of refused: the largest list loses items from its end, then the longest text its tail, and only when neither is left a table keyed by name its last entries. Lists also stop taking items once about 10000 values were converted. Each such cut is listed under `truncated` with `"reason": "size"`, for example `{"path": "$.rows", "returned": 412, "total": 900, "reason": "size"}`, or with `returnedCharacters` and `totalCharacters` for a text. Ask for the rest with a narrower script (a name, a station range, `Skip` and `Take`). Depth stays limited to 8.
+The plugin limits the inline script value to 40000 characters of JSON before adding truncation
+notices, file references and other reply metadata. It first removes items from the end of the
+largest list, then shortens the longest text, then drops the last entries of a table keyed by name.
+Lists also stop taking items once about 10000 values were converted. Each such cut appears under
+`truncated` with `"reason": "size"`, for example
+`{"path": "$.rows", "returned": 412, "total": 900, "reason": "size"}`, or with `returnedCharacters`
+and `totalCharacters` for text. For named section queries the server can also withhold an incomplete
+row. Check `rowsDelivered` and `rowsComplete` when present. Use `fullResult.resultRef` for stored
+rows or narrow the request by name, station range, `Skip` or `Take`. Depth stays limited to 8.
 
 NaN and Infinity have no JSON form. Each one becomes `null`, and the reply is wrapped as `{"result": …, "nonFinite": {"count": 3, "paths": ["$.rows[4].elevation", …]}}` with the first 20 paths, so one undefined number no longer discards the whole result. `truncated` and `nonFinite` appear side by side when both apply; a result with neither keeps its plain shape.
 
@@ -81,6 +163,13 @@ point shapes; NaN and Infinity become `null`) and writes it as one line of JSON 
 }
 ```
 
+When your script supplies its own statistics, use `SaveTable(name, rows, compact: true)`.
+This overload and the public `ResultFilesEnabled` flag require the plugin's `compactTables`
+feature. A recipe that references either needs this support even in its inline views.
+For on-disk tables this skips the generic summary and sample. The returned `complete`
+flag covers file and row limits. Missing measurements still require separate counts.
+With files disabled the same inline fallback applies to both forms.
+
 `sample` holds the first 5 rows. `summary` has, per column, `count` (rows with a value), `empty`
 (missing, `null` or empty text), `min` and `max` of the numbers, `distinct` texts (`distinctAtLeast`
 past 1000) and `trues` of a yes/no column. A nested object such as a point is summarised as dotted
@@ -105,9 +194,14 @@ a list longer than 1000 characters has one item per line. A file that cannot be 
 `fullResult: {"error": ...}` and the cut reply. A result that fits the reply looks exactly as
 before and writes nothing.
 
-**Where it works, and the switch.** The files are on the Civil 3D computer and only their path
-travels in the reply. That helps a client that can read files there (Claude Code, Codex and other
-local agents); a chat client that cannot is better served without them. The MCP server setting
+**Remote detail.** With the `resultPages` feature, `SaveTable` and `fullResult` can include
+a short-lived `resultRef`. Use `civil3d_skills` action `result` to project and filter a page
+of stored rows without executing C# or reopening a drawing. See the [results guide](USAGE.md#reading-a-snapshot-without-another-drawing-call).
+Tables are streamed. A full JSON document over 32 MiB stays available by local path only.
+Each page checks the original file stamp and hash. A snapshot of a preview or pending
+write is evidence about its returned data only.
+
+**Where it works, and the switch.** The files stay on the Civil 3D computer. The MCP server setting
 `CIVIL3D_MCP_RESULT_FILES=off` ([environment variables](INSTALL.md#environment-variables)) turns
 both off for that client: nothing is written, `SaveTable` returns `file: null` with the first rows
 under `items` instead of `sample` (at most 1000 rows and about 40000 characters; `itemsCut` then gives
@@ -115,9 +209,12 @@ how many came back and why), and a long result is cut as before. The setting is 
 server, so each client chooses for itself. `status` shows `resultFiles: false` when it is off, and
 the tool description states the `SaveTable` rule only when it is on.
 
-**Housekeeping.** Like the image folder, the result folder is the plugin's scratch space: when a new
-file is made, files of its own (`.json`, `.jsonl`) older than three days are removed, and the oldest
-go first while the folder holds more than 300 MB. Other files there are not touched.
+**Housekeeping.** Before allocating a new result path the plugin removes its own unchanged
+output files (`.json`, `.jsonl`) older than three days, then the oldest until those files fit in
+300 MB. The image folder uses the same ownership checks with a one-day lifetime. Each finished
+file has a small record in `.civil3d-mcp-outputs` in its folder. Cleanup compares its name, size,
+modification time and SHA-256. Files without a valid matching record (including legacy outputs)
+stay in place and may need manual cleanup. Keep permanent exports in a separate location.
 `CIVIL3D_MCP_RESULT_DIR` moves the folder. An older plugin knows neither: `SaveTable` fails there at
 compilation (the server refuses it first with `CIVIL3D.PLUGIN_UPDATE_REQUIRED`, since the plugin
 lists `resultFiles` among its `features`), and a long result is cut without a file.
@@ -126,7 +223,12 @@ lists `resultFiles` among its `features`), and a long result is cut without a fi
 
 A script can hand a picture to the assistant: it writes a PNG or JPEG file, for example by plotting to a raster device, and returns `ImageFile(path)` anywhere in its result. The plugin reads the file and sends it next to the JSON result; the MCP server passes it on as an image block after the text. In the JSON the picture is replaced by a reference in the order of the image blocks, `{"image": 1, "mimeType": "image/png", "bytes": 48213, "width": 1600, "height": 1280}`.
 
-One result carries at most 4 pictures, 2 MB each and 4 MB together; more, a file of another type or a missing file fails the call with a message instead of dropping the picture silently. `NewImagePath()` gives a path in `%LOCALAPPDATA%\Civil3dMcpRoslyn\images`; the plugin removes files older than a day from that folder when it hands out a new path, because a script cannot delete files. The `plot_view_image` recipe uses both. Whether a client shows image blocks of a tool result to its model depends on the client. An older plugin does not know `ImageFile`, so such a script fails there at compilation; the plugin lists `images` among its `features` in the `status` action.
+One result carries at most 4 pictures, 2 MB each and 4 MB together. A missing file, an unsupported
+image or an exceeded limit fails the call with a message. `NewImagePath()` gives a temporary
+path in `%LOCALAPPDATA%\Civil3dMcpRoslyn\images` subject to the cleanup above. Passing a path
+to `ImageFile` alone never registers it for cleanup. The `plot_view_image` recipe uses both helpers.
+Displaying the image block depends on the client. Check for `images` in the plugin's `features`
+under `status` before using the helpers with older plugins.
 
 ## Reading another drawing and switching drawings
 

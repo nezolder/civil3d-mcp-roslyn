@@ -103,6 +103,47 @@ test("an assistant that has only the tool descriptions is led to the guide", asy
   });
 });
 
+test("compact tool help preserves safety facts and expanded mode changes only help text", async () => {
+  const key = "CIVIL3D_MCP_TOOL_DETAILS";
+  const previous = process.env[key];
+  try {
+    delete process.env[key];
+    const snapshot = () => withClient(async client => (await client.listTools()).tools);
+    const compact = await snapshot();
+    const core = loadUsageGuide().core;
+    const bytes = Buffer.byteLength(JSON.stringify(compact) + core, "utf8");
+    assert.ok(bytes < 10000, "keep startup descriptions and instructions short, got " + bytes + " bytes");
+    const find = name => compact.find(tool => tool.name === name);
+    const execute = find("civil3d_execute");
+    assert.match(execute.description, /Never repeat an unknown write/);
+    assert.match(execute.description, /Verify geometry by query/);
+    assert.match(execute.inputSchema.properties.code.description, /RejectWrite/);
+    assert.match(execute.inputSchema.properties.preview.description, /External effects can persist/);
+    assert.match(find("civil3d_query").description, /external effects can persist/);
+    // Reviewed recipes first, and the default checks of a write, stay in the
+    // short texts every session reads.
+    assert.match(core, /Prefer a reviewed recipe/);
+    assert.match(core, /requireClean: true/);
+    assert.match(core, /`backup: true` on the first write/);
+    assert.match(core, /topic `writing` before the first write and `errors` after any error/);
+    assert.match(execute.description, /preferably with a fitting recipe/);
+    assert.match(execute.description, /requireClean=true/);
+    assert.match(execute.description, /backup=true on the first write/);
+    assert.doesNotMatch(core, /first read the task guide/);
+    process.env[key] = "full";
+    const expanded = await snapshot();
+    assert.equal(expanded.length, compact.length);
+    for (const [index, { description, ...rest }] of expanded.entries()) {
+      const { description: original, ...schema } = compact[index];
+      assert.ok(description.startsWith(original) && description.length > original.length);
+      assert.deepEqual(rest, schema);
+    }
+  } finally {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  }
+});
+
 test("guide without a topic returns the working order, which is also the server instructions", async () => {
   await withClient(async (client) => {
     const result = await guideCall(client);
@@ -216,7 +257,8 @@ test("the inputs, receipt, journal and status fields in the guide are the real o
     assert.ok(backticked.has(field) && journal.includes(`["${field}"]`), `journal field ${field}`);
   }
   const status = read("src", "utils", "ConnectionManager.ts");
-  for (const field of ["instanceId", "activeDrawingKnown", "activeDrawing", "operationInProgress", "queueDepth"]) {
+  for (const field of ["instanceId", "activeDrawingKnown", "activeDrawing", "operationInProgress", "queueDepth",
+    "currentOperation", "operationStage", "operationElapsedMs", "stageElapsedMs"]) {
     assert.ok(backticked.has(field) && new RegExp(`\\b${field}\\b`).test(status), `status field ${field}`);
   }
 

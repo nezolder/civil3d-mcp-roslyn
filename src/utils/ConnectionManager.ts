@@ -5,6 +5,7 @@ import { ApplicationClientConnection, cancelledBeforeSend } from "./SocketClient
 import { createLogger } from "./logger.js";
 import { Civil3dMcpError } from "../errors/structuredError.js";
 import { BuildInfo, SERVER_BUILD, buildsDiffer } from "../buildInfo.js";
+import { readWriteStatus, type WriteLookup, type WriteStatus } from "./writeStatus.js";
 
 const log = createLogger("ConnectionManager");
 
@@ -72,8 +73,18 @@ interface EndpointRecord {
   token?: string;
 }
 
+/** Present only while Civil is busy and the plugin reported these markers. */
+interface OperationProgress {
+  currentOperation?: "executeCode" | "getActiveDrawingIdentity";
+  operationStage?: string;
+  operationElapsedMs?: number;
+  stageElapsedMs?: number;
+}
+
 /** What the plugin's health reply says beyond "alive". Older plugins leave most of it empty. */
 interface EndpointHealth {
+  progress: OperationProgress;
+  writeStatus?: WriteStatus;
   /** True when the plugin has looked at its active drawing; false for plugins that cannot say. */
   activeDrawingKnown: boolean;
   /** The remembered active drawing, or null when none is open (or unknown). */
@@ -146,7 +157,9 @@ interface EndpointWithIdentity {
 }
 
 /** One running Civil 3D with the plugin, as shown by the civil3d_skills status action. */
-export interface InstanceStatus {
+export interface InstanceStatus extends OperationProgress {
+  /** Present only for an explicit lookup of one key on one original instance. */
+  writeStatus?: WriteStatus;
   instanceId: string;
   processId: number | null;
   port: number;
@@ -190,10 +203,18 @@ export async function withApplicationConnection<T>(
  * The running Civil 3D instances and what each says about itself. Uses the
  * health reply only, so it runs no command in any instance.
  */
-export async function listInstances(): Promise<InstanceStatus[]> {
+export async function listInstances(lookup?: WriteLookup): Promise<InstanceStatus[]> {
   const settings = getConnectionSettings();
   let endpoints: LiveEndpoint[];
-  if (settings.explicitPort || !isLocalHost(settings.host)) {
+  if (lookup) {
+    // Discovery is always unkeyed. Send this key only to the verified original
+    // session, never to other instances, older plugins or an unverified port.
+    const target = await selectEndpoint(settings, { instanceId: lookup.instanceId });
+    const supported = target.health?.authorized && target.health.features.includes("writeStatus");
+    const live = supported ? await probeEndpoint(target, settings, undefined, lookup) : target;
+    if (!live || live.instanceId !== lookup.instanceId) throw instanceNotFound(lookup.instanceId, []);
+    endpoints = [live];
+  } else if (settings.explicitPort || !isLocalHost(settings.host)) {
     const live = await probeEndpoint(await fixedEndpoint(settings), settings);
     endpoints = live ? [live] : [];
   } else {
@@ -214,6 +235,8 @@ export async function listInstances(): Promise<InstanceStatus[]> {
       openDrawings: health?.openDrawings ?? null,
       openDrawingsTruncated: health?.openDrawingsTruncated ?? false,
       operationInProgress: health?.operationInProgress ?? false,
+      ...health?.progress,
+      ...(lookup ? { writeStatus: health?.writeStatus ?? { state: "unavailable" as const } } : {}),
       queueDepth: health?.queueDepth ?? null,
       executionBackend: health?.executionBackend ?? null,
       features: health?.features ?? [],
@@ -239,9 +262,10 @@ async function requireFeatures(
   if (missing.length === 0) return;
   throw new Civil3dMcpError(
     "CIVIL3D.PLUGIN_UPDATE_REQUIRED",
-    `The Civil 3D plugin in the selected instance does not support: ${missing.join(", ")}. ` +
-      "It would ignore the matching inputs, so nothing was sent. Update the plugin in Civil 3D " +
-      "(see the status action of civil3d_skills for the versions), or repeat the call without those inputs.",
+    `The selected Civil 3D plugin (build ${health?.build?.commit ?? "unknown"}) lacks ${missing.join(", ")}. ` +
+      "No script was sent. Preserve the requested inputs and update the plugin. " +
+      "Use civil3d_skills status to compare builds." +
+      (missing.includes("preview") ? " Removing preview would run a real write." : ""),
     "validation",
     "node",
     "not_started"
@@ -526,14 +550,15 @@ function isEndpointRecord(value: unknown): value is EndpointRecord {
 async function probeEndpoint(
   endpoint: LiveEndpoint,
   settings: ConnectionSettings,
-  refusalInstanceId?: string | null
+  refusalInstanceId?: string | null,
+  lookup?: WriteLookup
 ): Promise<LiveEndpoint | null> {
   try {
     const health = await withDirectConnection(
       endpoint,
       (client) => client.sendCommand(
         "getCivil3DHealth",
-        {},
+        lookup ? { instanceId: lookup.instanceId, idempotencyKey: lookup.idempotencyKey } : {},
         undefined,
         settings.discoveryTimeoutMs
       ),
@@ -557,6 +582,7 @@ async function probeEndpoint(
         : endpoint.port;
 
     const healthDetails = readEndpointHealth(payload);
+    if (lookup && healthDetails.authorized) healthDetails.writeStatus = readWriteStatus(payload.writeStatus);
     if (!endpoint.legacy) {
       if (
         healthInstanceId !== endpoint.instanceId ||
@@ -590,6 +616,32 @@ async function probeEndpoint(
     }
     return null;
   }
+}
+
+// Fixed markers from OperationProgress.cs. Do not copy arbitrary RPC method names,
+// command completion diagnostics or other response properties into status.
+const OPERATION_STAGES = new Set([
+  "Dispatching", "WaitingForCommandContext", "ResolvingDrawing", "AcquiringDocumentLock",
+  "StartingTransaction", "PreparingScript", "CompilingScript", "RunningScript", "SerializingResult",
+  "CommittingTransaction", "DisposingTransaction", "DisposingDocumentLock", "SavingDrawing",
+  "WaitingForCommandContextCompletion", "SettlingSave", "SwitchingDrawing", "ReturningResult",
+]);
+
+function readProgress(payload: Record<string, unknown>): OperationProgress {
+  if (payload.operationInProgress !== true || payload.authorized === false) return {};
+  const progress: OperationProgress = {};
+  const { currentOperation, operationStage } = payload;
+  if (currentOperation === "executeCode" || currentOperation === "getActiveDrawingIdentity") {
+    progress.currentOperation = currentOperation;
+  }
+  if (typeof operationStage === "string" && OPERATION_STAGES.has(operationStage)) {
+    progress.operationStage = operationStage;
+  }
+  for (const key of ["operationElapsedMs", "stageElapsedMs"] as const) {
+    const ms = payload[key];
+    if (typeof ms === "number" && Number.isFinite(ms) && ms >= 0) progress[key] = Math.round(ms);
+  }
+  return progress;
 }
 
 function readEndpointHealth(payload: Record<string, unknown>): EndpointHealth {
@@ -640,7 +692,8 @@ function readEndpointHealth(payload: Record<string, unknown>): EndpointHealth {
       ? payload.features.filter((feature): feature is string => typeof feature === "string")
       : [],
     operationInProgress: payload.operationInProgress === true,
-    queueDepth: Number.isInteger(payload.queueDepth) ? (payload.queueDepth as number) : null,
+    progress: readProgress(payload),
+    queueDepth: Number.isSafeInteger(payload.queueDepth) && (payload.queueDepth as number) >= 0 ? (payload.queueDepth as number) : null,
     executionBackend: typeof payload.executionBackend === "string" ? payload.executionBackend : null,
     authorized: payload.authorized !== false,
     tokenRequired: typeof payload.tokenRequired === "boolean" ? payload.tokenRequired : null,

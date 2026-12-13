@@ -6,10 +6,11 @@
 //   npm run smoke:live -- --port <port>          (a Civil 3D you prepared)
 //
 // It writes only to its own drawing (mcp_smoke*.dwg, still empty of Civil 3D
-// objects when the run starts), never installs anything and never closes
-// Civil 3D.
+// objects when the run starts). The fixture maker quits after saving.
+// The session that runs the tests stays open. Nothing is installed here.
 
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -23,25 +24,32 @@ import {
   pickStartedInstance,
   readToolResult,
   renderMarkdown,
+  roadCoverageText,
   runSmoke,
   samePath,
+  selectStockTemplate,
   startupScript,
 } from "./live-smoke/lib.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_ACAD = "C:\\Program Files\\Autodesk\\AutoCAD 2025\\acad.exe";
 const WRONG_TOKEN = "mcp-smoke-wrong-token-00000000000000000000";
+const command = `node "${path.relative(process.cwd(), fileURLToPath(import.meta.url))}"`;
 const USAGE = `Usage:
-  node scripts/live-smoke.mjs --start-civil [--template <dwt>] [--acad <acad.exe>]
+  ${command} --start-civil [--template <dwt>] [--acad <acad.exe>]
                               [--profile <name>] [--language <code>] [--out <folder>]
-  node scripts/live-smoke.mjs --port <port> [--drawing <full path of mcp_smoke*.dwg>] [--out <folder>]
-Options: --wait-minutes <n> (default 10)`;
+  ${command} --port <port> [--drawing <full path of mcp_smoke*.dwg>] [--out <folder>]
+Options: --wait-minutes <n> (default 10), --earthwork (add two TIN surfaces and two closed boundaries)`;
 
 function parseArgs(argv) {
   const options = { startCivil: false, waitMinutes: 10 };
   const takesValue = new Set(["--template", "--acad", "--profile", "--language", "--out", "--port", "--drawing", "--wait-minutes"]);
   for (let index = 0; index < argv.length; index++) {
     const name = argv[index];
+    if (name === "--earthwork") {
+      options.earthwork = true;
+      continue;
+    }
     if (name === "--start-civil") {
       options.startCivil = true;
       continue;
@@ -55,6 +63,7 @@ function parseArgs(argv) {
     const key = name.slice(2).replace(/-([a-z])/g, (_m, letter) => letter.toUpperCase());
     options[key] = value;
   }
+  if (options.help) return options;
   if (options.port !== undefined) {
     const port = Number(options.port);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("--port must be a port number.");
@@ -95,19 +104,23 @@ async function status(client) {
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Finds the template Civil 3D ships when none is given. */
-function defaultTemplate() {
+function defaultTemplate(language) {
   const base = path.join(process.env.LOCALAPPDATA ?? "", "Autodesk", "C3D 2025");
   if (!fs.existsSync(base)) return null;
   // The stock file is named "_Autodesk Civil 3D ..." in recent releases and
   // "_AutoCAD Civil 3D ..." in older ones.
   const names = ["_Autodesk Civil 3D (Metric) NCS.dwt", "_AutoCAD Civil 3D (Metric) NCS.dwt"];
-  for (const language of fs.readdirSync(base)) {
+  const options = [];
+  for (const folder of fs.readdirSync(base)) {
     for (const name of names) {
-      const candidate = path.join(base, language, "Template", name);
-      if (fs.existsSync(candidate)) return candidate;
+      const file = path.join(base, folder, "Template", name);
+      if (fs.existsSync(file)) {
+        options.push({ folder, file });
+        break;
+      }
     }
   }
-  return null;
+  return selectStockTemplate(options, language);
 }
 
 function isRunning(pid) {
@@ -127,7 +140,7 @@ async function startCivil(options, outDir, drawingPath) {
   if (process.platform !== "win32") throw new Error("--start-civil works on Windows only.");
   const acadPath = options.acad ?? process.env.CIVIL3D_ACAD_EXE ?? DEFAULT_ACAD;
   if (!fs.existsSync(acadPath)) throw new Error(`acad.exe was not found: ${acadPath} (use --acad).`);
-  const template = options.template ?? defaultTemplate();
+  const template = options.template ?? defaultTemplate(options.language);
   if (!template || !fs.existsSync(template)) {
     throw new Error("No template was found; give one with --template.");
   }
@@ -238,8 +251,18 @@ async function main() {
       wrongTokenClient,
       scripts,
       port,
+      earthwork: options.earthwork,
       expectedPath,
       fileExists: (file) => fs.existsSync(file),
+      fileDigest: async (file) => {
+        const hash = createHash("sha256");
+        for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+        return hash.digest("hex");
+      },
+      fileStamp: (file) => {
+        const info = fs.statSync(file, { bigint: true });
+        return String(info.mtimeNs) + "/" + String(info.size);
+      },
       timeouts: { callMs: 180_000, writeMs: 900_000 },
       log: (line) => console.log(line),
     });
@@ -253,6 +276,7 @@ async function main() {
   fs.writeFileSync(path.join(outDir, "smoke-report.json"), `${JSON.stringify({ ...report, extra }, null, 2)}\n`, "utf8");
   fs.writeFileSync(path.join(outDir, "smoke-report.md"), renderMarkdown(report, extra), "utf8");
   console.log(`\n${report.ok ? "PASS" : "FAIL"}: ${report.counts.pass} pass, ${report.counts.warn} warning, ${report.counts.fail} fail, ${report.counts.skip} skipped`);
+  console.log(roadCoverageText(report.roadChecks));
   console.log(`Report: ${path.join(outDir, "smoke-report.md")}`);
   console.log("Civil 3D stays open. The test drawing and its folder can be deleted by hand when no longer needed.");
   return report.ok ? 0 : 1;

@@ -9,11 +9,11 @@ const GUID_PATTERN = new RegExp(
 export const expectedDrawingSchema = z
   .object({
     databaseFilename: z.string().describe(
-      "Full Database.Filename returned by a prior civil3d_query. Use an empty string only for an unsaved drawing."
+      "Full active path. Empty only if unnamed."
     ),
     fingerprintGuid: z.string().regex(GUID_PATTERN).describe(
-      "Database.FingerprintGuid returned by the same prior civil3d_query."
+      "Fingerprint of that same database."
     ),
   })
   .strict()
-  .describe("Expected active drawing identity checked immediately before Civil API access.");
+  .describe("Active drawing from status or identity query. Checked before execution.");

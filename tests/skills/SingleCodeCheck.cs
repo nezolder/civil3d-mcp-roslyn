@@ -46,9 +46,13 @@ internal static class SingleCodeCheck
     Database Database = null;
     Transaction Transaction = null;
     Editor Editor = null;
+    Civil3DMcpPlugin.RoadMath Road = new();
     object ImageFile(string path) => path;
+    object RejectWrite(string reason, object details = null) => new { success = false, error = reason, details };
     string NewImagePath(string extension = "png") => extension;
-    System.Collections.Generic.Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows) => null;
+    bool ResultFilesEnabled = true;
+    T QueryInput<T>(int index) => default;
+    System.Collections.Generic.Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows, bool compact = false) => null;
     string DrawingFile = null;
     string ActivateDrawingAfterCall(string path, bool openReadOnly = true) => path;
     """;
@@ -73,6 +77,7 @@ internal static class SingleCodeCheck
     var cases = new (string Name, string Code, int Expected, string Expect)[]
     {
       ("plain body", "return Database.Filename;", 0, "passed"),
+      ("road stations", "return Road.StationKey(Road.Stations(new[] { 10.1 }).Locate(10.1).Built.Value);", 0, "passed"),
       ("own using line and record",
         "using Autodesk.Civil.DatabaseServices.Styles;\nrecord Row(string Name);\nSurfaceStyle style = null;\nreturn new Row(\"a\");",
         0, "passed"),
@@ -114,7 +119,7 @@ internal static class SingleCodeCheck
     Console.WriteLine($"The {paths.Length} live smoke test scripts pass the single code check.");
   }
 
-  private static int Check(string code, string path, IReadOnlyList<MetadataReference> references, out string message)
+  internal static int Check(string code, string path, IReadOnlyList<MetadataReference> references, out string message)
   {
     if (string.IsNullOrWhiteSpace(code))
     {

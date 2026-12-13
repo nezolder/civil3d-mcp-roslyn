@@ -29,7 +29,9 @@ is started from `C:\Program Files\nodejs\node.exe`.
   to start. Without them Codex uses its own defaults (60 s for a tool call, 10 s for the start).
 - Approval rules: `default_tools_approval_mode` `prompt` makes Codex ask before every tool of this
   server, including tools added later, with one exception: `civil3d_skills` (recipe catalog, API
-  lookup, status, guide) runs without approval. `civil3d_query` asks because its C# can act outside
+  lookup, status, guide and result pages) runs without approval. A `result` call can read data
+  from an earlier output with the original session's expiring `resultRef`. It accepts no file
+  path and runs no C# script. `civil3d_query` asks because its C# can act outside
   the rolled-back transaction. Whether the question reaches you or Codex's automatic reviewer
   depends on your Codex approval settings. To change a rule on one PC without shadowing the
   plugin's server, add for example

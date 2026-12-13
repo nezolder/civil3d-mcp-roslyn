@@ -49,11 +49,24 @@ if (missingCivilReferences.Length > 0)
 var trustedPlatformAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?
   .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
   ?? Array.Empty<string>();
-var references = trustedPlatformAssemblies
+var platform = trustedPlatformAssemblies
+  // Keep the host-free test doubles out of real Autodesk API compilation.
+  .Where(path => path != typeof(RecipeFixtures.Model).Assembly.Location)
   .Concat(civilReferencePaths)
   .Distinct(StringComparer.OrdinalIgnoreCase)
   .Select(path => MetadataReference.CreateFromFile(path))
   .ToArray();
+// Expose the actual script helper without referencing the assembly containing Civil doubles.
+var helperTrees = new[] { "RoadMath.cs", "SectionGeometry.cs", "CorridorCodeIndex.cs", "SlopeSchedule.cs", "OffsetPath.cs", "DrawingDependencies.cs", "VerticalDesign.cs", "AlignmentStationing.cs" }
+  .Select(name => Path.Combine(repositoryRoot, "plugin", "Civil3dMcpPlugin", name))
+  .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: path));
+var support = CSharpCompilation.Create("Civil3dRecipeSupport",
+  helperTrees,
+  platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+using var image = new MemoryStream();
+var emitted = support.Emit(image);
+if (!emitted.Success) throw new InvalidOperationException(string.Join(Environment.NewLine, emitted.Diagnostics));
+var references = platform.Append(MetadataReference.CreateFromImage(image.ToArray())).ToArray();
 
 if (singleCodePath is not null)
 {
@@ -66,7 +79,9 @@ var codeBlockPattern = new Regex(
   RegexOptions.Compiled | RegexOptions.CultureInvariant
 );
 var syntaxTrees = new List<SyntaxTree>();
+var scriptFailures = new List<string>();
 var blockCount = 0;
+var preparedCount = 0;
 
 foreach (var skillPath in Directory.EnumerateFiles(
   Path.Combine(repositoryRoot, "skills"),
@@ -83,21 +98,25 @@ foreach (var skillPath in Directory.EnumerateFiles(
     blockCount++;
     var code = matches[index].Groups[1].Value;
 
-    // The plugin compiles a template as a script, where a few statements that are
-    // fine inside a method are refused (a top-level "using var", for one).
-    var scriptErrors = CSharpSyntaxTree.ParseText(
-        code,
-        new CSharpParseOptions(LanguageVersion.Latest, kind: SourceCodeKind.Script),
-        $"{relativePath}#csharp-{index + 1}"
-      ).GetDiagnostics()
-      .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-      .ToArray();
-    if (scriptErrors.Length > 0)
+    // A method wrapper alone misses script-specific name binding and aliases.
+    // Also check each submission with the same globals as an individual probe.
+    if (SingleCodeCheck.Check(code, $"{relativePath}#csharp-{index + 1}", references, out var diagnostic) != 0)
+      scriptFailures.Add(diagnostic);
+    if (index == 0 && markdown.Contains("requires_write: false", StringComparison.Ordinal))
     {
-      Console.Error.WriteLine("A skill template is not valid as a script:");
-      Console.Error.WriteLine(string.Join(Environment.NewLine, scriptErrors.Select(error => error.ToString())));
-      Environment.ExitCode = 1;
-      return;
+      var names = Regex.Matches(markdown[..matches[0].Index], @"(?m)^  - name: (\w+)\s*$")
+        .Select(match => match.Groups[1].Value).ToArray();
+      if (names.Length > 0)
+      {
+        // A supplied double uses a finite literal in place of its NaN sentinel.
+        var bound = Regex.Replace(code, @"(?m)^((?:var|double) \w+ = )double\.NaN;", "${1}0.5d;");
+        var plan = Civil3DMcpPlugin.QueryParameters.Prepare(bound, names);
+        if (plan == null || plan.Value.Values.Length != names.Length)
+          scriptFailures.Add($"Could not prepare every input of {relativePath}");
+        else if (SingleCodeCheck.Check(plan.Value.Code, $"{relativePath}#prepared", references, out diagnostic) != 0)
+          scriptFailures.Add(diagnostic);
+        else preparedCount++;
+      }
     }
     var className = $"SkillTemplate{blockCount}";
     var source = $$"""
@@ -120,8 +139,11 @@ foreach (var skillPath in Directory.EnumerateFiles(
       {
         // Stand-ins for the script helpers of the plugin (ScriptContext).
         static object ImageFile(string path) => path;
+        static Civil3DMcpPlugin.RoadMath Road = new();
+        static object RejectWrite(string reason, object details = null) => new { success = false, error = reason, details };
         static string NewImagePath(string extension = "png") => extension;
-        static Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows) => null;
+        static bool ResultFilesEnabled => true;
+        static Dictionary<string, object> SaveTable(string name, System.Collections.IEnumerable rows, bool compact = false) => null;
         static string DrawingFile = null;
         static string ActivateDrawingAfterCall(string path, bool openReadOnly = true) => path;
 
@@ -147,6 +169,16 @@ foreach (var skillPath in Directory.EnumerateFiles(
 
 if (blockCount == 0)
   throw new InvalidOperationException("No C# skill templates were found.");
+
+if (scriptFailures.Count != 0)
+{
+  Console.Error.WriteLine($"Failed Roslyn script checks for {scriptFailures.Count} template(s).");
+  Console.Error.WriteLine(string.Join(Environment.NewLine, scriptFailures));
+  Environment.ExitCode = 1;
+  return;
+}
+Console.WriteLine($"All {blockCount} recipe blocks compiled as Roslyn scripts with the plugin imports and globals.");
+Console.WriteLine($"Also compiled {preparedCount} parameterized named reads against the same references.");
 
 var compilation = CSharpCompilation.Create(
   "Civil3dSkillTemplateChecks",
@@ -198,12 +230,13 @@ try
     trustedPlatformAssemblies.Select(path => MetadataReference.CreateFromFile(path)));
   EngineeringSkillInputTests.Run(repositoryRoot,
     trustedPlatformAssemblies.Select(path => MetadataReference.CreateFromFile(path)));
+  RecipeFixtures.Cases.Run(repositoryRoot, trustedPlatformAssemblies);
   SingleCodeCheck.SelfTest(references);
   SingleCodeCheck.CheckLiveSmokeScripts(repositoryRoot, references);
 }
 catch (Exception error)
 {
-  Console.Error.WriteLine(error.Message);
+  Console.Error.WriteLine(error);
   Environment.ExitCode = 1;
 }
 

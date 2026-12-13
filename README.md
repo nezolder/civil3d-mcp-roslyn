@@ -6,7 +6,7 @@ run by name with parameters, or code it writes for the task. A plugin inside Civ
 code with Roslyn and runs it with full access to the Civil 3D and AutoCAD .NET API.
 
 - **Three tools only:** read, write, and a recipe catalogue with API lookup.
-- **57 reviewed recipes** for surfaces, alignments, profiles, sample lines and section views,
+- **68 reviewed recipes** for surfaces, alignments, profiles, sample lines and section views,
   corridors, data shortcuts, plotting, GIS file exchange and more.
 - **Writes are guarded:** the target drawing is checked by path and fingerprint, a write can be
   previewed, backed up and saved, and every write returns a receipt of what it changed.
@@ -49,8 +49,8 @@ Result: [{ "name": "EG", "layer": "C-TOPO-EG" }, ...]
 | Tool | Purpose | Safety |
 |------|---------|--------|
 | `civil3d_query` | Runs C# for reading. Its transaction is never committed. Can also read a saved drawing file without opening it (`drawingFile`). | Trusted code only: it is not a sandbox for side effects outside the drawing. |
-| `civil3d_execute` | Runs C# with write access. Optional preview that keeps nothing, clean-drawing check and backup before, save after, and a receipt that lists the objects added, modified and erased. | Changes the drawing. |
-| `civil3d_skills` | The recipe catalogue (`list`, `search`, `get`), `api_lookup` in the loaded Civil 3D API, `status` of the server and the running Civil 3D instances, and `guide`, the working order for assistants. | Metadata only. |
+| `civil3d_execute` | Runs C# with write access. Supports transaction preview, a clean-drawing check, backup, save and a receipt listing added, modified and erased objects. | Can change the drawing. Effects outside the transaction can persist even in preview. |
+| `civil3d_skills` | The recipe catalogue (`list`, `search`, `get`), `api_lookup` in the loaded Civil 3D API, `status`, the working `guide`, and `result` pages of previously generated data. | Reads metadata or existing results. Runs no drawing command. |
 
 The server hands the assistant its own working order (status first, identifying the target drawing,
 the inputs of a write, the receipt, what to do after an error), so nothing else has to be installed.
@@ -83,10 +83,12 @@ Other clients, updating, building from source, settings and several Civil 3D ins
 
 ## Recipes
 
-The catalog contains **57 skills**. A recipe ("skill") is a reviewed, documented C# template in
-`skills/<category>/`. Recipes marked `run_by_name` (57 of 57, every recipe) can run directly with
+The catalog contains **68 skills**. A recipe ("skill") is a reviewed, documented C# template in
+`skills/<category>/`. Recipes marked `run_by_name` (68 of 68, every recipe) can run directly with
 `skill` and `params` instead of `code`, so the template is not sent back and forth; an assistant can
 also fetch a recipe and adapt its code. The full list is in **[docs/RECIPES.md](docs/RECIPES.md)**.
+For a different language, country kit or office standard, see
+[working with project templates](docs/TEMPLATES.md) for styles, codes, units and plot settings.
 
 | Area | Examples of what the recipes do |
 | --- | --- |
@@ -95,8 +97,11 @@ also fetch a recipe and adapt its code. The full list is in **[docs/RECIPES.md](
 | Alignments | Create from a polyline or from PIs with arcs and clothoids, dynamic offset alignments, station and offset conversion, geometry audit |
 | Profiles | Design profile from explicit PVIs (curves by length or K-value), ground profile with a profile view, elevation at a station |
 | Sample lines and section views | Sample lines at stations or on surveyed cross rows, section view groups sized to sheets, section sources, material quantities |
-| Corridors and assemblies | Inventory of assemblies and regions, built sections and coded points, target audit, rebuild, extra stations at sample lines |
+| Corridors and assemblies | Point, link and shape codes from assemblies and built sections, surface inputs, regions, target audit, rebuild, extra stations at sample lines |
 | Data shortcuts, pipes, points | Audit a shortcut folder and reference state, gravity pipe network check, COGO points |
+
+Use the [corridor code guide](docs/CORRIDOR_CODES.md) to find point, link and shape
+labels in any language, check which ones build a surface and measure the selected strip.
 
 Search understands English and Hungarian task words. Next to the recipes the server ships four short
 task guides (MCP Skills extension) that tell an assistant which recipes answer which kind of
@@ -110,7 +115,7 @@ checks it immediately before it touches the drawing. On top of that `civil3d_exe
 
 - refuse a drawing with unsaved changes (`requireClean`),
 - copy the saved file first (`backup`) and save after the change (`saveDrawing`),
-- run as a `preview` that keeps nothing and reports what would change,
+- run as a `preview` that abandons its transaction and checks the observed rollback,
 - return a **receipt**: committed or not, saved or not, the backup path, and the objects added,
   modified and erased, counted by the plugin itself and not by the script.
 
@@ -118,8 +123,8 @@ After a timeout or an unknown outcome the server never sends a write again by it
 request is also noted in a local journal. Details: [docs/WRITE_SAFETY.md](docs/WRITE_SAFETY.md) and
 [docs/ERRORS.md](docs/ERRORS.md).
 
-Results are kept small for the assistant that reads them: a result is limited to 40000 characters
-of JSON, a `double` is rounded to 10 significant digits, a collection keeps its first 1000 items
+The inline script value is limited to 40000 characters of JSON before metadata such as
+truncation notices, file references and receipts. A `double` is rounded to 10 significant digits, a collection keeps its first 1000 items
 (and lists stop taking items once about 10000 values were converted), and nesting goes to depth 8.
 Whatever was cut is reported in the reply. Details: [docs/SCRIPTING.md](docs/SCRIPTING.md).
 

@@ -7,6 +7,13 @@ an unknown outcome is in the [usage guide](USAGE.md) (topic `errors`).
 
 A failed `civil3d_query` or `civil3d_execute` call returns its error as text with `isError: true` and also as `structuredContent` with schema `civil3d-mcp-error/v1`. The stable error fields are `code`, `category`, `message`, `source`, `outcome`, and `retryable`. A command timeout or a connection loss after sending has `outcome: "unknown"` and `retryable: false`; the server never retries it automatically. The plugin's own script time limit (`CIVIL3D.TIMEOUT`) is different: it is raised before any commit, so its outcome is `reported_error` and the drawing is unchanged.
 
+For `civil3d_skills` with `action: "result"`, `CIVIL3D.RESULT_UNAVAILABLE` means the
+original session no longer has a readable, unchanged snapshot for that reference.
+If the session has ended, instance selection may fail first. Check the original
+reply or file. A fresh query can establish current drawing state. Never replay a
+write to recreate its output. For `CIVIL3D.INVALID_INPUT` on an oversized row,
+request fewer columns using `slice.select`.
+
 ## Time limit and cancelling
 
 A script may run for 120 seconds. `timeoutSeconds` (1–1800) on `civil3d_query` and `civil3d_execute` changes the limit for that one call; use it for a known long operation such as a large rebuild. At the limit the script is stopped at its next loop iteration and the transaction is rolled back. A script that reaches no loop cannot be stopped midway, but when it returns after the limit its result is discarded and nothing is committed either. In both cases the reply is `CIVIL3D.TIMEOUT` with `outcome: "reported_error"`: the drawing is unchanged, and the same write can be sent again with a larger `timeoutSeconds`.

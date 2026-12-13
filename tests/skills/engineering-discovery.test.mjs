@@ -12,10 +12,16 @@ test("engineering recipes are discoverable with complete arguments and correct w
   const client = new Client({ name: "engineering-discovery-client", version: "1" });
   const expected = {
     create_design_profile_from_pvis: [true, "profiles", ["alignmentHandle", "profileName", "profileStyleName", "profileLabelSetName", "pviData", "curveMode", "minCurveLength"]],
+    profile_design_check: [false, "profiles", ["profileHandle", "expectedAlignmentHandle", "pviData", "curveMode", "stations", "tolerance", "expectedGeometryKey", "detailOffset", "limit"]],
+    road_locator: [false, "corridors", ["x", "y", "radius", "corridorHandle", "alignmentHandle", "candidateOffset", "limit"]],
+    road_samples: [false, "alignments", ["alignmentHandle", "profileHandle", "surfaceHandles", "stations", "reportedStations", "samplePoints", "startStation", "endStation", "step", "offsets", "view", "rowOffset", "limit"]],
     create_section_views: [true, "sections", ["groupHandle", "startStation", "endStation", "viewNamePrefix", "styleName", "bandSetStyleName", "originX", "originY", "columns", "gapX", "gapY", "viewLimit"]],
-    material_quantity_report: [false, "sections", ["groupHandle", "materialListGuid", "startStation", "endStation", "limit"]],
+    material_list_inventory: [false, "sections", ["groupHandle", "listOffset", "limit"]],
+    material_quantity_report: [false, "sections", ["groupHandle", "materialListGuid", "startStation", "endStation", "limit", "view", "rowOffset", "scanLimit"]],
     compare_surface_elevations: [false, "surfaces", ["surfaceAHandle", "surfaceBHandle", "samplePoints", "tolerance", "detailLimit"]],
-    corridor_target_audit: [false, "corridors", ["corridorHandle", "baselineNameFilter", "regionNameFilter", "targetLimit", "targetObjectLimit"]],
+    code_set_style_inventory: [false, "corridors", ["styleHandle", "kind", "codes", "rowOffset", "limit"]],
+    corridor_code_inventory: [false, "corridors", ["corridorHandle", "assemblyHandle", "view", "baselineGuid", "stations", "startStation", "endStation", "kind", "codes", "subassemblyHandle", "stationOffset", "maxStations", "rowOffset", "limit"]],
+    corridor_target_audit: [false, "corridors", ["corridorHandle", "baselineNameFilter", "regionNameFilter", "baselineGuid", "regionGuid", "targetLimit", "targetObjectLimit", "targetOffset", "targetObjectOffset"]],
     data_reference_audit: [false, "references", ["categoryFilter", "onlyReferences", "limit", "scanLimit"]],
   };
   try {

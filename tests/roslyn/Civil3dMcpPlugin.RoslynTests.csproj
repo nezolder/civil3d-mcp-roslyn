@@ -17,16 +17,30 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\OperationProgress.cs" Link="OperationProgress.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ResultSerializer.cs" Link="ResultSerializer.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ResultFiles.cs" Link="ResultFiles.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\ResultPages.cs" Link="ResultPages.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\ResultSlice.cs" Link="ResultSlice.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\SectionComparison.cs" Link="SectionComparison.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScratchFiles.cs" Link="ScratchFiles.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\RoslynExecutor.cs" Link="RoslynExecutor.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\QueryParameters.cs" Link="QueryParameters.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptCache.cs" Link="ScriptCache.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptImage.cs" Link="ScriptImage.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptCancellation.cs" Link="ScriptCancellation.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptDiagnostics.cs" Link="ScriptDiagnostics.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptInstrumentation.cs" Link="ScriptInstrumentation.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptSandbox.cs" Link="ScriptSandbox.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\RoadMath.cs" Link="RoadMath.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\AlignmentStationing.cs" Link="AlignmentStationing.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\VerticalDesign.cs" Link="VerticalDesign.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\DrawingDependencies.cs" Link="DrawingDependencies.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\SectionGeometry.cs" Link="SectionGeometry.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\CorridorCodeIndex.cs" Link="CorridorCodeIndex.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\SlopeSchedule.cs" Link="SlopeSchedule.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\OffsetPath.cs" Link="OffsetPath.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNote.cs" Link="ApiNote.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNotes.cs" Link="ApiNotes.cs" />
     <Compile Include="RoslynTestStubs.cs" />
+    <Compile Include="QueryCacheMeasurement.cs" />
     <Compile Include="RoslynExecutorTests.cs" />
   </ItemGroup>
 </Project>

@@ -9,6 +9,64 @@ const expectedDrawing = {
   databaseFilename: "C:\\Projects\\Plans\\Target.dwg",
   fingerprintGuid: "{11111111-2222-4333-8444-555555555555}",
 };
+
+test("write recipes need explicit rejection support and retain the refusal details", async () => {
+  for (const supported of [false, true]) {
+    const data = { handle: "BAD" };
+    const mock = await startMockPlugin({
+      features: supported ? ["rejectWrite"] : [],
+      reply: () => ({
+        error: { code: "CIVIL3D.WRITE_REJECTED", message: "No such corridor.", data },
+        receipt: { drawing: expectedDrawing, committed: false, saved: false },
+      }),
+    });
+    await withTools(mock, async (client) => {
+      const result = await client.callTool({
+        name: "civil3d_execute",
+        arguments: { skill: "rebuild_corridors", params: { corridorHandles: ["BAD"] }, expectedDrawing, saveDrawing: true },
+      });
+      assert.equal(result.isError, true);
+      assert.equal(mock.scripts().length, supported ? 1 : 0);
+      if (!supported) {
+        assert.equal(result.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED");
+        assert.match(result.content[0].text, /rejectWrite/);
+        return;
+      }
+      assert.equal(result.structuredContent.error.code, "CIVIL3D.WRITE_REJECTED");
+      assert.equal(result.structuredContent.error.outcome, "reported_error");
+      assert.equal(result.structuredContent.error.category, "validation");
+      assert.deepEqual(result.structuredContent.receipt, { committed: false, saved: false });
+      assert.deepEqual(result.structuredContent.rejection, data);
+      assert.deepEqual(JSON.parse(result.content[2].text), { rejection: data });
+    });
+  }
+});
+test("a failed boundary save preserves the committed receipt through MCP without replay", async () => {
+  const changes = { added: { count: 1, byType: { Polyline: 1 } }, modified: { count: 0 }, erased: { count: 0 } };
+  const failed = { committed: true, saved: false, dbmodBefore: 0, dbmodAfter: 1, changes };
+  const mock = await startMockPlugin({
+    features: ["activeDrawing", "writeSafety", "rejectWrite"],
+    reply: () => ({
+      error: { code: "CIVIL3D.SAVE_FAILED", message: "Committed in memory, save failed: eFileAccessErr" },
+      receipt: { drawing: expectedDrawing, ...failed },
+    }),
+  });
+  await withTools(mock, async client => {
+    const result = await client.callTool({ name: "civil3d_execute", arguments: {
+      skill: "create_polyline", params: { closed: true,
+        vertices: [[1095, 2045, 0], [1105, 2045, 0], [1105, 2055, 0], [1095, 2055, 0]] },
+      expectedDrawing, saveDrawing: true,
+    } });
+    assert.equal(result.isError, true);
+    assert.equal(mock.scripts().length, 1);
+    assert.equal(result.structuredContent.error.code, "CIVIL3D.SAVE_FAILED");
+    assert.equal(result.structuredContent.error.retryable, false);
+    assert.match(result.content[0].text, /do not close the drawing or repeat the change/i);
+    assert.deepEqual(result.structuredContent.receipt, failed);
+    assert.deepEqual(JSON.parse(result.content[1].text), { receipt: failed });
+  });
+});
+
 const receipt = {
   drawing: expectedDrawing,
   dbmodBefore: 0,

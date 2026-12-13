@@ -21,6 +21,7 @@ internal static class SurfaceProfileInputTests
       using System.Linq;
       public static class InputProbe
       {
+        static object RejectWrite(string reason, object details = null) => new { success = false, error = reason, details };
         public static object Run()
         {
       """ + prefix + "\nreturn new { success = true };\n}}";
@@ -31,6 +32,8 @@ internal static class SurfaceProfileInputTests
       ["surfaceHandle"] = "\"CD34\"",
       ["profileName"] = "\"EG-01\"",
       ["profileViewName"] = "\"EG-01 view\"",
+      ["profileStyleName"] = "\"地表 · Straße\"",
+      ["profileViewStyleName"] = "\"Profil á-02\"",
       ["profileLabelSetName"] = "\"Ground labels\"",
       ["bandSetStyleName"] = "\"Road bands\"",
     };
@@ -45,6 +48,8 @@ internal static class SurfaceProfileInputTests
       ("placeholder band set refuses authoring", false, Change("bandSetStyleName", "\"PROFILE_VIEW_BAND_SET_STYLE_NAME\"")),
       ("nonfinite insertion X refuses authoring", false, Change("insertionX", "double.NaN")),
       ("nonfinite insertion Y refuses authoring", false, Change("insertionY", "double.NegativeInfinity")),
+      ("missing profile style", false, Change("profileStyleName", "\"\"")),
+      ("missing view style", false, Change("profileViewStyleName", "\"\"")),
       ("untrimmed style name refuses authoring", false, Change("profileStyleName", "\" Terep\"")),
       ("control character in view name refuses authoring", false, Change("profileViewName", "\"bad\\nview\"")),
     };

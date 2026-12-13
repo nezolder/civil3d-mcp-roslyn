@@ -18,12 +18,19 @@ public class ScriptContext
   private readonly Document? _document;
   private readonly Editor? _editor;
   private readonly DrawingSwitchSlot? _drawingSwitch;
+  private List<string>? _newImages;
 
   /// <summary>The active drawing. Not available when the call reads drawingFile.</summary>
   public Document Document => _document ?? throw new InvalidOperationException(NoDocumentMessage);
   public CivilDocument CivilDoc { get; }
   public Database Database { get; }
   public Transaction Transaction { get; }
+  public RoadMath Road { get; } = new();
+  // Supplied by the named-read optimization only, never by a cached script.
+  internal string[]? QueryNames { get; init; }
+  internal object[] QueryValues { get; set; } = Array.Empty<object>();
+  /// <summary>Reads one typed argument from this execution of a named query.</summary>
+  public T QueryInput<T>(int index) => (T)QueryValues[index];
   /// <summary>The active drawing's editor. Not available when the call reads drawingFile.</summary>
   public Editor Editor => _editor ?? throw new InvalidOperationException(NoDocumentMessage);
 
@@ -73,16 +80,29 @@ public class ScriptContext
 
   /// <summary>
   /// A new file path in the plugin's own image folder, for a picture or PDF
-  /// that only has to live until it is returned. Files there are removed
-  /// after a day. Extension: png, jpg, jpeg or pdf.
+  /// that only has to live until it is returned. Unedited generated files
+  /// can be removed after a day. Extension: png, jpg, jpeg or pdf.
   /// </summary>
-  public string NewImagePath(string extension = "png") => ScriptImages.NewPath(extension, DateTime.Now);
+  public string NewImagePath(string extension = "png")
+  {
+    var path = ScriptImages.NewPath(extension, DateTime.Now);
+    (_newImages ??= new()).Add(path);
+    return path;
+  }
+
+  // ImageFile can also point at existing user files. Only paths handed
+  // out as temporary output by this call belong to the plugin.
+  internal void RegisterImages()
+  {
+    if (_newImages == null) return;
+    foreach (var path in _newImages) ScratchFiles.Remember(path);
+  }
 
   /// <summary>
-  /// Whether this call may write result files: the MCP server asks for it
-  /// when its client can read files on this computer (resultFiles input).
+  /// Whether this call can produce result files for local use or snapshot pages.
   /// </summary>
-  internal bool ResultFilesEnabled { get; init; }
+  public bool ResultFilesEnabled { get; internal init; }
+  internal ResultSource? ResultSource { get; set; }
 
   /// <summary>
   /// Writes a long list to a JSON Lines file in the plugin's result folder,
@@ -95,7 +115,24 @@ public class ScriptContext
   /// and the first 1000 rows come back under <c>items</c>.
   /// </summary>
   public Dictionary<string, object?> SaveTable(string name, System.Collections.IEnumerable rows)
-    => ResultFiles.SaveTable(name, rows, ResultFilesEnabled, DateTime.Now);
+    => ResultFiles.SaveTable(name, rows, ResultFilesEnabled, DateTime.Now, ResultSource);
+
+  /// <summary>
+  /// With compact enabled, omit the sample and generic statistics of an
+  /// on-disk table when a script supplies its own engineering summary.
+  /// The normal inline fallback is unchanged when files are disabled.
+  /// </summary>
+  public Dictionary<string, object?> SaveTable(string name, System.Collections.IEnumerable rows, bool compact)
+    => ResultFiles.SaveTable(name, rows, ResultFilesEnabled, DateTime.Now, ResultSource, compact);
+
+  /// <summary>
+  /// Return this marker from a write to refuse it before commit, save and
+  /// drawing switch. Only the marker has this meaning. A plain object with
+  /// fields named success or error remains an ordinary script result.
+  /// </summary>
+  public object RejectWrite(string reason, object? details = null) => new WriteRejection(reason, details);
+
+  internal sealed record WriteRejection(string Reason, object? Details);
 
   /// <summary>
   /// Asks Civil 3D to open or bring to the front the drawing at this full .dwg

@@ -57,6 +57,7 @@ type ObservedCountKey = (typeof OBSERVED_COUNT_KEYS)[number];
 type EventObject = Record<string, unknown>;
 
 interface InternalMeasurement {
+  operation_index?: number;
   correlation_id: string;
   request_id: string;
   code_sha256: string;
@@ -171,6 +172,49 @@ function sumKnown(values: readonly (number | null)[]): number | null {
     : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
 }
 
+interface CompileObservation {
+  operation_index?: number;
+  compilation_attempts: number | null;
+  compilation_errors: number | null;
+  roslyn_cache_hits?: number | null;
+}
+
+function operationIndex(event: EventObject): number | undefined {
+  return "operation_index" in event
+    ? requirePositiveInteger(event.operation_index, "operation_index")
+    : undefined;
+}
+
+// A retry is an actual compilation following a failed one in the same logical
+// operation. A cache hit resolves that chain without another compilation.
+function countCompileRetries(events: CompileObservation[]) {
+  const grouped = events.some((item) => item.operation_index !== undefined);
+  if (grouped && events.some((item) => item.operation_index === undefined)) {
+    throw new Error("Provide operation_index on all compilation events or on none");
+  }
+  const failed = new Set<number>();
+  let retries = 0;
+  for (const event of events) {
+    const operation = event.operation_index ?? 1;
+    const attempts = event.compilation_attempts;
+    const errors = event.compilation_errors;
+    if (attempts === null || errors === null) return notAvailable<number>("partial_plugin_measurement");
+    if (event.roslyn_cache_hits) failed.delete(operation);
+    if (attempts === 0) continue;
+    if (failed.has(operation)) retries++;
+    // A summary of mixed outcomes in one request loses the order of its
+    // attempts. The current plugin emits at most one attempt per request.
+    if (errors > 0 && errors < attempts) return notAvailable<number>("unknown_compile_order");
+    if (errors === 0) {
+      failed.delete(operation);
+    } else {
+      retries += attempts - 1;
+      failed.add(operation);
+    }
+  }
+  return measurement(retries, "derived", grouped ? "operation_compile_sequence" : "run_compile_sequence");
+}
+
 export function parseEventJsonLines(input: string): unknown[] {
   const events: unknown[] = [];
   for (const [index, line] of input.split(/\r?\n/).entries()) {
@@ -216,7 +260,7 @@ export function recordBenchmarkEvents(
   const runtimeErrorCounts = Object.fromEntries(
     RUNTIME_ERROR_CATEGORIES.map((category) => [category, 0])
   ) as Record<RuntimeErrorCategory, number>;
-  const compileAttempts = new Map<number, "success" | "error">();
+  const compileAttempts = new Map<number, CompileObservation>();
   const generatedAttempts = new Map<number, GeneratedCSharpAttempt>();
   let returnedPayloadUtf8Bytes = 0;
   let payloadObservationCount = 0;
@@ -338,6 +382,7 @@ export function recordBenchmarkEvents(
             "schema_version",
             "type",
             "correlation_id",
+            ...(Object.hasOwn(rawEvent, "operation_index") ? ["operation_index"] : []),
             "request_id",
             "code_sha256",
             "measurement_status",
@@ -448,6 +493,7 @@ export function recordBenchmarkEvents(
         }
 
         internalMeasurements.push({
+          operation_index: operationIndex(rawEvent),
           correlation_id: correlationId,
           request_id: requestId,
           code_sha256: requireSha256(
@@ -477,7 +523,8 @@ export function recordBenchmarkEvents(
       case "compile_attempt": {
         assertAllowedKeys(
           rawEvent,
-          ["schema_version", "type", "attempt", "outcome"],
+          ["schema_version", "type", "attempt", "outcome",
+            ...(isV2 && Object.hasOwn(rawEvent, "operation_index") ? ["operation_index"] : [])],
           "compile_attempt"
         );
         const attempt = requirePositiveInteger(rawEvent.attempt, "compile_attempt.attempt");
@@ -487,7 +534,11 @@ export function recordBenchmarkEvents(
         if (compileAttempts.has(attempt)) {
           throw new Error("compile_attempt attempt numbers must be unique");
         }
-        compileAttempts.set(attempt, rawEvent.outcome);
+        compileAttempts.set(attempt, {
+          operation_index: operationIndex(rawEvent),
+          compilation_attempts: 1,
+          compilation_errors: rawEvent.outcome === "error" ? 1 : 0,
+        });
         break;
       }
 
@@ -632,20 +683,16 @@ export function recordBenchmarkEvents(
       ? measurement(value, "measured" as const, "transient_csharp_event")
       : notAvailable<number>();
 
-  const compilationRetries =
-    compilationAttemptMetric.value === null
-      ? notAvailable<number>()
-      : measurement(
-          Math.max(0, compilationAttemptMetric.value - 1),
-          "derived",
-          "derived_from_compile_attempts"
-        );
+  const compilationRetries = hasInternal
+    ? countCompileRetries(internalMeasurements)
+    : compilationAttemptMetric.value === null ? notAvailable<number>()
+    : countCompileRetries(orderedCompileAttempts.map(([, item]) => item));
   const compilationErrors = hasInternal
     ? internalMetric(internalSum((item) => item.compilation_errors))
     : compilationAttemptMetric.value === null
       ? notAvailable<number>()
       : measurement(
-          orderedCompileAttempts.filter(([, outcome]) => outcome === "error").length,
+          orderedCompileAttempts.filter(([, item]) => item.compilation_errors === 1).length,
           "derived",
           "derived_from_compile_attempts"
         );
@@ -659,7 +706,7 @@ export function recordBenchmarkEvents(
   if (
     outcomeSuccess === undefined ||
     compilationAttemptMetric.value === null ||
-    compilationRetries.value === null ||
+    (compilationRetries.value === null && compilationErrors.value === 0) ||
     compilationErrors.value === null ||
     runtimeErrorMetric.value === null
   ) {

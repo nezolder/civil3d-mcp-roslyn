@@ -21,7 +21,7 @@ const fileInfo = {
   openInThisCivil: false,
   state: "saved file as it is on disk",
 };
-const ALL_FEATURES = ["activeDrawing", "writeSafety", "preview", "changeList", "drawingFile", "drawingSwitch", "openDrawings"];
+const ALL_FEATURES = ["activeDrawing", "writeSafety", "preview", "changeList", "drawingFile", "drawingSwitch", "openDrawings", "rejectWrite"];
 const OLD_FEATURES = ["activeDrawing", "writeSafety", "preview", "changeList"];
 
 async function startMockPlugin({ features, reply }) {

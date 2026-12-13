@@ -6,7 +6,8 @@ import test from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { McpServer } from "@modelcontextprotocol/server";
-import { SKILLS_DIR, registerSkillsTool } from "../../build/tools/skillsTool.js";
+import { findSkill, SKILLS_DIR, registerSkillsTool } from "../../build/tools/skillsTool.js";
+import { resolveScriptCode } from "../../build/tools/scriptSource.js";
 
 function countSkillFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).reduce(
@@ -53,7 +54,7 @@ async function withFixtures(definitions, run) {
     for (const [name, text] of Object.entries(definitions)) {
       fs.writeFileSync(path.join(directory, `${name}.skill.md`), text, "utf8");
     }
-    await withClient(run, { skillsDirectory: directory });
+    await withClient(call => run(call, directory), { skillsDirectory: directory });
   } finally {
     // The target is the unique directory just created above, never a repo path.
     assert.ok(path.basename(directory).startsWith("civil3d-discovery-test-"));
@@ -62,6 +63,62 @@ async function withFixtures(definitions, run) {
   }
 }
 
+test("the search index and bound C# follow file content despite equal timestamps and sizes", async () => {
+  const body = fixture("example", 'aliases: ["freshsnow"]') +
+    "\n## Code Template\n\n```csharp\nvar limit = 7;\nreturn limit + 1;\n```\n";
+  await withFixtures({ example: body }, async (call, directory) => {
+    const file = path.join(directory, "example.skill.md");
+    const fixed = new Date("2026-07-01T10:00:00Z");
+    const find = async query => (await call({ action: "search", query })).total;
+    const read = () => resolveScriptCode({ skill: "example" }, "civil3d_query", { skillsDirectory: directory });
+    fs.utimesSync(file, fixed, fixed);
+    const initial = fs.statSync(file);
+    assert.equal(await find("freshsnow"), 1);
+    assert.match(read(), /limit \+ 1/);
+    const external = findSkill("example", directory);
+    external.metadata.aliases[0] = "lastwatch";
+    external.content = "";
+    assert.equal(await find("lastwatch"), 0);
+    assert.match(read(), /limit \+ 1/);
+
+    fs.writeFileSync(file, body.replace("freshsnow", "lastwatch").replace("+ 1;", "+ 2;"));
+    fs.utimesSync(file, fixed, fixed);
+    assert.equal(fs.statSync(file).size, initial.size);
+    assert.equal(fs.statSync(file).mtimeMs, initial.mtimeMs);
+    assert.equal(await find("lastwatch"), 1);
+    assert.equal(await find("freshsnow"), 0);
+    assert.match(read(), /limit \+ 2/);
+    fs.writeFileSync(file, body.replace("requires_write: false", "requires_write: true"));
+    fs.utimesSync(file, fixed, fixed);
+    assert.throws(read, /writes to the drawing/);
+    fs.renameSync(file, file + ".disabled");
+    assert.equal(await find("freshsnow"), 0);
+    assert.throws(read, /not found/);
+  });
+});
+
+test("partial search distinguishes the best coverage from each suggestion on every view", async () => {
+  await withFixtures({
+    survey_boundary: fixture("survey_boundary"),
+    another: fixture("another").replace("Detail cap", "survey boundary drawing"),
+  }, async (call) => {
+    const args = { action: "search", query: "survey boundary drawing copy", limit: 1 };
+    for (const view of [undefined, "full", "card"]) {
+      const first = await call({ ...args, view });
+      assert.equal(first.partial, true);
+      assert.equal(first.queryWords, 4);
+      assert.equal(first.matchedWords, 3);
+      assert.equal(first.results[0].name, "survey_boundary");
+      assert.equal(first.results[0].matchedWords, 2);
+      const last = await call({ ...args, view, cursor: first.nextCursor });
+      assert.equal(last.results[0].name, "another");
+      assert.equal(last.matchedWords, 3);
+      assert.equal(last.results[0].matchedWords, undefined);
+      assert.equal(last.nextCursor, null);
+    }
+  });
+});
+
 test("legacy recipes keep parameters/body and unknown validation defaults", async () => {
   await withFixtures({ legacy: fixture("legacy") }, async (call) => {
     const recipe = await call({ action: "get", skillName: "legacy" });
@@ -69,12 +126,26 @@ test("legacy recipes keep parameters/body and unknown validation defaults", asyn
     assert.deepEqual(recipe.workflow_tags, []);
     assert.equal(recipe.tested_civil_version, null);
     assert.equal(recipe.validation_summary, null);
+    assert.equal(Object.hasOwn(recipe, "verify_after"), false);
     assert.equal(recipe.requires_write, false);
     assert.deepEqual(recipe.parameters.map((p) => p.name), ["limit"]);
     assert.match(recipe.content, /body_only_marker/);
     const result = await call({ action: "search", query: "body_only_marker" });
     assert.equal(result.total, 0);
   });
+});
+
+test("verification hints are optional write metadata with a bounded single-line value", async () => {
+  const withHint = (value, write = true) => fixture("edit", "verify_after: " + JSON.stringify(value))
+    .replace("requires_write: false", "requires_write: " + write);
+  for (const body of [withHint(true), withHint("text\nwrapped"), withHint("x".repeat(161)), withHint("read", false)]) {
+    await withFixtures({ edit: body }, async (call) => {
+      for (const view of ["card", "full"]) {
+        const reply = await call({ action: "get", skillName: "edit", view });
+        assert.equal(Object.hasOwn(reply, "verify_after"), false);
+      }
+    });
+  }
 });
 
 test("inline discovery JSON supports quoted commas/colons, Unicode and CRLF", async () => {
@@ -166,6 +237,17 @@ test("pages expose scoped evidence and write flags, with aliases only in get", a
       const card = await call({ action: "get", skillName: item.name, view: "card" });
       assert.equal(card.validation_summary, item.validation_summary, item.name);
       assert.equal(card.tested_civil_version, item.tested_civil_version, item.name);
+      assert.equal(Object.hasOwn(item, "verify_after"), false);
+      assert.equal(Object.hasOwn(card, "verify_after"), item.requires_write, item.name);
+      assert.equal(card.verify_after, recipe.verify_after, item.name);
+      if (item.requires_write) {
+        assert.ok(card.verify_after.length > 10 && card.verify_after.length <= 160, item.name);
+        assert.doesNotMatch(card.next, /before the first write/i);
+        for (const [, name] of card.verify_after.matchAll(/`([a-z0-9_]+)`/g)) {
+          const query = inventory.skills.find(candidate => candidate.name === name);
+          assert.ok(query?.run_by_name && !query.requires_write, item.name + " points to a named read " + name);
+        }
+      }
     }
     const profile = (await call({ action: "search", query: "TIN surface profile", view: "full", limit: 50 })).results.find((p) => p.name === "create_surface_profile_view");
     assert.equal(profile.requires_write, true);

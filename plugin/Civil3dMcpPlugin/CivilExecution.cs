@@ -161,6 +161,9 @@ public static class CivilExecution
                       }
                       catch
                       {
+                        // The host may have applied part of the change before
+                        // throwing. Neither a rollback nor a replay is safe to assume.
+                        if (writeRecord != null) writeRecord.CommitUncertain = true;
                         progress?.RecordCommit(false);
                         throw;
                       }

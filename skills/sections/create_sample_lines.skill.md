@@ -6,7 +6,8 @@ requires_write: true
 aliases: ["mintavonalak létrehozása szelvényenként", "create sample lines at stations with left and right swath widths", "mintavonal csoport keresztszelvényekhez", "sample lines from a station list or interval"]
 workflow_tags: ["modeling", "drawing_view"]
 tested_civil_version: "2025"
-validation_summary: "Offline + live (Civil 3D 2025, disposable copy): 37 lines from interval, geometry points and explicit stations, saved, reopened; vertices, widths and ground sections read back. Station equations and skew lines unverified."
+validation_summary: "Live 2025 on a copy covered 37 lines, saved and reopened with vertices, widths and ground sections. Source-specific styles and station labels tested offline only. Equations and skew lines unverified."
+verify_after: "Use `section_inventory` to match the group and raw stations. Check widths, vertex coordinates and sampled source identities separately."
 parameters:
   - name: alignmentHandle
     type: string
@@ -47,11 +48,15 @@ parameters:
   - name: sampledSources
     type: array
     required: false
-    description: (handle, sectionStyleName) rows of section sources to sample, such as the existing ground surface; an empty style keeps the current one (default none)
+    description: (handle, sectionStyleName) rows. Use a code set style for a corridor, a section style for surfaces, or an empty name to retain the style (default none)
   - name: namePrefix
     type: string
     required: false
     description: Prefix of generated names (default "SL_")
+  - name: useCivilStationText
+    type: bool
+    required: false
+    description: Use the alignment's Civil display string for generated station text, preserving local formatting. Default false uses a padded number.
   - name: nameDecimals
     type: int
     required: false
@@ -76,6 +81,7 @@ var rangeEnd = double.NaN;
 var includeGeometryPoints = false;
 var sampledSources = new (string handle, string sectionStyleName)[] { };
 var namePrefix = "SL_";
+var useCivilStationText = false;
 var nameDecimals = 2;
 var nameIntegerDigits = 3;
 var tolerance = 1e-3;
@@ -87,27 +93,27 @@ var isName = new Func<string, bool>(value =>
     !string.IsNullOrWhiteSpace(value) && value == value.Trim() && value.Length <= 255
     && !value.Any(char.IsControl));
 if (!isHandle(alignmentHandle))
-    return new { success = false, error = "alignmentHandle must be a hexadecimal handle." };
+    return RejectWrite("alignmentHandle must be a hexadecimal handle.");
 if (!isName(groupName) || groupName == "SAMPLE_LINE_GROUP_NAME")
-    return new { success = false, error = "Configure a trimmed sample line group name." };
+    return RejectWrite("Configure a trimmed sample line group name.");
 if (!double.IsFinite(leftWidth) || !double.IsFinite(rightWidth) || leftWidth <= 0 || rightWidth <= 0
     || leftWidth > 1000 || rightWidth > 1000)
-    return new { success = false, error = "leftWidth and rightWidth must be greater than 0 and at most 1000." };
+    return RejectWrite("leftWidth and rightWidth must be greater than 0 and at most 1000.");
 if (!double.IsFinite(interval) || interval < 0 || (interval > 0 && interval < 0.1))
-    return new { success = false, error = "interval must be 0 or at least 0.1." };
+    return RejectWrite("interval must be 0 or at least 0.1.");
 if (double.IsInfinity(rangeStart) || double.IsInfinity(rangeEnd))
-    return new { success = false, error = "rangeStart and rangeEnd must be finite or NaN." };
+    return RejectWrite("rangeStart and rangeEnd must be finite or NaN.");
 if (nameDecimals < 0 || nameDecimals > 4 || nameIntegerDigits < 0 || nameIntegerDigits > 6
     || namePrefix == null || namePrefix.Length > 100 || namePrefix.Any(char.IsControl))
-    return new { success = false, error = "nameDecimals must be 0..4, nameIntegerDigits 0..6 and namePrefix at most 100 characters." };
+    return RejectWrite("nameDecimals must be 0..4, nameIntegerDigits 0..6 and namePrefix at most 100 characters.");
 if (stations == null || stations.Length > 1000
     || stations.Any(s => !double.IsFinite(s.station) || s.name == null || (s.name != "" && !isName(s.name))))
-    return new { success = false, error = "stations must hold at most 1000 finite stations with empty or trimmed names." };
+    return RejectWrite("stations must hold at most 1000 finite stations with empty or trimmed names.");
 if (sampledSources == null || sampledSources.Length > 20
     || sampledSources.Any(s => !isHandle(s.handle) || s.sectionStyleName == null
         || (s.sectionStyleName != "" && !isName(s.sectionStyleName)))
     || sampledSources.Select(s => s.handle.ToUpperInvariant()).Distinct().Count() != sampledSources.Length)
-    return new { success = false, error = "sampledSources must hold at most 20 distinct hexadecimal handles with empty or existing section style names." };
+    return RejectWrite("sampledSources must hold at most 20 distinct hexadecimal handles with empty or existing source style names.");
 
 ObjectId? ResolveId(string handle)
 {
@@ -118,19 +124,28 @@ ObjectId? ResolveId(string handle)
 var alignmentId = ResolveId(alignmentHandle);
 var alignment = alignmentId.HasValue ? Transaction.GetObject(alignmentId.Value, OpenMode.ForRead) as Alignment : null;
 if (alignment == null || alignment.IsErased)
-    return new { success = false, error = "alignmentHandle must identify an existing alignment." };
+    return RejectWrite("alignmentHandle must identify an existing alignment.");
 if (alignment.StationEquations.Count != 0)
-    return new { success = false, error = "Alignments with station equations are not supported; names and stations would be ambiguous." };
+    return RejectWrite("Alignments with station equations are not supported; names and stations would be ambiguous.");
 
 var firstStation = double.IsNaN(rangeStart) ? alignment.StartingStation : rangeStart;
 var lastStation = double.IsNaN(rangeEnd) ? alignment.EndingStation : rangeEnd;
 var inAlignment = new Func<double, bool>(s =>
     s >= alignment.StartingStation - 1e-6 && s <= alignment.EndingStation + 1e-6);
 if (!inAlignment(firstStation) || !inAlignment(lastStation) || lastStation < firstStation)
-    return new { success = false, error = "The station range must lie inside the alignment.", alignmentStart = alignment.StartingStation, alignmentEnd = alignment.EndingStation };
+    return RejectWrite("The station range must lie inside the alignment.", new { alignmentStart = alignment.StartingStation, alignmentEnd = alignment.EndingStation });
 
 string FormatStation(double station)
 {
+    if (useCivilStationText)
+    {
+        try
+        {
+            var label = alignment.GetStationStringWithEquations(station);
+            return string.IsNullOrWhiteSpace(label) ? null : label;
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { return null; }
+    }
     var text = Math.Abs(station).ToString("F" + nameDecimals, System.Globalization.CultureInfo.InvariantCulture);
     var dot = text.IndexOf('.');
     var integerPart = dot < 0 ? text : text.Substring(0, dot);
@@ -138,7 +153,7 @@ string FormatStation(double station)
     return (station < 0 ? "-" : "") + text;
 }
 
-// Requested stations keyed to 1 mm; explicit rows win over generated ones.
+// Requested stations keyed to 0.001 drawing unit; explicit rows win over generated ones.
 var planned = new SortedDictionary<long, (double station, string name, string origin)>();
 void Plan(double station, string name, string origin)
 {
@@ -148,7 +163,7 @@ void Plan(double station, string name, string origin)
 foreach (var row in stations)
 {
     if (!inAlignment(row.station))
-        return new { success = false, error = $"Station {row.station} is outside the alignment." };
+        return RejectWrite($"Station {row.station} is outside the alignment.");
     Plan(row.station, row.name, "explicit");
 }
 if (interval > 0)
@@ -165,9 +180,9 @@ if (includeGeometryPoints)
             Plan(point.RawStation, "", "geometry point");
 }
 if (planned.Count == 0)
-    return new { success = false, error = "No stations: give stations, an interval or includeGeometryPoints." };
+    return RejectWrite("No stations: give stations, an interval or includeGeometryPoints.");
 if (planned.Count > 1000)
-    return new { success = false, error = "At most 1000 sample lines can be created in one run.", requested = planned.Count };
+    return RejectWrite("At most 1000 sample lines can be created in one run.", new { requested = planned.Count });
 
 // Existing group of this name, its lines and names.
 SampleLineGroup group = null;
@@ -175,7 +190,10 @@ foreach (ObjectId id in alignment.GetSampleLineGroupIds())
 {
     var candidate = Transaction.GetObject(id, OpenMode.ForRead) as SampleLineGroup;
     if (candidate != null && !candidate.IsErased && candidate.Name.Equals(groupName, StringComparison.OrdinalIgnoreCase))
+    {
+        if (group != null) return RejectWrite("Several sample line groups match groupName. Verify the group before extending it.");
         group = candidate;
+    }
 }
 var existingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 var existingStations = new List<double>();
@@ -200,29 +218,26 @@ foreach (var item in planned.Values)
         skippedExisting.Add(new { item.station, reason = "A sample line already exists at this station in the group." });
         continue;
     }
-    toCreate.Add((item.station, item.name != "" ? item.name : namePrefix + FormatStation(item.station), item.origin));
+    var label = item.name == "" ? FormatStation(item.station) : item.name;
+    var name = item.name == "" ? namePrefix + label : item.name;
+    if (label == null || !isName(name))
+        return RejectWrite("Cannot generate a valid sample line name. Use an explicit name.", new { item.station });
+    toCreate.Add((item.station, name, item.origin));
 }
 var collisions = toCreate.GroupBy(c => c.name, StringComparer.OrdinalIgnoreCase)
     .Where(g => g.Count() > 1 || existingNames.Contains(g.Key)).Select(g => g.Key).ToList();
 if (collisions.Count > 0)
-    return new { success = false, error = "Sample line names would collide; use more nameDecimals or explicit names.", names = collisions };
+    return RejectWrite("Sample line names would collide; use more nameDecimals or explicit names.", new { names = collisions });
 
-// Styles and sources are checked before anything is written.
-var sourceStyles = new Dictionary<ObjectId, ObjectId>();
+// Resolve distinct objects before opening the group for write.
+var wanted = new Dictionary<ObjectId, string>();
 foreach (var source in sampledSources)
 {
     var sourceId = ResolveId(source.handle);
-    if (!sourceId.HasValue)
-        return new { success = false, error = "A sampled source handle does not resolve.", source.handle };
-    var styleId = ObjectId.Null;
-    if (source.sectionStyleName != "")
-    {
-        try { styleId = CivilDoc.Styles.SectionStyles[source.sectionStyleName]; }
-        catch { styleId = ObjectId.Null; }
-        if (styleId.IsNull)
-            return new { success = false, error = "The named section style does not exist.", source.sectionStyleName };
-    }
-    sourceStyles[sourceId.Value] = styleId;
+    if (!sourceId.HasValue || sourceId.Value.IsNull || sourceId.Value.IsErased)
+        return RejectWrite("A sampled source handle does not resolve.", new { source.handle });
+    if (!wanted.TryAdd(sourceId.Value, source.sectionStyleName))
+        return RejectWrite("A source is listed twice.", new { source.handle });
 }
 
 var groupCreated = group == null;
@@ -236,17 +251,49 @@ else
     group.UpgradeOpen();
 }
 
-// Any failure below throws, so nothing is kept.
-var matchedSources = new HashSet<ObjectId>();
-foreach (SectionSource source in group.GetSectionSources())
+// GetSectionSources requires write access. RejectWrite also rolls back a new group.
+// Validate the actual source types and all style families before changing sampling.
+var all = new List<SectionSource>();
+foreach (SectionSource source in group.GetSectionSources()) all.Add(source);
+var plan = new List<(SectionSource source, ObjectId styleId)>();
+foreach (var pair in wanted)
 {
-    if (!sourceStyles.TryGetValue(source.SourceId, out var styleId)) continue;
-    source.IsSampled = true;
-    if (!styleId.IsNull) source.StyleId = styleId;
-    matchedSources.Add(source.SourceId);
+    var candidates = all.Where(s => s.SourceId == pair.Key).ToList();
+    if (candidates.Count > 1)
+        return RejectWrite("Ambiguous section source handle.", new { handle = pair.Key.Handle.ToString(),
+            types = candidates.Select(s => s.SourceType.ToString()).ToArray() });
+    if (candidates.Count == 0)
+        return RejectWrite(
+            "An object is not among the section sources of this sample line group.",
+            new { handle = pair.Key.Handle.ToString(), available = all.Select(s => new { name = s.SourceName, type = s.SourceType.ToString(), handle = s.SourceId.IsNull ? null : s.SourceId.Handle.ToString() }).ToList() });
+    var source = candidates[0];
+    var styleId = ObjectId.Null;
+    if (pair.Value != "")
+    {
+        // Civil 3D does not let the style of a pipe network or grading source be set.
+        if (source.SourceType == SectionSourceType.PipeNetwork || source.SourceType == SectionSourceType.Grading)
+            return RejectWrite(
+                "The style of a pipe network or grading source cannot be set; leave its styleName empty.",
+                new { source = source.SourceName, type = source.SourceType.ToString() });
+        // A corridor and its surface belong to different style families.
+        var isCorridor = source.SourceType == SectionSourceType.Corridor;
+        try { styleId = isCorridor ? CivilDoc.Styles.CodeSetStyles[pair.Value] : CivilDoc.Styles.SectionStyles[pair.Value]; }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { styleId = ObjectId.Null; }
+        if (styleId.IsNull)
+            return RejectWrite(
+                isCorridor ? "The named code set style does not exist." : "The named section style does not exist.",
+                new { styleName = pair.Value, family = isCorridor ? "codeSet" : "section", source = source.SourceName });
+    }
+    plan.Add((source, styleId));
 }
-if (matchedSources.Count != sourceStyles.Count)
-    throw new InvalidOperationException("Some sampledSources are not available as section sources of this sample line group.");
+
+foreach (var item in plan)
+{
+    if (!item.source.IsSampled) item.source.IsSampled = true;
+    if (!item.styleId.IsNull && item.source.StyleId != item.styleId) item.source.StyleId = item.styleId;
+    if (!item.source.IsSampled || (!item.styleId.IsNull && item.source.StyleId != item.styleId))
+        throw new InvalidOperationException("The section source did not retain the requested sampling state or style.");
+}
 
 var created = new List<object>();
 foreach (var item in toCreate)
@@ -266,6 +313,7 @@ foreach (var item in toCreate)
         new Point2dCollection { new Point2d(leftX, leftY), new Point2d(rightX, rightY) });
     var line = (SampleLine)Transaction.GetObject(lineId, OpenMode.ForRead);
 
+    if (line.Name != item.name) throw new InvalidOperationException("The created sample line name differs from the planned name.");
     // Verify the actual vertices against the requested points; projecting
     // the end points back to a station is not reliable near curves.
     var vertices = line.Vertices.Cast<SampleLineVertex>().ToList();
@@ -306,6 +354,7 @@ foreach (SectionSource source in group.GetSectionSources())
 
 return new {
     success = true,
+    useCivilStationText,
     alignment = new { name = alignment.Name, handle = alignment.Handle.ToString() },
     group = new { name = group.Name, handle = group.Handle.ToString(), created = groupCreated, sampleLineCount = group.GetSampleLineIds().Count },
     leftWidth,
@@ -319,9 +368,11 @@ return new {
 
 ## Usage Notes
 
+- `useCivilStationText: true` uses `GetStationStringWithEquations` for the station text in generated names. Preview for duplicate or invalid names, especially when Civil rounds different stations to the same label. The numeric station remains the input to geometry. `nameDecimals` and `nameIntegerDigits` apply to numeric formatting only.
+
 - This is a write-capable template: confirm the full drawing identity first and run it with `civil3d_execute`; use `saveDrawing: true` only for an approved save.
-- Stations come from three places, merged and deduplicated to 1 mm: explicit `stations` rows such as `[[14.01, ""], [41.44, "KSZ_A"]]`, multiples of `interval` within `rangeStart..rangeEnd` plus both range ends, and with `includeGeometryPoints` the alignment's geometry points in that range. Stations already present in an existing group are skipped and listed.
+- Stations come from three places, merged and deduplicated to 0.001 drawing unit: explicit `stations` rows such as `[[14.01, ""], [41.44, "KSZ_A"]]`, multiples of `interval` within `rangeStart..rangeEnd` plus both range ends, and with `includeGeometryPoints` the alignment's geometry points in that range. Stations already present in an existing group are skipped and listed.
 - Each sample line is straight and perpendicular, from offset `-leftWidth` (left of the alignment in its stationing direction) to `+rightWidth`. The template checks the created vertices against the computed left, centre and right points and the reported station; it does not rely on projecting end points back to the alignment, which can jump to another station near tight curves.
-- Generated names are `namePrefix` plus the actual station, invariant culture and zero padded, for example `SL_014.01`. Collisions, including with names already in the group, stop the run before writing; raise `nameDecimals` or give explicit names. Names are labels only: after moving a sample line, its `Station` is the truth, not its name.
-- `sampledSources` lists the surfaces (or other section sources) to sample, each with an optional section style chosen by role, for example the existing-ground style for the existing ground surface. Pick sources by handle; several surfaces of the same type are not guessed.
+- Default generated names are `namePrefix` plus the actual station, invariant culture and zero padded, for example `SL_014.01`. Collisions, including with names already in the group, stop the run before writing; raise `nameDecimals` or give explicit names. Names are labels only: after moving a sample line, its `Station` is the truth, not its name.
+- `sampledSources` identifies sources by handle. The second value (`sectionStyleName`) names a `codeSet` style for a corridor or a `section` style for surfaces, including corridor surfaces. Use `road_design_readiness` for the appropriate family. Leave the name empty for pipe networks and grading or to retain the existing style. Check the returned `sources` and actual labels separately.
 - A sample line group can then get a native section view group with `create_section_view_group`.

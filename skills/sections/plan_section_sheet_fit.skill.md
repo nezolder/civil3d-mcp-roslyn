@@ -6,12 +6,24 @@ requires_write: false
 aliases: ["keresztszelvény nézetek laphoz illesztése", "melyik lapra férnek el a keresztszelvények", "section view sheet fit for A4 or A3 layouts", "keresztszelvény nézetmagasság és szélesség a lapmérethez"]
 workflow_tags: ["drawing_view", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline + live (Civil 3D 2025): six layouts of one view template; 16 layouts of a second with two cover sheets skipped, group offsets and a 12 mm reserve giving a height whose 15 views fit A3 1:100 sheets. Multi-viewport layouts, imperial drawings and plot output unverified."
+validation_summary: "Earlier live 2025 checks covered metric templates. Millimetre and inch layouts, viewport selection, model units and explicit band calibration tested offline. Verify custom setups in a plot."
 parameters:
   - name: sampleLineGroupHandle
     type: string
     required: true
     description: Hex handle of the sample line group whose sample lines are planned
+  - name: paperMmPerUnit
+    type: double
+    required: false
+    description: Verified physical mm per layout unit for one named sheet. Omit for 1 to 1 millimetre or inch plots.
+  - name: bandMmPerUnit
+    type: double
+    required: false
+    description: Verified paper mm per raw band height or gap unit. Defaults to 1000 in metre drawings. For feet, supply when using bands.
+  - name: checkViewportHandle
+    type: string
+    required: false
+    description: Optional hex handle of one model viewport in the named template layout for size checks only. Civil places the views by layout.
   - name: templatePath
     type: string
     required: true
@@ -55,10 +67,12 @@ parameters:
   - name: startStation
     type: double
     required: false
+    accepts_station_key: true
     description: First station of the sample lines to plan; NaN means no lower bound (default NaN)
   - name: endStation
     type: double
     required: false
+    accepts_station_key: true
     description: Last station of the sample lines to plan; NaN means no upper bound (default NaN)
 ---
 
@@ -66,6 +80,9 @@ parameters:
 
 ```csharp
 var sampleLineGroupHandle = "SAMPLE_LINE_GROUP_HANDLE";
+var paperMmPerUnit = double.NaN;
+var bandMmPerUnit = double.NaN;
+var checkViewportHandle = "";
 var templatePath = "";
 var layoutNames = "";
 var sectionViewStyleName = "";
@@ -96,6 +113,81 @@ if (!double.IsFinite(clearance) || clearance < 0 || clearance > 1000 || !double.
     return new { success = false, error = "clearance, topClearance and reservedHeightMm must be 0..1000, heightStep and widthStep greater than 0, at most 100." };
 if (double.IsInfinity(startStation) || double.IsInfinity(endStation))
     return new { success = false, error = "startStation and endStation must be finite or NaN." };
+if (new[] { paperMmPerUnit, bandMmPerUnit }.Any(v => !double.IsNaN(v) && (!double.IsFinite(v) || v <= 0)))
+    return new { success = false, error = "Use finite positive paperMmPerUnit and bandMmPerUnit or omit them." };
+if (!double.IsNaN(paperMmPerUnit) && layoutNames.Split('|').Count(n => !string.IsNullOrWhiteSpace(n)) != 1)
+    return new { success = false, error = "Select one layout for a paperMmPerUnit override." };
+
+if (checkViewportHandle != "" && (!isHandle(checkViewportHandle) || layoutNames.Split('|').Count(n => !string.IsNullOrWhiteSpace(n)) != 1))
+    return new { success = false, error = "Use one layout name and a hexadecimal checkViewportHandle." };
+
+// Paper space, model space and the raw Civil band properties have separate units.
+// Per-sheet calibration can cover custom setups whose physical size is otherwise unknown.
+double? PaperMm(double? nativeMm, bool fit, double numerator, double denominator)
+{
+    if (!double.IsNaN(paperMmPerUnit)) return paperMmPerUnit;
+    if (fit || !(numerator > 0) || !double.IsFinite(numerator) || numerator != denominator) return null;
+    return nativeMm;
+}
+string ScaleText(double modelMm, double? viewportMmPerUnit)
+{
+    if (!viewportMmPerUnit.HasValue || !(viewportMmPerUnit.Value > 0)) return null;
+    return "1:" + Math.Round(modelMm / viewportMmPerUnit.Value, 3).ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
+
+// Host access starts here.
+// Layout.GetViewports puts the paper viewport first. Entity enumeration has no such guarantee.
+// A fit check against one viewport cannot tell Civil which viewport to place a view in.
+(Viewport model, int count, string reason, object choices) CheckViewport(Layout layout, Func<ObjectId, Viewport> read)
+{
+    var windows = layout.GetViewports().Cast<ObjectId>().Skip(1).Select(read).ToList();
+    var n = windows.Count;
+    if (n == 0)
+        return (null, 0, "No model viewport listed. Check that the layout has been activated and saved.", null);
+    var first = windows[0];
+    var same = windows.All(v => v.Width == first.Width && v.Height == first.Height &&
+        v.CustomScale == first.CustomScale && v.NonRectClipOn == first.NonRectClipOn);
+    var chosen = checkViewportHandle != ""
+        ? windows.SingleOrDefault(v => v.Handle.Value == Convert.ToInt64(checkViewportHandle, 16))
+        : same ? first : null;
+    if (chosen == null)
+        return (null, n, checkViewportHandle == "" ? "Different viewport sizes or scales. Select one checkViewportHandle."
+            : "No matching model viewport in this layout.",
+            windows.Select(v => new {
+                handle = v.Handle.ToString(), layer = v.Layer, width = v.Width, height = v.Height,
+                customScale = v.CustomScale, clipped = v.NonRectClipOn
+            }).ToArray());
+    if (new[] { chosen.Width, chosen.Height, chosen.CustomScale }.Any(x => !double.IsFinite(x) || x <= 0))
+        return (null, n, "The model viewport has no usable size or scale.", null);
+    return (chosen, n, null, null);
+}
+
+var unitZone = CivilDoc.Settings.DrawingSettings.UnitZoneSettings;
+var drawingUnits = unitZone.DrawingUnits;
+var modelMm = drawingUnits switch {
+    Autodesk.Civil.Settings.DrawingUnitType.Meters => 1000.0,
+    Autodesk.Civil.Settings.DrawingUnitType.Feet => unitZone.ImperialToMetricConversion switch {
+        Autodesk.Civil.Settings.ImperialToMetricConversionType.InternationalFoot => 304.8,
+        Autodesk.Civil.Settings.ImperialToMetricConversionType.UsSurveyFoot => 1200000.0 / 3937.0,
+        _ => double.NaN
+    },
+    _ => double.NaN
+};
+double? bandMm = !double.IsNaN(bandMmPerUnit) ? bandMmPerUnit :
+    drawingUnits == Autodesk.Civil.Settings.DrawingUnitType.Meters ? 1000.0 : null;
+double? LayoutMm(Layout layout)
+{
+    var scale = layout.CustomPrintScale;
+    double? nativeMm = layout.PlotPaperUnits switch {
+        PlotPaperUnit.Millimeters => 1.0,
+        PlotPaperUnit.Inches => 25.4,
+        _ => null
+    };
+    return PaperMm(nativeMm, layout.UseStandardScale && layout.StdScaleType == StdScaleType.ScaleToFit,
+        scale.Numerator, scale.Denominator);
+}
+if (!double.IsFinite(modelMm)) return new { success = false, error = "Cannot determine the model length unit." };
+
 if (!System.IO.File.Exists(templatePath))
     return new { success = false, error = "The template file does not exist.", templatePath };
 
@@ -127,7 +219,7 @@ var verticalExaggeration = viewStyle.GraphStyle.VerticalExaggeration;
 if (!double.IsFinite(verticalExaggeration) || verticalExaggeration <= 0)
     return new { success = false, error = "The section view style has no usable vertical exaggeration." };
 
-// Band heights are plotted sizes; with a metre drawing they read as paper metres.
+// Return raw evidence when band dimensions need calibration.
 var bandsPaperMm = 0.0;
 var bands = new List<object>();
 if (!bandSetId.IsNull)
@@ -137,9 +229,13 @@ if (!bandSetId.IsNull)
         foreach (Autodesk.Civil.DatabaseServices.Styles.BandSetItem item in items)
         {
             var bandStyle = (Autodesk.Civil.DatabaseServices.Styles.BandStyle)Transaction.GetObject(item.BandStyleId, OpenMode.ForRead);
-            bandsPaperMm += (bandStyle.BandHeight + item.Gap) * 1000.0;
-            bands.Add(new { location, name = bandStyle.Name, heightMm = bandStyle.BandHeight * 1000.0, gapMm = item.Gap * 1000.0 });
+            if (bandMm.HasValue) bandsPaperMm += (bandStyle.BandHeight + item.Gap) * bandMm.Value;
+            bands.Add(new { location, name = bandStyle.Name, rawHeight = bandStyle.BandHeight, rawGap = item.Gap,
+                heightMm = bandStyle.BandHeight * bandMm, gapMm = item.Gap * bandMm });
         }
+    if (bands.Count > 0 && !bandMm.HasValue)
+        return new { success = false, error = "Supply bandMmPerUnit from a known plotted band height and its raw value.",
+            drawingUnits = drawingUnits.ToString(), modelMm, bands };
     bandsPaperMm = Math.Max(0, bandsPaperMm);
 }
 
@@ -170,9 +266,9 @@ foreach (ObjectId id in group.GetSampleLineIds())
 if (lines.Count == 0)
     return new { success = false, error = "No sample line in the range has a section of the reference source.", missingSections };
 
-// Template layouts: the first viewport of a layout is its paper space viewport; the largest other one shows the model.
+// Use the model viewport geometry from the selected template layout.
 var wanted = new HashSet<string>(layoutNames.Split('|').Select(n => n.Trim()).Where(n => n != ""), StringComparer.OrdinalIgnoreCase);
-var sheets = new List<(string layout, double vpWidthMm, double vpHeightMm, double customScale)>();
+var sheets = new List<(string layout, double vpWidthMm, double vpHeightMm, double mmPerModelUnit, double layoutMm, string handle, int count, bool clipped)>();
 var skipped = new List<object>();
 var paperLayouts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 try
@@ -189,17 +285,23 @@ try
                 if (layout.ModelType) continue;
                 paperLayouts.Add(layout.LayoutName);
                 if (wanted.Count > 0 && !wanted.Contains(layout.LayoutName)) continue;
-                var space = (BlockTableRecord)tr.GetObject(layout.BlockTableRecordId, OpenMode.ForRead);
-                var viewports = new List<Viewport>();
-                foreach (ObjectId id in space)
-                    if (tr.GetObject(id, OpenMode.ForRead) is Viewport viewport) viewports.Add(viewport);
-                var modelViewport = viewports.Skip(1).OrderByDescending(v => v.Width * v.Height).FirstOrDefault();
-                if (modelViewport == null || !(modelViewport.CustomScale > 0))
+                var selection = CheckViewport(layout, id => (Viewport)tr.GetObject(id, OpenMode.ForRead));
+                var modelViewport = selection.model;
+                if (modelViewport == null)
                 {
-                    skipped.Add(new { layout = layout.LayoutName, reason = "No scaled model viewport, for example a cover sheet." });
+                    skipped.Add(new { layout = layout.LayoutName, selection.reason, selection.choices });
                     continue;
                 }
-                sheets.Add((layout.LayoutName, modelViewport.Width, modelViewport.Height, modelViewport.CustomScale));
+                var mm = LayoutMm(layout);
+                if (!mm.HasValue)
+                {
+                    skipped.Add(new { layout = layout.LayoutName, reason = "Check the plot scale and supply paperMmPerUnit for this layout.",
+                        paperUnits = layout.PlotPaperUnits.ToString() });
+                    continue;
+                }
+                sheets.Add((layout.LayoutName, modelViewport.Width * mm.Value, modelViewport.Height * mm.Value,
+                    modelViewport.CustomScale * mm.Value, mm.Value,
+                    modelViewport.Handle.ToString(), selection.count, modelViewport.NonRectClipOn));
             }
             tr.Commit();
         }
@@ -211,7 +313,7 @@ catch (System.Exception ex)
 }
 var unknownLayouts = wanted.Where(n => !paperLayouts.Contains(n)).ToList();
 if (sheets.Count == 0)
-    return new { success = false, error = "No candidate layout with a scaled model viewport.", skipped, unknownLayouts, available = paperLayouts.ToList() };
+    return new { success = false, error = "No usable layout yet. Check skipped for viewport choices, scales and paper units.", skipped, unknownLayouts, available = paperLayouts.ToList() };
 
 var maxRelief = lines.Max(l => l.high - l.low);
 var maxWidth = lines.Max(l => l.width);
@@ -222,11 +324,11 @@ var groupWidth = leftWidth + rightWidth;
 var plans = new List<(double customScale, double area, object plan, bool fitsAll)>();
 foreach (var sheet in sheets)
 {
-    // CustomScale is paper millimetres per model unit (10 for 1:100 with metres).
-    var modelWidth = sheet.vpWidthMm / sheet.customScale;
-    var modelHeight = sheet.vpHeightMm / sheet.customScale;
-    var bandsModel = bandsPaperMm / sheet.customScale;
-    var graphHeight = modelHeight - bandsModel - reservedHeightMm / sheet.customScale;
+    // Compare physical paper sizes and rates across mixed-unit layouts.
+    var modelWidth = sheet.vpWidthMm / sheet.mmPerModelUnit;
+    var modelHeight = sheet.vpHeightMm / sheet.mmPerModelUnit;
+    var bandsModel = bandsPaperMm / sheet.mmPerModelUnit;
+    var graphHeight = modelHeight - bandsModel - reservedHeightMm / sheet.mmPerModelUnit;
     var height = graphHeight > 0 ? Math.Floor(graphHeight / verticalExaggeration / heightStep + 1e-9) * heightStep : 0;
     var checks = lines
         .Select(l => new { l.name, l.station, l.width, needed = (l.high - l.low) + clearance + topClearance })
@@ -235,11 +337,20 @@ foreach (var sheet in sheets)
     var notFitting = checks.Where(l => l.wide || l.tall).OrderBy(l => l.station)
         .Select(l => new { l.name, l.station, l.width, l.needed, reason = l.wide && l.tall ? "width and height" : l.wide ? "width" : "height" })
         .ToList();
-    var fitsAll = height > 0 && notFitting.Count == 0;
-    plans.Add((sheet.customScale, sheet.vpWidthMm * sheet.vpHeightMm, new {
+    var widthKnown = groupWidth > 0;
+    var tooWide = groupWidth > modelWidth + 1e-6;
+    bool? fitsAll = height <= 0 || notFitting.Count != 0 || tooWide ? false
+        : sheet.clipped || missingSections.Count > 0 || !widthKnown ? (bool?)null : true;
+    var creation = new Dictionary<string, object> { ["layoutName"] = sheet.layout, ["elevationHeight"] = height,
+        ["sectionViewStyleName"] = sectionViewStyleName, ["bandSetStyleName"] = bandSetStyleName };
+    if (checkViewportHandle != "") creation["checkViewportHandle"] = sheet.handle;
+    if (!double.IsNaN(paperMmPerUnit)) creation["paperMmPerUnit"] = paperMmPerUnit;
+    if (!double.IsNaN(bandMmPerUnit)) creation["bandMmPerUnit"] = bandMmPerUnit;
+    plans.Add((sheet.mmPerModelUnit, sheet.vpWidthMm * sheet.vpHeightMm, new {
         layout = sheet.layout,
+        checkViewportHandle = sheet.handle, modelViewports = sheet.count, clipped = sheet.clipped,
         viewportMm = new { width = sheet.vpWidthMm, height = sheet.vpHeightMm },
-        scale = "1:" + Math.Round(1000.0 / sheet.customScale, 3).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        scale = ScaleText(modelMm, sheet.mmPerModelUnit), paperMmPerUnit = sheet.layoutMm,
         modelViewport = new { width = modelWidth, height = modelHeight },
         bandsModelHeight = bandsModel,
         viewWidth = modelWidth,
@@ -252,9 +363,9 @@ foreach (var sheet in sheets)
         notFitting = notFitting.Take(10).ToList(),
         groupWidthFits = groupWidth > 0 && groupWidth <= modelWidth + 1e-6,
         widthParams = groupWidth > 0 && groupWidth <= modelWidth + 1e-6 ? new { leftWidth, rightWidth } : null,
-        createParams = height > 0 ? new { layoutName = sheet.layout, elevationHeight = height } : null,
+        createParams = height > 0 ? creation : null,
         shiftParams = height > 0 ? new { mode = "belowLowest", clearance, height, referenceSourceHandle } : null
-    }, fitsAll && groupWidth <= modelWidth + 1e-6));
+    }, fitsAll == true));
 }
 // The most detailed scale first, then the smallest sheet.
 var ordered = plans.OrderByDescending(p => p.customScale).ThenBy(p => p.area).ToList();
@@ -262,6 +373,7 @@ var recommended = ordered.Where(p => p.fitsAll).Select(p => p.plan).FirstOrDefau
 
 return new {
     success = true,
+    drawingUnits = drawingUnits.ToString(), modelMm, bandMmPerUnit = bandMm,
     sampleLineGroup = new { name = group.Name, handle = group.Handle.ToString() },
     sectionViewStyle = new { name = viewStyle.Name, verticalExaggeration },
     bandSet = bandSetId.IsNull ? null : new { name = bandSetStyleName, totalHeightMm = bandsPaperMm, bands },
@@ -281,7 +393,7 @@ return new {
 ## Usage Notes
 
 - This is a read-only template: run it with `civil3d_query` after confirming the drawing identity. The template file is opened as a separate read-only database and is never changed.
-- For each candidate layout it reads the viewport that shows the model (the largest one apart from the layout's own paper space viewport) and its scale, then works out the view width and the elevation height that fit: the viewport height in model units minus the band set's heights and `reservedHeightMm`, divided by the view style's vertical exaggeration, rounded down to `heightStep`.
+- For each candidate layout it reads the model viewport and its scale, then works out the view width and the elevation height that fit: the viewport height in model units minus the band set's heights and `reservedHeightMm`, divided by the view style's vertical exaggeration, rounded down to `heightStep`.
 - `reservedHeightMm` is paper height that Civil 3D keeps besides the graph and bands. In a live A3 1:100 test with a bottom-titled view style it placed the graph top 12 mm below the viewport top; without that reserve the lowest band left the viewport by 10 mm. The amount depends on the view style, so confirm it with the `sheetFit` result of `create_section_view_group`.
 - `recommended` is the plan at the most detailed scale on which every line and the group width fit, and of those the smallest sheet; `createParams` give its `layoutName` and `elevationHeight` for `create_section_view_group`.
 - A sample line fits a sheet when its width (along its vertices) fits the view width and its reference section's relief plus `clearance` below and `topClearance` above fits the elevation height. `tooWideCount` and `tooTallCount` count the misses, and `notFitting` lists the first 10 with the reason.
@@ -292,7 +404,8 @@ return new {
 - The drawing's annotation scale must equal the layout's scale before the views are created; Civil 3D sizes the sheet frames from it.
 - Sheets come from the template's viewport geometry and scale, not from layout or file names, so a renamed template or added sheet sizes need no change here; only `templatePath` and `layoutNames` follow them.
 - Limits:
-  - Each layout is planned with one model viewport, its largest; layouts that show several sections in several viewports are not planned separately.
-  - The drawing is assumed to be in metres with millimetre paper: `CustomScale` is read as paper millimetres per metre and band heights as paper metres. Imperial drawings are untested.
+  - The check assumes a single model viewport or equivalent rectangular windows. When their dimensions, scales or clipping differ, inspect `skipped[].choices` and repeat with one `layoutNames` value and its `checkViewportHandle`. Dimensions in choices are layout units. Civil places by layout. The selected handle controls checks only.
+  - A clipped viewport gives an outer bound. Missing reference sections, unknown group width or nonrectangular clipping prevent a positive `fitsAll` and a recommendation. A proven overflow still gives false. Review `missingSections` and verify the actual plot.
+  - The model uses Civil metres or the selected foot definition. Millimetre and inch paper are converted per layout for 1 to 1 page setups. For other scales verify physical `paperMmPerUnit` and select one layout. A band's raw unit is independent. The metre default comes from measured metric templates. For feet, divide a known plotted band height in mm by its raw height and verify the same factor for gaps before supplying `bandMmPerUnit`. Confirm custom layouts in Civil.
   - The view title, axis labels and grid annotation outside the graph are not counted, so keep some `topClearance` and check the result in a plot preview.
 - Office conventions such as the usual template, clearance and preferred styles belong to the caller's own instructions; this recipe only takes them as parameters.

@@ -3,10 +3,10 @@ name: corridor_summary
 category: corridors
 description: Summarize corridors, baselines, regions, surfaces, targets, and rebuild state with bounded details
 requires_write: false
-aliases: ["nyomterv baseline régió felület és target állapot", "corridor summary with rebuild state and targets", "nyomterv állapotösszegzés"]
+aliases: ["nyomterv baseline régió felület és target állapot", "corridor summary with rebuild state and targets", "nyomterv állapotösszegzés", "nyomterv újraépítési állapota", "korridor frissítés szükségessége", "elavult nyomtervek listázása", "list stale corridors and baseline status"]
 workflow_tags: ["source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Live: empty inventory fixture only; data-bearing cases remain unverified."
+validation_summary: "Offline 2025 compilation and mixed alignment/feature-line fixture. Previous live read on empty inventory. Mixed and referenced corridors unverified live."
 parameters:
   - name: corridorName
     type: string
@@ -32,6 +32,9 @@ if (limit < 1 || baselineLimit < 1) return new { error = "limits must be at leas
 
 var corridors = new List<object>();
 var total = 0;
+var readErrors = 0;
+string Hex(ObjectId id) => id.IsNull ? null : id.Handle.ToString();
+string Raw(double? station) => station?.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
 foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
 {
@@ -45,51 +48,65 @@ foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
     if (corridors.Count >= limit) continue;
 
     var baselines = new List<object>();
-    var totalRegions = 0;
+    int? totalRegions = 0;
 
     foreach (Baseline baseline in corridor.Baselines)
     {
-        totalRegions += baseline.BaselineRegions.Count;
-        if (baselines.Count >= baselineLimit) continue;
-
-        string alignmentName = null;
-        string profileName = null;
-        if (!baseline.AlignmentId.IsNull)
+        int? regionCount = null;
+        try
         {
-            var alignment = Transaction.GetObject(baseline.AlignmentId, OpenMode.ForRead) as Alignment;
-            alignmentName = alignment?.Name;
-        }
-        if (!baseline.ProfileId.IsNull)
-        {
-            var profile = Transaction.GetObject(baseline.ProfileId, OpenMode.ForRead) as Profile;
-            profileName = profile?.Name;
-        }
+            regionCount = baseline.BaselineRegions.Count;
+            totalRegions += regionCount;
+            if (baselines.Count >= baselineLimit) continue;
+            var feature = baseline.IsFeatureLineBased();
+            var alignmentId = feature ? ObjectId.Null : baseline.AlignmentId;
+            var profileId = feature ? ObjectId.Null : baseline.ProfileId;
+            var featureId = feature ? baseline.FeatureLineId : ObjectId.Null;
+            var alignment = alignmentId.IsNull ? null : Transaction.GetObject(alignmentId, OpenMode.ForRead) as Alignment;
+            var profile = profileId.IsNull ? null : Transaction.GetObject(profileId, OpenMode.ForRead) as Profile;
+            double? startStation = null;
+            double? endStation = null;
+            foreach (BaselineRegion region in baseline.BaselineRegions)
+            {
+                if (!startStation.HasValue || region.StartStation < startStation.Value)
+                    startStation = region.StartStation;
+                if (!endStation.HasValue || region.EndStation > endStation.Value)
+                    endStation = region.EndStation;
+            }
 
-        double? startStation = null;
-        double? endStation = null;
-        foreach (BaselineRegion region in baseline.BaselineRegions)
-        {
-            if (!startStation.HasValue || region.StartStation < startStation.Value)
-                startStation = region.StartStation;
-            if (!endStation.HasValue || region.EndStation > endStation.Value)
-                endStation = region.EndStation;
+            baselines.Add(new {
+                name = baseline.Name,
+                baselineGuid = baseline.BaselineGuid.ToString(),
+                type = baseline.BaselineType.ToString(),
+                featureLineBased = feature,
+                featureLineHandle = Hex(featureId),
+                alignmentName = alignment?.Name,
+                alignmentHandle = Hex(alignmentId),
+                profileName = profile?.Name,
+                profileHandle = Hex(profileId),
+                startStation,
+                endStation,
+                startRaw = Raw(startStation),
+                endRaw = Raw(endStation),
+                regionCount
+            });
         }
-
-        baselines.Add(new {
-            name = baseline.Name,
-            type = baseline.BaselineType.ToString(),
-            alignmentName,
-            profileName,
-            startStation,
-            endStation,
-            regionCount = baseline.BaselineRegions.Count
-        });
+        catch (System.Exception ex) when (ex is not OperationCanceledException)
+        {
+            readErrors++;
+            if (regionCount == null) totalRegions = null;
+            if (baselines.Count < baselineLimit)
+                baselines.Add(new { name = baseline.Name, regionCount, readError = ex.GetType().Name });
+        }
     }
 
     var surfaceNames = corridor.CorridorSurfaces.SurfaceNames()
         .Cast<string>()
         .Take(baselineLimit)
         .ToList();
+    int? targetGroupCount = null;
+    try { targetGroupCount = corridor.GetTargets().Count; }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { readErrors++; }
 
     corridors.Add(new {
         name = corridor.Name,
@@ -104,7 +121,7 @@ foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
         baselineReturned = baselines.Count,
         baselineTruncated = corridor.Baselines.Count > baselines.Count,
         totalRegions,
-        targetGroupCount = corridor.GetTargets().Count,
+        targetGroupCount,
         surfaceCount = corridor.CorridorSurfaces.Count,
         surfaceNamesReturned = surfaceNames.Count,
         surfaceNamesTruncated = corridor.CorridorSurfaces.Count > surfaceNames.Count,
@@ -115,6 +132,7 @@ foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
 
 return new {
     total,
+    readErrors,
     returned = corridors.Count,
     truncated = total > corridors.Count,
     limit,
@@ -127,4 +145,7 @@ return new {
 ## Usage Notes
 - `isOutOfDate` is a warning that the corridor needs attention; this query does not rebuild it
 - Region details and surface names are sampled to keep the response compact
+- Use the baseline GUID and the appropriate source handles. A feature-line baseline has no
+  alignment or profile handle. `startRaw` and `endRaw` preserve full station precision.
+- A failed baseline read leaves a marked row. An unreadable count is null. Check `readErrors`.
 - Target count is an inventory value, not proof that every target assignment is valid

@@ -25,6 +25,18 @@ The plugin listens on the IPv4 loopback address only, so it cannot be reached fr
 - What this protects against: other users of the same computer, and programs that can open a local connection but cannot read the user's profile folder. What it does not protect against: a program that runs as the same user can read the record, as it can read the drawings themselves.
 - An MCP server from before the token cannot use a plugin that has it, and says so in the error. Update both sides together (`npm run install:server`, `npm run install:plugin`). For the time in between, `CIVIL3D_MCP_REQUIRE_TOKEN=0` in the environment of Civil 3D switches the requirement off. A new server works with an older plugin unchanged.
 
+## Snapshot data
+
+`civil3d_skills` can read rows from previously generated tables and results with
+`action: "result"`. The Codex connector preapproves this tool. Treat a `resultRef`
+as private project data. Another authorized client with that reference can read the
+same output while the original plugin process retains it. The request names no path.
+The plugin checks the registered file identity, length, timestamp and SHA-256 before
+serving pages. It never evaluates a caller expression or opens the source drawing.
+References expire after at most one hour. [The result files](SCRIPTING.md) have
+their own retention period. Setting `CIVIL3D_MCP_RESULT_FILES=off` on a server
+prevents file generation by that server but does not revoke existing references.
+
 ## The connection between server and plugin
 
 Each localhost TCP connection carries one UTF-8 JSON-RPC request and one response. Each JSON body is followed by LF and is limited to 8 MiB, measured as UTF-8 bytes without the LF. The Node client still accepts the previous plugin's unframed response when that complete JSON body is followed by an orderly connection close. Oversized requests are rejected before they are written; oversized or malformed responses and interrupted connections produce non-retryable structured transport errors. If execution completed but the plugin could not return an oversized result, the reported outcome is `unknown`.

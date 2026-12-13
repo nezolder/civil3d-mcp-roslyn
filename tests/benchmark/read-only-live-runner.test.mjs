@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { z } from "zod";
 import { MCP_BENCHMARK_META_KEY } from "../../build/benchmark/liveTrace.js";
@@ -241,18 +242,18 @@ test("local MCP SDK preserves request and response benchmark metadata", async ()
 });
 
 test("live output is limited to benchmark-output JSONL", () => {
-  const workspace = "C:\\repo";
+  const workspace = path.resolve("repo");
   assert.equal(resolveReadOnlyOutputPath(undefined, false, workspace), undefined);
   assert.equal(
-    resolveReadOnlyOutputPath("benchmark-output\\runs.jsonl", true, workspace),
-    "C:\\repo\\benchmark-output\\runs.jsonl"
+    resolveReadOnlyOutputPath(path.join("benchmark-output", "runs.jsonl"), true, workspace),
+    path.join(workspace, "benchmark-output", "runs.jsonl")
   );
   for (const [outputPath, append] of [
     ["-", true],
     ["drawing.dwg", false],
-    ["..\\outside.jsonl", false],
-    ["benchmark-output\\nested\\runs.jsonl", false],
-    ["benchmark-output\\not-json.txt", false],
+    [path.join("..", "outside.jsonl"), false],
+    [path.join("benchmark-output", "nested", "runs.jsonl"), false],
+    [path.join("benchmark-output", "not-json.txt"), false],
   ]) {
     assert.throws(
       () => resolveReadOnlyOutputPath(outputPath, append, workspace),
@@ -263,8 +264,8 @@ test("live output is limited to benchmark-output JSONL", () => {
 });
 
 test("live output rejects linked roots and accidental overwrite", async () => {
-  const outputPath = "C:\\repo\\benchmark-output\\runs.jsonl";
-  const rootPath = "C:\\repo\\benchmark-output";
+  const rootPath = path.resolve("repo", "benchmark-output");
+  const outputPath = path.join(rootPath, "runs.jsonl");
   const missing = Object.assign(new Error("missing"), { code: "ENOENT" });
   const info = (kind, linked = false) => ({
     isDirectory: () => kind === "directory",

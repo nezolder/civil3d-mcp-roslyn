@@ -6,13 +6,24 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="RoadWorkflow" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.12.0" />
   </ItemGroup>
   <!-- The plugin's own script guard and await check, so that no shipped recipe is one it would refuse. -->
   <ItemGroup>
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptSandbox.cs" Link="ScriptSandbox.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\RoadMath.cs" Link="RoadMath.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\AlignmentStationing.cs" Link="AlignmentStationing.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\VerticalDesign.cs" Link="VerticalDesign.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\DrawingDependencies.cs" Link="DrawingDependencies.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\SectionGeometry.cs" Link="SectionGeometry.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\CorridorCodeIndex.cs" Link="CorridorCodeIndex.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\SlopeSchedule.cs" Link="SlopeSchedule.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\OffsetPath.cs" Link="OffsetPath.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\SectionComparison.cs" Link="SectionComparison.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNote.cs" Link="ApiNote.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiNotes.cs" Link="ApiNotes.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptInstrumentation.cs" Link="ScriptInstrumentation.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\QueryParameters.cs" Link="QueryParameters.cs" />
   </ItemGroup>
 </Project>

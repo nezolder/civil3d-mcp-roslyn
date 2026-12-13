@@ -7,6 +7,7 @@ aliases: ["elavult nyomtervek újraépítése", "rebuild out of date corridors",
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
 validation_summary: "Live 2025: up-to-date corridor left alone, non-corridor handle refused, corridor out of date after a PVI edit rebuilt and saved with backup (up to date, same stations), forced rebuild in preview kept nothing. Surface rebuild untested."
+verify_after: "Check `road_context` for corridor freshness, rebuild exclusions and changed targets. Compare `road_section` at affected and neighbouring stations."
 parameters:
   - name: corridorHandles
     type: array
@@ -41,7 +42,7 @@ var maxCorridors = 20;
 
 corridorHandles ??= new string[] { };
 nameContains = (nameContains ?? "").Trim();
-if (maxCorridors < 1 || maxCorridors > 200) return new { success = false, error = "maxCorridors must be between 1 and 200." };
+if (maxCorridors < 1 || maxCorridors > 200) return RejectWrite("maxCorridors must be between 1 and 200.");
 
 var selected = new List<Corridor>();
 if (corridorHandles.Length > 0)
@@ -52,7 +53,7 @@ if (corridorHandles.Length > 0)
         if (long.TryParse((text ?? "").Trim(), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var value)
             && value > 0 && Database.TryGetObjectId(new Handle(value), out var id) && !id.IsErased)
             found = Transaction.GetObject(id, OpenMode.ForRead) as Corridor;
-        if (found == null) return new { success = false, error = "A corridor handle does not resolve to a corridor in this drawing.", handle = text };
+        if (found == null) return RejectWrite("A corridor handle does not resolve to a corridor in this drawing.", new { handle = text });
         if (!selected.Any(c => c.ObjectId == found.ObjectId)) selected.Add(found);
     }
 }
@@ -70,22 +71,26 @@ else
 var plan = selected.Where(c => !onlyOutOfDate || c.IsOutOfDate).ToList();
 var skippedUpToDate = selected.Where(c => onlyOutOfDate && !c.IsOutOfDate).Select(c => c.Name).ToList();
 if (plan.Count > maxCorridors)
-    return new
-    {
-        success = false,
-        error = "More corridors would be rebuilt than maxCorridors allows; narrow the selection or raise maxCorridors.",
-        wouldRebuild = plan.Select(c => c.Name).ToList()
-    };
+    return RejectWrite(
+        "More corridors would be rebuilt than maxCorridors allows; narrow the selection or raise maxCorridors.",
+        new { wouldRebuild = plan.Select(c => c.Name).ToList() });
 
-int BuiltStations(Corridor corridor)
+(int? total, int errors) BuiltStations(Corridor corridor)
 {
     var count = 0;
+    var errors = 0;
     foreach (Baseline baseline in corridor.Baselines)
     {
-        try { count += baseline.SortedStations().Length; }
-        catch (System.Exception) { }
+        try
+        {
+            count += corridor.IsReferenceObject
+                ? baseline.BaselineRegions.Cast<BaselineRegion>()
+                    .SelectMany(region => region.AppliedAssemblies.Stations()).Distinct().Count()
+                : baseline.SortedStations().Length;
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { errors++; }
     }
-    return count;
+    return (errors == 0 ? count : (int?)null, errors);
 }
 
 // A failed rebuild throws, so nothing of this call is kept.
@@ -100,14 +105,17 @@ foreach (var corridor in plan)
     {
         throw new InvalidOperationException($"Corridor '{corridor.Name}' could not be rebuilt: {ex.Message}", ex);
     }
+    var stationsAfter = BuiltStations(corridor);
     corridors.Add(new
     {
         name = corridor.Name,
         handle = corridor.Handle.ToString(),
         wasOutOfDate,
         outOfDateAfter = corridor.IsOutOfDate,
-        builtStationsBefore = stationsBefore,
-        builtStationsAfter = BuiltStations(corridor)
+        builtStationsBefore = stationsBefore.total,
+        builtStationsAfter = stationsAfter.total,
+        stationReadErrorsBefore = stationsBefore.errors,
+        stationReadErrorsAfter = stationsAfter.errors
     });
 }
 
@@ -155,8 +163,11 @@ return new
 ## Usage Notes
 
 - Selection: `corridorHandles` when given, otherwise every corridor of the drawing, narrowed by `nameContains`. With `onlyOutOfDate` (the default) a corridor that Civil 3D does not mark out of date is left alone and named in `skippedUpToDate`. Run it with `preview: true` first to see what would be rebuilt. Decide from the out-of-date mark, not from point elevations: a corridor left out of date by a profile change can already show its points at the new profile's elevation.
-- Corridors are rebuilt in the order given, or in the drawing's order. When one corridor takes its targets from another, a corridor can be out of date again after the other was rebuilt: `corridorsStillOutOfDate` names those, and a second run rebuilds them.
+- Corridors are rebuilt in the order given, or in drawing order. For shared dependencies, inspect `change_impact` first. Review incomplete links, cycles and manual inputs before choosing an order. Read back `corridorsStillOutOfDate` and the dependent objects after a stage. Rebuilding a producer can invalidate a previously rebuilt consumer.
 - A rebuild can take long on a big corridor; give the call a `timeoutSeconds` that fits, and after a timeout find out what happened before sending anything again.
-- A failed rebuild stops the call and nothing is kept. `builtStationsBefore` and `builtStationsAfter` count the built corridor stations over all baselines; a drop to 0 means the corridor lost its sections (for example a missing target or profile).
+- A failed rebuild throws before commit. `builtStationsBefore` and `builtStationsAfter` count
+  built stations across baselines. When any baseline cannot be read, the total is null and
+  `stationReadErrorsBefore` or `stationReadErrorsAfter` records how many reads failed.
+  Investigate a verified drop to zero and check the rebuilt sections directly.
 - Corridor surfaces follow their corridor. `rebuildOutOfDateSurfaces` is for other surfaces that stayed out of date (for example a surface pasted from a corridor surface); a reference surface is only reported.
 - Civil 3D may mark the drawing modified again right after the save while it updates objects that depend on the corridor (section views, sampled sections); that is not a failed write.

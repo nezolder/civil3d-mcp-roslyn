@@ -73,7 +73,13 @@ function compactInstance(instance: InstanceStatus): Record<string, unknown> {
   if (instance.openDrawingsTruncated) compact.openDrawingsTruncated = true;
 
   compact.operationInProgress = instance.operationInProgress;
+  if (instance.operationInProgress && instance.authorized !== false) {
+    for (const field of ["currentOperation", "operationStage", "operationElapsedMs", "stageElapsedMs"] as const) {
+      if (instance[field] !== undefined) compact[field] = instance[field];
+    }
+  }
   compact.queueDepth = instance.queueDepth;
+  if (instance.writeStatus) compact.writeStatus = instance.writeStatus;
   compact.features = instance.features;
   return compact;
 }
@@ -108,7 +114,7 @@ export function compactReceipt(
 ): Record<string, unknown> {
   const compact: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(receipt)) {
-    if (value === null || value === undefined) continue;
+    if (value === undefined || (value === null && key !== "committed")) continue;
     if (key === "fileBytes") continue;
     if ((key === "preview" || key === "backupReused") && value === false) continue;
     if (key === "drawing" && expectedDrawing && sameDrawing(value, expectedDrawing)) continue;

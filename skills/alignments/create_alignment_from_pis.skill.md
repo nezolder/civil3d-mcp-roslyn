@@ -7,6 +7,7 @@ aliases: ["nyomvonal létrehozása töréspontokból ívsugárral és átmeneti 
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Live 2025: five PIs with an arc, an asymmetric SCS and a corner at start station 1000; radii, spirals and station kept after a native PI grip edit, save and reopen. An oversized radius was rejected before writing."
+verify_after: "Run `alignment_geometry_audit` on the new handle. Check start station, PI sequence, radii, spirals and end position against the design."
 parameters:
   - name: alignmentName
     type: string
@@ -52,19 +53,19 @@ if (!isName(alignmentName) || alignmentName == "NEW_ALIGNMENT_NAME"
     || !isName(alignmentStyleName) || alignmentStyleName == "ALIGNMENT_STYLE_NAME"
     || !isName(alignmentLabelSetName) || alignmentLabelSetName == "ALIGNMENT_LABEL_SET_NAME")
 {
-    return new { success = false, error = "Configure the new alignment name and existing style and label-set names." };
+    return RejectWrite("Configure the new alignment name and existing style and label-set names.");
 }
 if (layerName != "" && !isName(layerName))
 {
-    return new { success = false, error = "layerName must be empty or a trimmed layer name without control characters." };
+    return RejectWrite("layerName must be empty or a trimmed layer name without control characters.");
 }
 if (!double.IsFinite(startStation) || Math.Abs(startStation) > 1e9)
 {
-    return new { success = false, error = "startStation must be finite." };
+    return RejectWrite("startStation must be finite.");
 }
 if (pis == null || pis.Length < 2 || pis.Length > 200)
 {
-    return new { success = false, error = "pis must contain 2 to 200 rows." };
+    return RejectWrite("pis must contain 2 to 200 rows.");
 }
 
 // Per-PI checks: finite values, curve parameters only at interior PIs.
@@ -73,18 +74,18 @@ for (var i = 0; i < pis.Length; i++)
     var pi = pis[i];
     if (!double.IsFinite(pi.x) || !double.IsFinite(pi.y) || !double.IsFinite(pi.radius)
         || !double.IsFinite(pi.spiralIn) || !double.IsFinite(pi.spiralOut))
-        return new { success = false, error = $"PI {i}: all values must be finite." };
+        return RejectWrite($"PI {i}: all values must be finite.");
     if (pi.radius < 0 || pi.radius > 1e6 || pi.spiralIn < 0 || pi.spiralOut < 0 || pi.spiralIn > 1e4 || pi.spiralOut > 1e4)
-        return new { success = false, error = $"PI {i}: radius must be 0..1e6 and spiral lengths 0..1e4." };
+        return RejectWrite($"PI {i}: radius must be 0..1e6 and spiral lengths 0..1e4.");
     var interior = i > 0 && i < pis.Length - 1;
     if (!interior && (pi.radius != 0 || pi.spiralIn != 0 || pi.spiralOut != 0))
-        return new { success = false, error = $"PI {i}: the start and end point take radius and spiral lengths of 0." };
+        return RejectWrite($"PI {i}: the start and end point take radius and spiral lengths of 0.");
     if (pi.radius == 0 && (pi.spiralIn != 0 || pi.spiralOut != 0))
-        return new { success = false, error = $"PI {i}: spirals need a radius greater than 0." };
+        return RejectWrite($"PI {i}: spirals need a radius greater than 0.");
     if ((pi.spiralIn > 0) != (pi.spiralOut > 0))
-        return new { success = false, error = $"PI {i}: give both spiral lengths (clothoid-arc-clothoid) or neither (simple arc)." };
+        return RejectWrite($"PI {i}: give both spiral lengths (clothoid-arc-clothoid) or neither (simple arc).");
     if (i > 0 && Math.Sqrt(Math.Pow(pi.x - pis[i - 1].x, 2) + Math.Pow(pi.y - pis[i - 1].y, 2)) <= tolerance)
-        return new { success = false, error = $"PI {i} coincides with PI {i - 1}." };
+        return RejectWrite($"PI {i} coincides with PI {i - 1}.");
 }
 
 // Tangent lengths each curve takes from its two neighbouring segments.
@@ -112,7 +113,7 @@ for (var i = 1; i < pis.Length - 1; i++)
     var pi = pis[i];
     if (pi.radius == 0) continue;
     if (delta < 1e-6 || delta > Math.PI - 1e-6)
-        return new { success = false, error = $"PI {i}: the deflection angle must be between 0 and 180 degrees to hold a curve.", deflectionDeg = delta * 180 / Math.PI };
+        return RejectWrite($"PI {i}: the deflection angle must be between 0 and 180 degrees to hold a curve.", new { deflectionDeg = delta * 180 / Math.PI });
     if (pi.spiralIn == 0)
     {
         tangentIn[i] = tangentOut[i] = pi.radius * Math.Tan(delta / 2);
@@ -120,7 +121,7 @@ for (var i = 1; i < pis.Length - 1; i++)
     }
     var spiralAngle = (pi.spiralIn + pi.spiralOut) / (2 * pi.radius);
     if (spiralAngle >= delta)
-        return new { success = false, error = $"PI {i}: the spirals turn more than the deflection angle; shorten them or increase the radius.", deflectionDeg = delta * 180 / Math.PI, spiralDeg = spiralAngle * 180 / Math.PI };
+        return RejectWrite($"PI {i}: the spirals turn more than the deflection angle; shorten them or increase the radius.", new { deflectionDeg = delta * 180 / Math.PI, spiralDeg = spiralAngle * 180 / Math.PI });
     double p1 = SpiralShift(pi.spiralIn, pi.radius), p2 = SpiralShift(pi.spiralOut, pi.radius);
     tangentIn[i] = (pi.radius + p2) / Math.Sin(delta) - (pi.radius + p1) / Math.Tan(delta) + SpiralOffset(pi.spiralIn, pi.radius);
     tangentOut[i] = (pi.radius + p1) / Math.Sin(delta) - (pi.radius + p2) / Math.Tan(delta) + SpiralOffset(pi.spiralOut, pi.radius);
@@ -129,19 +130,16 @@ for (var i = 0; i < segmentLengths.Length; i++)
 {
     var needed = tangentOut[i] + tangentIn[i + 1];
     if (needed > segmentLengths[i] + 1e-3)
-        return new {
-            success = false,
-            error = $"Segment PI {i} - PI {i + 1} is too short for its curves; reduce the radius or spiral lengths.",
-            segmentLength = segmentLengths[i],
-            neededApprox = needed
-        };
+        return RejectWrite(
+            $"Segment PI {i} - PI {i + 1} is too short for its curves; reduce the radius or spiral lengths.",
+            new { segmentLength = segmentLengths[i], neededApprox = needed });
 }
 
 foreach (ObjectId existingId in CivilDoc.GetAlignmentIds())
 {
     var existing = Transaction.GetObject(existingId, OpenMode.ForRead) as Alignment;
     if (existing != null && existing.Name.Equals(alignmentName, StringComparison.OrdinalIgnoreCase))
-        return new { success = false, error = "An alignment with this name already exists.", alignmentName };
+        return RejectWrite("An alignment with this name already exists.", new { alignmentName });
 }
 
 ObjectId styleId;
@@ -153,11 +151,11 @@ try
 }
 catch
 {
-    return new { success = false, error = "The named alignment style or label set does not exist.", alignmentStyleName, alignmentLabelSetName };
+    return RejectWrite("The named alignment style or label set does not exist.", new { alignmentStyleName, alignmentLabelSetName });
 }
 if (styleId.IsNull || labelSetId.IsNull)
 {
-    return new { success = false, error = "The named alignment style or label set is invalid.", alignmentStyleName, alignmentLabelSetName };
+    return RejectWrite("The named alignment style or label set is invalid.", new { alignmentStyleName, alignmentLabelSetName });
 }
 
 var layerId = Database.Clayer;
@@ -165,7 +163,7 @@ if (layerName != "")
 {
     var layers = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForRead);
     if (!layers.Has(layerName))
-        return new { success = false, error = "The named layer does not exist.", layerName };
+        return RejectWrite("The named layer does not exist.", new { layerName });
     layerId = layers[layerName];
 }
 

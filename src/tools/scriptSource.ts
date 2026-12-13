@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Civil3dMcpError } from "../errors/structuredError.js";
-import { SkillBindingError, bindSkillCode } from "./skillBinding.js";
+import { SkillBindingError, bindSkillCode, extractCodeTemplate } from "./skillBinding.js";
 import { SKILLS_DIR, findSkill } from "./skillsTool.js";
 
 export interface ScriptSourceOptions {
@@ -12,17 +12,14 @@ export const skillNameSchema = z
   .string()
   .optional()
   .describe(
-    "Instead of code: the name of a civil3d_skills skill whose run_by_name is true. " +
-      "Its reviewed template runs with params bound; all other inputs apply as with code."
+    "Recipe with run_by_name=true. Mutually exclusive with code."
   );
 
 export const skillParamsSchema = z
   .record(z.string(), z.unknown())
   .optional()
   .describe(
-    "Values for the skill's parameters by name, as listed by civil3d_skills get with view='card'. " +
-      "Omitted optional parameters keep the template default. A 'rows' parameter takes objects with exactly " +
-      "the listed fields or positional arrays; a plain list such as double[] takes an array of values."
+    "Named recipe inputs per card. Rows accept objects or positional arrays."
   );
 
 interface ScriptSourceArgs {
@@ -31,19 +28,23 @@ interface ScriptSourceArgs {
   params?: Record<string, unknown>;
 }
 
-/**
- * Returns the C# code to send: the caller's code, or a skill template with
- * the caller's parameter values bound. Throws a not-started validation error.
- */
-export function resolveScriptCode(
+export interface ResolvedScript {
+  code: string;
+  /** Check plugin helpers before binding. Parameter strings are data. */
+  source: string;
+  recipeFeatures: string[];
+}
+
+/** Free C# stays under the caller's control. Only catalogue code requires the Road global. */
+export function resolveScript(
   args: ScriptSourceArgs,
   tool: "civil3d_query" | "civil3d_execute",
   options: ScriptSourceOptions = {}
-): string {
+): ResolvedScript {
   if (args.skill === undefined) {
     if (args.params !== undefined) throw invalidInput("Parameter 'params' is only valid together with 'skill'.");
     if (args.code === undefined) throw invalidInput("Provide either 'code' or 'skill'.");
-    return args.code;
+    return { code: args.code, source: args.code, recipeFeatures: [] };
   }
   if (args.code !== undefined) throw invalidInput("Provide either 'code' or 'skill', not both.");
 
@@ -54,11 +55,28 @@ export function resolveScriptCode(
   }
 
   try {
-    return bindSkillCode(skill.metadata.name, skill.content, skill.metadata.parameters, args.params);
+    const code = bindSkillCode(skill.metadata.name, skill.content, skill.metadata.parameters, args.params);
+    const source = extractCodeTemplate(skill.content)!;
+    const recipeFeatures = [
+      ...(/\bRoad\s*\./.test(source) ? ["roadMath"] : []),
+      // Catalog and point-pair views compile the entire recipe, including
+      // the built inventory or the link-only measurement branch.
+      ...(/\bRoad\s*\.\s*Codes\s*\(|\.\s*(?:CodedLink|MeasureLink)\s*\(/.test(source) ? ["corridorCodes"] : []),
+      ...(/\bDrawingFile\b/.test(source) ? ["drawingFile"] : []),
+      // The public ResultFilesEnabled global and the compact SaveTable overload
+      // arrived together. Roslyn resolves both even when the archive branch is off.
+      ...(/\bResultFilesEnabled\b|\bSaveTable\s*\([^;]*\bcompact\s*:/.test(source) ? ["compactTables"] : []),
+    ];
+    return { code, source, recipeFeatures };
   } catch (error) {
     if (error instanceof SkillBindingError) throw invalidInput(error.message);
     throw error;
   }
+}
+
+/** Text-only callers, including offline measurements, need no feature metadata. */
+export function resolveScriptCode(...args: Parameters<typeof resolveScript>): string {
+  return resolveScript(...args).code;
 }
 
 function invalidInput(message: string): Civil3dMcpError {

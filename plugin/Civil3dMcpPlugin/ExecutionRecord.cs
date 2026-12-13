@@ -15,6 +15,8 @@ internal sealed class ExecutionRecord
 
   // ── Request ──
   internal bool IsWrite { get; private set; }
+  /// <summary>Random correlation id for an acquired idempotency reservation. Never the key.</summary>
+  internal string? WriteId { get; set; }
   internal bool RequireClean { get; set; }
   /// <summary>The caller did not ask for the check itself; a backup request brought it along.</summary>
   internal bool RequireCleanFromBackup { get; set; }
@@ -38,6 +40,8 @@ internal sealed class ExecutionRecord
   internal int? DbmodBefore { get; set; }
   internal int? DbmodAfter { get; set; }
   internal bool Committed { get; set; }
+  internal bool CommitUncertain { get; set; }
+  internal bool? CommitOutcome => CommitUncertain ? null : Committed;
   internal bool Saved { get; set; }
   internal string? BackupPath { get; set; }
   /// <summary>The file had not changed since its newest copy, so that copy is named instead of a new one.</summary>
@@ -136,16 +140,24 @@ internal sealed class ExecutionRecord
       ["dbmodBefore"] = DbmodBefore,
       ["dbmodAfter"] = DbmodAfter,
       ["preview"] = Preview,
-      ["committed"] = Committed,
+      ["committed"] = CommitOutcome,
       ["saved"] = Saved,
       ["fileLastWriteUtc"] = FileLastWriteUtc?.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
       ["fileBytes"] = FileBytes,
       ["backupPath"] = BackupPath,
     };
+    if (WriteId != null) receipt["writeId"] = WriteId;
     if (BackupPath != null) receipt["backupReused"] = BackupReused;
     if (BackupThinning is { RemovedCount: > 0 }) receipt["backupThinning"] = BackupThinning.ToJson();
     if (SaveSettle != null) receipt["saveSettle"] = SaveSettle.ToJson();
     if (Changes != null) receipt["changes"] = Changes.ToJson();
+    if (CommitUncertain)
+    {
+      receipt["commitUncertain"] = true;
+      // The tracker can count surviving new objects but cannot prove that
+      // the host undid edits to existing objects during a failed commit.
+      if (receipt["changes"] is JsonObject changes) changes.Remove("rolledBack");
+    }
     if (DrawingSwitch != null) receipt["drawingSwitch"] = DrawingSwitch.ToJson();
     return receipt;
   }

@@ -27,13 +27,14 @@ public static class CommandDispatcher
     return method switch
     {
       "executeCode" => await ExecuteCodeAsync(parameters, benchmarkMeasurement, progress, record, cancellationToken),
-      "getCivil3DHealth" => await GetHealthAsync(),
+      "getCivil3DHealth" => await GetHealthAsync(parameters),
       "getActiveDrawingIdentity" => await GetActiveDrawingIdentityAsync(progress, cancellationToken),
       "apiLookup" => ApiLookup.Lookup(parameters),
+      "readResultPage" => await ResultPages.ReadAsync(parameters, cancellationToken),
 
       _ => throw new JsonRpcDispatchException(
         "CIVIL3D.INVALID_INPUT",
-        $"Unknown method '{method}'. Available: executeCode, getCivil3DHealth, getActiveDrawingIdentity, apiLookup"
+        $"Unknown method '{method}'. Available: executeCode, getCivil3DHealth, getActiveDrawingIdentity, apiLookup, readResultPage"
       ),
     };
   }
@@ -62,8 +63,13 @@ public static class CommandDispatcher
     var drawingFile = DrawingPaths.ParseDrawingFile(parameters, readOnly);
     var expectedDrawing = DrawingGuard.Parse(parameters, required: !readOnly);
     var timeLimit = ReadScriptTimeLimit(parameters);
-    // Asked for by an MCP server whose client can read files on this computer.
+    // The caller can use local files or ask for an immutable page through the server.
     var resultFiles = PluginRuntime.GetOptionalBool(parameters, "resultFiles") ?? false;
+    // This is only a cache hint. Values come from the original C# literals.
+    string[]? queryNames = null;
+    if (readOnly && parameters?["queryParameters"] is JsonArray { Count: > 0 } names &&
+        names.All(n => n is JsonValue value && value.TryGetValue<string>(out _)))
+      queryNames = names.Select(n => n!.GetValue<string>()).ToArray();
     ReadWriteSafetyOptions(parameters, readOnly, saveDrawing, record);
     // Keep the plugin debug output free of caller-provided description text.
     System.Diagnostics.Debug.WriteLine($"[C3D-MCP] {(readOnly ? "QUERY" : "EXECUTE")}");
@@ -82,12 +88,14 @@ public static class CommandDispatcher
         var sideContext = new ScriptContext(doc, side.CivilDocument, side.Database, side.Transaction, drawingFile, null)
         {
           ResultFilesEnabled = resultFiles,
+          QueryNames = queryNames,
         };
         return RunScript(sideContext);
       }
       return RunScript(new ScriptContext(doc, civilDoc, db, tr, null, drawingSwitch)
       {
         ResultFilesEnabled = resultFiles,
+        QueryNames = queryNames,
       });
     }, write: !readOnly, expectedDrawing, benchmarkMeasurement, saveDrawing, progress, cancellationToken, record);
 
@@ -102,6 +110,25 @@ public static class CommandDispatcher
 
     System.Text.Json.Nodes.JsonNode? RunScript(ScriptContext context)
     {
+      if (resultFiles)
+      {
+        try
+        {
+          context.ResultSource = new ResultSource(PluginRuntime.InstanceId, context.Database.Filename,
+            context.Database.FingerprintGuid, drawingFile == null ? "active" : "saved",
+            readOnly ? "read" : record?.Preview == true ? "preview" : "write", record?.WriteId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+          // A missing provenance field disables the optional snapshot only.
+        }
+      }
+      try { return ExecuteAndSerialize(context); }
+      finally { context.RegisterImages(); }
+    }
+
+    System.Text.Json.Nodes.JsonNode? ExecuteAndSerialize(ScriptContext context)
+    {
       // Run the Roslyn script synchronously within the command context
       // (we're already on the main thread here)
       var rawResult = RoslynExecutor
@@ -109,9 +136,21 @@ public static class CommandDispatcher
         .GetAwaiter()
         .GetResult();
       progress?.SetStage(OperationStage.SerializingResult);
+      if (rawResult is ScriptContext.WriteRejection rejection)
+      {
+        // Still inside the transaction, where lazy diagnostic values can be
+        // read safely. Do not retain Civil objects or create result files.
+        var details = RoslynExecutor.RunWithScriptCancellation(
+          () => ResultSerializer.Serialize(rejection.Details), cancellationToken, timeLimit);
+        throw new JsonRpcDispatchException("CIVIL3D.WRITE_REJECTED",
+          ExecutionRecord.ToSingleLine(rejection.Reason, 1000) ?? "The script rejected the write.")
+        {
+          ErrorData = details,
+        };
+      }
       // A lazy result runs caller code while it is serialized; keep it stoppable.
       return RoslynExecutor.RunWithScriptCancellation(
-        () => ResultSerializer.Serialize(rawResult, record?.Images, resultFiles), cancellationToken, timeLimit);
+        () => ResultSerializer.Serialize(rawResult, record?.Images, resultFiles, context.ResultSource), cancellationToken, timeLimit);
     }
   }
 
@@ -241,7 +280,7 @@ public static class CommandDispatcher
   /// Returns listener and serialized-operation status without touching the
   /// Civil API, command context, active document, document lock, or transaction.
   /// </summary>
-  private static Task<object?> GetHealthAsync()
+  private static Task<object?> GetHealthAsync(JsonObject? parameters)
   {
     var status = PluginRuntime.GetStatus();
     var observation = ActiveDrawingTracker.Current;
@@ -255,6 +294,7 @@ public static class CommandDispatcher
       operationStage = status.OperationStage,
       operationElapsedMs = status.OperationElapsedMs,
       stageElapsedMs = status.StageElapsedMs,
+      writeStatus = PluginRuntime.InspectWrite(parameters),
       completionDiagnostics = status.CompletionDiagnostics,
       lastCompletionDiagnostics = status.LastCompletionDiagnostics,
       queueDepth = status.QueueDepth,
@@ -340,7 +380,8 @@ public static class CommandDispatcher
   internal static readonly string[] Features =
   {
     "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
-    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles",
+    "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus", "resultPages",
+    "queryParameters", "sectionComparison", "compactTables", "corridorCodes",
   };
 
   /// <summary>

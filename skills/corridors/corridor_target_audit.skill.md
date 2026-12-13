@@ -3,10 +3,10 @@ name: corridor_target_audit
 category: corridors
 description: Audit target mappings for one corridor handle with optional baseline and region name filters
 requires_write: false
-aliases: ["nyomterv targetkapcsolatok auditja", "corridor target mapping audit by baseline and region", "corridor target object mapping review"]
+aliases: ["nyomterv targetkapcsolatok auditja", "corridor target mapping audit by baseline and region", "corridor target object mapping review", "célhozzárendelések nyomtervi régiónként", "corridor targets", "hiányzó célhozzárendelések, szélességcél és magasságcél", "missing width or elevation target assignment"]
 workflow_tags: ["audit"]
 tested_civil_version: "2025"
-validation_summary: "Offline + live: empty corridor with one baseline, DBMOD unchanged. Populated target mappings and self-surface dependencies unverified."
+validation_summary: "Live 2025: previous read on an empty corridor left DBMOD unchanged. Offline: scan and paging beyond 100 mappings. Populated targets and self-surface dependencies unverified live."
 parameters:
   - name: corridorHandle
     type: string
@@ -20,6 +20,14 @@ parameters:
     type: string
     required: false
     description: Optional exact region name filter within matching baselines
+  - name: baselineGuid
+    type: string
+    required: false
+    description: Optional baseline GUID from road_context. Combined with the name filters.
+  - name: regionGuid
+    type: string
+    required: false
+    description: Optional region GUID from road_context to inspect only that region
   - name: targetLimit
     type: int
     required: false
@@ -27,7 +35,15 @@ parameters:
   - name: targetObjectLimit
     type: int
     required: false
-    description: Maximum mapped object IDs inspected per mapping (default 20, 1-25)
+    description: Maximum target objects to show per mapping (default 20, 1-25). The audit inspects all.
+  - name: targetOffset
+    type: int
+    required: false
+    description: First matching mapping to show, zero-based. Use mappingIndex from a warning.
+  - name: targetObjectOffset
+    type: int
+    required: false
+    description: First target to show within each mapping, zero-based. Use objectIndex from a warning.
 ---
 
 ## Code Template
@@ -36,8 +52,12 @@ parameters:
 string corridorHandle = "CORRIDOR_HANDLE";
 string baselineNameFilter = "";
 string regionNameFilter = "";
+string baselineGuid = "";
+string regionGuid = "";
 int targetLimit = 100;
 int targetObjectLimit = 20;
+int targetOffset = 0;
+int targetObjectOffset = 0;
 
 if (string.IsNullOrWhiteSpace(corridorHandle)
     || !System.Text.RegularExpressions.Regex.IsMatch(corridorHandle, "^[0-9A-Fa-f]{1,16}$")
@@ -46,9 +66,18 @@ if (string.IsNullOrWhiteSpace(corridorHandle)
     return new { success = false, error = "corridorHandle must be a positive hexadecimal handle." };
 if (targetLimit < 1 || targetLimit > 100 || targetObjectLimit < 1 || targetObjectLimit > 25)
     return new { success = false, error = "targetLimit must be 1-100 and targetObjectLimit must be 1-25." };
+if (targetOffset < 0 || targetObjectOffset < 0)
+    return new { success = false, error = "Offsets must be non-negative." };
 if (baselineNameFilter == null || regionNameFilter == null
     || baselineNameFilter.Length > 256 || regionNameFilter.Length > 256)
     return new { success = false, error = "Name filters must be strings no longer than 256 characters." };
+var byBaseline = !string.IsNullOrWhiteSpace(baselineGuid);
+var byRegion = !string.IsNullOrWhiteSpace(regionGuid);
+var baselineId = Guid.Empty;
+var regionId = Guid.Empty;
+if ((byBaseline && (!Guid.TryParse(baselineGuid, out baselineId) || baselineId == Guid.Empty))
+    || (byRegion && (!Guid.TryParse(regionGuid, out regionId) || regionId == Guid.Empty)))
+    return new { success = false, error = "Use non-empty GUIDs for baselineGuid and regionGuid." };
 
 // Host access starts here.
 ObjectId corridorId;
@@ -101,170 +130,197 @@ var warningCount = 0;
 var targetMappingTotal = 0;
 var targetIdsInReturnedMappings = 0;
 var targetIdsInspectedInReturnedMappings = 0;
+var targetIdsInspected = 0;
 var targetObjectOpenErrorCount = 0;
 var targetEnumerationErrorCount = 0;
+var optionReadErrors = 0;
+var unassignedMappings = 0;
 var warningCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 
-Action<string, string, string> addWarning = (code, baselineName, regionName) =>
+void Warn(string code, string baselineName, string regionName, int? mappingIndex = null, int? objectIndex = null)
 {
     warningCount++;
     warningCounts[code] = warningCounts.TryGetValue(code, out var previous) ? previous + 1 : 1;
     if (warnings.Count < 50)
-        warnings.Add(new { code, baselineName, regionName });
-};
+        warnings.Add(new { code, baselineName, regionName, mappingIndex, objectIndex });
+}
 
-Action<string, string, string, System.Exception> addDiagnostic = (code, baselineName, regionName, error) =>
+void Unavailable(string code, string baselineName, string regionName, System.Exception error, int? mappingIndex = null)
 {
+    targetEnumerationErrorCount++;
     diagnosticCount++;
     if (diagnostics.Count < 50)
-        diagnostics.Add(new { code, baselineName, regionName, errorType = error?.GetType().Name });
-};
+        diagnostics.Add(new { code, baselineName, regionName, mappingIndex, errorType = error.GetType().Name });
+}
 
 if (selfSurfaceCheckStatus == "unknown")
-    addWarning("CORRIDOR_SURFACE_SCAN_FAILED", corridor.Name, null);
+    Warn("CORRIDOR_SURFACE_SCAN_FAILED", corridor.Name, null);
 
 var baselineTotal = corridor.Baselines.Count;
 var baselineMatched = 0;
 var regionsInMatchedBaselines = 0;
 var regionMatched = 0;
-var matchingRegionCountComplete = true;
+
+// The same target often recurs across regions. Open it once per transaction,
+// count each assignment, and keep only detached data in the cache.
+var cache = new Dictionary<ObjectId, (string handle, string type, string name, string error)>();
+(string handle, string type, string name, string error) ReadTarget(ObjectId id)
+{
+    if (id.IsNull) return (null, null, null, "NullObjectId");
+    if (cache.TryGetValue(id, out var cached)) return cached;
+    string handle = null;
+    try
+    {
+        handle = id.Handle.ToString();
+        var obj = Transaction.GetObject(id, OpenMode.ForRead);
+        var entity = obj as Autodesk.Civil.DatabaseServices.Entity;
+        return cache[id] = (handle, obj.GetType().FullName, entity?.Name, null);
+    }
+    catch (System.Exception error) when (error is not OperationCanceledException)
+    {
+        return cache[id] = (handle, null, null, error.GetType().Name);
+    }
+}
+
+void AuditMapping(Baseline baseline, BaselineRegion region, SubassemblyTargetInfo info, int mappingIndex, int regionSlot)
+{
+    var show = mappingIndex >= targetOffset && mappingIndex - targetOffset < targetLimit;
+    var ids = info.TargetIds ?? throw new InvalidOperationException("TargetIds unavailable");
+    var objects = show ? new List<object>() : null;
+    var codes = show ? new HashSet<string>(StringComparer.Ordinal) : null;
+    if (ids.Count == 0) unassignedMappings++;
+    if (selfSurfaceCheckStatus != "complete") codes?.Add("SELF_SURFACE_CHECK_UNKNOWN");
+    var inspected = 0;
+    foreach (ObjectId id in ids)
+    {
+        var index = inspected++;
+        targetIdsInspected++;
+        var target = ReadTarget(id);
+        bool? own = ownSurfaceIds.Contains(id) ? true : selfSurfaceCheckStatus == "complete" ? false : null;
+        if (own == true)
+        {
+            const string self = "POTENTIAL_SELF_CORRIDOR_SURFACE_TARGET";
+            codes?.Add(self);
+            Warn(self, baseline.Name, region.Name, mappingIndex, index);
+        }
+        if (target.error != null)
+        {
+            targetObjectOpenErrorCount++;
+            var warning = id.IsNull ? "NULL_TARGET_OBJECT_ID" : "TARGET_OBJECT_OPEN_FAILED";
+            codes?.Add(warning);
+            Warn(warning, baseline.Name, region.Name, mappingIndex, index);
+        }
+        if (show && index >= targetObjectOffset && objects.Count < targetObjectLimit)
+            objects.Add(new {
+                objectIndex = index,
+                handle = target.handle,
+                objectType = target.type,
+                name = target.name,
+                matchesOwnCorridorSurface = own,
+                openErrorType = target.error
+            });
+    }
+    if (inspected != ids.Count) throw new InvalidOperationException("Incomplete TargetIds enumeration");
+    var type = info.TargetType.ToString();
+    string choice = null;
+    bool? sameSide = null;
+    var options = "notApplicable";
+    if (ids.Count >= 2)
+    {
+        try
+        {
+            choice = info.TargetToOption.ToString();
+            if (type == "Offset") sameSide = info.UseSameSideTarget;
+            options = "read";
+        }
+        catch (System.Exception ex) when (ex is not OperationCanceledException)
+        {
+            options = "unavailable";
+            optionReadErrors++;
+            const string code = "TARGET_OPTIONS_UNAVAILABLE";
+            codes?.Add(code);
+            Warn(code, baseline.Name, region.Name, mappingIndex);
+        }
+    }
+    if (!show) return;
+    targetMappings.Add(new {
+        mappingIndex, regionSlot,
+        baselineName = baseline.Name,
+        baselineGuid = baseline.BaselineGuid.ToString(),
+        regionName = region.Name,
+        regionGuid = region.RegionGUID.ToString(),
+        startStation = region.StartStation,
+        endStation = region.EndStation,
+        parameterLogicalName = info.LogicalName,
+        parameterDisplayName = info.DisplayName,
+        targetType = type,
+        targetToOption = choice,
+        useSameSideTarget = sameSide,
+        optionStatus = options,
+        subassemblyName = info.SubassemblyName,
+        assemblyGroupName = info.AssemblyGroupName,
+        targetIdCount = ids.Count,
+        targetObjectsInspected = inspected,
+        targetObjectsReturned = objects.Count,
+        targetObjectsTruncated = ids.Count > objects.Count,
+        nextObjectOffset = ids.Count - targetObjectOffset > objects.Count ? (int?)(targetObjectOffset + objects.Count) : null,
+        warningCodes = codes.OrderBy(c => c, StringComparer.Ordinal).ToList(),
+        targets = objects
+    });
+    targetIdsInReturnedMappings += ids.Count;
+    targetIdsInspectedInReturnedMappings += inspected;
+}
 
 foreach (Baseline baseline in corridor.Baselines)
 {
+    if (byBaseline && baseline.BaselineGuid != baselineId) continue;
     var baselineName = baseline.Name;
     if (!string.IsNullOrWhiteSpace(baselineNameFilter)
-        && !baselineName.Equals(baselineNameFilter, StringComparison.OrdinalIgnoreCase))
+        && !string.Equals(baselineName, baselineNameFilter, StringComparison.OrdinalIgnoreCase))
         continue;
     baselineMatched++;
 
     foreach (BaselineRegion region in baseline.BaselineRegions)
     {
         regionsInMatchedBaselines++;
+        if (byRegion && region.RegionGUID != regionId) continue;
         var regionName = region.Name;
         if (!string.IsNullOrWhiteSpace(regionNameFilter)
-            && !regionName.Equals(regionNameFilter, StringComparison.OrdinalIgnoreCase))
+            && !string.Equals(regionName, regionNameFilter, StringComparison.OrdinalIgnoreCase))
             continue;
         regionMatched++;
-
-        SubassemblyTargetInfoCollection targetInfos;
         try
         {
-            targetInfos = region.GetTargets();
+            var infos = region.GetTargets();
+            var slot = 0;
+            foreach (SubassemblyTargetInfo info in infos)
+            {
+                var index = targetMappingTotal++;
+                var localIndex = slot++;
+                try { AuditMapping(baseline, region, info, index, localIndex); }
+                catch (System.Exception error) when (error is not OperationCanceledException)
+                {
+                    Unavailable("TARGET_MAPPING_UNAVAILABLE", baselineName, regionName, error, index);
+                }
+            }
+            if (slot != infos.Count) throw new InvalidOperationException("Incomplete target enumeration.");
         }
-        catch (System.Exception error)
+        catch (System.Exception error) when (error is not OperationCanceledException)
         {
-            targetEnumerationErrorCount++;
-            matchingRegionCountComplete = false;
-            addDiagnostic("REGION_TARGETS_UNAVAILABLE", baselineName, regionName, error);
-            continue;
-        }
-
-        foreach (SubassemblyTargetInfo targetInfo in targetInfos)
-        {
-            targetMappingTotal++;
-            if (targetMappings.Count >= targetLimit) continue;
-
-            ObjectIdCollection targetIds;
-            try
-            {
-                targetIds = targetInfo.TargetIds;
-                if (targetIds == null) throw new System.InvalidOperationException();
-            }
-            catch (System.Exception error)
-            {
-                targetEnumerationErrorCount++;
-                matchingRegionCountComplete = false;
-                addDiagnostic("TARGET_IDS_UNAVAILABLE", baselineName, regionName, error);
-                continue;
-            }
-            targetIdsInReturnedMappings += targetIds.Count;
-            var targetObjects = new List<object>();
-            var mappingWarningCodes = new List<string>();
-            var inspectedTargetIds = 0;
-            foreach (ObjectId targetId in targetIds)
-            {
-                if (inspectedTargetIds >= targetObjectLimit) break;
-                inspectedTargetIds++;
-                targetIdsInspectedInReturnedMappings++;
-
-                string targetHandle = null;
-                try
-                {
-                    if (!targetId.IsNull) targetHandle = targetId.Handle.ToString();
-                }
-                catch
-                {
-                }
-
-                bool? matchesOwnCorridorSurface = null;
-                if (selfSurfaceCheckStatus == "complete")
-                    matchesOwnCorridorSurface = !targetId.IsNull && ownSurfaceIds.Contains(targetId);
-                else if (!mappingWarningCodes.Contains("SELF_SURFACE_CHECK_UNKNOWN"))
-                    mappingWarningCodes.Add("SELF_SURFACE_CHECK_UNKNOWN");
-
-                if (matchesOwnCorridorSurface == true)
-                {
-                    const string selfWarning = "POTENTIAL_SELF_CORRIDOR_SURFACE_TARGET";
-                    mappingWarningCodes.Add(selfWarning);
-                    addWarning(selfWarning, baselineName, regionName);
-                }
-
-                try
-                {
-                    if (targetId.IsNull)
-                    {
-                        targetObjectOpenErrorCount++;
-                        targetObjects.Add(new { handle = (string)null, objectType = (string)null, name = (string)null, matchesOwnCorridorSurface, openErrorType = "NullObjectId" });
-                        addWarning("NULL_TARGET_OBJECT_ID", baselineName, regionName);
-                        continue;
-                    }
-
-                    var targetObject = Transaction.GetObject(targetId, OpenMode.ForRead);
-                    var targetCivilEntity = targetObject as Autodesk.Civil.DatabaseServices.Entity;
-                    targetObjects.Add(new
-                    {
-                        handle = targetHandle,
-                        objectType = targetObject.GetType().FullName,
-                        name = targetCivilEntity?.Name,
-                        matchesOwnCorridorSurface,
-                        openErrorType = (string)null
-                    });
-                }
-                catch (System.Exception error)
-                {
-                    targetObjectOpenErrorCount++;
-                    targetObjects.Add(new { handle = targetHandle, objectType = (string)null, name = (string)null, matchesOwnCorridorSurface, openErrorType = error.GetType().Name });
-                    addWarning("TARGET_OBJECT_OPEN_FAILED", baselineName, regionName);
-                }
-            }
-
-            targetMappings.Add(new
-            {
-                baselineName,
-                regionName,
-                startStation = region.StartStation,
-                endStation = region.EndStation,
-                parameterLogicalName = targetInfo.LogicalName,
-                parameterDisplayName = targetInfo.DisplayName,
-                targetType = targetInfo.TargetType.ToString(),
-                targetToOption = targetInfo.TargetToOption.ToString(),
-                subassemblyName = targetInfo.SubassemblyName,
-                assemblyGroupName = targetInfo.AssemblyGroupName,
-                targetIdCount = targetIds.Count,
-                targetObjectsInspected = inspectedTargetIds,
-                targetObjectsReturned = targetObjects.Count,
-                targetObjectsTruncated = targetIds.Count > inspectedTargetIds,
-                warningCodes = mappingWarningCodes,
-                targets = targetObjects
-            });
+            Unavailable("REGION_TARGETS_UNAVAILABLE", baselineName, regionName, error);
         }
     }
 }
 
-if (!string.IsNullOrWhiteSpace(baselineNameFilter) && baselineMatched == 0)
-    addWarning("BASELINE_FILTER_NO_MATCH", baselineNameFilter, null);
-else if (!string.IsNullOrWhiteSpace(regionNameFilter) && regionMatched == 0)
-    addWarning("REGION_FILTER_NO_MATCH", baselineNameFilter, regionNameFilter);
+if ((byBaseline || !string.IsNullOrWhiteSpace(baselineNameFilter)) && baselineMatched == 0)
+    Warn("BASELINE_FILTER_NO_MATCH", baselineNameFilter, null);
+else if ((byRegion || !string.IsNullOrWhiteSpace(regionNameFilter)) && regionMatched == 0)
+    Warn("REGION_FILTER_NO_MATCH", baselineNameFilter, regionNameFilter);
+
+var status = regionMatched == 0 ? "noMatch"
+    : targetEnumerationErrorCount > 0 || targetObjectOpenErrorCount > 0 || optionReadErrors > 0 || selfSurfaceCheckStatus != "complete" ? "partial"
+    : targetMappingTotal == 0 ? "noMappings"
+    : targetIdsInspected == 0 ? "unassigned" : "complete";
 
 return new
 {
@@ -273,6 +329,8 @@ return new
     corridorHandle = corridor.Handle.ToString(),
     baselineNameFilter = string.IsNullOrWhiteSpace(baselineNameFilter) ? null : baselineNameFilter,
     regionNameFilter = string.IsNullOrWhiteSpace(regionNameFilter) ? null : regionNameFilter,
+    baselineGuid = byBaseline ? baselineId.ToString() : null,
+    regionGuid = byRegion ? regionId.ToString() : null,
     baselineCount = baselineTotal,
     baselineMatched,
     regionsInMatchedBaselines,
@@ -284,16 +342,21 @@ return new
     targetIdsInspectedInReturnedMappings,
     targetIdsUninspectedInReturnedMappings = targetIdsInReturnedMappings - targetIdsInspectedInReturnedMappings,
     targetObjectOpenErrorCount,
-    warningObjectScope = "ObjectIds in returned mappings, limited by targetObjectLimit per mapping",
-    allMatchedTargetsInspected = targetMappingTotal == targetMappings.Count
-        && targetIdsInspectedInReturnedMappings == targetIdsInReturnedMappings
-        && targetObjectOpenErrorCount == 0
-        && targetEnumerationErrorCount == 0
-        && selfSurfaceCheckStatus == "complete",
+    optionReadErrors,
+    status,
+    corridorOutOfDate = corridor.IsOutOfDate,
+    unassignedMappings,
+    targetIdsInspected,
+    distinctTargets = cache.Count,
+    warningObjectScope = "All mapped IDs in all matching regions, independent of the detail page",
+    allMatchedTargetsInspected = status == "complete",
+    targetOffset,
+    targetObjectOffset,
+    nextTargetOffset = targetMappingTotal - targetOffset > targetLimit ? (int?)(targetOffset + targetLimit) : null,
     targetLimit,
     targetObjectLimit,
     targetEnumerationErrorCount,
-    targetEnumerationComplete = matchingRegionCountComplete,
+    targetEnumerationComplete = targetEnumerationErrorCount == 0,
     ownCorridorSurfaceCount = ownSurfaceCount,
     selfSurfaceCheckStatus,
     warningCount,
@@ -311,11 +374,19 @@ return new
 
 ## Usage Notes
 - Pass one freshly verified corridor handle; the template resolves that handle and refuses any object that is not a Corridor.
-- Baseline and region filters are exact names, compared without case sensitivity. The region filter applies within matching baselines.
+- Select the exact baseline and region by GUID, especially for repeated names. Name filters are exact, compared without case sensitivity. All supplied filters must match. `mappingIndex` counts across matching regions. `regionSlot` is the zero-based slot in that region, as in `road_context`.
 - The query reads target mappings from each matching `BaselineRegion.GetTargets()` result and reads mapped objects with `OpenMode.ForRead`. It does not call `SetTargets()` or `Rebuild()`.
-- `TargetType`, `TargetToOption`, `LogicalName`, `DisplayName`, `SubassemblyName`, `AssemblyGroupName`, and `TargetIds` come from Civil 3D's `SubassemblyTargetInfo` API. Returned target objects are capped per mapping; totals and truncation flags remain visible.
+- The Civil 3D 2025 API documents exceptions on selection properties with fewer than two IDs. This query reads `TargetToOption` only with multiple IDs and `UseSameSideTarget` only for multiple `Offset` targets. A null flag is distinct from false. A failed applicable option read leaves IDs visible and increments `optionReadErrors`. The detail page does not limit that check.
+- Same-side selection refers to the attachment point and the subassembly's Side setting. It can fall back to the first target. The mapping alone cannot tell which target Civil actually used. See [Civil 3D 2025 width or offset targets](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-1D60B4B8-622F-4889-98A4-4B5EE82B1658).
 - Run it before and after a profile is swapped or the corridor is rebuilt, and compare the two results. In field use (Civil 3D 2025, reported, not reproduced here) target mappings came back empty after such a change, once 64 at a time, and 3D polylines were not taken as targets by themselves.
 - A `POTENTIAL_SELF_CORRIDOR_SURFACE_TARGET` warning means a target ObjectId matches a surface produced by this same corridor. Treat it as a dependency to review; the warning alone does not prove a build cycle.
-- Target-specific warning counts cover only the ObjectIds in returned mappings, up to `targetObjectLimit` per mapping. `allMatchedTargetsInspected` is false if mappings or target IDs were omitted, a target could not be opened, or enumeration failed; read warning examples with that scope in mind.
+- The audit checks every mapped ID in the selected regions. The two limits control details only.
+  Use the zero-based `mappingIndex` and `objectIndex` of a warning as `targetOffset` and
+  `targetObjectOffset`. Narrow by baseline and region first, then keep those filters unchanged.
+  Recheck identities after an edit. Indexes refer to the current enumeration only.
+- Read `status` with the counts. `noMatch` means no matching region, `noMappings` a matched
+  scope without mappings, `unassigned` no target IDs, `partial` incomplete inspection and
+  `complete` all IDs inspected. Completion is independent of warnings and corridor freshness.
+  An empty optional target is not automatically a fault. Use the actual build for geometry.
 - The read-only audit idea was informed by `DataShortcutCommands.cs` at [Joshua8-AI/Civil3D-mcp, pinned commit 8d1d19249b4245957330acd8af1af90d27b9c0a9](https://github.com/Joshua8-AI/Civil3D-mcp/tree/8d1d19249b4245957330acd8af1af90d27b9c0a9) and `CorridorEditingCommands.cs` at [Jjo37/new-acad, pinned commit 2085394be8dc15a885d97bc8572efc5745441290](https://github.com/Jjo37/new-acad/tree/2085394be8dc15a885d97bc8572efc5745441290); both are MIT-licensed. This skill independently uses the local Civil 3D 2025 API and ports only read-only audit concepts.
 - **Proven offline and on an empty Civil 3D 2025 corridor (2026-10-01):** the exact corridor and its baseline were read successfully, zero matching regions/targets were reported, and `DBMOD` stayed 0. Populated target mappings, self-surface warnings and real dependency behavior remain **Unverified live**. An empty result does not establish the correctness of a work model.

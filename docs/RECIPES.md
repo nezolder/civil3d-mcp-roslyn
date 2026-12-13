@@ -14,6 +14,9 @@ tested on is in its own file (`validation_summary` and notes) and in
 `tests/skills/documented-counts.test.mjs` compares this list with the `skills/` folder, so a recipe
 cannot be added or removed without its row.
 
+See [template conventions](TEMPLATES.md) before choosing styles, codes,
+survey keys or sheet dimensions for a different drawing.
+
 ## Drawing, pictures and files
 
 Folder `skills/drawing/`.
@@ -57,6 +60,7 @@ Folder `skills/alignments/`.
 | `list_alignments` | read | List all alignments in the drawing with name, length, start/end stations |
 | `replace_alignment_with_fixed_primitives` | write | Replace a pre-audited plain siteless alignment with a bounded, pre-planned chain of native fixed lines, arcs, and clothoids while preserving identity and design-speed records |
 | `station_offset` | read | Convert between station+offset and X,Y coordinates along an alignment |
+| `road_samples` | read | Sample a batch of alignment stations, offsets or XY points together with profile heights and TIN surfaces, resolving repeated station numbers and reporting per-source coverage |
 
 ## Profiles
 
@@ -67,6 +71,7 @@ Folder `skills/profiles/`.
 | `create_design_profile_from_pvis` | write | Create one local design profile from explicit ordered PVIs and optional symmetric parabolic curves, each set by its length or by a K-value that keeps its radius when a tangent moves |
 | `create_surface_profile_view` | write | Create one full-length dynamic TIN surface profile and one ordinary profile view from explicitly identified local sources |
 | `list_profiles` | read | List existing profiles with alignment, station range, elevation range, and reference state |
+| `profile_design_check` | read | Verify a design profile against expected PVI stations, elevations and symmetric curves, comparing actual profile heights with independent design calculations at controls and extrema |
 | `profile_elevation_at_station` | read | Read the elevation of an existing profile at one station |
 
 ## Sample lines, sections and section views
@@ -76,6 +81,7 @@ Folder `skills/sections/`.
 | Recipe | Access | What it does |
 | --- | --- | --- |
 | `create_sample_lines` | write | Create perpendicular sample lines on an alignment at explicit stations, a regular interval and optionally geometry points, with set left and right widths, sampled sources and station-based names |
+| `material_list_inventory` | read | List existing quantity takeoff material lists of a sample line group with GUIDs, counts and volume method |
 | `create_section_view_group` | write | Create one native section view group for a sample line group, in draft grid or template-based production placement, with view style, band set, band data sources and station-based view names |
 | `create_section_views` | write | Create bounded individual section views from an existing local sample-line group with explicit styles and measured grid placement |
 | `material_quantity_report` | read | Read bounded station-based cut/fill/usable quantities from one explicitly selected existing Civil material list |
@@ -88,19 +94,27 @@ Folder `skills/sections/`.
 
 ## Corridors and assemblies
 
-Folder `skills/corridors/`.
+Folder `skills/corridors/`. See the [project code workflow](CORRIDOR_CODES.md).
 
 | Recipe | Access | What it does |
 | --- | --- | --- |
 | `add_sample_line_stations_to_corridor` | write | Add the stations where the sample lines of one group cross each corridor baseline as extra corridor stations, in every baseline region they fall into, so that corridor sections are built exactly at the sample lines |
 | `assembly_inventory` | read | List assemblies with their groups and subassemblies (class or Composer package, side, attachment, input parameters by key) and the corridor regions that use each one |
+| `change_impact` | read | Trace affected corridors from drawing handles through baselines, profiles, assembly uses, targets and output surfaces, with suggested rebuild order, cycles and manual checks |
+| `code_set_style_inventory` | read | List code set styles and inspect visible entries in a template, including descriptions and display rules |
 | `corridor_applied_section` | read | Read the built corridor section at one station of a baseline - region, assembly, and per applied subassembly its coded points, links with slope and length, and shapes with area, by offset and elevation |
+| `corridor_code_inventory` | read | Discover a corridor's point, link and shape codes, surface inputs, assembly layout and actual built geometry by region and subassembly |
+| `corridor_offset_check` | read | Check width or offset targets against built cross-sections, the applied attachment point, subassembly side and an optional edge code |
 | `corridor_points_by_code` | read | Read the coded points of the built corridor sections along one baseline, over a station range or at listed stations - per station the offset and elevation of each point with the given codes, the baseline profile elevation, and optionally shape areas by code |
 | `corridor_region_inventory` | read | List the regions of one or all corridors with station range, assembly, applied frequency settings, built and added stations, targets and offset baselines, and report gaps and overlaps between regions of a baseline |
-| `corridor_section_check` | read | Check the built corridor sections of one corridor at its own or at sample line stations for repeated link codes on one side, overlapping links, missing shape codes and too short links, reported by station, side, offset and code |
+| `corridor_section_check` | read | Check the built corridor sections of one corridor at its own or at sample line stations for repeated link codes, overlap on explicitly selected link codes, required shape codes and short links |
 | `corridor_summary` | read | Summarize corridors, baselines, regions, surfaces, targets, and rebuild state with bounded details |
 | `corridor_target_audit` | read | Audit target mappings for one corridor handle with optional baseline and region name filters |
+| `corridor_transition_audit` | read | Inspect configured corridor transitions on a baseline, including raw ranges, parameter and side, candidate overlaps, sampling gaps and nearby built section keys |
 | `rebuild_corridors` | write | Rebuild corridors of the drawing - those that are out of date, or the listed ones - and optionally out-of-date surfaces, and report for each whether it was out of date before and after |
+| `road_context` | read | Map a corridor station range to baseline sources, regions, assemblies, target assignments, offset bases, surfaces and other drawing uses of the same assembly |
+| `road_locator` | read | Find possible corridor baselines and raw stations near one XY point, including several branches at a crossing or along a returning alignment |
+| `road_section` | read | Measure outward crossfall and width on a coded point pair or one two-vertex link per side, with optional design context and grouped slope deviations |
 
 ## Data shortcuts and references
 
@@ -156,4 +170,4 @@ Folder `skills/workflows/`.
 | Recipe | Access | What it does |
 | --- | --- | --- |
 | `earthwork_report` | read | Summarize an existing ground surface, alignments, and existing profiles in a read-only report |
-| `road_design_readiness` | read | Check whether the active drawing has the proven MT_2025 Hungary baseline styles for a basic road-design workflow |
+| `road_design_readiness` | read | List the actual drawing or template styles and check optional exact project requirements |

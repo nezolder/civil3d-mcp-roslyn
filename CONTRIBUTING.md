@@ -22,13 +22,16 @@ dotnet build plugin/Civil3dMcpPlugin -c Release
 
 Needs Node.js 22 or later and the .NET 8 SDK. The reference assemblies are described in
 [C_References/README.md](C_References/README.md); they are never committed. On Linux add
-`-p:EnableWindowsTargeting=true` to the plugin build: everything compiles there, but the Autodesk
-assemblies cannot be loaded, and `npm run test:plugin` assumes Windows. CI runs on Windows with
+`-p:EnableWindowsTargeting=true` to the plugin build. The plugin core tests use test doubles and
+run on Linux too. The Autodesk assemblies themselves cannot be loaded there. CI runs on Windows with
 the regional setting hu-HU, so text built from numbers must use `CultureInfo.InvariantCulture`.
 
 ## Checks before a pull request
 
-- `node --test tests/errors/*.test.mjs tests/skills/*.test.mjs tests/transport/*.test.mjs tests/plugin/*.test.mjs tests/benchmark/benchmark.test.mjs`
+- `node --test tests/errors/*.test.mjs tests/skills/*.test.mjs tests/transport/*.test.mjs tests/plugin/*.test.mjs tests/benchmark/*.test.mjs`
+- `npm run test:plugin` and `npm run test:transport` include the .NET tests
+- `npm run test:road` runs the [offline road workflow](tests/road/README.md)
+  through the MCP server and Roslyn without Autodesk assemblies
 - `npm run test:skills` compiles every recipe against the Civil 3D 2025 reference assemblies
   (see [C_References/README.md](C_References/README.md); without Civil 3D,
   `node scripts/fetch-autodesk-references.mjs` fetches them). CI runs it on every pull request too.
@@ -38,6 +41,15 @@ the regional setting hu-HU, so text built from numbers must use `CultureInfo.Inv
   and `packaging/antigravity-plugin/`, and the release package with its installer)
 - After changing `packaging/codex-plugin/`: `node scripts/package-connector.mjs`, then
   `node scripts/check-codex-install.mjs --codex-js <@openai/codex>/bin/codex.js` (CI runs it too)
+
+To measure repeated named reads locally after `npm run build`, run
+`node tests/roslyn/measure-query-cache.mjs`. Five rounds alternate the order of
+three separate .NET processes. Each warms the compiler, clears the cache and
+checks 100 coordinate pairs on a simulated straight alignment. The JSON
+includes all runs and medians for different literal inputs, different
+parameterized inputs and one repeated literal. This measures script execution
+and serialization with the real Roslyn compiler. Civil 3D and network costs
+are outside this experiment.
 
 Offline tests and a successful compile are not evidence of how Civil 3D behaves; a change that
 touches live behaviour needs a live test.
@@ -61,6 +73,10 @@ modify a real work project:
 - Record what was proven, and on which commit, in `docs/validation/`.
 - The live smoke test ([docs/LIVE_SMOKE.md](docs/LIVE_SMOKE.md)) builds its own test drawing and
   needs no copy of a work drawing; run it after installing a new plugin and server.
+- To test another machine without a development setup, build the server and plugin
+  from the same clean commit, then run `node scripts/package-release.mjs --include-smoke`.
+  The prebuilt test kit and checksum go to `dist/smoke/`. Use a separate output
+  folder from published releases, which omit the runner.
 
 ## Documentation
 

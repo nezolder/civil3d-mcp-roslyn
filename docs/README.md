@@ -10,7 +10,9 @@ Start with the [README](../README.md) for what the project is and how to install
 | [USAGE.md](USAGE.md) | The working order for assistants: status, target drawing, write inputs, receipt, readback, errors. The server serves this text itself (`civil3d_skills`, `action: "guide"`) |
 | [RECIPES.md](RECIPES.md) | Every recipe in the catalogue, by category |
 | [SKILL_CATALOG.md](SKILL_CATALOG.md) | How recipes are found and run by name, their metadata, the task guides, the API lookup |
-| [ENGINEERING_SKILLS.md](ENGINEERING_SKILLS.md) | Six engineering recipes in detail, with limits and upstream attribution |
+| [ENGINEERING_SKILLS.md](ENGINEERING_SKILLS.md) | Engineering workflows, limits and upstream attribution |
+| [TEMPLATES.md](TEMPLATES.md) | Style and code discovery, project-specific names, measurement and plot units, local validation |
+| [CORRIDOR_CODES.md](CORRIDOR_CODES.md) | Discover point, link and shape codes from templates, assemblies and built geometry, including different labels on each side |
 
 ## Reference
 

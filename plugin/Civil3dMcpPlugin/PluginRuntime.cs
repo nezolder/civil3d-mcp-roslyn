@@ -38,6 +38,7 @@ public sealed class JsonRpcDispatchException : Exception
 
   public string Code { get; }
   public bool OperationCommitted { get; }
+  internal JsonNode? ErrorData { get; init; }
 }
 
 /// <summary>
@@ -210,7 +211,7 @@ public static class PluginRuntime
     try
     {
       object? result;
-      if (method is "getCivil3DHealth" or "apiLookup")
+      if (method is "getCivil3DHealth" or "apiLookup" or "readResultPage")
       {
         result = await CommandDispatcher.DispatchAsync(
           method,
@@ -222,6 +223,7 @@ public static class PluginRuntime
       else
       {
         reservation = ReserveWriteIdempotency(method, parameters);
+        if (record != null) record.WriteId = reservation.WriteId;
         using (var lease = await OperationGate.EnterAsync(method, cancellationToken, benchmarkMeasurement))
         {
           result = await CommandDispatcher.DispatchAsync(
@@ -233,9 +235,15 @@ public static class PluginRuntime
             record
           );
         }
-        reservation.Complete();
       }
       return SerializeResult(id, result, benchmarkMeasurement, record);
+    }
+    catch (Exception ex) when (record is { CommitUncertain: true })
+    {
+      journalErrorCode = "CIVIL3D.COMMIT_UNCERTAIN";
+      return SerializeError(id, journalErrorCode,
+        "Commit did not finish normally. Do not repeat the write. Check the drawing and journal. " + ex.Message,
+        benchmarkMeasurement, record);
     }
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {
@@ -245,26 +253,25 @@ public static class PluginRuntime
     catch (JsonRpcDispatchException ex)
     {
       journalErrorCode = ex.Code;
-      if (ex.OperationCommitted)
-      {
-        reservation.Complete();
-      }
-      return SerializeError(id, ex.Code, ex.Message, benchmarkMeasurement, record);
+      if (ex.OperationCommitted && record != null) record.Committed = true;
+      return SerializeError(id, ex.Code, ex.Message, benchmarkMeasurement, record, ex.ErrorData);
     }
     catch (Exception ex)
     {
-      journalErrorCode = "CIVIL3D.TRANSACTION_FAILED";
+      journalErrorCode = record is { Committed: true } ? "CIVIL3D.COMMAND_FAILED" : "CIVIL3D.TRANSACTION_FAILED";
       return SerializeError(
         id,
-        "CIVIL3D.TRANSACTION_FAILED",
-        ex.Message,
+        journalErrorCode,
+        record is { Committed: true } ? "The write committed before the command failed. Do not repeat it. " + ex.Message : ex.Message,
         benchmarkMeasurement,
         record
       );
     }
     finally
     {
-      reservation.ReleaseIfIncomplete();
+      // The transaction can finish before command completion, save or
+      // response handling fails. Only a known pre-commit failure frees a key.
+      reservation.Finish(record, journalErrorCode != null);
       if (record is { IsWrite: true })
       {
         WriteJournal.Append(
@@ -274,6 +281,15 @@ public static class PluginRuntime
   }
 
   internal static void ResetIdempotencyForTests() => Idempotency.ResetForTests();
+
+  internal static object? InspectWrite(JsonObject? parameters)
+  {
+    var key = IdempotencyRegistry.ParseOptionalKey(parameters);
+    if (key == null) return null;
+    if (!string.Equals(GetOptionalString(parameters, "instanceId"), InstanceId, StringComparison.OrdinalIgnoreCase))
+      throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", "Use the original instanceId with idempotencyKey.");
+    return Idempotency.Inspect(key);
+  }
 
   private static IdempotencyReservation ReserveWriteIdempotency(
     string method,
@@ -460,7 +476,8 @@ public static class PluginRuntime
     string code,
     string message,
     InternalBenchmarkMeasurement? benchmarkMeasurement = null,
-    ExecutionRecord? record = null)
+    ExecutionRecord? record = null,
+    JsonNode? errorData = null)
   {
     var response = new JsonObject
     {
@@ -472,6 +489,7 @@ public static class PluginRuntime
         ["message"] = message,
       },
     };
+    if (errorData != null) response["error"]!["data"] = errorData;
     if (benchmarkMeasurement != null)
     {
       response[InternalBenchmarkMeasurement.ResponsePropertyName] =

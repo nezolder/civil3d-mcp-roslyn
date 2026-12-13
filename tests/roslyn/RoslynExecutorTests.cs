@@ -1,10 +1,20 @@
 using Civil3DMcpPlugin;
 
+if (args is ["--measure-queries", var mode])
+{
+  await QueryCacheMeasurement.Run(mode);
+  return;
+}
+
 // Runs the real RoslynExecutor against stub globals. Host-independent: no
 // Autodesk assemblies or Civil 3D process are needed.
 var tests = new (string Name, Func<Task> Run)[]
 {
   ("repeated script is served from the cache", RepeatedScriptIsCachedAsync),
+  ("road stations can be indexed and matched in a script", RoadStationsAsync),
+  ("named reads reuse compiled code with fresh typed arguments", QueryArgumentsAsync),
+  ("query cache handles only supplied literals and keeps failures on the original line", QueryBoundariesAsync),
+  ("a query compile fallback keeps the original diagnostics and executes at most once", QueryFallbackAsync),
   ("failed compilation is reported every time and never cached", FailedCompilationIsNotCachedAsync),
   ("cache stays bounded and keeps recent scripts", CacheIsBoundedAsync),
   ("runtime failure reports exception type and script line", RuntimeFailureLineAsync),
@@ -57,6 +67,125 @@ foreach (var (name, run) in tests)
 }
 
 static ScriptContext Context() => new();
+
+static async Task QueryArgumentsAsync()
+{
+  static string Code(int i) => $$"""
+    var title = "F\u0151\u00fat \"{{i}}\"";
+    var distance = -{{i}}.125d;
+    var active = {{(i % 2 == 0 ? "true" : "false")}};
+    var offset = -2147483648;
+    var count = 9007199254740991L;
+    var labels = new string[] { "A\n", "B" };
+    var values = new double[] { {{i}}d, -0.75d };
+    var samples = new (double raw, int side, string code, bool found)[] { {{(i == 0 ? "" : $"({i}d, -1, \"ETW\", false)")}} };
+    var first = samples.Length == 0 ? "empty" : Road.StationKey(samples[0].raw) + samples[0].code;
+    var point = (double)values[0];
+    values[0] = 999;
+    return new { title, distance, active, offset, count, label = labels[0], first, point, current = Value };
+    """;
+  var names = new[] { "labels", "samples", "distance", "title", "values", "count", "offset", "active" };
+  var first = QueryParameters.Prepare(Code(0), names)!.Value;
+  var second = QueryParameters.Prepare(Code(1), names.Reverse().ToArray())!.Value;
+  Assert(first.Code == second.Code && !first.Code.Contains("2147483648", StringComparison.Ordinal) &&
+    !first.Code.Contains("ETW", StringComparison.Ordinal), "compiled body depends on supplied values or declaration order");
+
+  async Task<string> Run(int i, bool cache)
+  {
+    var globals = new ScriptContext { QueryNames = cache ? names : null, Value = 800 + i };
+    var value = await RoslynExecutor.ExecuteAsync(Code(i), globals, null, readOnly: true);
+    var row = ResultSerializer.Serialize(value)!;
+    Assert((double?)row["point"] == i && (int?)row["current"] == 800 + i &&
+      (string?)row["first"] == (i == 0 ? "empty" : i + "ETW"), "previous inputs or drawing state leaked into the result");
+    return row.ToJsonString();
+  }
+  var expected = new List<string>();
+  for (int i = 0; i < 6; i++) expected.Add(await Run(i, false));
+  await Run(2, true); // load any remaining framework assemblies before comparing cache size
+  RoslynExecutor.ClearCache();
+  for (var i = 0; i < 24; i++)
+    Assert(await Run(i % 6, true) == expected[i % 6], "typed values must serialize exactly like the caller's literals");
+  Assert(RoslynExecutor.CachedScriptCount == 1, "same read schema and body should share one compiled script");
+}
+
+static async Task QueryBoundariesAsync()
+{
+  foreach (var literal in new[] { "1 + 2", "Value", "false ? 1 : 2", "new[] { 1, 2 }", "null", "-Value", "default(int)" })
+    Assert(QueryParameters.Prepare($"var number = {literal}; return number;", ["number"]) == null,
+      "do not rebind expressions, globals or untyped values");
+  var body = "var number = 5; var other = 1; return number + other;";
+  Assert(QueryParameters.Prepare(body, ["x"]) == null && QueryParameters.Prepare(body, ["number", "x"]) == null &&
+    QueryParameters.Prepare(body, ["number", "number"]) == null, "unknown or duplicate declarations keep literal behavior");
+  var partial = QueryParameters.Prepare(body, ["number"])!.Value;
+  Assert(partial.Code.Contains("var other = 1;", StringComparison.Ordinal), "omitted defaults remain in the cache key");
+  Assert(partial.Code != QueryParameters.Prepare(body.Replace("= 1;", "= 2;"), ["number"])!.Value.Code,
+    "a change outside the supplied parameters must change the compiled body");
+  var write = new ScriptContext { QueryNames = ["number"] };
+  Assert(Equals(await RoslynExecutor.ExecuteAsync(body, write, null, readOnly: false), 6) &&
+    write.QueryValues.Length == 0, "writes always keep exact source text");
+  var error = "var number = 0;\nvar divisor = number;\nreturn Value / divisor;";
+  try
+  {
+    await RoslynExecutor.ExecuteAsync(error, new ScriptContext { QueryNames = ["number"] }, null, readOnly: true);
+    throw new Exception("expected divide by zero");
+  }
+  catch (JsonRpcDispatchException ex)
+  {
+    Assert(ex.Message.Contains("line 3", StringComparison.OrdinalIgnoreCase), "runtime line changed: " + ex.Message);
+  }
+  Assert(Equals(await RoslynExecutor.ExecuteAsync(error.Replace("= 0;", "= 2;"),
+    new ScriptContext { QueryNames = ["number"] }, null, readOnly: true), 20), "a failed run cannot poison later values");
+}
+
+static async Task QueryFallbackAsync()
+{
+  static InternalBenchmarkMeasurement Trace() => InternalBenchmarkMeasurement.TryCreate(
+    System.Text.Json.Nodes.JsonNode.Parse("""
+    {"_benchmarkMeasurement":{"schemaVersion":"civil3d-mcp-internal-measurement/v1","correlationId":"run-0123456789abcdef0123456789abcdef"}}
+    """)!.AsObject())!;
+  RoslynExecutor.ClearCache();
+  var trace = Trace();
+  var globals = new ScriptContext { QueryNames = ["number"] };
+  // The method shadows the generated expression. The caller's code is valid.
+  const string conflict = "T QueryInput<T>(int i) => default;\nvar number = 6;\nValue++;\nreturn number + 1;";
+  var answer = await RoslynExecutor.ExecuteAsync(conflict, globals, trace, readOnly: true);
+  Assert(Equals(answer, 7) && globals.Value == 42 && globals.QueryValues.Length == 0,
+    $"literal fallback must only run once and without generated arguments ({answer}, {globals.Value}, {globals.QueryValues.Length})");
+  Assert(trace.CompilationAttempts == 1 && trace.CompilationErrors == 0, "avoid binding a different method");
+  const string invalid = "var number = 1; return number + MissingValue_26;";
+  var expected = await FailQueryAsync(invalid, Context());
+  trace = Trace();
+  try
+  {
+    await RoslynExecutor.ExecuteAsync(invalid, globals, trace, readOnly: true);
+    throw new Exception("expected a compile error");
+  }
+  catch (JsonRpcDispatchException actual)
+  {
+    Assert(actual.Code == expected.Code && actual.Message == expected.Message, "compile positions must refer to the caller's code");
+    Assert(trace.CompilationAttempts == 2 && trace.CompilationErrors == 2, "record the generated and original attempts");
+  }
+  const string refused = "var number = 4;\nValue++;\nreturn new SampleLineGroup().GetSectionSources().Count + number;";
+  for (int i = 0; i < 2; i++)
+  {
+    var error = await FailQueryAsync(refused, globals);
+    Assert(error.Code == "CIVIL3D.SANDBOX_VIOLATION" && error.Message.Contains("line 3.", StringComparison.Ordinal)
+      && globals.Value == 42, "a cached read must keep query validation and line numbers");
+  }
+  var failed = await FailQueryAsync("var number = 7; Value++; throw new System.Exception(number.ToString());", globals);
+  Assert(failed.Message.Contains("7", StringComparison.Ordinal) && globals.Value == 43,
+    "a runtime exception may not trigger a retry");
+}
+
+static async Task RoadStationsAsync()
+{
+  var result = await RoslynExecutor.ExecuteAsync("""
+    var index = Road.Stations(new[] { 4.0, 3.75, 4.0, 2.0 });
+    var match = index.Locate(3.7501, 0.02);
+    return match.Status + "/" + Road.StationKey(match.Built.Value) + "/" + index.Count;
+    """, Context());
+  Assert(Equals(result, "snapped/3.75/3"), "the Road helper must preserve raw station values");
+}
 
 static async Task<JsonRpcDispatchException> FailAsync(string code)
 {

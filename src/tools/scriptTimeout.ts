@@ -19,9 +19,7 @@ export const timeoutSecondsSchema = z
   .max(MAX_SCRIPT_TIMEOUT_SECONDS)
   .optional()
   .describe(
-    `Optional script time limit in seconds (default ${DEFAULT_SCRIPT_TIMEOUT_SECONDS}, ` +
-      `max ${MAX_SCRIPT_TIMEOUT_SECONDS}). A script still running at the limit is stopped and rolled back, ` +
-      "so raise this for a known long operation instead of repeating the call."
+    `Script limit in seconds (default ${DEFAULT_SCRIPT_TIMEOUT_SECONDS}). Raise for long operations.`
   );
 
 /**

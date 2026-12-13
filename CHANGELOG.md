@@ -10,6 +10,787 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-13 · Default write checks and reviewed recipes first, again
+
+The shortened startup texts of the previous entries had left the write checks and the choice
+between a recipe and new C# to the assistant. They are back in the working order, the
+`civil3d_execute` and `civil3d_query` descriptions and the four task guides, with a lighter backup
+rule: every write carries `requireClean: true` and, for a change to keep, `saveDrawing: true`;
+`backup: true` is asked for on the first write to a drawing in a session and before a large or
+risky change, not on each small write of a saved series. Where a reviewed recipe fits, it runs by
+name; new C# is for what no recipe covers. The working order again says to read the `writing`
+topic before the first write and the `errors` topic after an error or timeout. The
+[validation index](docs/validation/README.md) maps the build ids of the generated-road records to
+public commits.
+
+**Evidence.** Offline only: the usage-guide tests check the restored rules in the instructions and
+the tool description and keep the size limits (startup texts about 9.8 kB, instructions 1.4 kB).
+No plugin or recipe code changed.
+
+## 2026-12-13 · Check the destination after a drawing switch
+
+The [20428f9 test](docs/validation/live-smoke-20428f9-2026-12-13.md)
+passed 23/23 road controls. X4 first saw DBMOD 1 at script entry after a
+cached 0 on the same drawing. The guide and `switch_drawing` recipe now
+distinguish the source receipt, the destination snapshot and the check
+inside a write. The plugin and recipe execution are unchanged.
+
+**Evidence.** Both DWG hashes matched their pre-switch values on one
+generated metric drawing and its copy in Civil 3D 2025.2.6. Offline
+tests on both execution paths confirmed that `requireClean` and the
+default clean check for `backup` refuse a write when the current flag
+is 1 despite a cached 0. The cause and any in-memory changes remain
+unverified. This run omitted earthwork.
+
+## 2026-12-12 · Trace DBMOD around the generated drawing switch
+
+The [test runner](docs/LIVE_SMOKE.md#reading-the-switch-diagnostics)
+checks each switch source, samples the destination's cached status
+around the existing X4 read, and records the modified flag at three
+points in the script. It compares both DWG contents by SHA-256 as well
+as file metadata. The extra checks introduce no drawing edits or saves.
+
+**Evidence.** Offline simulation covers marks confined to each stage,
+lost replies, stale identity, incomplete change lists, content changes
+with unchanged metadata and missing digests. The C# script compiled
+against the 2025 API. This trace has not run in Civil 3D. The earlier
+X4 observations still have no established cause.
+
+## 2026-12-12 · Live checks of generated roads and volumes on 174834f
+
+[Three Windows tests](docs/validation/live-smoke-174834f-2026-12-12.md) passed all
+23 road controls and twice all 29 controls with earthwork. R18 now verified
+both unchanged lanes and retained the deliberate right-side deviation.
+R19 returned only visible point entries while the built inventory found
+links and shapes as well.
+
+**Evidence.** Civil 3D 2025.2.6, one Hungarian metric setup. X4 reported
+DBMOD 1 after each return to the main drawing. The earlier V2 and V3
+failures did not recur. Their causes, the X4 trigger, project codes and
+office templates remain unverified.
+
+## 2026-12-12 · Resolve sample line styles by source type
+
+`create_sample_lines` and `set_sample_line_group_sources` now check the
+same source families, reject ambiguous source handles and verify the
+applied sampling flag and any requested style ID. Use a code set style
+for the corridor and a section style for its surface. Leave the style
+empty for pipes and grading. The sampling-off path leaves the style alone.
+
+**Evidence.** Offline tests cover the same name in both collections,
+duplicate handles, unsupported assignments and simulated readback mismatch.
+A named style on a real corridor source still needs local verification.
+
+## 2026-12-12 · Choose a stock fixture consistently across installations
+
+The Windows runner respects `--template` and prefers an exact folder
+match to `--language` among multiple stock templates. With several
+choices and no match it lists the folders for an explicit selection.
+The [template guide](docs/TEMPLATES.md) covers project-specific checks.
+
+**Evidence.** Offline tests cover both folder orders, no templates,
+one language and ambiguous installations.
+
+## 2026-12-12 · Identify model viewports in sheet templates
+
+Sheet planning and group creation use `Layout.GetViewports()` to exclude
+the paper viewport. An explicit `checkViewportHandle` in one named layout
+chooses the dimensions to check when model windows differ. Civil still
+receives the layout for production placement. Missing reference sections
+or nonrectangular clips withhold a positive fit recommendation.
+
+**Evidence.** Civil 3D 2025 API compilation and synthetic tests with
+multiple viewports, clipped extents and incomplete sources. Template
+viewport enumeration and actual placement await a local check.
+
+## 2026-12-12 · Discover survey descriptions on COGO points
+
+`list_cogo_points` adds `view: "codes"`, literal `codes`, pages and handles.
+`create_cogo_points` can explicitly apply the drawing's description keys
+with `applyDescriptionKeys: true`. Raw and full descriptions are separate.
+The default leaves the explicit pass off.
+
+**Evidence.** Offline fixtures exercise exact groups and dispatch. Native
+key matches, style overrides and layers still need the intended template.
+
+## 2026-12-12 · Check identity when names or filenames coincide
+
+Single-object reads by name prefer an exact spelling and accept a unique
+case-insensitive fallback. An ambiguous lookup reports candidate handles.
+`delete_tin_surface_points` can bind a write to both the exact name and
+the `surfaceHandle` from a previous `listOnly` run. A new GIS axis export
+checks the existing file's drawing path, alignment name and handle before
+replacing it. Use a different `outputPath` when identity is uncertain.
+
+**Evidence.** Offline tests cover duplicate and case-variant names on
+synthetic objects, a simulated TIN deletion and actual file collisions
+in a temporary directory. They do not establish which name collisions
+Civil 3D allows.
+
+## 2026-12-12 · Preserve GeoJSON field identity across templates
+
+`draw_geojson_features` keeps case variants separate, assigns stable
+property names across row order and field selection, reads layer inputs
+independently and reports names that converge on a single CAD layer.
+Review the returned mapping in a preview before reusing a property set.
+Rejected ambiguous fields need an exact spelling. World files with a
+decimal comma require `worldDecimalSeparator: ","` in
+`insert_georeferenced_images`. The default remains a decimal point.
+
+**Evidence.** Offline parsing tests cover different value types, field
+order, punctuation, non-Latin text, layer collisions, long names and both
+decimal separators. Native property sets and raster placement with these
+inputs still require a local test.
+
+## 2026-12-12 · Separate drawing units, plotted sizes and station display
+
+The two template sheet recipes handle metre, international foot and US
+survey foot models with 1 to 1 millimetre or inch paper. Give a verified
+`paperMmPerUnit` for other setups and `bandMmPerUnit` when using bands
+in a foot drawing. The fit report considers top and bottom bands in
+each view. A null `fitsAll` means the fit could not be established.
+
+`useCivilStationText` opts into Civil's formatted station in sample line
+and group view names. Explicit `{km}` and `{m}` parts convert feet to
+metric lengths. `plot_view_image` can list local plot options, locate
+model space by type and take an explicit media name and file format.
+
+**Evidence.** 2025 API compilation and synthetic tests cover conversions,
+both band directions, display names and raster formats. Earlier live tests
+used metric sheets. Other units and the new options await live testing.
+
+## 2026-12-12 · Select styles and survey codes from the actual drawing
+
+`road_design_readiness` lists 17 families with independent pages. It supports
+explicit `requiredStyles` pairs. An inventory has `overallReady: null`.
+Use `preset: "MT_2025"` to request the earlier Hungarian check. A name
+unreadable because of a partial scan stays unresolved.
+
+**Migration.** Supply `alignmentStyleName` and `alignmentLabelSetName` to
+`create_alignment_from_polyline`, and `profileStyleName` and `profileViewStyleName`
+to `create_surface_profile_view` alongside its existing label set and band set.
+The generated smoke run checks the six fixture names at S2 and exercises
+the public recipes at F3 and F4.
+
+Both survey recipes accept a `codes` array of literal values. The breakline
+recipe groups code values exactly by default. `exactCodes: false` restores
+trimmed case-insensitive grouping. Coincident XYs can belong to distinct
+strings. Check duplicate and height conflict counts in a preview.
+Region inventory now includes logical target names alongside display text.
+
+**Evidence.** All templates compiled against the 2025 API. Synthetic tests
+covered custom and incomplete style collections, exact survey values,
+coincident points and the smoke run. Native style enumeration, label and
+band contents and the new survey grouping await live checks.
+
+## 2026-12-12 · Read project point, link and shape codes without a fixed vocabulary
+
+[Project code discovery](docs/CORRIDOR_CODES.md) separates visible style rules,
+layout, surface inputs and observations on a main baseline. The catalogue
+now contains 68 recipes. The server and plugin share the `corridorCodes`
+feature for grouped observations and link-only measurement. Use `exactCodes`
+to preserve case and spaces in follow-up queries. Keep the same method for
+both archived section reads.
+
+**Migration.** `corridor_section_check` now requires `overlapLinkCodes` to
+enable an overlap check. Supply `["Top"]` explicitly where that code has the
+intended meaning. Inspect `ruleCoverage`. A nonempty `shapeCodes` filter in
+`corridor_points_by_code` now enables shape reads by itself.
+
+**Offline evidence.** The 2025 API references compile all recipes. The MCP
+road workflow reconciles 378 observations across 21 sections and checks 42
+side measurements on a synthetic, multilingual assembly. A separate test checks
+380 ordered pairs of replacement labels on fixed geometry. R19 exercises style
+enumeration in the generated runner. These changes still need live verification.
+
+## 2026-12-12 · Separate corridor freshness from rebuild participation
+
+[Three Windows runs on d67e5bc](docs/validation/live-smoke-d67e5bc-2026-12-12.md)
+exposed a misleading section comparison. Both `NeedsProcessing` switches must
+be enabled for a region to participate. Check `IsOutOfDate` separately. The
+section archive now uses v3. Comparisons explain how to handle older archives.
+The section summary replaces `pendingRegions` with `rebuildDisabledStations`.
+`road_locator` offers a unique nearby built key when projection differs by
+roundoff, leaving the exact projected key intact.
+
+The generated test checks the two stock lanes after W8 and W9 and derives
+the labels from their upper links. It keeps compact write receipts on failure,
+stops on an unconfirmed save, measures both TINs before V2, rereads the active
+volume before V3 and records a second DBMOD observation after a dirty switch.
+The save diagnostic avoids attributing every `eFileAccessErr` to another writer.
+
+**Evidence.** The most complete Windows run passed 23/28 controls, including
+the two planar volume balances. Separate diagnostics identified the Hungarian
+labels and two incorrectly excluded sides. The fixes have offline tests with
+the MCP tools, Roslyn, generated geometry, result files and injected failures.
+A new live run is needed. The causes of V2, V3 and X4 remain open.
+
+## 2026-12-12 · Let callers narrow discovery to reads or writes
+
+`requiresWrite` is optional on catalogue lists and searches. It filters by
+recipe metadata before scoring and paging, including partial results and the
+first parameter card. Omitting it keeps the original mixed search order.
+
+**Offline evidence.** The regression originally returned 66 recipes for a
+read-only list. MCP tests check exact read and write partitions, combined
+category filters, cursor mismatch, partial coverage and unfiltered results.
+Real agents' use of this option remains unmeasured.
+
+## 2026-12-12 · Add known earthwork quantities to the generated drawing
+
+The optional `--earthwork` run adds a second plane, a volume TIN and two
+closed squares. It checks source order, units, factors, current state, cut,
+fill and explicit balances in the active drawing and its saved backup.
+The two squares give 120 cut, 80 fill and −72 after factors.
+
+**Offline evidence.** The 23 runner tests include independent integration
+over 160 cells and eight cases with wrong answers. The test kit includes
+the optional module. Native TIN calculations and file reads still need a
+Windows run.
+
+## 2026-12-12 · Package the live runner for a Windows test machine
+
+`node scripts/package-release.mjs --include-smoke` adds the runner, its nine
+C# bodies and the test instructions to a separate pre-release kit. The kit
+uses the local server from the ZIP. Install the matching per-user plugin
+for the test. Normal release contents are unchanged.
+
+**Offline evidence.** The 57 packaging and runner tests include inventory,
+hash checks, extraction and CLI startup outside a checkout. That last check
+caught a CLI bug that required a live target even for `--help`. Running
+against the Windows host remains unverified.
+
+## 2026-12-12 · Report generated road coverage alongside the smoke result
+
+The CLI, Markdown and JSON report show how many of 22 road controls passed.
+Warnings, failed steps, skips and cases omitted for lack of features or
+stock subassemblies have separate lists. The exit code stays compatible.
+
+**Offline evidence.** The 21 runner tests include a complete simulation,
+missing lanes, disabled files, an older plugin, a stopped run and injected
+errors in measured values. The checks still need the Windows host.
+
+## 2026-12-12 · Keep relevant recipes in partial search results
+
+When no recipe covers the full question, strong matches on one fewer term
+stay visible with a per-result term count. A weak parameter mention could
+previously remove the recipe whose name matched the main task. Added Civil
+vocabulary for survey, TIN and profile queries and distinguished Hungarian
+terms for tangents and affected objects.
+
+**Offline evidence.** The extra-parameter case previously omitted the named
+recipe. MCP tests check partial counts across pages and views, exact names
+and bilingual examples. Examples used for tuning cannot establish success
+on new requests.
+
+## 2026-12-12 · Select sample groups and page their lines independently
+
+`section_inventory` accepts alignment and group handles, separate offsets
+and limits, and reports unreadable line positions. Group-only reads skip
+opening line objects. An agent can feed the group handle and exact station
+keys into material selection and volume checks.
+
+**Offline evidence.** The previous inventory could count a 51st group but
+could not page to it. Tests now follow 51 groups and 255 lines, including a
+missing line, plus separate and simultaneous reply cuts. R5 covers the final
+line on the generated drawing. Native execution remains pending.
+
+## 2026-12-12 · Put a concrete verification suggestion on each write card
+
+Each of the 23 write cards now includes `verify_after`. For example, a profile
+card points to the independent read that accepts the original PVI rows and
+curve mode. The detailed notes are available when needed. Known recipes
+still run directly.
+
+**Offline evidence.** MCP tests cover search and get, check the references
+against named reads and reject malformed hints. The hints do not run any
+extra calls. Their effect on agent decisions in Civil 3D remains unmeasured.
+
+## 2026-12-12 · Detect section movement in plan
+
+`road_section` now matches direct links in world XY as well as offset and
+elevation. The archive comparison includes each endpoint's plan distance.
+An invalid or missing corridor reference leaves changes unresolved.
+
+**Offline evidence.** A translation of (0.003, 0.004) previously appeared
+unchanged. One of 202 observations now reports a shift at a tolerance of
+0.0045, with zero slope change. Missing and invalid references both give
+unknown coverage. Native XY checks remain pending.
+
+## 2026-12-12 · Preserve raw station precision across reads
+
+Cards mark 27 scalar and list inputs that also accept copied raw station keys.
+The binder regenerates the same numeric literal as for a JSON number. Station
+conversion, profile elevation and sample line inventory also return exact keys.
+
+**Offline evidence.** The binder rejected a copied key before this change. Tests cover
+exponents, long fractions, invalid labels and numeric overflow. The MCP workflow
+reuses the .NET keys in a second query. Native endpoint checks remain pending.
+
+## 2026-12-12 · Check compact table compatibility before compiling a recipe
+
+Older plugins may provide the original `SaveTable` without its compact overload or the
+public `ResultFilesEnabled` flag. The server now checks the `compactTables` feature for
+named recipes using either, including calls that only return inline data.
+
+**Offline evidence.** With only the older features the first quantity read reached a
+loopback host before the fix. All four affected recipes now require the updated plugin.
+Two-argument `SaveTable` calls remain available. Native mixed-version testing is pending.
+
+## 2026-12-12 · Locate plausible road branches from XY
+
+`road_locator` finds perpendicular feet on tangents and the near side of circular
+arcs. It confirms signed offsets against `PointLocation` and keeps multiple visits to
+one location. Main baseline uses include region GUIDs and adjacent built stations.
+Unsupported geometry and missing sources make the scan incomplete.
+
+**Offline evidence.** The 66 named recipes compile against 2025 references. Tests include
+2000 circular controls, returning axes, different corridors of the same name, a shared
+endpoint and a failed reverse check. The road workflow now starts at XY. Added live
+smoke controls for the empty material list (R11a) and a known off-axis point (R12a).
+Native projection and geometry access need the Windows run.
+
+## 2026-12-12 · Separate quantity windows from ending-station sums
+
+The former second snippet is now the named `material_list_inventory` query.
+`material_quantity_report` returns a native increment sum within exact sample-line
+boundaries separately from the original ending-station sum. Empty selections return
+null totals. Incomplete evidence withholds the window. Summary, paging and archive
+views make large lists accessible without repeating every detail in the reply.
+
+**Offline evidence.** All 65 named recipes compile against 2025 references. Tests cover
+missing, stale, moved and duplicate samples and delivery cuts. The MCP workflow reconciles
+a four-interval quantity against the 101-row archive. The earlier live QTO record predates
+these changes. Repeat it with this build to check native identities, increments and DBMOD.
+
+## 2026-12-12 · Recognize more road engineering terms
+
+The ranker recognizes engineering station notation, additional Hungarian compounds and
+English terms for design changes. The QTO recipe is discoverable for existing sample-line
+earthwork quantities. The similarly named `earthwork_report` is an inventory.
+
+**Offline evidence.** The Node catalogue tests include direct names and examples of transitions,
+crossfall, affected objects, region overlaps and QTO. These are development examples.
+Selection by a real agent on an unfamiliar drawing remains unmeasured.
+
+## 2026-12-12 · Reuse the search index for unchanged recipe files
+
+The server rereads the catalogue on every call. It reuses parsing and term weights only
+when the entire source text agrees. Only the last scan is retained. Searches distinguish
+engineering abbreviations such as TIN and ETW from letters inside unrelated words.
+
+**Offline evidence.** The server picked up an edit with the same byte count and file time,
+a change from read to write, and removal. Mutating a returned recipe left later calls intact.
+Repeated lookups and searches were faster in a local in-memory MCP test. Desktop latency remains
+unmeasured.
+
+## 2026-12-12 · Recheck a reviewed crossing plan before editing
+
+`add_sample_line_stations_to_corridor` can select one baseline by GUID. Supply the optional
+`expectedPlanKey` to compare all pages, source vertices, crossing results, nearby station matches
+and affected regions inside the write transaction. A mismatch or incomplete check returns
+`WRITE_REJECTED` before the corridor is opened for write. The two lists have separate page
+counts because a crossing on a boundary can add a station to two regions.
+
+**Offline evidence.** The two-drawing fixture caught changed vertices, missing data, a replacement
+drawing, a shifted station, a region change beyond the first page and a different rebuild request.
+The unchanged plan applied once. W0b tests preview, paging and rejection on a generated drawing.
+Its runner was tested with doubles. Native projections and repeated DWG reads need live verification.
+
+## 2026-12-12 · Check intended crossfall changes by station and side
+
+`road_section` accepts independent reference spans on either side. Each span overrides a
+constant at the actual built station. Adjacent spans must agree at the join. A gap without
+a reference has its own count. Geometry can be complete even when design coverage is partial.
+The archive comparison checks the full reference definition, including the curve type.
+
+**Offline evidence.** All seven 2025 curve formulas were checked against 8414 signed controls.
+Two designs reverse the expected judgement for three right-hand measurements in the 28-call
+MCP road test. R16a adds a varying reference to the generated drawing smoke test. Its runner
+was tested with simulated responses. Native Civil 3D reads remain unverified.
+
+## 2026-12-12 · Exercise a road investigation through MCP and Roslyn
+
+`npm run test:road` follows a kilometre of synthetic road through the TypeScript tools, loopback
+transport, C# compilation, measurement and result paging. It checks transition controls, code
+coverage, the first and last out-of-tolerance station, a repaired state, a stale build and a
+replacement target with unchanged geometry. CI runs it alongside the plugin tests.
+
+**Offline evidence.** The 26 calls passed on Linux with hu-HU. The named and compact views
+agreed on all 84 points. Exactly three of 202 observations changed. The host objects, request
+dispatcher and document state are doubles. Native Civil measurements and updates still need
+the [live smoke test](docs/LIVE_SMOKE.md).
+
+## 2026-12-12 · Sample the coverage of an offset target
+
+`corridor_offset_check` relates a specific region's Offset slot to the
+applied attachment offset and an optional edge code. It intersects station
+normals with indexed line and circular geometry. Summaries distinguish
+gaps, opposite-side intersections, multiple candidates, changes of assembly
+and unknowns. Search retains both concepts in Hungarian target compounds.
+
+**Offline** — Compiled against Civil 3D 2025 metadata. Tested 2000 generated
+circular arcs, 10000 indexed crossings and complete recipe cases with 2D and
+3D polylines, feature lines, compound alignments, shared boundaries, shifted
+origins and stale targets.
+**Unverified** — Native path extraction, applied offsets and how individual
+subassemblies use configured targets. The check makes no selection claim.
+
+## 2026-12-12 · Respect target selection property availability
+
+The target audit and road context read the multiple-target choice only with
+at least two IDs. They read the same-side option only on multi-ID Offset slots.
+The option now participates in the assignment key. Re-capture older keys.
+The audit can filter by baseline and region GUIDs and reports region-local
+positions. Option failures leave ID coverage visible.
+
+**Offline** — The previous audit failed with the documented exceptions on
+empty and single-ID slots. Fixtures now cover those cases, multiple offset,
+elevation and pipe targets, an unreadable option beyond the first page, two
+same-name branches and a side change with identical assigned objects.
+**Unverified** — Actual getter behavior and selection on a populated corridor.
+
+## 2026-12-12 · Compare lane observations before and after an edit
+
+Two independent `road_section` archives can be compared through the existing
+result action. The plugin checks drawing identity and observation scope, pairs
+raw stations and sides, and compares full-precision values. The default page
+shows differences, unknowns and persistent design deviations. Summary counts
+cover the paired pages even when the response is filtered.
+
+**Offline** — The recipe found three deliberately flat right-side stations.
+Their correction left 199 controls unchanged. Separate runs exercised an
+unintended change on the left, a changed subassembly, shifted or removed
+stations, tiny elevation changes, stale and incomplete reads. The file tests
+verify both sources and pagination. Simulated smoke step R18 checks two
+independent reads with an intentionally offset design reference.
+**Unverified** — Native sample identity and before/after data in Civil 3D.
+
+## 2026-12-12 · Reuse the compiled body of a named query
+
+Different station numbers, handles, lists or tuple rows can share compiled C#.
+Only named reads pass a hint. The audit keeps the literal source hash. Each
+execution gets its own inputs and reads the drawing again. The server setting
+`CIVIL3D_MCP_QUERY_CACHE=literal` provides a control for comparisons.
+
+**Offline** — Compiled 36 parameterized queries against Civil 3D 2025 metadata.
+Roslyn tests compare typed values and mutated arrays with literal results,
+including escaped names, empty and populated tables, compile diagnostics,
+read guards and a runtime failure. Dispatcher tests cover active and saved
+reads and ignore the hint on writes.
+**Unverified** — Performance, assembly loading and equality on live drawings.
+
+## 2026-12-12 · Prepare the next Civil 3D run
+
+The generated smoke test now checks the design parabola, station and offset grids,
+the TIN plane, active and saved dependencies, assignment keys, the stock lane on
+each side, and a deliberately different comparison target on the right. It also
+checks rejection with a requested save, retained write status and snapshot pages.
+
+**Offline** — The simulated run binds each named recipe with the real TypeScript
+binder. Fifteen injected bad replies plus a changed file stamp and a lost page
+exercise the new checks and stop rules.
+**Unverified** — Every added case in a live Windows Civil 3D process.
+
+## 2026-12-12 · Preserve dotted column names
+
+Snapshot filters and selections parse a field path once and distinguish a literal
+`[a.b]` column from a nested `a.b`, following the existing table summary.
+
+**Offline** — Tested both names in the same row and a nested list selection on
+both host doubles. **Unverified** — A running Civil 3D session.
+
+## 2026-12-12 · Store detailed road measurements with a short summary
+
+`road_samples`, `road_section` and `corridor_points_by_code` accept an optional
+`archive` view. The summary distinguishes measured coverage from stored rows.
+Point and section records keep the request index even when a station was missed.
+Scripts can check `ResultFilesEnabled` and use `SaveTable(name, rows, compact: true)`.
+
+**Offline** — All templates compile with the 2025 references. Recipe doubles check
+one profile read per station, missed stations, repeated requests, both sides, failed
+sections and deferred geometry. Plugin tests cover compact file and inline paths.
+**Unverified** — Actual project scale, Civil values and local file performance.
+
+## 2026-12-12 · Read selected rows of a previous output
+
+`SaveTable` and eligible `fullResult` files carry a short-lived `resultRef`.
+`civil3d_skills` can project and filter whole rows by original position without
+restarting the script. Replies record the original drawing, call type and time.
+The Codex connector's existing approval setting for this read-only tool applies.
+
+**Offline** — MCP routing and both plugin test backends cover named columns,
+numeric ranges, sparse pagination, overlapping projections, missing fields,
+expired or changed files, a busy host and the absence of new transactions.
+**Unverified** — A running Civil 3D session and saved drawing paths on Windows.
+
+## 2026-12-12 · Batch alignment, profile and surface reads
+
+`road_samples` evaluates station and offset grids, numeric stations after equations
+or XY points. It resolves all candidate raw stations, leaves ambiguous selections
+open, and reports axis levels separately from offset terrain measurements. View a
+table, the incomplete rows, or per-column extremes and coverage over the full input.
+An alignment inventory now includes raw range keys and station equation counts.
+
+**Offline** — Compiled against Civil 3D 2025. Compared 72,300 station inversions with
+a forward enumeration. Synthetic profiles and TIN surfaces covered unusable offsets,
+missing points, ambiguous labels, stale sources, signed differences and pagination.
+**Unverified** — Native station equations, branch choice in XY projection, references
+and Civil elevation and grade values on real models.
+
+## 2026-12-12 · Distinguish cold compilations from corrections
+
+The benchmark counts recompilation after a failed compile within a logical operation.
+V2 traces can label interleaved operations. Two successful cold reads can now pass on
+the first try. A cache hit clears the outstanding failure without a compile. Aggregates
+keep the earlier total-minus-one metric separate.
+
+**Offline** — External and plugin trace fixtures cover interleaved reads, corrected
+scripts, warm recovery, missing data and legacy event compatibility.
+**Unverified** — A multi-step live benchmark with an independent engineering result.
+
+## 2026-12-12 · Inspect the outcome of a keyed write
+
+While busy, status passes on the current stage and elapsed times. With the original
+instance and idempotency key it looks up one reservation without entering the Civil
+queue. A fresh write ID links this observation to its receipt and journal. The key,
+code and script result are excluded. Absence of an entry establishes no outcome.
+
+**Offline** — Exercised blocked and completed calls, refused writes, save failure,
+uncertain commit, duplicate requests and eviction in plugin tests. Verified routing
+between two loopback instances and status delivery in both MCP views.
+**Unverified** — A lost reply and subsequent reconciliation in running Civil 3D.
+
+## 2026-12-12 · Verify a design profile independently
+
+`profile_design_check` accepts the ordered inputs of the profile creation recipe.
+It compares parent, PVI coordinates, curve extents and actual elevations against a
+separate tangent and parabola calculation. It also supports exact comparison of
+observed PVI fields and reports missing measurements separately. `list_profiles`
+returns alignment handles and round-trip station strings.
+
+**Offline** — Compiled against Civil 3D 2025. Compared 1000 generated elevations
+with a quadratic Bézier construction and checked changed and incomplete reads,
+including an incorrect elevation between unchanged intersections.
+**Unverified** — Native PVI types and extents, DREFs, saved comparisons and station
+equations. This read covers tangents and symmetric parabolas.
+
+## 2026-12-12 · Estimate downstream effects before an edit
+
+`change_impact` traces drawing-local links between selected handles, assemblies,
+profiles, baseline sources, targets, corridor surfaces and optional TIN volume inputs.
+It separates the schedulable local order from cycles and blocked consumers, flags
+static and referenced inputs, and compares observed downstream relationships across
+calls. This is a read. No procedure automatically applies the suggested order.
+
+**Offline** — All 62 script templates compiled. Reachability, cycles and blocked
+consumers agreed with an independent closure calculation on 250 generated graphs.
+Synthetic corridor fixtures exercised target substitution, incomplete reads, references
+and a concrete cycle. A 10,000-node chain ran without recursive traversal.
+**Unverified** — Native links, offset and profile variants, real rebuild propagation.
+The scope deliberately excludes indirect operations such as surface pastes, sample
+sources and links in other drawings.
+
+## 2026-12-12 · Separate transition configuration from measured changes
+
+The read-only `corridor_transition_audit` reports transition sets in API order, incomplete
+definitions, native values, nearby built controls and possible overlaps. Its interval sweep
+compares matching side, parameter and subassembly labels. Two intervals meeting only at an
+endpoint do not count as an overlap. No applied parameter collection is traversed.
+
+**Offline** — Compiled against Civil 3D 2025. Synthetic fixtures check unset values, sides,
+page limits, partial reads and the overlap count against an independent all-pairs scan.
+**Unverified** — Native `getTransitions()` behavior and order, availability on references,
+and which setting actually controls the model. Check Panorama and the applied geometry.
+
+## 2026-12-12 · Measure crossfall by side and localize exceptions
+
+`road_section` pairs project-selected point codes within one applied subassembly occurrence.
+It checks direct segments by default, reports ties and can identify a caller-selected
+chord. Measured outward slope and optional deviations in percentage points are separate.
+Runs break at missed stations, changes of region, subassembly or evidence, and shared
+boundaries. Detailed reads include the alignment display station, horizontal entity and
+profile information, separating symmetric parabola PVIs from profile elevations.
+
+**Offline** — Verified 1000 known grades and synthetic sections including a right-hand
+six-point deviation, reversed links, duplicate codes and incomplete coverage. All 60
+templates compiled with the 2025 API.
+**Unverified** — Native results, project-specific code meanings, profile and station-equation
+behavior, offset and complex assemblies. No design standard or automatic cause is inferred.
+
+## 2026-12-12 · Map the dependencies of a bounded road section
+
+The read-only `road_context` recipe relates a corridor, main and offset sources, regions,
+assemblies, targets and output surfaces. It reports direct uses of the same assembly outside
+the selected page. Closed bounds preserve both sides of a region boundary. The result names
+the drawing and storage source and separates referenced object state from scan coverage.
+Optional comparison keys detect changes in ordered target mappings, including equal-count
+substitutions. A missing page or unreadable mapping remains unchecked.
+
+**Offline** — Compiled all 59 C# templates against 2025 metadata. Synthetic fixtures checked
+shared boundaries, feature lines, stale references, other assembly uses and changed targets.
+The server checks for the drawing-file helper even when the recipe reads the active drawing.
+**Unverified** — Every native read in the new recipe, real target selections and consistency
+across a save, reopen or synchronization. A target key covers configuration only.
+
+## 2026-12-12 · Preserve section boundaries and offer compact point tables
+
+The applied-section and point-code reads accept a baseline GUID, retain every containing
+region at a boundary and report the applied assembly separately. A crossing link has no
+single outward grade. The point-code read pages whole requests (50 by default), with
+named rows, a table or code coverage. Named reads with a serializer cut withhold the
+incomplete geometry, preserving the original truncation report. A cut verification plan
+keeps sample handles aligned with its rows. Free C# replies pass through unchanged.
+
+**Offline** — Synthetic 21-section fixture, JSON characters measured before transport and
+tokens estimated with `gpt-tokenizer` 3.4.0, `o200k_base`. Rows used 13,648 characters
+(4,232 tokens), table 4,752 (2,017) and summary 850 (226). The summary omits geometry.
+The host-free recipe suite verified codes, sides, shapes, ambiguous boundaries, error
+isolation and station limits. Server tests included cuts within an item.
+**Unverified** — These measurements on actual project drawings and live Civil geometry.
+
+## 2026-12-12 · Check sample crossings in the corridor drawing
+
+`add_sample_line_stations_to_corridor` returns the source group and drawing identity separately
+from the target corridor. Its `stationPlan` carries a baseline GUID and exact raw station for each
+discovered in-region crossing, including those already present. Pass this list directly to
+`corridor_section_check` after rebuilding. `planOnly` allows planning and pagination without
+calling AddStation. The write resolves the original baseline and region by GUID before applying.
+
+**Offline** — Two drawing fixtures with a colliding handle, same-name baselines, a shared
+endpoint and a pre-existing station passed planning, simulated addition, repetition and
+independent section readback. The scripts compiled against the 2025 API.
+**Unverified** — Native side-database access, post-rebuild GUID stability and real intersections.
+The offset sign-change algorithm can miss tangencies and multiple crossings in a segment.
+
+## 2026-12-12 · Separate attempted, resolved and evaluated sections
+
+The `Road` script global indexes exact built stations once. A tie stays unresolved and a
+raw key survives numeric display rounding. Catalogue scripts using it require the plugin's
+`roadMath` feature. The server checks the template before substituting parameter strings.
+The section check distinguishes eligibility, attempts, duplicates, unavailable assemblies,
+read failures and rule coverage. Findings can be paged independently. A baseline-GUID plan
+can select a set of crossings on different alignments.
+
+**Offline** — Compared index results to 2000 full scans and exercised the helper in Roslyn.
+With ten requests the complete recipe counted seven checks, two unbuilt stations and one
+late failure. Other fixtures covered all four finding kinds, pages, cancellation and DREF
+selection. Metadata compilation and both MCP tool paths passed.
+**Unverified** — The new counts, plans and read paths on a live Civil 3D 2025 drawing.
+
+## 2026-12-12 · Preserve mixed corridor branches and count beyond display limits
+
+The summary and region inventory identify baseline sources by type and handle. The region scan
+tracks the farthest covered end across nested regions and counts all findings. Assembly usage
+counts every scanned region. A failed station read leaves the rebuild count unknown. The
+fixed-primitive replacement checks direct alignment dependencies on main and offset baselines
+and in mapped targets before mutation. The K-value recipe notes now reflect the earlier
+[live measurement](docs/validation/street-recipes-d6eb7e8-2026-11-24.md).
+
+**Offline** — All 58 scripts compiled. Full-recipe fixtures exercised mixed sources, 103 shared
+uses, 203 gaps, nested coverage and unknown counts. The extracted pre-write dependency scan
+ran against main, offset and feature-line branches with and without mapped targets.
+**Unverified** — Mixed and referenced corridors in Civil 3D, indirect dependencies, and the
+new checks during an actual replacement. The replacement itself was not run.
+
+## 2026-12-12 · Inspect target IDs beyond the detail page
+
+The target audit scans all matching mappings and assignments, caches repeated object reads in
+the current transaction, and pages detail by zero-based offsets. A warning names its mapping
+and object index. An empty scope, missing mappings, unassigned targets and partial inspection
+have distinct statuses. The offline suite now checks every recipe as a Roslyn submission with
+script globals and aliases in addition to the method-body checks.
+
+**Offline** — The 101st mapping's second assignment to the corridor's own surface was detected
+and retrieved separately in a recipe fixture. Tests cover unreadable targets, missing filters
+and empty regions. All 58 script blocks compiled against the Civil 3D 2025 references.
+**Unverified** — Populated live mappings, target interpretation and scan time on project drawings.
+
+## 2026-12-12 · Make volume signs, sources and partial sums explicit
+
+The three TIN volume recipes retain native results and report explicit raw and adjusted
+fill-minus-cut balances, surface freshness, drawing units and ordered sources. A bounded
+calculation isolates unreadable and degenerate boundaries, rejects duplicate numeric handles,
+uses WCS vertices and leaves totals null when nothing was measured. Overlaps still count twice.
+The [earlier live record](docs/validation/volume-recipes-b7c09a3-2026-10-08.md) documents how
+the TIN results were compared to the Volumes Dashboard.
+
+**Offline** — New Roslyn fixtures run the actual whole and bounded recipe bodies against
+in-memory objects. Tests include 120 cut, 80 fill, deliberately conflicting native signs, zero,
+pure cut and fill, factors, stale flags, partial results and no coverage. Metadata compilation
+passed against Civil 3D 2025.
+**Unverified** — New outputs on live TIN surfaces, curved or tilted boundaries and upstream
+reference freshness. The fixtures supply volume values and do not simulate triangulation.
+
+## 2026-12-12 · Reduce tool descriptions and allow direct execution of familiar recipes
+
+Short descriptions and the core guide leave the choice of a named recipe, an adapted template
+or custom C# to the caller. They distinguish transaction rollback from external effects and the
+receipt from independent verification. Set `CIVIL3D_MCP_TOOL_DETAILS=full` for extra examples.
+
+**Offline** — In a stdio snapshot the three tools' serialized schemas and core instructions
+dropped from 4,745 to 2,190 tokens (`o200k_base`). All fields apart from descriptive text matched.
+Tests also compare compact and expanded modes.
+**Unverified** — Actual agent actions, billed tokens, task accuracy and latency in clients.
+
+## 2026-12-12 · Rank recipe searches and optionally include a card
+
+Search now ranks exact names, aliases and engineering terminology before slicing pages. It
+recognizes common Hungarian inflections and English plurals. Read/write intent influences
+rank only. The first page defaults to five suggestions. `view: "card"` adds parameters,
+defaults and evidence to the page's first result. List stays alphabetical with twenty per page.
+
+**Offline** — All 57 recipe names with spaces ranked first, up from 38. MCP tests check aliases,
+inflected terms, read/write pairs, partial matches, page continuity and card parity.
+**Unverified** — Choice of recipe, token cost and end result on unseen engineering assignments.
+
+## 2026-12-12 · Keep catalogue pages usable with long queries
+
+List and search cursors now bind the offset to short fingerprints of the filters and the ordered
+matches. Restart without a cursor after an upgrade or a change to the matching metadata. Guide
+links now recognize explicit `skill: "corridor_summary"` references as well as plain recipe names.
+
+**Offline** — Long multilingual filters, catalogue changes between pages and the previously
+missing guide link failed before the fix and passed afterwards over MCP and in the loader.
+**Unverified** — Page navigation in a desktop client.
+
+## 2026-12-12 · Restrict cleanup to unchanged plugin outputs
+
+The result and image folders can contain unrelated files. Cleanup formerly matched by extension.
+Completed outputs now have per-file records. Cleanup checks metadata and a content hash before
+deleting anything. Edited or unregistered files, including old versions' outputs, stay in place.
+New JSON and JSON Lines files use exclusive creation.
+
+**Offline** — The plugin tests exercise age and byte limits, unrelated files, edited and incomplete
+outputs, interrupted writes, and the difference between `ImageFile` and `NewImagePath`.
+**Unverified** — Pruning while multiple live Civil 3D instances are writing.
+
+## 2026-12-12 · Abort refused catalogue writes before commit
+
+All 23 write recipes now use `return RejectWrite(reason, details)` when a precondition fails.
+They require a plugin advertising `rejectWrite`. The client receives `CIVIL3D.WRITE_REJECTED`,
+the receipt and optional structured details. Plain script results keep their meaning.
+**Offline:** checked the templates against the 2025 references, simulated a refusal in the
+dispatcher and checked old and new plugin replies over loopback. Existing live records for
+recipe refusals predate this change. Check with the matching plugin on a test DWG before release.
+
+## 2026-12-12 · Keep a write key through host completion failures
+
+The plugin now finishes the reservation from the transaction state even when a host command fails
+after a successful commit. A commit that throws reports `CIVIL3D.COMMIT_UNCERTAIN`, keeps the key
+and leaves `committed` null. Neither the receipt nor the journal assumes rollback. A missing plugin
+feature no longer prompts an assistant to drop inputs such as `preview`. **Offline:** reproduced the
+late failure before the fix. Tested with and without a save, simulated interrupted commits on both
+backends, existing pre-commit failures and preview, and an older loopback plugin. No fault was
+injected in a live drawing.
+
+## 2026-12-12 · Run the plugin core and all benchmark tests offline on Linux
+
+The test drawings and output paths now follow the test host's path conventions. The production
+drawing guard and output path checks are unchanged. **Offline:** the plugin core suite including
+both dispatch backends, and all 11 read-only runner cases passed on Linux with test doubles.
+Windows CI still covers Windows paths. These tests make no calls to Civil 3D.
+
 ## 2026-12-10 · GIS file exchange: axis out, images and GeoJSON in
 
 - **Why:** downloading map services, clipping national datasets and transforming coordinates

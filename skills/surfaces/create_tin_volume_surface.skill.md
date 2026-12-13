@@ -6,7 +6,8 @@ requires_write: true
 aliases: ["térfogatfelület létrehozása két felület között", "create TIN volume surface between existing ground and design", "földmunka mennyiség térfogatfelülettel", "bevágás feltöltés térfogatfelület"]
 workflow_tags: ["modeling", "quantity_read"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025: created by name with factors 1.2/0.9 and saved; surface, sources, factors and volumes persisted after document reopen. After a source edit it reported out of date and returned new volumes after rebuild."
+validation_summary: "Live 2025 on 174834f verified two saved volumes and factors on generated planes. A prior creation failed before commit on d67e5bc. Cause unresolved. Check the receipt and both TINs."
+verify_after: "Read `surface_volume` by name. Check ordered source handles, factors, freshness and fillMinusCut before using the balance."
 parameters:
   - name: baseSurfaceHandle
     type: string
@@ -50,7 +51,7 @@ var isHandle = new Func<string, bool>(value =>
 if (!isHandle(baseSurfaceHandle) || !isHandle(comparisonSurfaceHandle)
     || baseSurfaceHandle.Equals(comparisonSurfaceHandle, StringComparison.OrdinalIgnoreCase))
 {
-    return new { success = false, error = "Supply two distinct hexadecimal surface handles." };
+    return RejectWrite("Supply two distinct hexadecimal surface handles.");
 }
 
 if (string.IsNullOrWhiteSpace(volumeSurfaceName)
@@ -58,13 +59,13 @@ if (string.IsNullOrWhiteSpace(volumeSurfaceName)
     || volumeSurfaceName.Length > 255
     || volumeSurfaceName.Any(char.IsControl))
 {
-    return new { success = false, error = "volumeSurfaceName must be a trimmed non-empty name of at most 255 characters without control characters." };
+    return RejectWrite("volumeSurfaceName must be a trimmed non-empty name of at most 255 characters without control characters.");
 }
 
 if (!double.IsFinite(cutFactor) || !double.IsFinite(fillFactor)
     || cutFactor <= 0 || fillFactor <= 0 || cutFactor > 10 || fillFactor > 10)
 {
-    return new { success = false, error = "cutFactor and fillFactor must be finite, greater than 0 and at most 10." };
+    return RejectWrite("cutFactor and fillFactor must be finite, greater than 0 and at most 10.");
 }
 
 foreach (ObjectId existingId in CivilDoc.GetSurfaceIds())
@@ -72,7 +73,7 @@ foreach (ObjectId existingId in CivilDoc.GetSurfaceIds())
     var existing = Transaction.GetObject(existingId, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Surface;
     if (existing != null && existing.Name.Equals(volumeSurfaceName, StringComparison.OrdinalIgnoreCase))
     {
-        return new { success = false, error = "A surface with this name already exists.", volumeSurfaceName };
+        return RejectWrite("A surface with this name already exists.", new { volumeSurfaceName });
     }
 }
 
@@ -94,12 +95,9 @@ var baseSurface = ResolveSurface(baseSurfaceHandle);
 var comparisonSurface = ResolveSurface(comparisonSurfaceHandle);
 if (baseSurface == null || comparisonSurface == null)
 {
-    return new {
-        success = false,
-        error = "Both handles must identify existing non-volume Civil 3D surfaces in this drawing.",
-        baseFound = baseSurface != null,
-        comparisonFound = comparisonSurface != null
-    };
+    return RejectWrite(
+        "Both handles must identify existing non-volume Civil 3D surfaces in this drawing.",
+        new { baseFound = baseSurface != null, comparisonFound = comparisonSurface != null });
 }
 
 ObjectId styleId = ObjectId.Null;
@@ -115,7 +113,7 @@ if (styleName.Length > 0)
     }
     if (styleId.IsNull)
     {
-        return new { success = false, error = "The requested surface style does not exist.", styleName };
+        return RejectWrite("The requested surface style does not exist.", new { styleName });
     }
 }
 
@@ -139,14 +137,19 @@ return new {
     style = volumeSurface.StyleName,
     baseSurface = new { name = baseSurface.Name, handle = baseSurface.Handle.ToString() },
     comparisonSurface = new { name = comparisonSurface.Name, handle = comparisonSurface.Handle.ToString() },
+    drawingUnits = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString(),
+    volumeUnits = "drawing units cubed",
+    isOutOfDate = volumeSurface.IsOutOfDate,
     cutFactor = volumeSurface.CutFactor,
     fillFactor = volumeSurface.FillFactor,
     unadjustedCut = volumes.UnadjustedCutVolume,
     unadjustedFill = volumes.UnadjustedFillVolume,
     unadjustedNet = volumes.UnadjustedNetVolume,
+    fillMinusCut = volumes.UnadjustedFillVolume - volumes.UnadjustedCutVolume,
     adjustedCut = volumes.AdjustedCutVolume,
     adjustedFill = volumes.AdjustedFillVolume,
-    adjustedNet = volumes.AdjustedNetVolume
+    adjustedNet = volumes.AdjustedNetVolume,
+    adjustedFillMinusCut = volumes.AdjustedFillVolume - volumes.AdjustedCutVolume
 };
 ```
 
@@ -155,5 +158,5 @@ return new {
 - This is a write-capable template: confirm the full drawing identity first and run it with `civil3d_execute`; use `saveDrawing: true` only for an approved save.
 - The volume surface stays in the drawing. It references its base and comparison surfaces, so after the road model or ground changes it can be rebuilt and read again with `bounded_volumes` or `surface_volume` instead of being recreated. Until it is rebuilt, `isOutOfDate` is true and the old volumes are returned; with automatic rebuild off, rebuild it in Civil 3D first.
 - Base is subtracted from comparison: where the comparison surface is lower than the base, the volume is cut; where it is higher, fill. Choose the order deliberately (for example existing ground as base, corridor datum as comparison).
-- Volumes are in drawing units cubed (m³ in a metric drawing). Adjusted values apply the cut and fill factors; unadjusted values do not.
+- Volumes are in drawing units cubed (m³ in a metric drawing). Use `fillMinusCut` (raw) or `adjustedFillMinusCut` (after factors) for an explicit balance, positive for excess fill. The other net fields retain their native values.
 - Source surfaces may be data-shortcut references; they are not modified.

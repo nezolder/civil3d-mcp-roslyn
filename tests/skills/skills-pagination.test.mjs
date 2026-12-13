@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { registerSkillsTool } from "../../build/tools/skillsTool.js";
 
-async function withSkillsClient(run) {
+async function withSkillsClient(run, options) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const server = new McpServer({ name: "skills-test", version: "1.0.0" });
-  registerSkillsTool(server);
+  registerSkillsTool(server, options);
   const client = new Client({ name: "skills-test-client", version: "1.0.0" });
 
   try {
@@ -140,6 +142,54 @@ test("list/search keep compatible fields, deterministic order, and metadata-only
   });
 });
 
+test("the normalized recipe name always ranks first on the public search page", async () => {
+  await withSkillsClient(async client => {
+    const { skills } = await listEverySkill(client);
+    const missed = [];
+    for (const { name } of skills) {
+      const query = name.replaceAll("_", " ").toUpperCase();
+      const page = await callSkills(client, { action: "search", query, limit: 1 });
+      if (page.results[0]?.name !== name || page.partial) missed.push([name, page.results[0]?.name]);
+    }
+    assert.deepEqual(missed, []);
+  });
+});
+
+test("ranked search pages are slices of one stable order, independent of view and page size", async () => {
+  await withSkillsClient(async client => {
+    const args = { action: "search", query: "corridor" };
+    const all = await callSkills(client, { ...args, limit: 50 });
+    const first = await callSkills(client, args);
+    assert.equal(first.returned, 5);
+    assert.ok(first.total > first.returned);
+    let cursor = first.nextCursor;
+    const names = first.results.map(result => result.name);
+    while (cursor) {
+      const page = await callSkills(client, { ...args, cursor, limit: 3, view: "full" });
+      names.push(...page.results.map(result => result.name));
+      cursor = page.nextCursor;
+    }
+    assert.deepEqual(names, all.results.map(result => result.name));
+    assert.equal(new Set(names).size, all.total);
+  });
+});
+
+test("search can include a single parameter card without an extra round trip", async () => {
+  await withSkillsClient(async client => {
+    const args = { action: "search", query: "corridor targets", limit: 3 };
+    const compact = await callSkills(client, args);
+    const withCard = await callSkills(client, { ...args, view: "card" });
+    const [top, ...rest] = withCard.results;
+    assert.equal(top.name, "corridor_target_audit");
+    const card = await callSkills(client, { action: "get", view: "card", skillName: top.name });
+    assert.deepEqual(top, { ...card, category: compact.results[0].category });
+    assert.ok(rest.length >= 1);
+    assert.deepEqual(rest, compact.results.slice(1));
+    assert.equal(withCard.nextCursor, compact.nextCursor);
+    assert.deepEqual((await callSkills(client, { ...args, query: "zzqqx", view: "card" })).results, []);
+  });
+});
+
 test("list cursor covers first, middle, and last pages without overlap or omission", async () => {
   await withSkillsClient(async (client) => {
     const inventory = await listEverySkill(client);
@@ -183,6 +233,47 @@ test("list cursor covers first, middle, and last pages without overlap or omissi
       cursor: first.nextCursor,
     });
     assert.deepEqual(repeatedMiddle, middle);
+  });
+});
+
+test("the optional write filter partitions the catalogue before search, cards and pagination", async () => {
+  await withSkillsClient(async client => {
+    const { skills } = await listEverySkill(client);
+    for (const requiresWrite of [false, true]) {
+      const expected = skills.filter(s => s.requires_write === requiresWrite);
+      assert.ok(expected.length > 1);
+      const args = { action: "list", requiresWrite, limit: 1 };
+      const first = await callSkills(client, args);
+      assert.equal(first.total, expected.length);
+      const actual = [...first.skills];
+      let cursor = first.nextCursor;
+      while (cursor) {
+        const next = await callSkills(client, { ...args, limit: 10, cursor });
+        actual.push(...next.skills);
+        cursor = next.nextCursor;
+      }
+      assert.deepEqual(actual, expected);
+      await callSkillsError(client, { action: "list", cursor: first.nextCursor }, /filters/);
+      const query = { action: "search", category: "surfaces", query: "elevation", requiresWrite, limit: 1, view: "card" };
+      const top = await callSkills(client, query);
+      assert.equal(top.total, 2);
+      assert.equal(top.results[0].requires_write, requiresWrite);
+      assert.ok(top.results[0].parameters.length > 0);
+      const last = await callSkills(client, { ...query, cursor: top.nextCursor, view: "full" });
+      assert.equal(last.results[0].requires_write, requiresWrite);
+      assert.notEqual(last.results[0].name, top.results[0].name);
+      await callSkillsError(client, { ...query, cursor: top.nextCursor, requiresWrite: !requiresWrite }, /filters/);
+    }
+
+    // A perfect write match must not suppress a partial match among reads.
+    const exact = { action: "search", category: "surfaces", query: "delete_tin_surface_points" };
+    const unfiltered = await callSkills(client, exact);
+    assert.equal(unfiltered.results[0].name, exact.query);
+    const reads = await callSkills(client, { ...exact, requiresWrite: false });
+    assert.ok(reads.total > 0);
+    assert.equal(reads.partial, true);
+    assert.ok(reads.results.every(s => s.requires_write === false));
+    assert.deepEqual(await callSkills(client, exact), unfiltered);
   });
 });
 
@@ -234,10 +325,11 @@ test("category and search filters are applied before pagination", async () => {
     assert.equal(searchFirst.total, expectedTotal);
     assert.equal(searchLast.total, expectedTotal);
     assert.equal(searchLast.truncated, false);
-    assert.deepEqual(
-      [...searchFirst.results, ...searchLast.results].map((result) => result.name),
-      [...first.skills, ...last.skills].map((skill) => skill.name)
-    );
+    const surfaceResults = [...searchFirst.results, ...searchLast.results].map((result) => result.name);
+    assert.equal(surfaceResults[0], "list_surfaces", "a broad noun leads with inventory");
+    const fullSearch = await callSkills(client, { action: "search", category: "surfaces", query: "surface", limit: 50 });
+    assert.deepEqual(surfaceResults, fullSearch.results.map(item => item.name), "pages preserve relevance");
+    assert.deepEqual([...surfaceResults].sort(), [...first.skills, ...last.skills].map(skill => skill.name));
 
     const intersection = await callSkills(client, {
       action: "search",
@@ -245,7 +337,8 @@ test("category and search filters are applied before pagination", async () => {
       query: "elevation",
     });
     assert.equal(intersection.total, 4);
-    assert.deepEqual(intersection.results.map(result => result.name), [
+    assert.equal(intersection.results[0].name, "surface_elevation", "the direct measurement beats indirect mentions");
+    assert.deepEqual(intersection.results.map(result => result.name).sort(), [
       "compare_surface_elevations", "create_breaklines_from_survey_strings", "delete_tin_surface_points", "surface_elevation",
     ]);
 
@@ -258,6 +351,39 @@ test("category and search filters are applied before pagination", async () => {
     assert.equal(emptyIntersection.returned, 0);
     assert.equal(emptyIntersection.nextCursor, null);
   });
+});
+
+test("a long multilingual filter returns a usable short cursor without echoing the question", async () => {
+  await withSkillsClient(async (client) => {
+    const query = "térfogat ".repeat(120).trim();
+    const args = { action: "search", query, limit: 1 };
+    const page = await callSkills(client, args);
+    assert.ok(page.nextCursor && page.nextCursor.length < 100);
+    assert.doesNotMatch(Buffer.from(page.nextCursor, "base64url").toString(), /térfogat/);
+    const next = await callSkills(client, { ...args, query: query.toUpperCase(), cursor: page.nextCursor });
+    assert.notEqual(page.results[0].name, next.results[0].name);
+    await callSkillsError(client, { ...args, query: "térfogat két felszín", cursor: page.nextCursor },
+      /does not match the current action and filters/);
+  });
+});
+
+test("a cursor cannot silently skip entries after the filtered catalogue changes", async () => {
+  const skillsDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "catalogue-page-"));
+  const add = name => fs.writeFileSync(path.join(skillsDirectory, name + ".skill.md"),
+    `---\nname: ${name}\ncategory: roads\ndescription: Check corridor\n---\n# Body\n`);
+  try {
+    add("b_road");
+    add("c_road");
+    await withSkillsClient(async client => {
+      const args = { action: "search", query: "corridor", limit: 1 };
+      const first = await callSkills(client, args);
+      assert.equal(first.total, 2);
+      add("a_road");
+      await callSkillsError(client, { ...args, cursor: first.nextCursor }, /catalogue changed/);
+    }, { skillsDirectory });
+  } finally {
+    fs.rmSync(skillsDirectory, { recursive: true, force: true });
+  }
 });
 
 test("invalid limits and cursors return controlled errors", async () => {
@@ -352,7 +478,7 @@ test("known Civil 3D 2025 skill regressions stay corrected", async () => {
       skillName: "list_cogo_points",
     });
     assert.equal(cogoPoints.description, "List COGO points in the drawing with a configurable result limit");
-    assert.deepEqual(cogoPoints.parameters.map((parameter) => parameter.name), ["limit"]);
+    assert.deepEqual(cogoPoints.parameters.map((parameter) => parameter.name), ["limit", "view", "rowOffset", "codes"]);
     assert.match(cogoPoints.content, /Point-group filtering is not included in this template/);
 
     const surfaces = await callSkills(client, {
@@ -412,7 +538,7 @@ test("phase 3A.1 read-only inventory skills stay discoverable and bounded", asyn
       list_profiles: ["alignmentName", "limit"],
       profile_elevation_at_station: ["alignmentName", "profileName", "station"],
       corridor_summary: ["corridorName", "limit", "baselineLimit"],
-      section_inventory: ["alignmentName", "limit"],
+      section_inventory: ["alignmentName", "limit", "alignmentHandle", "groupHandle", "groupOffset", "groupLimit", "lineOffset"],
       pipe_network_qc: ["networkName", "limit", "partLimit", "issueLimit"],
       surface_definition_summary: ["surfaceName", "limit"],
     };
@@ -478,8 +604,8 @@ test("surface-profile creation is discoverable with explicit source and presenta
       { name: "profileViewName", type: "string", required: true },
       { name: "insertionX", type: "number", required: true },
       { name: "insertionY", type: "number", required: true },
-      { name: "profileStyleName", type: "string", required: false },
-      { name: "profileViewStyleName", type: "string", required: false },
+      { name: "profileStyleName", type: "string", required: true },
+      { name: "profileViewStyleName", type: "string", required: true },
       { name: "profileLabelSetName", type: "string", required: true },
       { name: "bandSetStyleName", type: "string", required: true },
     ]);
@@ -613,6 +739,14 @@ test("phase 3D.1 alignment-from-polyline skill remains narrow and rollback-safe"
           required: true,
           description: "New unique alignment name",
         },
+        {
+          name: "alignmentStyleName", type: "string", required: true,
+          description: "Existing alignment style name from road_design_readiness",
+        },
+        {
+          name: "alignmentLabelSetName", type: "string", required: true,
+          description: "Existing alignment label-set name from road_design_readiness",
+        },
       ]
     );
     for (const requiredSnippet of [
@@ -621,8 +755,9 @@ test("phase 3D.1 alignment-from-polyline skill remains narrow and rollback-safe"
       /source\.Closed \|\| source\.NumberOfVertices < 2 \|\| source\.Length <= 1e-9/,
       /EraseExistingEntities = false/,
       /AddCurvesBetweenTangents = false/,
-      /CivilDoc\.Styles\.AlignmentStyles\["Tervező"\]/,
-      /AlignmentLabelSetStyles\["Út szelvény és geometriai pontok"\]/,
+      /CivilDoc\.Styles\.AlignmentStyles\[alignmentStyleName\]/,
+      /AlignmentLabelSetStyles\[alignmentLabelSetName\]/,
+      /alignment\.StyleId != styleId/,
       /Alignment\.Create\(\s*CivilDoc,\s*options,\s*alignmentName,\s*ObjectId\.Null,\s*source\.LayerId,\s*styleId,\s*labelSetId/s,
       /if \(alignmentId\.IsNull\)[\s\S]*throw new InvalidOperationException/,
       /if \(!sourcePreserved\)[\s\S]*throw new InvalidOperationException/,
@@ -638,7 +773,7 @@ test("phase 3D.1 alignment-from-polyline skill remains narrow and rollback-safe"
   });
 });
 
-test("road-design readiness skill remains a bounded read-only baseline check", async () => {
+test("road-design readiness lists project styles by default and checks the historical preset on request", async () => {
   await withSkillsClient(async (client) => {
     const skill = await callSkills(client, {
       action: "get",
@@ -647,14 +782,15 @@ test("road-design readiness skill remains a bounded read-only baseline check", a
 
     assert.equal(skill.category, "workflows");
     assert.equal(skill.requires_write, false);
-    assert.deepEqual(skill.parameters, []);
+    assert.deepEqual(skill.parameters.map(p => p.name), ["families", "requiredStyles", "preset", "rowOffset", "limit"]);
+    assert.ok(skill.parameters.every(p => !p.required));
     for (const field of ["overallReady", "dbmod", "total", "required", "missing", "ready", "sample", "truncated"]) {
       assert.match(skill.content, new RegExp(`\\b${field}\\b`));
     }
-    assert.match(skill.content, /styles\.AlignmentStyles\[name\]/);
-    assert.match(skill.content, /styles\.PartsListSet\[name\]/);
-    assert.match(skill.content, /styles\.CorridorStyles\.Count/);
-    assert.match(skill.content, /styles\.SuperelevationViewStyles\.Count/);
+    assert.match(skill.content, /if \(preset == "MT_2025"\)/);
+    assert.match(skill.content, /var preset = "";/);
+    assert.match(skill.content, /nextOffset/);
+    assert.match(skill.content, /unresolved/);
     for (const baselineName of [
       "Tervező",
       "Terep",

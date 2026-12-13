@@ -6,7 +6,8 @@ requires_write: true
 aliases: ["2D vagy 3D polivonal készítése csúcspontokból", "create polyline from vertices with optional layer", "polivonal létrehozás megadott koordinátákkal"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Recipe-specific live coverage is not recorded here; verify the required case before use."
+validation_summary: "Live 2025 on 174834f saved two squares in two fresh drawings. A prior 100 m² polyline committed in memory but failed to save on d67e5bc. Check both flags. Do not replay a committed edit."
+verify_after: "Query the returned handle for ordered vertices, Z, closure and layer. Compare with the requested geometry."
 parameters:
   - name: vertices
     type: array
@@ -35,26 +36,26 @@ var closed = false;
 var layer = "";
 
 if (vertices == null || vertices.Length < 2 || vertices.Length > 1000)
-    return new { success = false, error = "vertices must hold 2 to 1000 rows." };
+    return RejectWrite("vertices must hold 2 to 1000 rows.");
 if (closed && vertices.Length < 3)
-    return new { success = false, error = "A closed polyline needs at least 3 vertices." };
+    return RejectWrite("A closed polyline needs at least 3 vertices.");
 for (var index = 0; index < vertices.Length; index++)
 {
     var vertex = vertices[index];
     if (double.IsNaN(vertex.x) || double.IsInfinity(vertex.x)
         || double.IsNaN(vertex.y) || double.IsInfinity(vertex.y)
         || double.IsNaN(vertex.z) || double.IsInfinity(vertex.z))
-        return new { success = false, error = $"vertices[{index}] must have finite x, y and z." };
+        return RejectWrite($"vertices[{index}] must have finite x, y and z.");
     if (!polyline3d && Math.Abs(vertex.z - vertices[0].z) > 1e-9)
-        return new { success = false, error = "A flat polyline needs the same z at every vertex; set polyline3d to true for varying elevations." };
+        return RejectWrite("A flat polyline needs the same z at every vertex; set polyline3d to true for varying elevations.");
 }
 if (layer == null || layer != layer.Trim() || layer.Length > 255)
-    return new { success = false, error = "layer must be a layer name without leading or trailing spaces, or empty." };
+    return RejectWrite("layer must be a layer name without leading or trailing spaces, or empty.");
 if (layer.Length > 0)
 {
     var layerTable = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForRead);
     if (!layerTable.Has(layer))
-        return new { success = false, error = "Layer not found; this recipe does not create layers." };
+        return RejectWrite("Layer not found; this recipe does not create layers.");
 }
 
 var blockTable = (BlockTable)Transaction.GetObject(Database.BlockTableId, OpenMode.ForRead);

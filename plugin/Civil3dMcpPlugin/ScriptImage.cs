@@ -41,7 +41,7 @@ internal static class ScriptImages
 
   internal const string DirectoryEnvironmentVariable = "CIVIL3D_MCP_IMAGE_DIR";
 
-  /// <summary>Files in the plugin's own image folder are removed after this time.</summary>
+  /// <summary>Our unedited files in the plugin's own image folder are removed after this time.</summary>
   internal static readonly TimeSpan KeepFor = TimeSpan.FromHours(24);
 
   private static readonly string[] OwnExtensions = { ".png", ".jpg", ".jpeg", ".pdf" };
@@ -62,7 +62,7 @@ internal static class ScriptImages
 
   /// <summary>
   /// A new file path in the plugin's own image folder. The folder is the
-  /// plugin's scratch space: files older than <see cref="KeepFor"/> are
+  /// plugin's scratch space: its unedited files older than <see cref="KeepFor"/> are
   /// removed here, so a script never has to delete what it plotted.
   /// </summary>
   internal static string NewPath(string? extension, DateTime now)
@@ -76,34 +76,15 @@ internal static class ScriptImages
     var directory = ResolveDirectory();
     Directory.CreateDirectory(directory);
     Prune(directory, now);
-    var name = now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
-      + "-" + Guid.NewGuid().ToString("N")[..8] + "." + cleaned;
-    return Path.Combine(directory, name);
+    var prefix = now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+    var path = Path.Combine(directory, $"{prefix}-{Guid.NewGuid():N}.{cleaned}");
+    if (Path.Exists(path)) throw new IOException("The generated image path already exists.");
+    return path;
   }
 
-  /// <summary>Best effort; a file that cannot be removed now is tried again next time.</summary>
+  /// <summary>Only registered images and PDFs qualify for removal.</summary>
   internal static void Prune(string directory, DateTime now)
-  {
-    try
-    {
-      foreach (var file in Directory.EnumerateFiles(directory))
-      {
-        try
-        {
-          if (!OwnExtensions.Contains(Path.GetExtension(file).ToLowerInvariant(), StringComparer.Ordinal)) continue;
-          if (now - File.GetLastWriteTime(file) > KeepFor) File.Delete(file);
-        }
-        catch (Exception)
-        {
-          // In use or protected: leave it.
-        }
-      }
-    }
-    catch (Exception)
-    {
-      // The folder itself could not be read; nothing to tidy.
-    }
-  }
+    => ScratchFiles.Prune(directory, OwnExtensions, now, KeepFor);
 
   /// <summary>PNG or JPEG by content, never by file name. Null for anything else.</summary>
   internal static ScriptImageInfo? Inspect(ReadOnlySpan<byte> data)

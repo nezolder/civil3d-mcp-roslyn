@@ -136,7 +136,7 @@ On a Windows computer the MCP keeps everything in one standard folder per user, 
 | `backups\` | Drawing copies made by `backup: true` writes. |
 | `journal\` | The [write journal](WRITE_SAFETY.md#journal). |
 | `images\` | Picture files of [`NewImagePath()`](SCRIPTING.md#pictures). |
-| `results\` | Tables of `SaveTable` and results too long for a reply ([result files](SCRIPTING.md#long-tables-and-result-files)); kept three days, at most 300 MB. |
+| `results\` | Tables of `SaveTable` and results too long for a reply. [Cleanup](SCRIPTING.md#long-tables-and-result-files) targets registered, unchanged results over three days or 300 MB. Both output folders keep tiny ownership records in `.civil3d-mcp-outputs`. Legacy and edited files may need manual cleanup. |
 | `endpoints\` | Records of the running Civil 3D instances, each with its [session token](SECURITY.md#who-may-send-requests). |
 
 The Civil 3D plugin goes where Autodesk loads add-ins from: `%APPDATA%\Autodesk\ApplicationPlugins\Civil3dMcpPlugin.bundle`. The source folder (the git clone) is needed only to build and can be anywhere; the standard place is `%USERPROFILE%\source\repos\civil3d-mcp-roslyn`, the default folder of Windows development tools, which OneDrive does not sync. MCP clients never start the server from the source folder.
@@ -187,7 +187,9 @@ Neither command changes an MCP client's configuration.
 | `CIVIL3D_MCP_JOURNAL_DIR` | `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal` | Plugin process: folder of the write journal (absolute path). |
 | `CIVIL3D_MCP_IMAGE_DIR` | `%LOCALAPPDATA%\Civil3dMcpRoslyn\images` | Plugin process: folder for the files of `NewImagePath()` (absolute path). |
 | `CIVIL3D_MCP_RESULT_DIR` | `%LOCALAPPDATA%\Civil3dMcpRoslyn\results` | Plugin process: folder for [result files](SCRIPTING.md#long-tables-and-result-files) (absolute path). |
-| `CIVIL3D_MCP_RESULT_FILES` | `on` | MCP server: with `off` (also `0`, `false`, `no`) this client gets no result files: `SaveTable` returns its rows inline and a long result is only cut. For a client that cannot read files on the Civil 3D computer. |
+| `CIVIL3D_MCP_RESULT_FILES` | `on` | With `off` (also `0`, `false`, `no`) the server requests no result files. `SaveTable` returns rows inline and a long result is only cut. Keep it on for [snapshot pages](USAGE.md#reading-a-snapshot-without-another-drawing-call). |
+| `CIVIL3D_MCP_TOOL_DETAILS` | compact | Set to `full` before starting the server for extra examples in tool descriptions. Same inputs, execution, guides and guards. |
+| `CIVIL3D_MCP_QUERY_CACHE` | automatic | Set to `literal` on the server to compare named reads with the original exact-source cache. See [running recipes](SKILL_CATALOG.md#run-a-recipe-by-name). |
 | `CIVIL3D_MCP_CHANGE_EVENTS` | `1` | Plugin process: with `0` the change list of a write does not listen to the drawing's notifications and uses the handles and the script's transaction only. A switch for the case that the notifications cause trouble; the list then says that it can be incomplete. |
 | `CIVIL3D_MCP_REQUIRE_TOKEN` | `1` | Plugin process: with `0` the plugin also runs requests that present no [session token](SECURITY.md#who-may-send-requests), for an MCP server from before the token existed. |
 | `CIVIL3D_MCP_TOKEN` | unset | MCP server: the session token to present when the port is fixed with `CIVIL3D_PORT` and no endpoint record can be read. Normally not needed. |

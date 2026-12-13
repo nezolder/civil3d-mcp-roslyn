@@ -3,7 +3,7 @@ name: alignment_geometry_audit
 category: alignments
 description: Audit one existing alignment's horizontal geometry and configured design-criteria state without editing it
 requires_write: false
-aliases: ["nyomvonal vízszintes geometriájának auditja", "alignment geometry and criteria-configuration inventory", "nyomvonal ívek és átmenetiívek ellenőrzése"]
+aliases: ["nyomvonal vízszintes geometriájának auditja", "alignment geometry and criteria-configuration inventory", "nyomvonal ívek és átmenetiívek ellenőrzése", "vízszintes vonalvezetés ívsugarak és klotoidok", "existing alignment radii and spirals", "alignment curve radius and transition spiral length", "átmenetiív hossz és ívsugár", "tangent directions and arc endpoints"]
 workflow_tags: ["audit"]
 tested_civil_version: "2025"
 validation_summary: "Offline + live: straight and compound geometry, saved-fixture readback. Populated criteria/check sets and standards compliance unverified."

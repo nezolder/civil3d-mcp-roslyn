@@ -191,15 +191,18 @@ test("known Civil 3D situations add a hint to the plugin message", () => {
     code: "CIVIL3D.SAVE_FAILED",
     message: "Drawing changes were committed in memory, but saving the active drawing failed: eFileAccessErr",
   });
-  assert.match(locked.message, /Hint: eFileAccessErr means another program holds the drawing file/);
-  assert.match(locked.message, /do not\s+close the drawing/);
+  assert.match(locked.message, /one possible cause of eFileAccessErr/);
+  assert.doesNotMatch(locked.message, /means another program/);
+  assert.match(locked.message, /do not close the drawing or repeat the change/i);
+  assert.match(locked.message, /command history/);
   assert.equal(locked.outcome, "reported_error");
 
   const otherSave = civil3dErrorFromPlugin({
     code: "CIVIL3D.SAVE_FAILED",
     message: "Drawing changes were committed in memory, but saving the active drawing failed: eDiskFull",
   });
-  assert.doesNotMatch(otherSave.message, /Hint:/);
+  assert.match(otherSave.message, /do not close the drawing or repeat the change/i);
+  assert.doesNotMatch(otherSave.message, /contention|eFileAccessErr/);
 
   const readOpen = civil3dErrorFromPlugin({
     code: "CIVIL3D.TRANSACTION_FAILED",
@@ -283,12 +286,20 @@ test("idempotency plugin outcomes are stable and never retryable", () => {
     "CIVIL3D.IDEMPOTENCY_CONFLICT",
     "CIVIL3D.IDEMPOTENCY_IN_PROGRESS",
     "CIVIL3D.IDEMPOTENCY_COMPLETED",
+    "CIVIL3D.IDEMPOTENCY_UNCERTAIN",
   ]) {
     const error = civil3dErrorFromPlugin({ code, message: "idempotency state" });
     assert.equal(error.category, "execution");
     assert.equal(error.outcome, "not_started");
     assert.equal(error.toStructuredError().retryable, false);
   }
+});
+
+test("a commit exception has an unknown outcome and must not be replayed", () => {
+  const error = civil3dErrorFromPlugin({ code: "CIVIL3D.COMMIT_UNCERTAIN", message: "commit failed" });
+  assert.equal(error.category, "execution");
+  assert.equal(error.outcome, "unknown");
+  assert.equal(error.toStructuredError().retryable, false);
 });
 
 test("result serialization failure reports post-script pre-commit execution failure", () => {

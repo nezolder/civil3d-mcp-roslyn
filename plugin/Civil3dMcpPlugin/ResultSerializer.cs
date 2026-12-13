@@ -131,11 +131,11 @@ internal static class ResultSerializer
   /// <see cref="SerializeWithResultFile"/>.
   /// </summary>
   internal static JsonNode? Serialize(
-    object? value, List<ScriptImagePayload>? images, bool resultFiles = false)
+    object? value, List<ScriptImagePayload>? images, bool resultFiles = false, ResultSource? source = null)
   {
     try
     {
-      if (resultFiles) return SerializeWithResultFile(value, images, DateTime.Now);
+      if (resultFiles) return SerializeWithResultFile(value, images, DateTime.Now, source);
       var state = new SerializationState(images, SerializationLimits.Reply);
       var result = state.Convert(value, depth: 0, path: "$");
       result = ResultSizeBudget.Fit(result, state.Truncations);
@@ -187,7 +187,7 @@ internal static class ResultSerializer
   /// leaves <c>fullResult: {error}</c> and the shortened reply.
   /// </summary>
   private static JsonNode? SerializeWithResultFile(
-    object? value, List<ScriptImagePayload>? images, DateTime now)
+    object? value, List<ScriptImagePayload>? images, DateTime now, ResultSource? source)
   {
     var state = new SerializationState(images, SerializationLimits.File);
     var full = state.Convert(value, depth: 0, path: "$");
@@ -202,12 +202,17 @@ internal static class ResultSerializer
     JsonObject fullResult;
     try
     {
-      var file = ResultFiles.WriteFullResult(full, now);
+      var file = ResultFiles.WriteFullResult(full, now, out var stamp);
       fullResult = new JsonObject
       {
         ["file"] = file,
         ["characters"] = fullText.Length,
       };
+      if (ResultPages.Register(source, file, stamp, null, state.Truncations.Count > 0, state.NonFiniteCount) is { } ticket)
+      {
+        fullResult["resultRef"] = ticket.Reference;
+        fullResult["expiresAtUtc"] = ticket.ExpiresAtUtc.ToString("o", CultureInfo.InvariantCulture);
+      }
       if (state.Truncations.Count > 0)
       {
         // Even the file misses these: it holds at most the file limits. Only

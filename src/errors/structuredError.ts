@@ -62,6 +62,7 @@ function classifyPluginCode(code: string): {
 } {
   switch (code) {
     case "CIVIL3D.INVALID_INPUT":
+    case "CIVIL3D.WRITE_REJECTED":
       return { category: "validation", outcome: "reported_error" };
     case "CIVIL3D.SANDBOX_VIOLATION":
       return { category: "policy", outcome: "reported_error" };
@@ -70,6 +71,7 @@ function classifyPluginCode(code: string): {
     case "CIVIL3D.NO_DRAWING":
       return { category: "drawing", outcome: "reported_error" };
     case "CIVIL3D.API_LOOKUP_UNAVAILABLE":
+    case "CIVIL3D.RESULT_UNAVAILABLE":
       return { category: "execution", outcome: "reported_error" };
     case "CIVIL3D.DRAWING_GUARD_REQUIRED":
     case "CIVIL3D.DRAWING_MISMATCH":
@@ -90,7 +92,10 @@ function classifyPluginCode(code: string): {
     case "CIVIL3D.IDEMPOTENCY_CONFLICT":
     case "CIVIL3D.IDEMPOTENCY_IN_PROGRESS":
     case "CIVIL3D.IDEMPOTENCY_COMPLETED":
+    case "CIVIL3D.IDEMPOTENCY_UNCERTAIN":
       return { category: "execution", outcome: "not_started" };
+    case "CIVIL3D.COMMIT_UNCERTAIN":
+      return { category: "execution", outcome: "unknown" };
     case "CIVIL3D.COMMAND_CONTEXT_TIMEOUT":
       return { category: "timeout", outcome: "not_started" };
     case "CIVIL3D.TIMEOUT":
@@ -123,11 +128,13 @@ export function pluginErrorHint(code: string, message: string): string | undefin
       "once; do not resend it in a loop."
     );
   }
-  if (code === "CIVIL3D.SAVE_FAILED" && /eFileAccessErr/i.test(message)) {
+  if (code === "CIVIL3D.SAVE_FAILED") {
+    const cause = /eFileAccessErr/i.test(message)
+      ? " File contention is one possible cause of eFileAccessErr. Inspect Civil's command history for object or write errors."
+      : "";
     return (
-      "Hint: eFileAccessErr means another program holds the drawing file, for example another Civil 3D " +
-      "instance refreshing data shortcuts from this drawing. The change is only in the open drawing: do not " +
-      "close the drawing and do not repeat the change; ask the user to save once the other instance is done."
+      "Hint: The in-memory change may be absent from the file. Do not close the drawing or repeat the change." +
+      cause + " Check the receipt and preserve the open drawing before arranging a save."
     );
   }
   if (code === "CIVIL3D.TRANSACTION_FAILED" && /eNotOpenForWrite/i.test(message)) {
