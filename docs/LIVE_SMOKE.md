@@ -142,10 +142,14 @@ can refresh the snapshot after activation or retain the previous one
 when nothing changes. An unconfirmed drawing yields a missing sample and
 a warning. Losing the original instance stops the check.
 
-A confirmed nonzero `beforeRead` narrows the interval to before this
-inventory. A transition inside `initial` narrows it to part of the read.
-Neither identifies the event or object responsible. The two status calls
-and file reads can affect timing. Do not clear the flag or save just to
+A confirmed nonzero `beforeRead` places a mark before the inventory.
+In the [20428f9 run](validation/live-smoke-20428f9-2026-12-13.md),
+`beforeRead` was 0 and `initial.entry` was 1. This rules out the
+subsequent enumeration and style reads as the first trigger in that
+query. The cached timestamp and the script sample cannot distinguish
+delayed work from command, lock or transaction setup. A later transition
+within `initial` would narrow the interval further. The status calls and
+file reads can affect timing. Do not clear the flag or save just to
 obtain a passing result.
 
 ## Engineering controls

@@ -54,6 +54,7 @@ internal static partial class PluginCoreTests
       ("save rejects unsupported request states before Roslyn", SaveRequestValidationAsync),
       ("save into a read-only drawing is refused before the script runs", ReadOnlyDrawingSaveAsync),
       ("requireClean refuses a drawing with unsaved changes before the script runs", RequireCleanAsync),
+      ("a clean status snapshot cannot satisfy a later requireClean or backup check", CachedCleanStatusAsync),
       ("backup copies the saved drawing first and fails closed", BackupBeforeWriteAsync),
       ("an unchanged drawing is not copied again and older copies of the plugin are thinned", BackupReuseAndThinningAsync),
       ("a write returns a receipt next to its result and a query does not", WriteReceiptAsync),
@@ -113,7 +114,8 @@ internal static partial class PluginCoreTests
       DirectGuardContractAsync, DrawingIdentityOrderingAsync, PrivateDrawingIdentityAsync,
       SaveAfterCommitOrderingAsync, SaveRequestValidationAsync, SaveFailureCompletesIdempotencyAsync,
       ReadOnlyDrawingSaveAsync, ScriptTimeLimitParameterAsync,
-      RequireCleanAsync, BackupBeforeWriteAsync, BackupReuseAndThinningAsync, WriteReceiptAsync, WriteJournalAsync, DescriptionEchoAsync,
+      RequireCleanAsync, CachedCleanStatusAsync, BackupBeforeWriteAsync, BackupReuseAndThinningAsync,
+      WriteReceiptAsync, WriteJournalAsync, DescriptionEchoAsync,
       ChangeListReceiptAsync, SaveSettleAsync, ApiNotesReplyAsync, PreviewKeepsNothingAsync,
       DrawingFileReadAsync, DrawingSwitchAfterWriteAsync,
       SerializedDispatchStatusAsync, RunningScriptProgressAndCancellationAsync, ProgressCleanupAsync,
@@ -2372,6 +2374,40 @@ internal static partial class PluginCoreTests
       await SendAsync(CreateSafetyWriteRequest("clean-text", "must-not-run", ActualPath, p => p["requireClean"] = "yes")),
       "CIVIL3D.INVALID_INPUT");
     AssertNoCivilResourcesOpened();
+  }
+
+  private static async Task CachedCleanStatusAsync()
+  {
+    // X4 on 20428f9 observed a clean snapshot and then DBMOD 1 on entry to
+    // the next script. Model the two observations without assuming a cause.
+    ClearSafetyFiles();
+    var path = CreateTestDrawingFile("Reactivated.dwg");
+    foreach (var guard in new[] { "requireClean", "backup" })
+    {
+      ResetEnvironment(actualPath: path);
+      ActiveDrawingTracker.Refresh();
+      Application.DbMod = 1;
+      var snapshot = (await GetHealthAsync())["activeDrawing"];
+      Assert(snapshot?["databaseFilename"]?.GetValue<string>() == path
+        && snapshot["dbmod"]?.GetValue<int>() == 0, "health still reports the last clean observation");
+
+      var reply = await SendAsync(CreateSafetyWriteRequest("cached-" + guard, "must-not-run", path, p =>
+      {
+        p[guard] = true;
+        p["saveDrawing"] = true;
+      }));
+      AssertError(reply, "CIVIL3D.DRAWING_NOT_CLEAN");
+      AssertNoCivilResourcesOpened();
+      var receipt = JsonNode.Parse(reply)!["receipt"];
+      Assert(receipt?["dbmodBefore"]?.GetValue<int>() == 1
+        && receipt["committed"]?.GetValue<bool>() == false && receipt["saved"]?.GetValue<bool>() == false,
+        $"{guard} checks the drawing in the write command");
+      Assert(CurrentDatabase.SaveAsCallCount == 0 && DrawingModifiedFlag.ClearCount == 0
+        && (!Directory.Exists(BackupDirectory) || !Directory.EnumerateFiles(BackupDirectory).Any()),
+        "the refused write leaves the drawing and backup folder alone");
+      Assert((await GetHealthAsync())["activeDrawing"]?["dbmod"]?.GetValue<int>() == 1,
+        "the refusal refreshes status with the modified state");
+    }
   }
 
   private static async Task BackupBeforeWriteAsync()

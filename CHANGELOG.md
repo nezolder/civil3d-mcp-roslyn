@@ -10,6 +10,21 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-13 · Check the destination after a drawing switch
+
+The [20428f9 test](docs/validation/live-smoke-20428f9-2026-12-13.md)
+passed 23/23 road controls. X4 first saw DBMOD 1 at script entry after a
+cached 0 on the same drawing. The guide and `switch_drawing` recipe now
+distinguish the source receipt, the destination snapshot and the check
+inside a write. The plugin and recipe execution are unchanged.
+
+**Evidence.** Both DWG hashes matched their pre-switch values on one
+generated metric drawing and its copy in Civil 3D 2025.2.6. Offline
+tests on both execution paths confirmed that `requireClean` and the
+default clean check for `backup` refuse a write when the current flag
+is 1 despite a cached 0. The cause and any in-memory changes remain
+unverified. This run omitted earthwork.
+
 ## 2026-12-12 · Trace DBMOD around the generated drawing switch
 
 The [test runner](docs/LIVE_SMOKE.md#reading-the-switch-diagnostics)

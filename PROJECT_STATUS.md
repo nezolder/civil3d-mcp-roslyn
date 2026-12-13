@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-12-12
+Updated: 2026-12-13
 
 What this repository contains today and how far each part is proven. The dated history, with the
 evidence boundaries of every change, is in [CHANGELOG.md](CHANGELOG.md); the records of the live
@@ -8,11 +8,16 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
 
-[Three Windows runs on `174834f`](docs/validation/live-smoke-174834f-2026-12-12.md)
+The [Windows check on `20428f9`](docs/validation/live-smoke-20428f9-2026-12-13.md)
+passed **23/23** road controls with one X4 warning. After returning from a
+read-only copy the main drawing showed cached DBMOD 0, then 1 at the first
+script statement, before the inventory. Both DWGs retained their respective
+SHA-256 digests. The cause remains open. Check the destination identity
+and use `requireClean` on writes that depend on a clean drawing.
+
+[Three earlier runs on `174834f`](docs/validation/live-smoke-174834f-2026-12-12.md)
 passed **23/23** road controls and **29/29** twice with earthwork. All
-three warned at X4. The main drawing had DBMOD 1 after switching back
-from a read-only copy. Its saved file metadata and object counts were
-unchanged. Check the active drawing before a write. The cause remains open.
+three also warned at X4. The focused run omitted earthwork.
 
 The [earlier `d67e5bc` tests](docs/validation/live-smoke-d67e5bc-2026-12-12.md)
 included a V2 volume creation failure and a V3 boundary commit with a
@@ -99,12 +104,12 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Target selection | Offline, including throwing getters, same-side changes, GUID filters and counts beyond the displayed page | Reading multiple offset and elevation targets in Civil 3D |
 | `corridor_offset_check` | Offline, including 2000 circular controls, 10000 indexed line crossings, measured edges, same-side interpretation and missing geometry | Native paths, subassembly identity and application in a populated drawing |
 | Before and after section comparisons | Live v3 comparison on 174834f, two unchanged sides with one deliberate deviation and no unknown rows. Offline plan shifts, stale and excluded geometry | Real edits, old capture compatibility across hosts and partially covered drawings |
-| Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Live 174834f, 23/23 road controls and two 29/29 runs with earthwork | Cause of X4, intermittent V2 and V3 failures on d67e5bc, other templates |
+| Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Live 20428f9 and 174834f, 23/23 road controls each. Two extra 29/29 runs with earthwork on 174834f | Cause of X4, intermittent V2 and V3 failures on d67e5bc, other templates |
 | `road_samples` | Live active and saved grid at three stations by two offsets. Offline 300 station equation sequences, interval grids and incomplete coverage | Native equation fields, ambiguous XY projection and grade conventions in project data |
 | Change list, preview, session token | Live: the right objects for plain entities, layers, alignments, profiles and TIN surfaces; a preview that leaves nothing, also after 3D polylines; requests without the token refused | Corridors and sample lines in the list; Undo after a preview; a failed commit; the two switches that turn the token and the notifications off |
 | Saving, and saving until the drawing stays clean | Live: a host-managed save with an independent readback, and one extra save when Civil 3D re-marked the drawing right after it | Re-marking that comes much later (section views after about 30 s) |
 | Backup reuse and thinning | Live with a rule set for the test: reuse, thinning in the default and a requested folder, a hand-made file left alone, a UNC path | The default rule's day arithmetic in Civil 3D; the size limit; a real network drive; two instances at once |
-| Reading a saved file, switching drawings, open drawing list | Live W2 file reads and read-only activation, status listed both drawings, X4 found DBMOD 1 on return | When and why the destination became modified, opening for writing, an unreadable or busy file |
+| Reading a saved file, switching drawings, open drawing list | Live W2 file reads and read-only activation, status listed both drawings. On 20428f9 X4 found DBMOD 1 at entry after a cached 0. Offline checks cover writes following a stale clean snapshot | When and why the destination became modified, opening for writing, an unreadable or busy file |
 | Long tables and results in a file (`SaveTable`, `fullResult`) | Offline tests of the serializer, the dispatcher and the server switch; live check R1-R8 on the smoke drawing at 93d2f0c ([record](docs/validation/result-files-93d2f0c-2026-12-08.md)) | Work-sized tables from Civil objects; pruning in a live folder; whether assistants use it; the token saving |
 | Pictures and PDF plots | Live: PNG and JPEG blocks, windows of the model space, a sheet that was not current, 16 sheet setups checked and four plotted | A window on a sheet; a twisted view; missing device or paper size cases; whether a client shows the picture to its model |
 | Output folder cleanup | Offline tests of ownership, same-size edits, missing or broken records, name collisions, age and size limits and script-generated image paths | Shared output folders in concurrent Civil 3D sessions |
@@ -115,7 +120,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Compact tool help | Offline: measured serialized descriptions plus instructions with a stdio client, checked input schema and annotation parity | Cost and outcome under each client's tool loading and caching strategy |
 | Working order and task guides handed over by the server | Offline over a real stdio connection; Claude Code 2.1.332 read the matching guide for task questions; Codex CLI 0.172.0 lists and reads them with a stand-in model | The Claude desktop app; Codex with its real model; use in real work |
 | Release package and installer | CI on Windows; live: a release downloaded, checked and installed on a test PC, the plugin loaded and the smoke run passed 41 of 42 cases with one known warning | The installed server inside the smoke run; a download through a proxy or firewall |
-| Optional [prebuilt test kit](docs/LIVE_SMOKE.md#running-a-prebuilt-test-kit) | Live 174834f, matching packaged server and plugin on Windows, three separate runs and reported restoration | Other installations and Civil versions |
+| Optional [prebuilt test kit](docs/LIVE_SMOKE.md#running-a-prebuilt-test-kit) | Live 174834f and 20428f9, matching packaged server and plugin on Windows, four runs and reported restoration | Other installations and Civil versions |
 | Connector plugin for Claude, Codex and Antigravity | Offline packaging tests; a real Codex CLI installs it, reads its settings back and obeys its approval rules against stand-ins; the Antigravity launch line answers a handshake with `${PLUGIN_ROOT}` replaced as Antigravity's documentation describes; reported: `agy plugin validate` accepted the 1.4.0 manifest, `${PLUGIN_ROOT}` and `timeoutSeconds` (its tool-name warning led to the shorter server key in 1.4.1) | The limits during a long write in Codex; the Codex desktop app; `--strict` validation of 1.4.1, install and start in Antigravity |
 | Benchmark recorder and read-only runner | Offline, and one live query scenario (five cold and five warm runs) | Other scenarios; total workflow or token savings |
 

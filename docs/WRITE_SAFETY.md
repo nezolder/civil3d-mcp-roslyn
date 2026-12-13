@@ -44,10 +44,13 @@ Every write that reached the drawing returns a **receipt** next to its result. T
 
 For `switch_drawing` the transaction belongs to the **source drawing**.
 Its `dbmodAfter`, change list and save flags are recorded before the
-destination becomes active. Match `drawingSwitch.activeDrawing` to a fresh
-`status` by path and fingerprint. Check the destination's `dbmod` before
-deciding whether to write, save or close. [Three live runs](validation/live-smoke-174834f-2026-12-12.md)
-returned a source value of 0 while the destination later reported 1.
+destination becomes active. Match `drawingSwitch.activeDrawing` by path
+and fingerprint in the same instance's `status`. Even a new status request
+can return a cached observation. In the [live trace](validation/live-smoke-20428f9-2026-12-13.md),
+the destination showed `dbmod=0` in status and 1 by the next script's
+first statement. For edits that depend on a clean drawing, `requireClean`
+checks DBMOD in the write command before locking the document. Resolve
+unexpected changes before saving or closing.
 
 Catalogue writes use `return RejectWrite(reason, details)` for a failed precondition. With plugin
 feature `rejectWrite` this returns `CIVIL3D.WRITE_REJECTED` and aborts the transaction, including

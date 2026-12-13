@@ -43,9 +43,9 @@ or a task guide name.
   `databaseFilename` (full path) and `fingerprintGuid`, `buildMatchesServer` (`pluginBuild` when
   it does not match), `operationInProgress` and `queueDepth`. It runs no command in Civil 3D, so
   it does not disturb an instance somebody else is working in.
-- `activeDrawing` also carries `dbmod` (0 means no unsaved change, so `requireClean` will pass) and
-  `activeCommand` (the command or prompt holding the command line, `null` when none). Both are as
-  of `observedAtUtc`, not live, and `null` when the plugin does not report them (older build).
+- `activeDrawing` includes cached `dbmod` (0 means clean at `observedAtUtc`) and `activeCommand`
+  (command or prompt, `null` when idle). Unavailable values are `null`. The drawing can change
+  after that snapshot. Use `requireClean: true` to check again in a write that needs a clean drawing.
 - `otherOpenDrawings` lists the other drawings open in that instance (`databaseFilename`,
   `fingerprintGuid`), as of the same look; missing from an older build. `isReadOnly: true` marks
   a read-only drawing. `view: "full"` adds `openDrawings`, process, port and times.
@@ -70,12 +70,12 @@ or a task guide name.
   reopened, and after Civil 3D restarts. Object references kept from before (an `ObjectId`, a
   cached object) are no longer valid then; look the objects up again.
 - To only read another drawing, use `drawingFile` (below); it changes nothing on screen.
-- When the work needs another drawing active, switch with the skill `switch_drawing`, a
-  `civil3d_execute` call. It changes what the person at the computer sees, so say so first. After
-  the call it brings an open drawing to the front or opens the file, read-only unless
-  `openReadOnly: false`; it never closes one. The receipt's `drawingSwitch` says what happened
-  (`done`, `opened`, `error`, `activeDrawing`). Identify again before the next call. A script must
-  not open, close or activate a document itself (`DocumentManager.Open`, `MdiActiveDocument`).
+- To activate a drawing, tell the user first and run `switch_drawing` via `civil3d_execute`.
+  It brings an open drawing forward or opens a file read-only unless `openReadOnly: false`.
+  It closes nothing. The receipt's `dbmodAfter` belongs to the source. Check `drawingSwitch`
+  (`done`, `opened`, `error`, `activeDrawing`) and match the destination path and fingerprint
+  in `status`. Investigate unexpected changes before saving or closing. Scripts must never
+  open, close or activate documents themselves (`DocumentManager.Open`, `MdiActiveDocument`).
 
 ### Reading
 
@@ -174,9 +174,9 @@ true, `saveSettle` only after an extra save or stop), and `drawing` (`databaseFi
   on what can be missing. An unexpected type or count is a reason to stop, also after a script
   that reported success. After a failed script `changes` has no list, only `rolledBack`.
 - A preview has `preview: true`, `committed: false` and `rolledBack` in `changes`. On
-  `rolledBack: false` objects stayed behind: stop and tell the user. A preview shows what the
-  script does, not what Civil 3D updates by itself once a change is kept. A clean drawing stays
-  clean after it (`dbmodAfter: 0`), so the real call can keep `requireClean` and `backup`.
+  `rolledBack: false` stop and report any objects left behind. Civil 3D can update dependent
+  objects after a real commit. Check `dbmodAfter` and keep the intended `requireClean` and
+  `backup` settings on the real call.
 - Each write and each preview is one Undo step in Civil 3D; a query adds none.
 - The receipt and a clean state do not prove that the geometry is right. Read the result back
   with a targeted query: the requested objects, their values and extents. If not possible,
@@ -377,9 +377,9 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
   it went: `clean`, `checks`, `extraSaves`, `dbmodAfterFirstSave`, and `stopped` when it gave up
   (`extraSaveLimitReached`, `extraSaveFailed`, `activeDrawingChanged`, `stepDidNotRun`). Only the
   written drawing is saved again. Re-marking that comes later (the 30 seconds above) is not covered.
-- Compare `dbmodBefore` and `dbmodAfter` in the receipt; do not infer user edits from a 1 alone.
-  When `requireClean` refuses a drawing the user says has no unsaved work, ask the user to save
-  it. Do not save it from a script, and do not drop the switch without telling the user.
+- Compare `dbmodBefore` and `dbmodAfter` on the source. After switching back, a destination
+  showed 0 in `status` and 1 by the first script statement. A 1 alone cannot identify the cause.
+  Investigate with the user before saving, discarding changes or relaxing `requireClean`.
 
 ### Section sources
 
