@@ -48,9 +48,16 @@ afterwards.
 
 **Evidence.** Offline: the plugin builds; the new recipe compiles against the Civil 3D 2025
 assemblies; Node tests for the hint, the DBMOD wording in status and receipt, the guide sizes and
-the documented counts pass. Not yet live: whether `ObjectOpenedForModify` fires for objects moved
-by `AssumeOwnershipOf` and the move is then reported, and the recipe on a drawing with a corridor,
-a profile and superelevation.
+the documented counts pass. Live at `be07ea8` on the generated smoke drawing
+([record](docs/validation/stakeout-preview-move-be07ea8-2026-12-18.md)): the smoke test passed
+(60, 1 known warning, 0 failed) with the new owner check; the recipe matched independent reads
+within 1 mm on the centreline with its profile, on a test curve and on the corridor's feature line
+on both sides. The live run found a geometry point type without a name in the API (285, at the
+middle of a curve); the recipe now calls it `MidCurve`, and uses the profile's end elevation up to
+1 mm beyond the profile: both offline only. Not proven: the field case of a move that stays after a
+preview did not happen with a single line moved to paper space, which came back; so the owner check
+was seen not to raise a false alarm, but not seen to raise a real one. Superelevation points are
+untested (none in the smoke drawing).
 
 ## 2026-12-13 · .NET 8 SDK pinned, solution file
 

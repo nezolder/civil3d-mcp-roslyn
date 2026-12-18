@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["kitűzési pontlista nyomvonalból", "kitűzési koordinátajegyzék szelvényenként", "setting-out point list along an alignment", "stakeout coordinates at station interval with key points", "nyomtervvonal kitűzési pontjai", "corridor feature line stakeout points with breaks", "főpontok és lépésközös pontok koordinátái"]
 workflow_tags: ["geometry_query", "coordinate_conversion"]
 tested_civil_version: "2025"
-validation_summary: "Offline: compiles against the Civil 3D 2025 API. Not yet run live; verify a few points against station_offset and corridor_points_by_code before use."
+validation_summary: "Live 2025 on be07ea8 (smoke drawing): centreline with profile, a test curve and corridor ETW both sides matched independent reads within 1 mm. Later MidCurve name and profile-end rule offline only. Superelevation untested."
 parameters:
   - name: alignmentName
     type: string
@@ -183,11 +183,13 @@ var notes = new List<string>();
 
 // Interval points per horizontal element.
 var elementCount = 0;
+var arcMiddles = new List<double>();
 foreach (AlignmentEntity entity in alignment.Entities)
 {
     for (var i = 0; i < entity.SubEntityCount; i++)
     {
         var sub = entity[i];
+        if (sub.SubEntityType == AlignmentSubEntityType.Arc) arcMiddles.Add((sub.StartStation + sub.EndStation) / 2);
         var interval = sub.SubEntityType == AlignmentSubEntityType.Arc ? curveInterval
             : sub.SubEntityType == AlignmentSubEntityType.Spiral ? spiralInterval : tangentInterval;
         AddIntervals(Math.Max(sub.StartStation, from), Math.Min(sub.EndStation, to), interval);
@@ -198,12 +200,20 @@ foreach (AlignmentEntity entity in alignment.Entities)
 // A PI of a curve lies off the alignment: it is listed with its own coordinates
 // (alignment mode only), not as a point on the alignment at the PI station.
 var corners = new List<(double station, string name, double x, double y)>();
+// Civil 3D 2025 also reports geometry point types that have no name in the API
+// (seen live: 285 at the middle of a circular curve).
+string PointName(AlignmentGeometryPointStationType type, double s)
+{
+    if (Enum.IsDefined(typeof(AlignmentGeometryPointStationType), type)) return type.ToString();
+    if (arcMiddles.Any(m => Math.Abs(m - s) <= 1e-3)) return "MidCurve";
+    return "GeometryPoint" + ((int)type).ToString(inv);
+}
 bool IsCorner(AlignmentGeometryPointStationType type) =>
     type == AlignmentGeometryPointStationType.PI || type == AlignmentGeometryPointStationType.CPI || type == AlignmentGeometryPointStationType.SPI;
 if (includeHorizontalKeyPoints)
 {
     foreach (var station in alignment.GetStationSet(StationTypes.GeometryPoint))
-        if (!IsCorner(station.GeometryStationType)) AddStation(station.RawStation, station.GeometryStationType.ToString());
+        if (!IsCorner(station.GeometryStationType)) AddStation(station.RawStation, PointName(station.GeometryStationType, station.RawStation));
     if (!featureMode)
         foreach (var station in alignment.GetStationSet(StationTypes.PIPoint))
         {
@@ -212,7 +222,7 @@ if (includeHorizontalKeyPoints)
             double ax = 0, ay = 0;
             alignment.PointLocation(station.RawStation, 0, ref ax, ref ay);
             if (Math.Abs(ax - station.Location.X) <= 1e-3 && Math.Abs(ay - station.Location.Y) <= 1e-3) continue;
-            corners.Add((station.RawStation, station.GeometryStationType.ToString(), station.Location.X, station.Location.Y));
+            corners.Add((station.RawStation, PointName(station.GeometryStationType, station.RawStation), station.Location.X, station.Location.Y));
         }
 }
 
@@ -223,7 +233,7 @@ if (includeSuperelevationPoints)
     {
         foreach (var station in alignment.GetStationSet(StationTypes.SuperTransPoint))
         {
-            AddStation(station.RawStation, "SE " + station.GeometryStationType.ToString());
+            AddStation(station.RawStation, "SE " + PointName(station.GeometryStationType, station.RawStation));
             superelevationCount++;
         }
     }
@@ -330,6 +340,10 @@ var gapsSkipped = 0;
 double? Elevation(double s)
 {
     if (profile == null) return null;
+    // A profile drawn to a rounded end can stop a fraction of a millimetre short of
+    // the alignment (seen live: 0.5 mm); within 1 mm its end elevation is used.
+    if (s < profile.StartingStation && profile.StartingStation - s <= 1e-3) s = profile.StartingStation;
+    if (s > profile.EndingStation && s - profile.EndingStation <= 1e-3) s = profile.EndingStation;
     try { return profile.ElevationAt(s); }
     catch (System.Exception ex) when (ex is not OperationCanceledException) { return null; }
 }
@@ -432,8 +446,8 @@ return new
 
 - Read-only: it reads the alignment, the profile and the corridor and changes nothing.
 - Interval points come per horizontal element: `tangentInterval` on tangents, `curveInterval` on circular curves, `spiralInterval` on spirals; `verticalCurveInterval` adds points inside vertical curves. With `roundStations` they sit on multiples of the interval, otherwise they count from the start of each element. Office intervals belong to the caller, not to this recipe.
-- Key point names are Civil 3D's own: horizontal geometry points by their type (`BegOfAlign`, `TanCurve`, `CurveSpiral`, `PI` and so on), superelevation critical stations with `SE` in front, and `PVI`, `BVC`, `EVC`, `HighPoint` or `LowPoint` from the profile. Several names at one station are joined with `; `. An alignment without superelevation has no `SE` points; that is not an error.
-- Alignment mode lists points on the alignment itself (offset 0). Elevations come from `profileName`; without a profile `z` is empty.
+- Key point names are Civil 3D's own: horizontal geometry points by their type (`BegOfAlign`, `TanCurve`, `CurveSpiral`, `PI` and so on; a type without a name in the API is `MidCurve` at the middle of a circular curve, otherwise `GeometryPoint` with its number), superelevation critical stations with `SE` in front, and `PVI`, `BVC`, `EVC`, `HighPoint` or `LowPoint` from the profile. Several names at one station are joined with `; `. An alignment without superelevation has no `SE` points; that is not an error.
+- Alignment mode lists points on the alignment itself (offset 0). Elevations come from `profileName`; without a profile `z` is empty, and so it is at a station more than 1 mm outside the profile. A profile that ends up to 1 mm short of the alignment (a rounded end station) gives its end elevation there.
 - The PI of a curve lies off the alignment. In alignment mode it is a row of its own with `onAlignment: false`, its station (the PI station Civil 3D reports) and its own X and Y, and no elevation; it is not repeated as a point on the alignment. An angle point without a curve is on the alignment and is listed only there. Feature line mode leaves PIs out.
 - Feature line mode (`featureCode` with `corridorHandle`) lists, at the same stations, the points of that corridor feature line of the baseline that follows the alignment. Station and offset are measured along the baseline alignment, not the feature line; when the baseline is itself an edge (for example a junction return), the values are not those of the road centreline. `measuredAlong` says which alignment it is.
 - Between two built corridor stations the feature line is a straight chord, so offset and elevation are interpolated linearly by station and the place is computed from the baseline alignment at that offset. On a curve the chord lies inside the arc by about c²/8R; use a denser corridor frequency where that matters.

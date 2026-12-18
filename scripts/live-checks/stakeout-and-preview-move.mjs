@@ -142,10 +142,18 @@ return new { style, labelSet };`,
   const reference = (await query({ code: `var alignment = CivilDoc.GetAlignmentIds().Cast<ObjectId>().Select(id => (Alignment)Transaction.GetObject(id, OpenMode.ForRead)).Single(a => a.Name == ${csharpString(NAMES.alignment)});
 var profile = alignment.GetProfileIds().Cast<ObjectId>().Select(id => (Profile)Transaction.GetObject(id, OpenMode.ForRead)).Single(p => p.Name == ${csharpString(NAMES.designProfile)});
 var stations = new double[] { ${centreRows.map((row) => Number(row.station).toString()).join(", ")} };
-return stations.Select(s => { double x = 0, y = 0; alignment.PointLocation(s, 0, ref x, ref y); return new { s, x, y, z = profile.ElevationAt(s) }; }).ToList();` })).data;
+return stations.Select(s => { double x = 0, y = 0; alignment.PointLocation(s, 0, ref x, ref y);
+  var inside = s >= profile.StartingStation && s <= profile.EndingStation;
+  var nearEnd = !inside && System.Math.Min(System.Math.Abs(s - profile.StartingStation), System.Math.Abs(s - profile.EndingStation)) <= 0.001;
+  double? z = inside ? profile.ElevationAt(s)
+    : nearEnd ? profile.ElevationAt(System.Math.Abs(s - profile.StartingStation) < System.Math.Abs(s - profile.EndingStation) ? profile.StartingStation : profile.EndingStation)
+    : (double?)null;
+  return new { s, x, y, z, inside, nearEnd }; }).ToList();` })).data;
+  // Outside the profile by up to 1 mm the recipe gives the profile's end elevation; further out none.
   const centreMismatch = centreRows.filter((row, index) => {
     const expected = reference?.[index];
-    return !expected || !near(row.x, expected.x) || !near(row.y, expected.y) || row.z === null || !near(row.z, expected.z);
+    if (!expected || !near(row.x, expected.x) || !near(row.y, expected.y)) return true;
+    return expected.z === null ? row.z !== null : row.z === null || !near(row.z, expected.z);
   });
   const intervalOk = centreRows.filter((row) => !row.name).every((row) => {
     const onTwenty = near(row.station / 20, Math.round(row.station / 20), 1e-6);
@@ -174,10 +182,14 @@ return stations.Select(s => { double x = 0, y = 0; alignment.PointLocation(s, 0,
     const chord = 2 * CURVE.radius * Math.sin(step / (2 * CURVE.radius));
     return near(Math.hypot(row.x - previous.x, row.y - previous.y), chord);
   });
-  const arcIntervalOk = onArc.every((row) => near(row.station / 5, Math.round(row.station / 5), 1e-6));
+  const arcIntervalOk = onArc.filter((row) => !row.name).every((row) => near(row.station / 5, Math.round(row.station / 5), 1e-6));
+  const midCurve = onArc.find((row) => /MidCurve/.test(row.name ?? ""));
+  const midOk = Boolean(midCurve) && tanCurve && curveTan && near(midCurve.station, (tanCurve.station + curveTan.station) / 2);
+  const unnamedTypes = arcAll.filter((row) => /^\d+$|GeometryPoint\d/.test(row.name ?? ""));
   const cornerOk = Boolean(corner) && near(corner.x, CURVE.xPi) && near(corner.y, CURVE.y0) && corner.z === null;
-  record("S5 curve stakeout", arc?.success === true && Boolean(tanCurve && curveTan) && onArc.length >= 3 && tangentOk && chordOk && arcIntervalOk && cornerOk,
-    { points: arc?.points, tanCurve: tanCurve?.station, curveTan: curveTan?.station, onArc: onArc.length, tangentOk, chordOk, arcIntervalOk, corner });
+  record("S5 curve stakeout", arc?.success === true && Boolean(tanCurve && curveTan) && onArc.length >= 3 && tangentOk && chordOk && arcIntervalOk && cornerOk && midOk && unnamedTypes.length === 0,
+    { points: arc?.points, tanCurve: tanCurve?.station, curveTan: curveTan?.station, onArc: onArc.length, tangentOk, chordOk, arcIntervalOk, corner,
+      midCurve: midCurve?.station, unnamedTypes: unnamedTypes.map((row) => row.name) });
 
   // S6: the corridor's ETW feature line on both sides.
   const corridorHandle = (await query({ code: `return CivilDoc.CorridorCollection.Cast<ObjectId>().Select(id => (Corridor)Transaction.GetObject(id, OpenMode.ForRead)).Single(c => c.Name == ${csharpString(NAMES.corridor)}).Handle.ToString();` })).data;

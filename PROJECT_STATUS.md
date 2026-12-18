@@ -8,6 +8,12 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
 
+The [check on `be07ea8`](docs/validation/stakeout-preview-move-be07ea8-2026-12-18.md) passed the
+live smoke test (60 cases, the known X4 warning, no failure) with the plugin's new owner check
+after previews, and the setting-out recipe matched independent reads within 1 mm. A preview that
+moved a line to paper space was taken back by Civil 3D itself, so the field report of a move that
+stays was not reproduced.
+
 The [Windows check on `20428f9`](docs/validation/live-smoke-20428f9-2026-12-13.md)
 passed **23/23** road controls with one X4 warning. After returning from a
 read-only copy the main drawing showed cached DBMOD 0, then 1 at the first
@@ -131,7 +137,7 @@ recipe to recipe and is stated in each recipe file. In short:
 
 | Group | Live evidence so far | Open |
 | --- | --- | --- |
-| Alignments | From a polyline and from PIs, dynamic offset alignments (with station lock), the geometry audit, and the fixed-primitive replacement run by name; the writes were saved and read back | Other baselines for the replacement; standards are never evaluated |
+| Alignments | From a polyline and from PIs, dynamic offset alignments (with station lock), the geometry audit, and the fixed-primitive replacement run by name; the writes were saved and read back. Setting-out points on the smoke centreline, a test curve and the corridor feature line, against independent reads | Other baselines for the replacement; standards are never evaluated; setting-out points at spirals, superelevation and feature line gaps |
 | Profiles | A design profile from explicit PVIs with save and reopen, K-value curves on a project copy, generated surface profile and view created and saved at F4 | Independent saved view, bands and reopen checks for `create_surface_profile_view` |
 | Sample lines and section views | Sample lines, a native section view group in draft and template placement, the elevation shift, the sheet fit plan, renaming by station, survey row candidates with heights and slopes, section sources | Views made through the .NET API do not show code set labels (a limit of the API); print quality of sheets |
 | Surfaces and volumes | A persistent volume surface, bounded volumes, TIN point deletion, breaklines, sampled TIN comparison and signed balances on active and saved generated drawings | Intermittent V2 creation failure, V3 save failure, tilted boundaries, project data and breakline weeding-angle units |
@@ -153,7 +159,8 @@ recipe to recipe and is stated in each recipe file. In short:
 - A preview shows what the script does, not what Civil 3D would update when the change is kept,
   and it takes back only the drawing (not files, system variables or queued commands). A move to
   another block (`AssumeOwnershipOf`) was reported to stay after a preview; the plugin now checks
-  owners and then withholds the clean mark (offline only until the live test).
+  owners and then withholds the clean mark. In a live test a line moved to paper space came back
+  and the check stayed quiet; a move that stays was not reproduced, so the alarm is unproven.
 - Civil 3D can mark a drawing modified again after a successful save when the write touched
   objects with dependents; this is not a failed write.
 - Some things the Civil 3D 2025 .NET API does not offer: code set labels in the bands of section
