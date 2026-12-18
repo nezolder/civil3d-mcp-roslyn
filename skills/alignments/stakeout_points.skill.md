@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["kitűzési pontlista nyomvonalból", "kitűzési koordinátajegyzék szelvényenként", "setting-out point list along an alignment", "stakeout coordinates at station interval with key points", "nyomtervvonal kitűzési pontjai", "corridor feature line stakeout points with breaks", "főpontok és lépésközös pontok koordinátái"]
 workflow_tags: ["geometry_query", "coordinate_conversion"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on be07ea8 (smoke drawing): centreline with profile, a test curve and corridor ETW both sides matched independent reads within 1 mm. Later MidCurve name and profile-end rule offline only. Superelevation untested."
+validation_summary: "Live 2025 on be07ea8 (smoke drawing): centreline with profile, a test curve and corridor ETW both sides matched independent reads within 1 mm. Later fixes (MidCurve name, profile end, interval origin) offline only. Superelevation untested."
 parameters:
   - name: alignmentName
     type: string
@@ -165,10 +165,15 @@ void AddStation(double s, string name)
     if (!keyNames.TryGetValue(key, out var names)) { names = new List<string>(); keyNames[key] = names; stationOf[key] = s; }
     if (!string.IsNullOrEmpty(name) && !names.Contains(name)) names.Add(name);
 }
-void AddIntervals(double start, double end, double interval)
+// Interval points between start and end (the element clipped to the range). Without
+// roundStations they count from the element's own start (origin), also when the
+// range cuts the element, so that overlapping requests give the same stations.
+void AddIntervals(double origin, double start, double end, double interval)
 {
     if (interval <= 0 || end <= start) return;
-    var first = roundStations ? Math.Ceiling((start - 1e-9) / interval) * interval : start + interval;
+    var first = roundStations
+        ? Math.Ceiling((start - 1e-9) / interval) * interval
+        : origin + Math.Ceiling((start - origin - 1e-9) / interval) * interval;
     for (var k = 0; keyNames.Count <= 200000; k++)
     {
         var s = first + k * interval;
@@ -192,7 +197,7 @@ foreach (AlignmentEntity entity in alignment.Entities)
         if (sub.SubEntityType == AlignmentSubEntityType.Arc) arcMiddles.Add((sub.StartStation + sub.EndStation) / 2);
         var interval = sub.SubEntityType == AlignmentSubEntityType.Arc ? curveInterval
             : sub.SubEntityType == AlignmentSubEntityType.Spiral ? spiralInterval : tangentInterval;
-        AddIntervals(Math.Max(sub.StartStation, from), Math.Min(sub.EndStation, to), interval);
+        AddIntervals(sub.StartStation, Math.Max(sub.StartStation, from), Math.Min(sub.EndStation, to), interval);
         elementCount++;
     }
 }
@@ -250,7 +255,7 @@ if (profile != null)
     {
         if (entity.EntityType == ProfileEntityType.Tangent || entity.EntityType == ProfileEntityType.None) continue;
         verticalCurveCount++;
-        AddIntervals(Math.Max(entity.StartStation, from), Math.Min(entity.EndStation, to), verticalCurveInterval);
+        AddIntervals(entity.StartStation, Math.Max(entity.StartStation, from), Math.Min(entity.EndStation, to), verticalCurveInterval);
         if (!includeVerticalKeyPoints) continue;
         AddStation(entity.StartStation, "BVC");
         AddStation(entity.EndStation, "EVC");
@@ -445,7 +450,7 @@ return new
 ## Usage Notes
 
 - Read-only: it reads the alignment, the profile and the corridor and changes nothing.
-- Interval points come per horizontal element: `tangentInterval` on tangents, `curveInterval` on circular curves, `spiralInterval` on spirals; `verticalCurveInterval` adds points inside vertical curves. With `roundStations` they sit on multiples of the interval, otherwise they count from the start of each element. Office intervals belong to the caller, not to this recipe.
+- Interval points come per horizontal element: `tangentInterval` on tangents, `curveInterval` on circular curves, `spiralInterval` on spirals; `verticalCurveInterval` adds points inside vertical curves. With `roundStations` they sit on multiples of the interval, otherwise they count from the start of each element, also when `startStation` cuts into the element. Office intervals belong to the caller, not to this recipe.
 - Key point names are Civil 3D's own: horizontal geometry points by their type (`BegOfAlign`, `TanCurve`, `CurveSpiral`, `PI` and so on; a type without a name in the API is `MidCurve` at the middle of a circular curve, otherwise `GeometryPoint` with its number), superelevation critical stations with `SE` in front, and `PVI`, `BVC`, `EVC`, `HighPoint` or `LowPoint` from the profile. Several names at one station are joined with `; `. An alignment without superelevation has no `SE` points; that is not an error.
 - Alignment mode lists points on the alignment itself (offset 0). Elevations come from `profileName`; without a profile `z` is empty, and so it is at a station more than 1 mm outside the profile. A profile that ends up to 1 mm short of the alignment (a rounded end station) gives its end elevation there.
 - The PI of a curve lies off the alignment. In alignment mode it is a row of its own with `onAlignment: false`, its station (the PI station Civil 3D reports) and its own X and Y, and no elevation; it is not repeated as a point on the alignment. An angle point without a curve is on the alignment and is listed only there. Feature line mode leaves PIs out.
