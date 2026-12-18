@@ -183,9 +183,18 @@ public static class PluginRuntime
     }
 
     var id = request["id"]?.DeepClone();
-    var method = request["method"]?.GetValue<string>();
+    var methodNode = request["method"];
+    var method = methodNode is JsonValue methodValue
+      && methodValue.TryGetValue<string>(out var parsedMethod)
+        ? parsedMethod
+        : null;
     var parameters = request["params"] as JsonObject;
     var benchmarkMeasurement = InternalBenchmarkMeasurement.TryCreate(parameters);
+
+    if (methodNode != null && method == null)
+    {
+      return SerializeError(id, "CIVIL3D.INVALID_INPUT", "JSON-RPC request method must be a string.");
+    }
 
     if (string.IsNullOrWhiteSpace(method))
     {
@@ -201,6 +210,11 @@ public static class PluginRuntime
       return method == "getCivil3DHealth"
         ? SerializeResult(id, CommandDispatcher.GetLimitedHealth())
         : SerializeError(id, SessionAuth.RefusalCode, SessionAuth.RefusalMessage);
+    }
+
+    if (request["params"] is JsonNode suppliedParameters && suppliedParameters is not JsonObject)
+    {
+      return SerializeError(id, "CIVIL3D.INVALID_INPUT", "JSON-RPC request params must be an object.");
     }
 
     // Receipt and journal data of an executeCode request; unused for the rest.
@@ -328,7 +342,15 @@ public static class PluginRuntime
     var value = parameters?[name];
     if (value == null)
       throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", $"Missing required parameter '{name}'.");
-    var s = value.GetValue<string>();
+    if (value is not JsonValue jsonValue
+      || !jsonValue.TryGetValue<string>(out var s)
+      || s == null)
+    {
+      throw new JsonRpcDispatchException(
+        "CIVIL3D.INVALID_INPUT",
+        $"Parameter '{name}' must be a string."
+      );
+    }
     if (string.IsNullOrWhiteSpace(s))
       throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", $"Parameter '{name}' must be a non-empty string.");
     return s;
@@ -339,7 +361,11 @@ public static class PluginRuntime
     var value = parameters?[name];
     if (value == null)
       throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", $"Missing required parameter '{name}'.");
-    return value.GetValue<double>();
+    if (value is JsonValue jsonValue && jsonValue.TryGetValue<double>(out var parsed))
+    {
+      return parsed;
+    }
+    throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", $"Parameter '{name}' must be a number.");
   }
 
   public static int GetRequiredInt(JsonObject? parameters, string name)
@@ -347,17 +373,45 @@ public static class PluginRuntime
     var value = parameters?[name];
     if (value == null)
       throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", $"Missing required parameter '{name}'.");
-    return value.GetValue<int>();
+    if (value is JsonValue jsonValue && jsonValue.TryGetValue<int>(out var parsed))
+    {
+      return parsed;
+    }
+    throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", $"Parameter '{name}' must be an integer.");
   }
 
   public static string? GetOptionalString(JsonObject? parameters, string name)
-    => parameters?[name]?.GetValue<string?>();
+  {
+    var value = parameters?[name];
+    if (value == null) return null;
+    if (value is JsonValue jsonValue && jsonValue.TryGetValue<string>(out var parsed))
+    {
+      return parsed;
+    }
+    throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", $"Parameter '{name}' must be a string.");
+  }
 
   public static double? GetOptionalDouble(JsonObject? parameters, string name)
-    => parameters?[name] != null ? parameters[name]!.GetValue<double>() : null;
+  {
+    var value = parameters?[name];
+    if (value == null) return null;
+    if (value is JsonValue jsonValue && jsonValue.TryGetValue<double>(out var parsed))
+    {
+      return parsed;
+    }
+    throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", $"Parameter '{name}' must be a number.");
+  }
 
   public static int? GetOptionalInt(JsonObject? parameters, string name)
-    => parameters?[name] != null ? parameters[name]!.GetValue<int>() : null;
+  {
+    var value = parameters?[name];
+    if (value == null) return null;
+    if (value is JsonValue jsonValue && jsonValue.TryGetValue<int>(out var parsed))
+    {
+      return parsed;
+    }
+    throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", $"Parameter '{name}' must be an integer.");
+  }
 
   public static bool? GetOptionalBool(JsonObject? parameters, string name)
   {

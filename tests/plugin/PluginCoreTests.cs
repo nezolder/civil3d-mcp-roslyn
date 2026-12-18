@@ -44,6 +44,9 @@ internal static partial class PluginCoreTests
     var tests = new (string Name, Func<Task> Run)[]
     {
       ("compiled modal command registration preserves implied selection", ModalCommandRegistrationAsync),
+      ("JSON-RPC method type validation returns structured errors", JsonRpcMethodTypeValidationAsync),
+      ("JSON parameter types are validated consistently", JsonParameterTypeValidationAsync),
+      ("JSON parameter extractors reject incorrect types", JsonParameterExtractorTypeValidationAsync),
       ("direct execute guard is required and malformed guards fail closed", DirectGuardContractAsync),
       ("modal dispatch preserves transaction, save, and gate through own host end", ModalDispatchAsync),
       ("modal admission rejects stale tokens, wrong documents, and unstarted work", ModalAdmissionSafetyAsync),
@@ -95,6 +98,7 @@ internal static partial class PluginCoreTests
       ("health bypasses active and waiting Civil operations", HealthBypassesSerializedQueueAsync),
       ("api lookup is metadata-only and bypasses active Civil operations", ApiLookupBypassesSerializedQueueAsync),
       ("cancellation and execution errors release gate and counters", CancellationAndErrorCleanupAsync),
+      ("operation gate lease disposal and cancellation preserve ownership", OperationGateLeaseDisposalAndCancellationAsync),
       ("serialized gate wait contributes to commandContextWaitMs", GateWaitMeasurementAsync),
       ("execute results use bounded serialization and structured failures", ExecuteResultSerializationAsync),
       ("an image file returned by a script travels next to the result", ScriptImageReplyAsync),
@@ -728,6 +732,172 @@ internal static partial class PluginCoreTests
       "CIVIL3D.DRAWING_GUARD_INVALID"
     );
     AssertNoCivilResourcesOpened();
+  }
+
+  private static async Task JsonRpcMethodTypeValidationAsync()
+  {
+    var invalidMethods = new JsonNode?[]
+    {
+      JsonValue.Create(42),
+      JsonValue.Create(true),
+      new JsonObject(),
+      new JsonArray(),
+      null,
+    };
+
+    foreach (var (method, index) in invalidMethods.Select((method, index) => (method, index)))
+    {
+      ResetEnvironment();
+      var request = new JsonObject
+      {
+        ["jsonrpc"] = "2.0",
+        ["id"] = $"invalid-method-{index}",
+        ["method"] = method?.DeepClone(),
+      };
+
+      string? responseText = null;
+      Exception? failure = null;
+      try
+      {
+        responseText = await SendAsync(request.ToJsonString());
+      }
+      catch (Exception ex)
+      {
+        failure = ex;
+      }
+
+      Assert(failure == null, "a malformed method must return a JSON-RPC error instead of throwing");
+      AssertError(responseText!, "CIVIL3D.INVALID_INPUT");
+      var response = JsonNode.Parse(responseText!)!.AsObject();
+      Assert(response["id"]?.GetValue<string>() == $"invalid-method-{index}",
+        "the invalid-method response must preserve its request id");
+      AssertNoCivilResourcesOpened();
+      AssertCleanStatus();
+    }
+
+    ResetEnvironment();
+    AssertError(
+      await SendAsync(new JsonObject
+      {
+        ["jsonrpc"] = "2.0",
+        ["id"] = "missing-method",
+      }.ToJsonString()),
+      "CIVIL3D.INVALID_INPUT"
+    );
+    AssertError(
+      await SendAsync(new JsonObject
+      {
+        ["jsonrpc"] = "2.0",
+        ["method"] = " ",
+        ["id"] = "blank-method",
+      }.ToJsonString()),
+      "CIVIL3D.INVALID_INPUT"
+    );
+  }
+
+  private static async Task JsonParameterTypeValidationAsync()
+  {
+    var invalidParameters = new JsonNode?[]
+    {
+      JsonValue.Create(42),
+      JsonValue.Create("not-an-object"),
+      JsonValue.Create(true),
+      new JsonArray(JsonValue.Create("positional")),
+    };
+
+    foreach (var (parameters, index) in invalidParameters.Select((parameters, index) => (parameters, index)))
+    {
+      ResetEnvironment();
+      var request = new JsonObject
+      {
+        ["jsonrpc"] = "2.0",
+        ["method"] = "getCivil3DHealth",
+        ["id"] = $"invalid-params-{index}",
+      };
+      request["params"] = parameters?.DeepClone();
+
+      AssertError(await SendAsync(request.ToJsonString()), "CIVIL3D.INVALID_INPUT");
+      AssertNoCivilResourcesOpened();
+      AssertCleanStatus();
+    }
+
+    ResetEnvironment();
+    Assert(
+      JsonNode.Parse(await SendAsync(CreateHealthRequest("params-omitted")))!["result"] != null,
+      "omitted optional params must remain valid"
+    );
+    var nullParameters = new JsonObject
+    {
+      ["jsonrpc"] = "2.0",
+      ["method"] = "getCivil3DHealth",
+      ["params"] = null,
+      ["id"] = "params-null",
+    };
+    Assert(
+      JsonNode.Parse(await SendAsync(nullParameters.ToJsonString()))!["result"] != null,
+      "null optional params must remain valid"
+    );
+    var objectParameters = new JsonObject
+    {
+      ["jsonrpc"] = "2.0",
+      ["method"] = "getCivil3DHealth",
+      ["params"] = new JsonObject(),
+      ["id"] = "params-object",
+    };
+    Assert(
+      JsonNode.Parse(await SendAsync(objectParameters.ToJsonString()))!["result"] != null,
+      "object params must remain valid"
+    );
+
+    ResetEnvironment();
+    var invalidCode = JsonNode.Parse(CreateGuardedWriteRequest("invalid-code-type", "valid-code"))!.AsObject();
+    invalidCode["params"]!["code"] = 42;
+    AssertError(await SendAsync(invalidCode.ToJsonString()), "CIVIL3D.INVALID_INPUT");
+    AssertNoCivilResourcesOpened();
+    AssertCleanStatus();
+
+    ResetEnvironment();
+    var nullOptional = JsonNode.Parse(CreateGuardedWriteRequest("null-read-only", "null-read-only"))!.AsObject();
+    nullOptional["params"]!["readOnly"] = null;
+    var nullOptionalResponse = await SendAsync(nullOptional.ToJsonString());
+    AssertResult(nullOptionalResponse, "ok");
+    Assert(RoslynExecutor.LastReadOnly == false, "null optional booleans must retain their default behavior");
+    AssertCleanStatus();
+  }
+
+  private static Task JsonParameterExtractorTypeValidationAsync()
+  {
+    AssertDispatchError(
+      () => PluginRuntime.GetRequiredString(new JsonObject { ["value"] = 42 }, "value"),
+      "CIVIL3D.INVALID_INPUT"
+    );
+    AssertDispatchError(
+      () => PluginRuntime.GetRequiredDouble(new JsonObject { ["value"] = "1.5" }, "value"),
+      "CIVIL3D.INVALID_INPUT"
+    );
+    AssertDispatchError(
+      () => PluginRuntime.GetRequiredInt(new JsonObject { ["value"] = true }, "value"),
+      "CIVIL3D.INVALID_INPUT"
+    );
+    AssertDispatchError(
+      () => PluginRuntime.GetOptionalString(new JsonObject { ["value"] = new JsonObject() }, "value"),
+      "CIVIL3D.INVALID_INPUT"
+    );
+    AssertDispatchError(
+      () => PluginRuntime.GetOptionalDouble(new JsonObject { ["value"] = "1.5" }, "value"),
+      "CIVIL3D.INVALID_INPUT"
+    );
+    AssertDispatchError(
+      () => PluginRuntime.GetOptionalInt(new JsonObject { ["value"] = 1.5 }, "value"),
+      "CIVIL3D.INVALID_INPUT"
+    );
+    Assert(PluginRuntime.GetOptionalString(new JsonObject(), "value") == null,
+      "missing optional strings must remain null");
+    Assert(PluginRuntime.GetOptionalDouble(new JsonObject { ["value"] = null }, "value") == null,
+      "null optional numbers must remain null");
+    Assert(PluginRuntime.GetOptionalInt(new JsonObject { ["value"] = null }, "value") == null,
+      "null optional integers must remain null");
+    return Task.CompletedTask;
   }
 
   private static async Task DrawingIdentityOrderingAsync()
@@ -3259,6 +3429,11 @@ internal static partial class PluginCoreTests
         AssertError(await Transport(WithAuth(CreateApiLookupRequest("token-refused-lookup", "Alignment"), auth?.DeepClone())),
           SessionAuth.RefusalCode);
       }
+      var malformedParams = JsonNode.Parse(
+        CreateGuardedWriteRequest("token-malformed-params", "must-not-run")
+      )!.AsObject();
+      malformedParams["params"] = 42;
+      AssertError(await Transport(WithAuth(malformedParams.ToJsonString(), null)), SessionAuth.RefusalCode);
       AssertNoCivilResourcesOpened();
       Assert(ReadJournalLines().Length == 0, "a request without the token is not a write request");
       Assert(JsonNode.Parse(await Transport(Write("token-id", "must-not-run")))!["id"]?.GetValue<string>() == "token-id",
@@ -4200,6 +4375,49 @@ internal static partial class PluginCoreTests
     AssertCleanStatus();
   }
 
+  private static async Task OperationGateLeaseDisposalAndCancellationAsync()
+  {
+    var gate = new SerializedOperationGate();
+    var firstLease = await gate.EnterAsync("first", CancellationToken.None);
+    using var cancellation = new CancellationTokenSource();
+    var cancelledWaiter = gate.EnterAsync("cancelled", cancellation.Token);
+    await WaitUntilAsync(() => gate.GetStatus().WaitingCount == 1);
+    cancellation.Cancel();
+    try
+    {
+      _ = await cancelledWaiter;
+      throw new InvalidOperationException("cancelled gate waiter unexpectedly acquired a lease");
+    }
+    catch (OperationCanceledException)
+    {
+    }
+
+    var afterCancellation = gate.GetStatus();
+    Assert(afterCancellation.WaitingCount == 0, "cancelled entrant must leave the waiting count");
+    Assert(afterCancellation.IsActive && afterCancellation.CurrentOperation == "first",
+      "cancelling a waiter must not release the active lease");
+
+    var waiter = gate.EnterAsync("waiter", CancellationToken.None);
+    await WaitUntilAsync(() => gate.GetStatus().WaitingCount == 1);
+    firstLease.Dispose();
+    firstLease.Dispose();
+    var waiterLease = await waiter.WaitAsync(TimeSpan.FromSeconds(5));
+    Assert(gate.GetStatus().CurrentOperation == "waiter", "the waiter must own the gate after admission");
+
+    var successor = gate.EnterAsync("successor", CancellationToken.None);
+    await WaitUntilAsync(() => gate.GetStatus().WaitingCount == 1);
+    Assert(!successor.IsCompleted, "disposing the prior lease twice must not release the waiter's lease");
+    waiterLease.Dispose();
+    waiterLease.Dispose();
+    var successorLease = await successor.WaitAsync(TimeSpan.FromSeconds(5));
+    Assert(gate.GetStatus().CurrentOperation == "successor", "the next entrant must acquire after disposal");
+    successorLease.Dispose();
+
+    var finalStatus = gate.GetStatus();
+    Assert(finalStatus.WaitingCount == 0 && !finalStatus.IsActive && finalStatus.CurrentOperation == null,
+      "disposing the final lease must leave the gate idle");
+  }
+
   private static async Task GateWaitMeasurementAsync()
   {
     ResetEnvironment();
@@ -4548,6 +4766,21 @@ internal static partial class PluginCoreTests
   {
     var response = JsonNode.Parse(responseText)?.AsObject();
     Assert(response?["error"]?["code"]?.GetValue<string>() == expectedCode, $"expected {expectedCode}");
+  }
+
+  private static void AssertDispatchError(Action action, string expectedCode)
+  {
+    try
+    {
+      action();
+    }
+    catch (JsonRpcDispatchException ex)
+    {
+      Assert(ex.Code == expectedCode, $"expected {expectedCode}");
+      return;
+    }
+
+    throw new InvalidOperationException($"expected {expectedCode}");
   }
 
   private static void AssertErrorDoesNotContain(string responseText, string forbiddenText)
