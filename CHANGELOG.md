@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-18 · Setting-out intervals from the element start
+
+`stakeout_points` with `roundStations: false` counted the interval points from the start of the
+requested range when `startStation` cut into an element, so the same tangent gave other stations
+for another range (for example 35, 55, 75 instead of 40, 60, 80 from a range start of 15). The
+points now count from the element's own start (also for vertical curves) and the range only
+filters them. Found by the automated review of PR #61 after its merge.
+
+**Evidence.** Offline only: the recipe compiles against the Civil 3D 2025 assemblies and the
+offline test scripts pass. The change is arithmetic on stations; no API call changed.
+
 ## 2026-12-18 · Setting-out points, moves in a preview, DBMOD in words
 
 Field notes from setting-out lists and from design variants of a junction were worked in:
