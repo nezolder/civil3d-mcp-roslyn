@@ -1,12 +1,12 @@
 ---
 name: corridor_region_inventory
 category: corridors
-description: List the regions of one or all corridors with station range, assembly, applied frequency settings, built and added stations, targets and offset baselines, and report gaps and overlaps between regions of a baseline
+description: List the regions of one or all corridors with station range, assembly, applied frequency settings, built and added stations, targets and offset baselines, and report gaps, overlaps, inexact shared boundaries and regions listed out of station order on a baseline
 requires_write: false
-aliases: ["korridor régiók szerelvény és gyakoriság listája", "corridor regions with assembly frequency and stations", "régiók közötti hézag és átfedés ellenőrzése", "corridor region gap and overlap check", "régiók lefedettsége és üres részek"]
+aliases: ["korridor régiók szerelvény és gyakoriság listája", "corridor regions with assembly frequency and stations", "régiók közötti hézag és átfedés ellenőrzése", "corridor region gap and overlap check", "régiók lefedettsége és üres részek", "régiók sorrendje és pontatlan határa", "region order and inexact boundary check"]
 workflow_tags: ["source_state", "audit"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025, generated smoke drawing): one region, 21 built stations, frequency and spacing read, no gap finding, DBMOD unchanged. Several regions, gaps, targets and offset baselines unverified."
+validation_summary: "Live (Civil 3D 2025, generated smoke drawing): one region, 21 built stations, frequency and spacing read, no gap finding, DBMOD unchanged. Several regions, gaps, order and inexact-boundary findings, targets and offset baselines unverified."
 parameters:
   - name: corridorHandle
     type: string
@@ -19,7 +19,7 @@ parameters:
   - name: gapTolerance
     type: double
     required: false
-    description: A gap or overlap between neighbouring regions up to this length is ignored, in drawing units (default 0.001)
+    description: A gap or overlap between neighbouring regions up to this length is not a gap or overlap, in drawing units; a non-zero one is reported as an inexact boundary (default 0.001)
   - name: stationListLimit
     type: int
     required: false
@@ -103,10 +103,12 @@ foreach (var corridorId in corridorIds)
 
         baselinesMatched++;
         var rangesComplete = true;
-        var ranges = new List<(string name, double start, double end)>();
+        var ranges = new List<(string name, double start, double end, int position)>();
+        var position = -1;
         foreach (BaselineRegion region in baseline.BaselineRegions)
         {
             regionTotal++;
+            position++;
             var rangeRead = false;
             try
             {
@@ -114,7 +116,7 @@ foreach (var corridorId in corridorIds)
                 var end = region.EndStation;
                 if (!double.IsFinite(start) || !double.IsFinite(end) || end < start)
                     throw new InvalidOperationException("Invalid region range");
-                ranges.Add((region.Name, start, end));
+                ranges.Add((region.Name, start, end, position));
                 rangeRead = true;
                 if (rows.Count >= limit) continue;
 
@@ -155,6 +157,7 @@ foreach (var corridorId in corridorIds)
                     baseline = baseline.Name,
                     baselineGuid = baseline.BaselineGuid.ToString(),
                     region = region.Name,
+                    listPosition = position,
                     regionGuid = region.RegionGUID.ToString(),
                     assemblyHandle = Hex(region.AssemblyId),
                     startRaw = Raw(start),
@@ -206,6 +209,30 @@ foreach (var corridorId in corridorIds)
             }
         }
 
+        // Regions are kept in list order, and a new one goes to the end. A
+        // region listed before one that starts earlier has made the region
+        // dialog report an error in field use.
+        for (var i = 1; rangesComplete && i < ranges.Count; i++)
+        {
+            if (ranges[i].start >= ranges[i - 1].start) continue;
+            findingCount++;
+            if (findings.Count < 200)
+                findings.Add(new
+                {
+                    finding = "REGION_ORDER",
+                    corridor = corridor.Name,
+                    baseline = baseline.Name,
+                    from = ranges[i - 1].name,
+                    to = ranges[i].name,
+                    fromPosition = ranges[i - 1].position,
+                    toPosition = ranges[i].position,
+                    fromStart = Math.Round(ranges[i - 1].start, 4),
+                    toStart = Math.Round(ranges[i].start, 4),
+                    fromStartRaw = Raw(ranges[i - 1].start),
+                    toStartRaw = Raw(ranges[i].start)
+                });
+        }
+
         // A nested region must not create a gap after it. Follow the
         // farthest covered end, and measure only the actual shared interval.
         var ordered = ranges.OrderBy(r => r.start).ThenByDescending(r => r.end).ToList();
@@ -218,7 +245,29 @@ foreach (var corridorId in corridorIds)
             if (current.end > prior.end) active = i;
             var difference = current.start - prior.end;
             var length = difference >= 0 ? difference : Math.Min(prior.end, current.end) - current.start;
-            if (length <= gapTolerance) continue;
+            if (length <= gapTolerance)
+            {
+                // Neighbours that almost meet: a boundary that differs from
+                // the neighbour's by a rounding amount (about 1e-11 was seen)
+                // has preceded region dialog errors and a crash.
+                if (difference == 0 || Math.Abs(difference) > gapTolerance) continue;
+                findingCount++;
+                if (findings.Count < 200)
+                    findings.Add(new
+                    {
+                        finding = "INEXACT_BOUNDARY",
+                        corridor = corridor.Name,
+                        baseline = baseline.Name,
+                        from = prior.name,
+                        to = current.name,
+                        fromEnd = Math.Round(prior.end, 4),
+                        toStart = Math.Round(current.start, 4),
+                        fromEndRaw = Raw(prior.end),
+                        toStartRaw = Raw(current.start),
+                        difference = difference.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                    });
+                continue;
+            }
             findingCount++;
             if (findings.Count < 200)
                 findings.Add(new
@@ -307,6 +356,15 @@ return new
 - `addedStations` are the stations added by hand or by a recipe such as `add_sample_line_stations_to_corridor`, with their descriptions.
 - `targets` lists each target of the region with the objects it points to (first 30); `targetsWithoutObject` counts targets with no object set, which is often intended (an optional target) and is not reported as an error. `corridor_target_audit` goes deeper.
 - `findings` reports neighbouring regions of a baseline that do not meet within `gapTolerance`: `GAP_BETWEEN_REGIONS` (no assembly applied between them) or `OVERLAPPING_REGIONS`. Whether a gap is intended, for example at a junction, is the designer's decision.
+- `REGION_ORDER`: a region is listed before a region that starts earlier on the same baseline
+  (`listPosition` is the region's place in the baseline's list). New regions go to the end of the
+  list, so this happens when a region is added between existing ones. In field use it made the
+  region dialog report an error and preceded a crash; removing the later regions and adding them
+  again in station order fixed it.
+- `INEXACT_BOUNDARY`: neighbours meet within `gapTolerance` but not exactly; `difference` is the
+  signed raw value (negative: overlap). A shared boundary should be the same number on both
+  sides; copy it from `fromEndRaw`. Reported from field use: an overlap of about 1e-11 preceded
+  region dialog errors and a crash.
 - All ranges are checked even beyond the detail limit. A contained region does not create a
   gap in the enclosing region. Each overlapping region is compared to the farthest covered
   end so the count is per event, not every possible pair. An unreadable range suppresses

@@ -35,7 +35,7 @@ attempts are allowed, how results are reported) are not part of it.
    On error check `outcome` and the receipt. Never repeat an unknown write.
 
 Read topic `writing` before the first write and `errors` after any error or timeout. Other topics
-of `action: "guide"`: `drawing`, `csharp` (before new C#), `civil`, `results`, or a task guide name.
+of `action: "guide"`: `drawing`, `csharp` (before new C#), `civil`, `corridors`, `results`, or a task guide name.
 
 <!-- topic: drawing -->
 ## Target drawing and reading
@@ -439,22 +439,67 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
   `AddFreeSymmetricParabolaByPVIAndK` (radius in metres = 100 x K with grades in percent).
   Rounding K can make a short curve shorter than a required minimum; check the length.
 
-### Corridors
+<!-- topic: corridors -->
+## Corridor work
+
+Seen in live Civil 3D 2025 work. "Reported" marks a point seen in project work and not reproduced
+by this repository's own tests.
+
+### Reading
 
 - Discover project labels with `corridor_code_inventory`. Point, link and shape
   codes can share a name. Check surface inputs and built geometry by region,
   side and part. Keep `exactCodes: true` for follow-up measurements. Supply
   `overlapLinkCodes` to check overlaps. `code_set_style_inventory` shows visible
   display rules even without an assembly. Their presence cannot prove actual use.
+- One code can sit on several links of a section, for example a top surface in pieces. Take an
+  edge from every point carrying the code in that section, not from the end of the first link
+  (reported: that gave a wrong pavement edge). `road_section` collects every coded point and link.
+- Read region targets (`GetTargets()`) in the open drawing. Reported: a `drawingFile` read of a
+  backup copy gave empty target lists for regions that had targets in the open drawing. A disk
+  copy still serves to compare built points and surfaces.
+- Reported: a corridor surface read in the same call as `Corridor.Rebuild()` still showed the
+  old state. Read surfaces in the next call.
+
+### Targets and subassemblies
+
 - After a profile was swapped and the corridor rebuilt, target mappings have come back empty
   (64 at once), and 3D polylines are not taken as targets by themselves. After such a change
   run `corridor_target_audit` and compare the targets with the state before.
-- Reported from field use: `Assembly.AddSubassembly` does not re-attach an existing
-  subassembly. After copying, check the new object, its attachment point and the rebuilt result
-  separately.
+- Reported: `Assembly.AddSubassembly` does not re-attach an existing subassembly. After copying,
+  check the new object, its attachment point and the rebuilt result separately.
 - Find a subassembly parameter by `KeyName`, not by `DisplayName`, which follows the language of
   the installation. Check `ValueType` and that the parameter is an `AppliedSubassemblyParam<T>` of
   that type before setting `Value`.
+
+### Changing baselines and regions
+
+- Remove baselines one at a time, by name: find the next one by name in the collection as it is
+  now. Reported: removing the items of a list collected beforehand removed the wrong baseline.
+  Read back the remaining names.
+- New regions go to the end of the baseline's region list. Reported: a region added between
+  existing ones by station, or a boundary overlapping its neighbour by about 1e-11, made the
+  region dialog report an error, and Civil 3D later crashed. Removing the later regions and
+  adding them again in station order fixed it. Add regions in station order and copy a shared
+  boundary from the neighbour's exact value (`startRaw`, `endRaw`). Then run
+  `corridor_region_inventory` and check `REGION_ORDER` and `INEXACT_BOUNDARY` findings.
+- Reported: editing regions, baselines or targets, rebuilding and saving in one call came before
+  fatal errors. Splitting stopped them: the edit in one call, the rebuild in the next, one
+  corridor at a time, each saved.
+- Rewrite a profile in one transaction: remove its entities, then add the tangents and curves.
+  Reported: changing it point by point in separate transactions left many open readers
+  (`eAtMaxReaders`).
+
+### Add-ins and crashes
+
+- Reported: with the Grading Optimization add-in loaded, writes touching several hundred corridor
+  objects led to `eAtMaxReaders`, a failed save (`eFileAccessErr`) and a fatal error; with the
+  add-in turned off similar writes ran. Not tested in a controlled way. Before such a write run
+  `loaded_addins` and tell the user what it flags; turning an add-in off is the user's decision.
+- Reported: after a crash a save failed with `eFileAccessErr` and an "error writing/closing file"
+  dialog blocked Civil 3D. The user closed the dialog, ran AUDIT with fixing errors on and saved
+  in Civil 3D; that save worked. AUDIT lines with `eAtMaxReaders` on profiles or surfaces did not
+  show real damage there. Do not resend the write.
 
 <!-- topic: results -->
 ## Reading a snapshot without another drawing call

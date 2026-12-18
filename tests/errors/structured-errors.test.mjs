@@ -197,7 +197,16 @@ test("known Civil 3D situations add a hint to the plugin message", () => {
   assert.doesNotMatch(locked.message, /means another program/);
   assert.match(locked.message, /do not close the drawing or repeat the change/i);
   assert.match(locked.message, /command history/);
+  assert.match(locked.message, /AUDIT with fixing errors on/);
   assert.equal(locked.outcome, "reported_error");
+
+  const readers = civil3dErrorFromPlugin({
+    code: "CIVIL3D.TRANSACTION_FAILED",
+    message: "Autodesk.AutoCAD.Runtime.Exception: eAtMaxReaders at script line 12",
+  });
+  assert.match(readers.message, /Hint: eAtMaxReaders/);
+  assert.match(readers.message, /do not resend the write/);
+  assert.match(readers.message, /loaded_addins/);
 
   const otherSave = civil3dErrorFromPlugin({
     code: "CIVIL3D.SAVE_FAILED",
