@@ -46,8 +46,8 @@ of `action: "guide"`: `drawing`, `csharp` (before new C#), `civil`, `results`, o
   `databaseFilename` (full path) and `fingerprintGuid`, `buildMatchesServer` (`pluginBuild` when
   it does not match), `operationInProgress` and `queueDepth`. It runs no command in Civil 3D, so
   it does not disturb an instance somebody else is working in.
-- `activeDrawing` includes cached `dbmod` (0 means clean at `observedAtUtc`) and `activeCommand`
-  (command or prompt, `null` when idle). Unavailable values are `null`. The drawing can change
+- `activeDrawing` includes cached `dbmod` (0 means clean at `observedAtUtc`; `dbmodMeaning` names
+  bits other than 1, objects, such as `view`) and `activeCommand` (command or prompt, `null` when idle). Unavailable values are `null`. The drawing can change
   after that snapshot. Use `requireClean: true` to check again in a write that needs a clean drawing.
 - `otherOpenDrawings` lists the other drawings open in that instance (`databaseFilename`,
   `fingerprintGuid`), as of the same look; missing from an older build. `isReadOnly: true` marks
@@ -180,9 +180,9 @@ that do not apply are left out.
   on what can be missing. An unexpected type or count is a reason to stop, also after a script
   that reported success. After a failed script `changes` has no list, only `rolledBack`.
 - A preview has `preview: true`, `committed: false` and `rolledBack` in `changes`. On
-  `rolledBack: false` stop and report any objects left behind. Civil 3D can update dependent
-  objects after a real commit. Check `dbmodAfter` and keep the intended `requireClean` and
-  `backup` settings on the real call.
+  `rolledBack: false` stop and report what `leftTypes` names; `(moved)` there is an object left
+  in another block or space (`AssumeOwnershipOf`). Civil 3D can update dependent objects after a
+  real commit. Check `dbmodAfter`; keep `requireClean` and `backup` on the real call.
 - Each write and each preview is one Undo step in Civil 3D; a query adds none.
 - The receipt and a clean state do not prove that the geometry is right. Read the result back
   with a targeted query: the requested objects, their values and extents. If not possible,
@@ -326,13 +326,11 @@ With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` g
   whole assemblies or objects.
 - A compile error (`CIVIL3D.COMPILATION_ERROR`) is reported before anything runs, for a write
   as well. Fix it from the diagnostics and send again.
-- A development checkout of this repository can compile a code body without Civil 3D:
+- A development checkout of this repository compiles a code body without Civil 3D as the plugin
+  does, with the `await` rule and the script guard:
   `dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code <file.cs>`.
-  It compiles the body as the plugin does (own `using` lines, declared classes, the default names)
-  and applies the `await` rule and the script guard. Success is exit code 0 together with the
-  line `... compilation passed: <file>`; without `--code` the command checks the catalog skills,
-  not your code. It needs the Autodesk reference assemblies and is not part of an installed
-  server.
+  Success is exit code 0 with the line `... compilation passed: <file>`; without `--code` it
+  checks the catalog skills. It needs the Autodesk reference assemblies.
 - A successful compile proves neither run-time behaviour nor geometry, and it is not a
   permission to write.
 
@@ -360,6 +358,9 @@ Reported from field use, not covered by this repository's tests; treat them as w
 - The COM and the .NET interfaces do not expose the same properties as writable; through COM, for
   example, a baseline region's start and end stations and computed point coordinates were
   read-only. Check with `api_lookup` that the setter exists before planning a write around it.
+- A command queued with `SendStringToExecute` runs after the call, outside its checks. Loading a
+  LISP file that way from an untrusted folder opened a security prompt that stopped every call
+  until the user answered. Queue no load the user has not agreed to; `TRUSTEDPATHS` is theirs.
 
 <!-- topic: civil -->
 ## Civil 3D behaviour that affects calls

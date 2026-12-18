@@ -56,7 +56,7 @@ need their own checks. The generated run uses one Hungarian metric environment.
 
 ## Current catalogue
 
-The catalogue contains **68 skills** with **68 C# templates**; **68** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **69 skills** with **69 C# templates**; **69** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.
@@ -151,7 +151,9 @@ recipe to recipe and is stated in each recipe file. In short:
 - A single long Civil 3D API call cannot be interrupted; the time limit takes effect at the next
   loop iteration or when the call returns.
 - A preview shows what the script does, not what Civil 3D would update when the change is kept,
-  and it takes back only the drawing (not files, system variables or queued commands).
+  and it takes back only the drawing (not files, system variables or queued commands). A move to
+  another block (`AssumeOwnershipOf`) was reported to stay after a preview; the plugin now checks
+  owners and then withholds the clean mark (offline only until the live test).
 - Civil 3D can mark a drawing modified again after a successful save when the write touched
   objects with dependents; this is not a failed write.
 - Some things the Civil 3D 2025 .NET API does not offer: code set labels in the bands of section
@@ -168,4 +170,5 @@ recipe to recipe and is stated in each recipe file. In short:
 Automatic grade design, general corridor authoring, automatic standards compliance and Civil 3D
 versions other than 2025 are not claimed. The explicit-PVI recipe creates a profile from supplied
 values; it does not choose design criteria. Recipes take office habits (template paths, style and
-layer names, distances) as parameters and contain none of their own.
+layer names, distances) as parameters and contain none of their own. Vehicle Tracking (swept paths) has no
+recipe: no public .NET API for it was found, its paths are made by its own commands.

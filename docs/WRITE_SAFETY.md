@@ -88,13 +88,13 @@ The list tells which objects were touched, not whether their geometry is right; 
 
 ## Preview
 
-With `preview: true` the receipt has `preview: true`, `committed: false`, `saved: false`, and `changes` describes what the script would add, modify and erase. After the transaction is abandoned the plugin checks that no added object is still in the drawing and no erased object is still erased, and reports it as `rolledBack`; with `rolledBack: false`, `leftAfterPreview` counts what stayed behind and `leftTypes` gives its types.
+With `preview: true` the receipt has `preview: true`, `committed: false`, `saved: false`, and `changes` describes what the script would add, modify and erase. After the transaction is abandoned the plugin checks that no added object is still in the drawing, no erased object is still erased and no object that was there before has another owner than when the script first opened it for write, and reports it as `rolledBack`; with `rolledBack: false`, `leftAfterPreview` counts what stayed behind and `leftTypes` gives its types. An object left in another block or space is listed with ` (moved)` after its type: a move made with `BlockTableRecord.AssumeOwnershipOf` (for example from model space to a layout) was reported to stay in the open drawing after a preview whose other checks found nothing. The owner check needs the database events (`CIVIL3D_MCP_CHANGE_EVENTS` not set to 0). The same checks run after a script that failed before its commit (`leftBehind`).
 
 A preview has limits that follow from how it works:
 
 - It shows what the script itself does. What Civil 3D would update when the change is kept (dependent objects, rebuilds on commit) is not in the list, so `complete` is always false.
 - Handles of new objects in the script's result do not exist afterwards, and handle numbers are used up: the real call gives other handles.
-- Only the drawing is taken back. A file the script wrote, a system variable it set or a command it queued stays.
+- Only the drawing is taken back. A file the script wrote, a system variable it set or a command it queued stays. A queued command also runs after the call, outside its checks; one that loads a file from an untrusted folder opens a security prompt that holds every following call until the user answers it.
 - AutoCAD marks the drawing as modified (`DBMOD`) as soon as a script touches it, also when nothing is kept. When the drawing was clean before the preview and the check found nothing left behind, the plugin takes the mark off again, so the real call can still ask for `requireClean` or `backup`; `dbmodAfter` shows the outcome. The same is done after a script that failed before its commit. A drawing that already had unsaved changes, a preview with `rolledBack: false` and a failed commit keep the mark.
 - It is one Undo step in Civil 3D, like a write, and runs under the same command.
 

@@ -221,7 +221,13 @@ test("a refused or failed write still reports what the plugin found", async () =
     });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /unsaved changes/);
-    const { drawing: _d, fileBytes: _f, backupPath: _b, ...shownReceipt } = refusedReceipt;
+    const { drawing: _d, fileBytes: _f, backupPath: _b, ...refusedRest } = refusedReceipt;
+    // 5 is more than the plain object mark, so its meaning is spelled out.
+    const shownReceipt = {
+      ...refusedRest,
+      dbmodBeforeMeaning: "objects, variables",
+      dbmodAfterMeaning: "objects, variables",
+    };
     assert.deepEqual(JSON.parse(result.content[1].text), { receipt: shownReceipt });
     assert.equal(result.structuredContent.error.code, "CIVIL3D.DRAWING_NOT_CLEAN");
     assert.equal(result.structuredContent.error.category, "drawing");
@@ -312,6 +318,39 @@ test("the receipt keeps what is unusual: another drawing, a reused backup, an ex
     assert.equal(preview.saveSettle.stopped, "activeDrawingChanged", "a stopped settle step is reported");
     assert.equal(Object.hasOwn(preview, "drawing"), false);
   });
+});
+
+test("DBMOD bits are spelled out where they are more than the object mark", async () => {
+  const { describeDbmod, compactReceipt: compact } = await import("../../build/tools/compactReplies.js");
+  assert.equal(describeDbmod(0), undefined);
+  assert.equal(describeDbmod(1), "objects");
+  assert.equal(describeDbmod(16), "view");
+  assert.equal(describeDbmod(17), "objects, view");
+  assert.equal(describeDbmod(61), "objects, variables, window, view, fields");
+  assert.equal(describeDbmod(2), "bit 2");
+  assert.equal(describeDbmod(-1), undefined);
+  assert.equal(describeDbmod(1.5), undefined);
+  assert.equal(describeDbmod(null), undefined);
+  const plain = compact({ ...receipt, dbmodBefore: 0, dbmodAfter: 1 }, expectedDrawing);
+  assert.equal(Object.hasOwn(plain, "dbmodAfterMeaning"), false, "the plain object mark needs no words");
+  assert.equal(Object.hasOwn(plain, "dbmodBeforeMeaning"), false);
+  const viewOnly = compact({ ...receipt, dbmodBefore: 16, dbmodAfter: 17 }, expectedDrawing);
+  assert.equal(viewOnly.dbmodBeforeMeaning, "view");
+  assert.equal(viewOnly.dbmodAfterMeaning, "objects, view");
+
+  const { compactStatus } = await import("../../build/tools/compactReplies.js");
+  const status = (dbmod) => compactStatus({
+    server: { version: "1", commit: "abc", dirty: false, skillCount: 1, runByNameCount: 1 },
+    instances: [{
+      instanceId: "a", buildMatchesServer: true, activeDrawingKnown: true,
+      activeDrawing: { ...expectedDrawing, observedAtUtc: null, dbmod, activeCommand: null },
+      openDrawings: null, operationInProgress: false, queueDepth: 0, features: [],
+    }],
+    warnings: [], guide: "",
+  }).instances[0].activeDrawing;
+  assert.equal(status(16).dbmodMeaning, "view");
+  assert.equal(Object.hasOwn(status(1), "dbmodMeaning"), false);
+  assert.equal(Object.hasOwn(status(0), "dbmodMeaning"), false);
 });
 
 test("without expectedDrawing the receipt names the drawing it wrote", async () => {

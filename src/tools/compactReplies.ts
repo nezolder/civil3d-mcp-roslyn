@@ -9,6 +9,9 @@ import type { InstanceStatus, OpenDrawing } from "../utils/ConnectionManager.js"
  * The fields a decision rests on are always kept: the drawing identity, the
  * running operation, the build match, the plugin's features, and the
  * receipt's committed, saved, dbmodBefore, dbmodAfter, backupPath and changes.
+ * A DBMOD with any bit other than 1 (objects) comes with its meaning spelled
+ * out (dbmodMeaning, dbmodBeforeMeaning, dbmodAfterMeaning), so that a
+ * view-only mark is not taken for unsaved objects and the other way round.
  */
 
 // ---------------------------------------------------------------------------
@@ -64,10 +67,15 @@ function compactInstance(instance: InstanceStatus): Record<string, unknown> {
 
   const open = instance.openDrawings;
   const activeEntry = open?.find((drawing) => drawing.isActive);
-  compact.activeDrawing =
-    instance.activeDrawing && activeEntry?.isReadOnly === true
-      ? { ...instance.activeDrawing, isReadOnly: true }
-      : instance.activeDrawing;
+  const active = instance.activeDrawing;
+  const activeMeaning = active ? unusualDbmod(active.dbmod) : undefined;
+  compact.activeDrawing = active
+    ? {
+        ...active,
+        ...(activeMeaning ? { dbmodMeaning: activeMeaning } : {}),
+        ...(activeEntry?.isReadOnly === true ? { isReadOnly: true } : {}),
+      }
+    : active;
   // The active drawing is already above; only the others are listed again.
   if (open) compact.otherOpenDrawings = open.filter((drawing) => !drawing.isActive).map(compactOpenDrawing);
   if (instance.openDrawingsTruncated) compact.openDrawingsTruncated = true;
@@ -120,8 +128,54 @@ export function compactReceipt(
     if (key === "drawing" && expectedDrawing && sameDrawing(value, expectedDrawing)) continue;
     if (key === "saveSettle" && isQuietSettle(value)) continue;
     compact[key] = value;
+    if (key === "dbmodBefore" || key === "dbmodAfter") {
+      const meaning = unusualDbmod(value);
+      if (meaning) compact[`${key}Meaning`] = meaning;
+    }
   }
   return compact;
+}
+
+// ---------------------------------------------------------------------------
+// DBMOD
+
+/** The bits of the DBMOD system variable, as AutoCAD documents them. */
+const DBMOD_BITS: ReadonlyArray<readonly [number, string]> = [
+  [1, "objects"],
+  [4, "variables"],
+  [8, "window"],
+  [16, "view"],
+  [32, "fields"],
+];
+
+/**
+ * What a nonzero DBMOD says has changed since the last save, for example
+ * "view" for 16 or "objects, view" for 17. Only bit 1 means drawing objects
+ * changed; a list of changed objects that is empty does not make the other
+ * bits go away. Undefined for 0 and for anything that is not a whole number.
+ */
+export function describeDbmod(value: unknown): string | undefined {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) return undefined;
+  const parts: string[] = [];
+  let rest = value;
+  for (const [bit, name] of DBMOD_BITS) {
+    if ((rest & bit) !== 0) {
+      parts.push(name);
+      rest &= ~bit;
+    }
+  }
+  for (let bit = 1; rest !== 0 && bit <= 0x40000000; bit *= 2) {
+    if ((rest & bit) !== 0) {
+      parts.push(`bit ${bit}`);
+      rest &= ~bit;
+    }
+  }
+  return parts.join(", ");
+}
+
+/** The meaning of a DBMOD that is more than the plain object mark 1; 0 and 1 need none. */
+function unusualDbmod(value: unknown): string | undefined {
+  return value === 1 ? undefined : describeDbmod(value);
 }
 
 /** Same comparison as the plugin's guard: path case-insensitive, fingerprint as a GUID. */

@@ -21,6 +21,13 @@ namespace Civil3DMcpPlugin;
 ///    is closed, which for transaction objects is the commit. They also show
 ///    what Civil 3D updates on its own during the commit.
 ///
+/// For a write whose transaction is abandoned (a preview, a failed script) it
+/// also remembers the owner each existing object had when it was first opened
+/// for write, and afterwards checks that the object is back with that owner.
+/// A move to another block (BlockTableRecord.AssumeOwnershipOf, for example
+/// from model space to a layout) was reported to stay after a preview while
+/// the added and erased checks found nothing.
+///
 /// What an object finally counts as is read from its state, not from which
 /// event was seen. Nothing here may fail the write: every step is guarded and
 /// a failure only leaves the list unavailable. Main thread only.
@@ -51,6 +58,7 @@ internal sealed class DrawingChangeTracker : IDisposable
   private readonly bool _useEvents;
   private readonly HashSet<ObjectId> _touched = new();
   private readonly HashSet<ObjectId> _erasedInTransaction = new();
+  private readonly Dictionary<ObjectId, ObjectId> _ownerBefore = new();
   private bool _touchedOverflow;
   private bool _subscribed;
   private ChangeList? _previewList;
@@ -144,7 +152,8 @@ internal sealed class DrawingChangeTracker : IDisposable
       {
         if (_previewList == null) return ChangeList.Unavailable("the preview could not be described");
         var leftByType = new Dictionary<string, int>(StringComparer.Ordinal);
-        _previewList.LeftAfterPreview = CountLeftNewObjects(_previewScanEnd, leftByType) + CountStillErased();
+        _previewList.LeftAfterPreview = CountLeftNewObjects(_previewScanEnd, leftByType) + CountStillErased()
+          + CountMovedObjects(leftByType);
         _previewList.LeftByType = leftByType;
         return _previewList;
       }
@@ -173,7 +182,8 @@ internal sealed class DrawingChangeTracker : IDisposable
     {
       var scanEnd = Math.Min(_database.Handseed.Value, _firstNewHandle + MaxHandleScan);
       var leftByType = new Dictionary<string, int>(StringComparer.Ordinal);
-      return ChangeList.AfterFailure(CountLeftNewObjects(scanEnd, leftByType) + CountStillErased(), leftByType);
+      return ChangeList.AfterFailure(
+        CountLeftNewObjects(scanEnd, leftByType) + CountStillErased() + CountMovedObjects(leftByType), leftByType);
     }
     catch (System.Exception)
     {
@@ -185,6 +195,7 @@ internal sealed class DrawingChangeTracker : IDisposable
 
   private void Subscribe()
   {
+    _database.ObjectOpenedForModify += OnObjectOpenedForModify;
     _database.ObjectModified += OnObjectModified;
     _database.ObjectErased += OnObjectErased;
     _subscribed = true;
@@ -196,6 +207,7 @@ internal sealed class DrawingChangeTracker : IDisposable
     _subscribed = false;
     try
     {
+      _database.ObjectOpenedForModify -= OnObjectOpenedForModify;
       _database.ObjectModified -= OnObjectModified;
       _database.ObjectErased -= OnObjectErased;
     }
@@ -206,6 +218,33 @@ internal sealed class DrawingChangeTracker : IDisposable
   }
 
   private void OnObjectModified(object? sender, ObjectEventArgs args) => Touch(args?.DBObject);
+
+  /// <summary>
+  /// Raised before an object changes, so its owner is still the one it had
+  /// before the script. Only the first owner of an object that existed before
+  /// the write is kept. Runs inside Civil 3D's own notifications: read two
+  /// ids and nothing else.
+  /// </summary>
+  private void OnObjectOpenedForModify(object? sender, ObjectEventArgs args)
+  {
+    try
+    {
+      var opened = args?.DBObject;
+      if (opened == null || opened.IsDisposed) return;
+      var id = opened.ObjectId;
+      if (id.IsNull || id.Handle.Value >= _firstNewHandle || _ownerBefore.ContainsKey(id)) return;
+      if (_ownerBefore.Count >= MaxTouched)
+      {
+        _touchedOverflow = true;
+        return;
+      }
+      _ownerBefore[id] = opened.OwnerId;
+    }
+    catch (System.Exception)
+    {
+      // Never let a notification handler throw into the host.
+    }
+  }
   private void OnObjectErased(object? sender, ObjectErasedEventArgs args) => Touch(args?.DBObject);
 
   /// <summary>Runs inside Civil 3D's own notifications: remember the id and nothing else.</summary>
@@ -517,6 +556,50 @@ internal sealed class DrawingChangeTracker : IDisposable
     {
       return true;
     }
+  }
+
+  /// <summary>
+  /// Objects that existed before the write and now have another owner than
+  /// when the script first opened them for write: a move to another block or
+  /// space that abandoning the transaction did not take back. Counted by type
+  /// with " (moved)" after the type name. An object that is gone is left to
+  /// the erased check; one that cannot be read for another reason is counted,
+  /// so that a doubt never turns into a clean mark.
+  /// </summary>
+  private int CountMovedObjects(Dictionary<string, int> byType)
+  {
+    if (_ownerBefore.Count == 0) return 0;
+    var moved = 0;
+    using var reader = _database.TransactionManager.StartOpenCloseTransaction();
+    foreach (var pair in _ownerBefore)
+    {
+      var id = pair.Key;
+      var type = "?";
+      try { type = id.ObjectClass?.Name ?? "?"; } catch (System.Exception) { }
+      bool counts;
+      try
+      {
+        if (id.IsErased) continue;
+        var opened = reader.GetObject(id, OpenMode.ForRead, true, true);
+        if (opened == null || opened.IsErased) continue;
+        type = DisplayType(opened, type);
+        counts = opened.OwnerId != pair.Value;
+      }
+      catch (Autodesk.AutoCAD.Runtime.Exception ex) when (IsGone(ex.ErrorStatus))
+      {
+        continue;
+      }
+      catch (System.Exception)
+      {
+        counts = true;
+      }
+      if (!counts) continue;
+      moved++;
+      var key = type + " (moved)";
+      byType[key] = byType.TryGetValue(key, out var count) ? count + 1 : 1;
+    }
+    reader.Commit();
+    return moved;
   }
 
   private int CountStillErased()
