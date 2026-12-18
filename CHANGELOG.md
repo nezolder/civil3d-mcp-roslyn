@@ -41,6 +41,11 @@ Field notes from setting-out lists and from design variants of a junction were w
 Not taken up: a Vehicle Tracking recipe (no public .NET API was found), annotation scales by
 ratio (no recipe takes a scale name), and file deletion (already refused by the script guard).
 
+`scripts/live-checks/stakeout-and-preview-move.mjs` runs both on the live smoke drawing: the recipe
+against independent readings (alignment and profile, chord lengths on a test curve, the corridor's
+built points) and a preview that moves a test line to paper space, compared with where the line is
+afterwards.
+
 **Evidence.** Offline: the plugin builds; the new recipe compiles against the Civil 3D 2025
 assemblies; Node tests for the hint, the DBMOD wording in status and receipt, the guide sizes and
 the documented counts pass. Not yet live: whether `ObjectOpenedForModify` fires for objects moved

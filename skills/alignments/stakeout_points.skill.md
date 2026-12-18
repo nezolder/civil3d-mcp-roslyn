@@ -195,9 +195,26 @@ foreach (AlignmentEntity entity in alignment.Entities)
     }
 }
 
+// A PI of a curve lies off the alignment: it is listed with its own coordinates
+// (alignment mode only), not as a point on the alignment at the PI station.
+var corners = new List<(double station, string name, double x, double y)>();
+bool IsCorner(AlignmentGeometryPointStationType type) =>
+    type == AlignmentGeometryPointStationType.PI || type == AlignmentGeometryPointStationType.CPI || type == AlignmentGeometryPointStationType.SPI;
 if (includeHorizontalKeyPoints)
+{
     foreach (var station in alignment.GetStationSet(StationTypes.GeometryPoint))
-        AddStation(station.RawStation, station.GeometryStationType.ToString());
+        if (!IsCorner(station.GeometryStationType)) AddStation(station.RawStation, station.GeometryStationType.ToString());
+    if (!featureMode)
+        foreach (var station in alignment.GetStationSet(StationTypes.PIPoint))
+        {
+            if (station.RawStation < from - 1e-6 || station.RawStation > to + 1e-6) continue;
+            // An angle point without a curve is on the alignment and already listed.
+            double ax = 0, ay = 0;
+            alignment.PointLocation(station.RawStation, 0, ref ax, ref ay);
+            if (Math.Abs(ax - station.Location.X) <= 1e-3 && Math.Abs(ay - station.Location.Y) <= 1e-3) continue;
+            corners.Add((station.RawStation, station.GeometryStationType.ToString(), station.Location.X, station.Location.Y));
+        }
+}
 
 var superelevationCount = 0;
 if (includeSuperelevationPoints)
@@ -316,19 +333,24 @@ double? Elevation(double s)
     try { return profile.ElevationAt(s); }
     catch (System.Exception ex) when (ex is not OperationCanceledException) { return null; }
 }
-foreach (var pair in keyNames)
+// Points on the alignment and corner PIs, in station order; a corner after the
+// point on the alignment at the same station.
+var entries = keyNames.Select(pair => (station: stationOf[pair.Key], name: string.Join("; ", pair.Value), corner: false, cx: 0.0, cy: 0.0))
+    .Concat(corners.Select(c => (station: c.station, name: c.name, corner: true, cx: c.x, cy: c.y)))
+    .OrderBy(e => e.station).ThenBy(e => e.corner).ToList();
+foreach (var entry in entries)
 {
     if (rows.Count >= maxPoints) { truncated = true; break; }
-    var station = stationOf[pair.Key];
-    var name = string.Join("; ", pair.Value);
+    var station = entry.station;
+    var name = entry.name;
     string stationText = null;
     try { stationText = alignment.GetStationStringWithEquations(station); } catch (System.Exception ex) when (ex is not OperationCanceledException) { }
     if (!featureMode)
     {
-        double x = 0, y = 0;
-        alignment.PointLocation(station, 0, ref x, ref y);
+        double x = entry.cx, y = entry.cy;
+        if (!entry.corner) alignment.PointLocation(station, 0, ref x, ref y);
         rows.Add(new Dictionary<string, object> { ["number"] = number++, ["station"] = station, ["stationText"] = stationText,
-            ["name"] = name, ["x"] = x, ["y"] = y, ["z"] = Elevation(station) });
+            ["name"] = name, ["onAlignment"] = !entry.corner, ["x"] = x, ["y"] = y, ["z"] = entry.corner ? null : Elevation(station) });
         continue;
     }
     var found = false;
@@ -370,13 +392,14 @@ string F(object value) => value switch
 {
     null => "",
     double d => d.ToString("0.####", inv),
+    bool b => b ? "true" : "false",
     int n => n.ToString(inv),
     string s => s.Contains(',') || s.Contains('"') ? "\"" + s.Replace("\"", "\"\"") + "\"" : s,
     _ => Convert.ToString(value, inv)
 };
 var columns = featureMode
     ? new[] { "number", "station", "stationText", "name", "offset", "x", "y", "z", "piece" }
-    : new[] { "number", "station", "stationText", "name", "x", "y", "z" };
+    : new[] { "number", "station", "stationText", "name", "onAlignment", "x", "y", "z" };
 object listing = rows;
 if (view == "csv")
     listing = string.Join("\n", new[] { string.Join(",", columns) }.Concat(rows.Select(r => string.Join(",", columns.Select(c => F(r[c]))))));
@@ -396,7 +419,7 @@ return new
     featureLine = featureMode ? new { code = featureCode.Trim(), baseline = baseline.Name, pieces = pieces.Count, side = sideKey } : null,
     range = new { from, to },
     horizontalElements = elementCount, superelevationStations = superelevationCount, verticalCurves = verticalCurveCount,
-    stationsConsidered = keyNames.Count, points = rows.Count, truncated,
+    cornerPoints = corners.Count, stationsConsidered = keyNames.Count, points = rows.Count, truncated,
     stationsWithoutFeatureLine = featureMode ? (int?)outsideFeatureLine : null,
     gapsSkipped = featureMode ? (int?)gapsSkipped : null,
     notes,
@@ -411,6 +434,7 @@ return new
 - Interval points come per horizontal element: `tangentInterval` on tangents, `curveInterval` on circular curves, `spiralInterval` on spirals; `verticalCurveInterval` adds points inside vertical curves. With `roundStations` they sit on multiples of the interval, otherwise they count from the start of each element. Office intervals belong to the caller, not to this recipe.
 - Key point names are Civil 3D's own: horizontal geometry points by their type (`BegOfAlign`, `TanCurve`, `CurveSpiral`, `PI` and so on), superelevation critical stations with `SE` in front, and `PVI`, `BVC`, `EVC`, `HighPoint` or `LowPoint` from the profile. Several names at one station are joined with `; `. An alignment without superelevation has no `SE` points; that is not an error.
 - Alignment mode lists points on the alignment itself (offset 0). Elevations come from `profileName`; without a profile `z` is empty.
+- The PI of a curve lies off the alignment. In alignment mode it is a row of its own with `onAlignment: false`, its station (the PI station Civil 3D reports) and its own X and Y, and no elevation; it is not repeated as a point on the alignment. An angle point without a curve is on the alignment and is listed only there. Feature line mode leaves PIs out.
 - Feature line mode (`featureCode` with `corridorHandle`) lists, at the same stations, the points of that corridor feature line of the baseline that follows the alignment. Station and offset are measured along the baseline alignment, not the feature line; when the baseline is itself an edge (for example a junction return), the values are not those of the road centreline. `measuredAlong` says which alignment it is.
 - Between two built corridor stations the feature line is a straight chord, so offset and elevation are interpolated linearly by station and the place is computed from the baseline alignment at that offset. On a curve the chord lies inside the arc by about c²/8R; use a denser corridor frequency where that matters.
 - One code can make several pieces (left and right, or interrupted). A gap is taken as real when the point before it is marked as a break, when a built corridor station without a point lies between the two points, or when no region holds both. Stations in a gap are not listed (`stationsWithoutFeatureLine`, `gapsSkipped`), so no invented line fills it. `piece` tells the pieces apart; `side` keeps one side.
