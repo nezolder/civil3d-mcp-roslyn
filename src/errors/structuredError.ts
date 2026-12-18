@@ -124,8 +124,10 @@ export function pluginErrorHint(code: string, message: string): string | undefin
   if (code === "CIVIL3D.COMMAND_CONTEXT_TIMEOUT" && !message.includes("C3DMCPRESET")) {
     return (
       "Hint: Civil 3D was busy: a running command, an open dialog, a data shortcut sync, or the moment " +
-      "right after a save. Ask the user to press Esc or click into the drawing, then send the call again " +
-      "once; do not resend it in a loop."
+      "right after a save. An open dialog, such as a security prompt about loading a file from an untrusted " +
+      "folder (which a command queued by an earlier script can raise), stops every call until the user " +
+      "answers it in Civil 3D. Otherwise ask the user to press Esc or click into the drawing. Then send the " +
+      "call again once; do not resend it in a loop."
     );
   }
   if (code === "CIVIL3D.SAVE_FAILED") {

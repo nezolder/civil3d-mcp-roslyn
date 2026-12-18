@@ -179,6 +179,8 @@ test("known Civil 3D situations add a hint to the plugin message", () => {
   assert.match(busy.message, /^Civil 3D command context was not entered/);
   assert.match(busy.message, /Hint: Civil 3D was busy/);
   assert.match(busy.message, /Esc or click into the drawing/);
+  assert.match(busy.message, /security prompt about loading a file/);
+  assert.match(busy.message, /until the user answers it/);
   assert.equal(busy.outcome, "not_started");
 
   const released = civil3dErrorFromPlugin({

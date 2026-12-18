@@ -10,6 +10,55 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-18 · Setting-out points, moves in a preview, DBMOD in words
+
+Field notes from setting-out lists and from design variants of a junction were worked in:
+
+- **Preview and moves to another block.** A script that moved objects between model space and a
+  layout with `BlockTableRecord.AssumeOwnershipOf` was reported to keep the move in the open
+  drawing after a preview, while the receipt said `rolledBack: true` and the clean mark came back.
+  The plugin's check after an abandoned transaction (a preview or a failed script) now also
+  remembers the owner each existing object had when it was first opened for write
+  (`ObjectOpenedForModify`) and counts an object that ends up with another owner. It is listed in
+  `leftTypes` with ` (moved)` after its type, and the clean mark is not restored.
+- **New recipe `stakeout_points`** (alignments, read): setting-out points along an alignment, or
+  along a corridor feature line of the baseline that follows it, at separate intervals on
+  tangents, curves, spirals and vertical curves, with the horizontal geometry points, the vertical
+  key points (PVI, BVC, EVC, high or low point) and the superelevation critical stations. A
+  feature line is split at real gaps (a break mark, a built station without a point, no region
+  holding both points) instead of being joined across them; between corridor stations offset and
+  elevation are interpolated and the place is computed from the baseline alignment. Output as
+  rows, CSV text or a result file.
+- **DBMOD in words.** `status` (`dbmodMeaning`) and the receipt (`dbmodBeforeMeaning`,
+  `dbmodAfterMeaning`) name the bits of a DBMOD that is more than the object mark 1, for example
+  `view` for 16 or `objects, view` for 17. A list of changed objects that is empty does not make
+  the other bits go away.
+- **A dialog that blocks every call.** The hint on `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` now says that
+  an open dialog, such as a security prompt about loading a file from an untrusted folder, stops
+  every call until the user answers it. The `csharp` guide topic warns against queuing a load
+  with `SendStringToExecute` that the user has not agreed to.
+
+Not taken up: a Vehicle Tracking recipe (no public .NET API was found), annotation scales by
+ratio (no recipe takes a scale name), and file deletion (already refused by the script guard).
+
+`scripts/live-checks/stakeout-and-preview-move.mjs` runs both on the live smoke drawing: the recipe
+against independent readings (alignment and profile, chord lengths on a test curve, the corridor's
+built points) and a preview that moves a test line to paper space, compared with where the line is
+afterwards.
+
+**Evidence.** Offline: the plugin builds; the new recipe compiles against the Civil 3D 2025
+assemblies; Node tests for the hint, the DBMOD wording in status and receipt, the guide sizes and
+the documented counts pass. Live at `be07ea8` on the generated smoke drawing
+([record](docs/validation/stakeout-preview-move-be07ea8-2026-12-18.md)): the smoke test passed
+(60, 1 known warning, 0 failed) with the new owner check; the recipe matched independent reads
+within 1 mm on the centreline with its profile, on a test curve and on the corridor's feature line
+on both sides. The live run found a geometry point type without a name in the API (285, at the
+middle of a curve); the recipe now calls it `MidCurve`, and uses the profile's end elevation up to
+1 mm beyond the profile: both offline only. Not proven: the field case of a move that stays after a
+preview did not happen with a single line moved to paper space, which came back; so the owner check
+was seen not to raise a false alarm, but not seen to raise a real one. Superelevation points are
+untested (none in the smoke drawing).
+
 ## 2026-12-13 · .NET 8 SDK pinned, solution file
 
 `global.json` in the repository root pins the .NET 8 SDK (`8.0.100`, `rollForward:
