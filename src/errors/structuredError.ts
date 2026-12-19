@@ -132,7 +132,9 @@ export function pluginErrorHint(code: string, message: string): string | undefin
   }
   if (code === "CIVIL3D.SAVE_FAILED") {
     const cause = /eFileAccessErr/i.test(message)
-      ? " File contention is one possible cause of eFileAccessErr. Inspect Civil's command history for object or write errors."
+      ? " File contention is one possible cause of eFileAccessErr. Inspect Civil's command history for object or write errors." +
+        " After a crash or fatal error an \"error writing/closing file\" dialog can block Civil 3D: ask the user to close it," +
+        " run AUDIT with fixing errors on and save in Civil 3D (Ctrl+S), then read the saved file back."
       : "";
     return (
       "Hint: The in-memory change may be absent from the file. Do not close the drawing or repeat the change." +
@@ -156,6 +158,14 @@ export function pluginErrorHint(code: string, message: string): string | undefin
       "a station or point outside the object's range. Read StartingStation and EndingStation first and skip " +
       "or clamp what lies outside; StationOffset also throws for a point that cannot be projected onto the " +
       "alignment (before its start or beyond its end), so catch the exception for such points."
+    );
+  }
+  if (/eAtMaxReaders/.test(message)) {
+    return (
+      "Hint: eAtMaxReaders means an object was open for reading too many times at once. It was seen when a " +
+      "profile was changed point by point in separate transactions and during large corridor writes with an " +
+      "add-in loaded that reads the drawing in the background (guide topic corridors, recipe loaded_addins). " +
+      "Check the receipt; do not resend the write. Change a profile in one transaction."
     );
   }
   if (code === "CIVIL3D.COMPILATION_ERROR" && /CS0118: 'Subassembly' is a namespace/.test(message)) {
