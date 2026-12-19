@@ -6,12 +6,12 @@ requires_write: false
 aliases: ["betöltött bővítmények listája", "loaded add-ins and plug-ins in Civil 3D", "háttérben olvasó bővítmény ellenőrzése nagy írás előtt", "Grading Optimization betöltve", "check loaded add-ins before large corridor write"]
 workflow_tags: ["source_state", "audit"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation only. Live run, the default flag terms (guessed from the product name) and the field report behind them (Grading Optimization before eAtMaxReaders and fatal errors in large corridor writes) are unverified."
+validation_summary: "Live (bp, generated smoke drawing, DBMOD unchanged): Grading Optimization found loaded as groundforce2025.bundle (AeccUiMgdTerrainOpt...), the MCP plugin flagged by a custom term. The field report behind the flag (eAtMaxReaders, fatal errors) is unverified."
 parameters:
   - name: flagTerms
     type: string
     required: false
-    description: Semicolon-separated texts; an add-in whose assembly name, module name or file path contains one (case ignored) is flagged (default "GradingOptimization;Grading Optimization;GradingOpt")
+    description: Semicolon-separated texts; an add-in whose assembly name, module name or file path contains one (case ignored) is flagged (default "groundforce;TerrainOpt;GradingOptimization;Grading Optimization")
   - name: includeInstallFolder
     type: bool
     required: false
@@ -25,7 +25,7 @@ parameters:
 ## Code Template
 
 ```csharp
-var flagTerms = "GradingOptimization;Grading Optimization;GradingOpt";
+var flagTerms = "groundforce;TerrainOpt;GradingOptimization;Grading Optimization";
 var includeInstallFolder = false;
 var limit = 300;
 
@@ -40,6 +40,11 @@ string Folder(string path)
 // The folder of AutoCAD's own managed assembly is the installation folder.
 var installFolder = Folder(typeof(Autodesk.AutoCAD.ApplicationServices.Application).Assembly.Location);
 var runtimeFolder = Folder(typeof(object).Assembly.Location);
+// The .NET runtime lives in dotnet\shared\Microsoft.NETCore.App\<version>; the Windows
+// desktop runtime (WindowsBase, PresentationCore) beside it in Microsoft.WindowsDesktop.App.
+var sharedRuntimeFolder = Folder(Folder(runtimeFolder));
+if (!string.Equals(System.IO.Path.GetFileName(sharedRuntimeFolder ?? ""), "shared", StringComparison.OrdinalIgnoreCase))
+    sharedRuntimeFolder = runtimeFolder;
 
 bool Under(string path, string folder) =>
     !string.IsNullOrEmpty(path) && !string.IsNullOrEmpty(folder)
@@ -56,7 +61,7 @@ string Origin(string path)
 {
     if (string.IsNullOrEmpty(path)) return "unknown";
     if (Under(path, installFolder)) return "installFolder";
-    if (Under(path, runtimeFolder)) return "runtime";
+    if (Under(path, runtimeFolder) || Under(path, sharedRuntimeFolder)) return "runtime";
     if (path.IndexOf("ApplicationPlugins", StringComparison.OrdinalIgnoreCase) >= 0) return "applicationPlugins";
     return "other";
 }
@@ -68,6 +73,12 @@ var total = 0;
 var inMemory = 0;
 var readErrors = 0;
 var flagged = new List<object>();
+var counts = new Dictionary<string, int>();
+void Count(string kind, string origin)
+{
+    var key = kind + ":" + origin;
+    counts[key] = counts.TryGetValue(key, out var n) ? n + 1 : 1;
+}
 
 foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
 {
@@ -85,6 +96,7 @@ foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
     var origin = Origin(location);
     if (!includeInstallFolder && (origin == "installFolder" || origin == "runtime")) continue;
     total++;
+    Count("assembly", origin);
     var hits = Matches(name, location);
     if (hits.Length > 0) flagged.Add(new { kind = "assembly", name, location, matched = hits });
     if (rows.Count < limit)
@@ -105,6 +117,7 @@ try
         var hits = Matches(module);
         if (!hasFolder && !includeInstallFolder && hits.Length == 0) continue;
         total++;
+        Count("module", origin);
         if (hits.Length > 0) flagged.Add(new { kind = "module", name = System.IO.Path.GetFileName(module), location = module, matched = hits });
         if (rows.Count < limit)
             rows.Add(new { kind = "module", name = System.IO.Path.GetFileName(module), version = (string)null, origin, bundle = Bundle(module), location = module, flagged = hits.Length > 0 });
@@ -122,6 +135,7 @@ return new
     listed = rows.Count,
     total,
     truncated = total > rows.Count,
+    counts,
     inMemoryAssemblies = inMemory,
     modulesRead,
     readErrors,
@@ -137,13 +151,18 @@ return new
   (`origin` `applicationPlugins` for bundles under an ApplicationPlugins folder, `other` for
   anything loaded from elsewhere, such as this MCP plugin or a NETLOAD).
 - `flagged` lists the entries whose name or path contains one of `flagTerms`. The default terms
-  aim at the Grading Optimization add-in: reported from field use (not reproduced), with it loaded
-  writes touching several hundred corridor objects led to `eAtMaxReaders`, a failed save and a
-  fatal error, and with it turned off similar writes ran. The terms are a guess at its file
-  names; when the user knows the add-in's folder, pass its name. Guide topic `corridors`.
+  aim at the Grading Optimization add-in. On a Civil 3D 2025 installation it was seen loaded from
+  the bundle `groundforce2025.bundle` with assemblies such as `AeccUiMgdTerrainOpt` and
+  `AeccMgdTerrainOptData` (identified by these names, not by a product label). Reported from
+  field use (not reproduced): with it loaded, writes touching several hundred corridor objects
+  led to `eAtMaxReaders`, a failed save and a fatal error, and with it turned off similar writes
+  ran. Guide topic `corridors`.
 - A flag is a reason to tell the user before a large corridor write, not a refusal. Unloading or
   turning off an add-in is the user's decision and needs Civil 3D restarted.
 - Native modules reported by bare file name cannot be placed in a folder; they are listed only
   when flagged or with `includeInstallFolder: true`.
+- `counts` gives the number of entries by kind and origin over everything found, also beyond
+  `limit`. With `includeInstallFolder: true` the list is long (about 450 entries were seen); a
+  reply over the size limit is cut by the server, so keep `limit` small and read `counts`.
 - Scripts compiled in memory (the MCP's own, this one included) are only counted
   (`inMemoryAssemblies`).

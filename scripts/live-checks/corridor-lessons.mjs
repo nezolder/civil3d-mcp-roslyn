@@ -9,9 +9,9 @@
 // Steps: L1-L2 target; L3 corridor_region_inventory on every corridor (listPosition on each
 // row, no REGION_ORDER or INEXACT_BOUNDARY finding on the smoke corridor's single region);
 // L4 loaded_addins with the defaults (this MCP plugin listed outside the installation folder,
-// flagged entries reported); L5 loaded_addins with flag terms that match the MCP plugin (the
-// flag works); L6 loaded_addins with the installation folder included (more entries, native
-// modules read). Every call is a query; DBMOD must be the same before and after. Nothing is
+// counts given, flagged entries reported); L5 loaded_addins with flag terms that match the MCP plugin (the
+// flag works); L6 loaded_addins with the installation folder included and a small limit (more
+// entries counted than listed, native modules read). Every call is a query; DBMOD must be the same before and after. Nothing is
 // written. A call with an unknown outcome stops the run; nothing is sent again.
 import fs from "node:fs";
 import os from "node:os";
@@ -75,6 +75,8 @@ async function call(name, args) {
 
 let expectedDrawing;
 const query = (args) => call("civil3d_query", { expectedDrawing, ...args });
+// A reply cut for size comes as { result, truncated: [...] }; the payload is in result.
+const payload = (reply) => (Array.isArray(reply?.data?.truncated) && reply.data.result ? reply.data.result : reply?.data);
 const readDbmod = async () =>
   (await query({ code: 'return System.Convert.ToInt32(Application.GetSystemVariable("DBMOD"));' })).data;
 
@@ -100,7 +102,7 @@ try {
   expectedDrawing = identity;
 
   const regions = await unchanged(() => query({ skill: "corridor_region_inventory", params: {} }));
-  const data = regions.result.data;
+  const data = payload(regions.result);
   const rows = Array.isArray(data?.regions) ? data.regions : [];
   const findings = Array.isArray(data?.findings) ? data.findings : [];
   const newFindings = findings.filter((item) => item.finding === "REGION_ORDER" || item.finding === "INEXACT_BOUNDARY");
@@ -109,26 +111,31 @@ try {
     { regionTotal: data?.regionTotal, positions: rows.map((row) => row.listPosition), findings, dbmod: [regions.before, regions.after] });
 
   const plain = await unchanged(() => query({ skill: "loaded_addins", params: {} }));
-  const addins = Array.isArray(plain.result.data?.addins) ? plain.result.data.addins : [];
+  const plainData = payload(plain.result);
+  const addins = Array.isArray(plainData?.addins) ? plainData.addins : [];
   const mcp = addins.find((row) => /Civil3dMcpPlugin/i.test(row.name ?? ""));
-  record("L4 loaded add-ins", plain.result.data?.success === true && Boolean(plain.result.data?.installFolder) && Boolean(mcp)
+  record("L4 loaded add-ins", plainData?.success === true && Boolean(plainData?.installFolder) && Boolean(mcp)
+    && plainData?.counts && typeof plainData.counts === "object"
     && addins.every((row) => row.origin !== "installFolder" && row.origin !== "runtime") && plain.same,
-    { installFolder: plain.result.data?.installFolder, total: plain.result.data?.total, modulesRead: plain.result.data?.modulesRead,
-      flagged: plain.result.data?.flagged, mcp, readErrors: plain.result.data?.readErrors,
+    { installFolder: plainData?.installFolder, total: plainData?.total, counts: plainData?.counts, modulesRead: plainData?.modulesRead,
+      flagged: plainData?.flagged, mcp, readErrors: plainData?.readErrors,
       listed: addins.map((row) => `${row.kind}:${row.name}:${row.origin}:${row.bundle ?? ""}`), dbmod: [plain.before, plain.after] });
 
   const flaggedRun = await unchanged(() => query({ skill: "loaded_addins", params: { flagTerms: "Civil3dMcpPlugin" } }));
-  const flagged = Array.isArray(flaggedRun.result.data?.flagged) ? flaggedRun.result.data.flagged : [];
-  record("L5 flag terms", flaggedRun.result.data?.success === true && flagged.some((row) => /Civil3dMcpPlugin/i.test(row.name ?? ""))
+  const flaggedData = payload(flaggedRun.result);
+  const flagged = Array.isArray(flaggedData?.flagged) ? flaggedData.flagged : [];
+  record("L5 flag terms", flaggedData?.success === true && flagged.some((row) => /Civil3dMcpPlugin/i.test(row.name ?? ""))
     && flaggedRun.same, { flagged, dbmod: [flaggedRun.before, flaggedRun.after] });
 
-  const wide = await unchanged(() => query({ skill: "loaded_addins", params: { includeInstallFolder: true, limit: 2000 } }));
-  const wideRows = Array.isArray(wide.result.data?.addins) ? wide.result.data.addins : [];
-  record("L6 with installation folder", wide.result.data?.success === true && wide.result.data?.modulesRead === true
-    && (wide.result.data?.total ?? 0) > (plain.result.data?.total ?? 0) && wide.same,
-    { total: wide.result.data?.total, truncated: wide.result.data?.truncated,
-      modules: wideRows.filter((row) => row.kind === "module").length,
-      origins: Object.fromEntries([...new Set(wideRows.map((row) => row.origin))].map((origin) => [origin, wideRows.filter((row) => row.origin === origin).length])),
+  const wide = await unchanged(() => query({ skill: "loaded_addins", params: { includeInstallFolder: true, limit: 50 } }));
+  const wideData = payload(wide.result);
+  const wideRows = Array.isArray(wideData?.addins) ? wideData.addins : [];
+  const wideCounts = wideData?.counts ?? {};
+  const moduleCount = Object.entries(wideCounts).filter(([key]) => key.startsWith("module:")).reduce((sum, [, n]) => sum + n, 0);
+  record("L6 with installation folder", wideData?.success === true && wideData?.modulesRead === true
+    && (wideData?.total ?? 0) > (plainData?.total ?? 0) && wideData?.truncated === true && wideRows.length === 50
+    && moduleCount > 0 && !Array.isArray(wide.result.data?.truncated) && wide.same,
+    { total: wideData?.total, listed: wideRows.length, counts: wideCounts, cutByServer: Array.isArray(wide.result.data?.truncated),
       dbmod: [wide.before, wide.after] });
 } catch (error) {
   exitCode = 1;
