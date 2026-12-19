@@ -45,6 +45,21 @@ corridor. Not provoked: `REGION_ORDER` and `INEXACT_BOUNDARY` (needs several reg
 findings behind the guide notes are reported from field use (one live recovery from a backup, one
 AUDIT and save that worked), not reproduced here; the Grading Optimization link to `eAtMaxReaders`
 and fatal errors was not tested in a controlled way.
+
+## 2026-12-19 · Malformed requests to the plugin get a structured refusal
+
+The plugin now answers a JSON-RPC request whose `method` is not a string, whose `params` is not an
+object, or whose parameters have the wrong JSON type with `CIVIL3D.INVALID_INPUT`. Before, a
+non-string method closed the connection without a reply, and a wrongly typed `code` or
+`instanceId` was reported as a failed transaction. The session token is still checked before the
+shape of `params`. The MCP server always sends a string method and object parameters, so its calls
+are unchanged. Contributed in PR #62, which also adds regression tests for releasing an operation
+gate lease twice and for a cancelled waiter.
+
+**Evidence.** Offline only: the plugin core tests (four new cases), the Roslyn tests and the Node
+plugin tests pass on Linux and in CI on Windows. No live Civil 3D test yet; only the handling of
+malformed requests changed.
+
 ## 2026-12-18 · Setting-out intervals from the element start
 
 `stakeout_points` with `roundStations: false` counted the interval points from the start of the
