@@ -28,18 +28,23 @@ Findings from building a residential street corridor through the MCP were worked
   raw difference).
 - **New recipe `loaded_addins`** (drawing, read): the .NET assemblies and ObjectARX modules loaded
   outside the installation and runtime folders, with entries flagged whose name or path contains
-  given terms (by default aimed at Grading Optimization).
+  given terms, and counts by kind and origin. The default terms (`groundforce`, `TerrainOpt` and
+  the product name) flag Grading Optimization, which a live check found loaded as
+  `groundforce2025.bundle`; the first guess at its file names had missed it.
 - **Error hints.** `eAtMaxReaders` in any plugin error now gets a hint (profile rewrites point by
   point, background add-ins, do not resend). `CIVIL3D.SAVE_FAILED` with `eFileAccessErr` adds the
   steps that worked after a crash: close the dialog, AUDIT with fixing errors, save in Civil 3D,
   read the file back.
 
 **Evidence boundaries.** Offline: compilation of both recipes against the Civil 3D 2025
-assemblies, recipe, guide and error tests. Live: none in this repository. The findings behind the
-guide notes are reported from field use (one live recovery from a backup, one AUDIT and save that
-worked), not reproduced here; the Grading Optimization link was not tested in a controlled way.
-The new findings of `corridor_region_inventory` and the whole of `loaded_addins` are unverified
-in Civil 3D.
+assemblies, recipe, guide and error tests. Live ([record](docs/validation/corridor-lessons-1046bf9-2026-12-19.md),
+generated smoke drawing, queries only): `loaded_addins` listed and flagged the loaded Grading
+Optimization bundle and the MCP plugin by a custom term, and counted about 450 entries with the
+installation folder; `corridor_region_inventory` returned `listPosition` on the one-region smoke
+corridor. Not provoked: `REGION_ORDER` and `INEXACT_BOUNDARY` (needs several regions). The
+findings behind the guide notes are reported from field use (one live recovery from a backup, one
+AUDIT and save that worked), not reproduced here; the Grading Optimization link to `eAtMaxReaders`
+and fatal errors was not tested in a controlled way.
 
 ## 2026-12-18 · Setting-out points, moves in a preview, DBMOD in words
 

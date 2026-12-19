@@ -8,6 +8,12 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
 
+The [check on `1046bf9`](docs/validation/corridor-lessons-1046bf9-2026-12-19.md) ran the new
+`loaded_addins` recipe and the extended region inventory on the smoke drawing, queries only. It
+found Grading Optimization loaded under a bundle name the first guess had missed; the recipe now
+flags it. The smoke test passed 59 cases with the known X4 warning and the expected server and
+plugin version warning.
+
 The [check on `be07ea8`](docs/validation/stakeout-preview-move-be07ea8-2026-12-18.md) passed the
 live smoke test (60 cases, the known X4 warning, no failure) with the plugin's new owner check
 after previews, and the setting-out recipe matched independent reads within 1 mm. A preview that
@@ -142,7 +148,7 @@ recipe to recipe and is stated in each recipe file. In short:
 | Sample lines and section views | Sample lines, a native section view group in draft and template placement, the elevation shift, the sheet fit plan, renaming by station, survey row candidates with heights and slopes, section sources | Views made through the .NET API do not show code set labels (a limit of the API); print quality of sheets |
 | Surfaces and volumes | A persistent volume surface, bounded volumes, TIN point deletion, breaklines, sampled TIN comparison and signed balances on active and saved generated drawings | Intermittent V2 creation failure, V3 save failure, tilted boundaries, project data and breakline weeding-angle units |
 | Corridors and assemblies | The read recipes on the smoke test corridor, rebuild, extra stations at sample lines and the section check on a copy of a real project | Composer subassemblies, several regions, populated targets and offset baselines; the section check's findings on real faults |
-| Drawing and files | Drawing info, the saved-file readback, pictures and PDF plots, switching drawings | See the table above |
+| Drawing and files | Drawing info, the saved-file readback, pictures and PDF plots, switching drawings, the list of loaded add-ins | See the table above |
 | Data shortcuts and references | The shortcut folder audit on a copy of a real project | `data_reference_audit` on data-bearing references (local and empty objects only) |
 | GIS exchange | Axis file out, georeferenced images and GeoJSON with property sets in, on a throwaway drawing with the code sent inline ([record](docs/validation/gis-exchange-recipes-059e520-2026-12-10.md)) | Run by name; TIFF, BMP and `.wld` files; `pointBlock` |
 | Pipe networks, points, plain geometry | COGO points, polylines and a TIN surface written by name and read back | `pipe_network_qc` returned an empty result: the test drawing had no pipe network |

@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["betöltött bővítmények listája", "loaded add-ins and plug-ins in Civil 3D", "háttérben olvasó bővítmény ellenőrzése nagy írás előtt", "Grading Optimization betöltve", "check loaded add-ins before large corridor write"]
 workflow_tags: ["source_state", "audit"]
 tested_civil_version: "2025"
-validation_summary: "Live (bp, generated smoke drawing, DBMOD unchanged): Grading Optimization found loaded as groundforce2025.bundle (AeccUiMgdTerrainOpt...), the MCP plugin flagged by a custom term. The field report behind the flag (eAtMaxReaders, fatal errors) is unverified."
+validation_summary: "Live (smoke drawing, DBMOD unchanged): Grading Optimization flagged as groundforce2025.bundle, the MCP plugin by a custom term, 450 entries counted with the install folder. Field report behind the flag unverified. Record: corridor-lessons-1046bf9-2026-12-19.md"
 parameters:
   - name: flagTerms
     type: string
@@ -161,6 +161,8 @@ return new
   turning off an add-in is the user's decision and needs Civil 3D restarted.
 - Native modules reported by bare file name cannot be placed in a folder; they are listed only
   when flagged or with `includeInstallFolder: true`.
+- `other` also holds Autodesk files loaded from outside the installation folder, such as the
+  stock subassembly library; not every `other` entry is a third-party add-in.
 - `counts` gives the number of entries by kind and origin over everything found, also beyond
   `limit`. With `includeInstallFolder: true` the list is long (about 450 entries were seen); a
   reply over the size limit is cut by the server, so keep `limit` small and read `counts`.
