@@ -10,6 +10,42 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-19 · Corridor lessons from a street model, add-in check
+
+Findings from building a residential street corridor through the MCP were worked in:
+
+- **Guide topic `corridors`.** The corridor notes moved out of `civil` into their own topic, with
+  new ones: remove baselines one at a time by name (removing the items of a list collected
+  beforehand removed the wrong baseline); add regions in station order with shared boundaries
+  copied exactly; edit, rebuild and save corridors in separate calls; rewrite a profile in one
+  transaction; read region targets in the open drawing, not through `drawingFile`; read corridor
+  surfaces in the call after a rebuild; take an edge from every point carrying a code, not from
+  the first link; an add-in that reads the drawing in the background before large corridor writes;
+  what helped after a crash left a save failing with `eFileAccessErr`.
+- **`corridor_region_inventory`** reports two more findings: `REGION_ORDER` (a region listed before
+  one that starts earlier on the same baseline; each row now has `listPosition`) and
+  `INEXACT_BOUNDARY` (neighbours that meet within `gapTolerance` but not exactly, with the signed
+  raw difference).
+- **New recipe `loaded_addins`** (drawing, read): the .NET assemblies and ObjectARX modules loaded
+  outside the installation and runtime folders, with entries flagged whose name or path contains
+  given terms, and counts by kind and origin. The default terms (`groundforce`, `TerrainOpt` and
+  the product name) flag Grading Optimization, which a live check found loaded as
+  `groundforce2025.bundle`; the first guess at its file names had missed it.
+- **Error hints.** `eAtMaxReaders` in any plugin error now gets a hint (profile rewrites point by
+  point, background add-ins, do not resend). `CIVIL3D.SAVE_FAILED` with `eFileAccessErr` adds the
+  steps that worked after a crash: close the dialog, AUDIT with fixing errors, save in Civil 3D,
+  read the file back.
+
+**Evidence boundaries.** Offline: compilation of both recipes against the Civil 3D 2025
+assemblies, recipe, guide and error tests. Live ([record](docs/validation/corridor-lessons-1046bf9-2026-12-19.md),
+generated smoke drawing, queries only): `loaded_addins` listed and flagged the loaded Grading
+Optimization bundle and the MCP plugin by a custom term, and counted about 450 entries with the
+installation folder; `corridor_region_inventory` returned `listPosition` on the one-region smoke
+corridor. Not provoked: `REGION_ORDER` and `INEXACT_BOUNDARY` (needs several regions). The
+findings behind the guide notes are reported from field use (one live recovery from a backup, one
+AUDIT and save that worked), not reproduced here; the Grading Optimization link to `eAtMaxReaders`
+and fatal errors was not tested in a controlled way.
+
 ## 2026-12-19 · Malformed requests to the plugin get a structured refusal
 
 The plugin now answers a JSON-RPC request whose `method` is not a string, whose `params` is not an
@@ -34,6 +70,7 @@ filters them. Found by the automated review of PR #61 after its merge.
 
 **Evidence.** Offline only: the recipe compiles against the Civil 3D 2025 assemblies and the
 offline test scripts pass. The change is arithmetic on stations; no API call changed.
+
 
 ## 2026-12-18 · Setting-out points, moves in a preview, DBMOD in words
 

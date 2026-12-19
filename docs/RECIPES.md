@@ -24,6 +24,7 @@ Folder `skills/drawing/`.
 | Recipe | Access | What it does |
 | --- | --- | --- |
 | `drawing_info` | read | Get comprehensive information about the active Civil 3D drawing, or about a saved DWG read with drawingFile |
+| `loaded_addins` | read | List the add-ins loaded into this Civil 3D session (.NET assemblies and ObjectARX modules outside the installation and runtime folders) and flag those whose name or path matches given terms, before a large corridor write |
 | `plot_layouts_to_pdf` | read | Checks the page setup of sheets (device, paper size, plot style table, scale) and plots each one to its own PDF file with exactly that setup, reporting the files written |
 | `plot_view_image` | read | Returns a picture of the model space or of a sheet as it would be plotted (extents or a window), so the assistant can look at the drawing |
 | `saved_drawing_readback` | read | Read the saved DWG file itself in a separate database, without opening it in the editor, and compare chosen objects and counts with the open drawing; the independent readback after a save |
@@ -107,7 +108,7 @@ Folder `skills/corridors/`. See the [project code workflow](CORRIDOR_CODES.md).
 | `corridor_code_inventory` | read | Discover a corridor's point, link and shape codes, surface inputs, assembly layout and actual built geometry by region and subassembly |
 | `corridor_offset_check` | read | Check width or offset targets against built cross-sections, the applied attachment point, subassembly side and an optional edge code |
 | `corridor_points_by_code` | read | Read the coded points of the built corridor sections along one baseline, over a station range or at listed stations - per station the offset and elevation of each point with the given codes, the baseline profile elevation, and optionally shape areas by code |
-| `corridor_region_inventory` | read | List the regions of one or all corridors with station range, assembly, applied frequency settings, built and added stations, targets and offset baselines, and report gaps and overlaps between regions of a baseline |
+| `corridor_region_inventory` | read | List the regions of one or all corridors with station range, assembly, applied frequency settings, built and added stations, targets and offset baselines, and report gaps, overlaps, inexact shared boundaries and regions listed out of station order on a baseline |
 | `corridor_section_check` | read | Check the built corridor sections of one corridor at its own or at sample line stations for repeated link codes, overlap on explicitly selected link codes, required shape codes and short links |
 | `corridor_summary` | read | Summarize corridors, baselines, regions, surfaces, targets, and rebuild state with bounded details |
 | `corridor_target_audit` | read | Audit target mappings for one corridor handle with optional baseline and region name filters |
