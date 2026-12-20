@@ -10,6 +10,21 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-20 · Repository housekeeping
+
+- Removed `deploy/Civil3dMcpPlugin.bundle/Contents/Windows/Civil3dMcpPlugin.deps.json` and
+  `.runtimeconfig.json`. Nothing read them: the installer and the release package take these files
+  from the plugin build, and only `deploy/Civil3dMcpPlugin.bundle/PackageContents.xml` is used.
+- The development dependency `minimatch` (through `glob`) moved to 11.0.19 for a low-severity
+  advisory (GHSA-3924-r96c-gp9w). The server's runtime packages, and so the release package, are
+  unchanged.
+- `PROJECT_STATUS.md` keeps the two newest live results; the earlier runs are referred to the change
+  log and the validation records, with their open points listed.
+
+**Evidence boundaries.** Offline: the Node and plugin test suites, the recipe compilation and the
+release package build in CI. Nothing here changes what runs in Civil 3D or what the release package
+holds, so no live test was needed and no new release package is published for it.
+
 ## 2026-12-19 · Corridor lessons from a street model, add-in check
 
 Findings from building a residential street corridor through the MCP were worked in:
