@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-12-13
+Updated: 2026-12-20
 
 What this repository contains today and how far each part is proven. The dated history, with the
 evidence boundaries of every change, is in [CHANGELOG.md](CHANGELOG.md); the records of the live
@@ -20,30 +20,14 @@ after previews, and the setting-out recipe matched independent reads within 1 mm
 moved a line to paper space was taken back by Civil 3D itself, so the field report of a move that
 stays was not reproduced.
 
-The [Windows check on `20428f9`](docs/validation/live-smoke-20428f9-2026-12-13.md)
-passed **23/23** road controls with one X4 warning. After returning from a
-read-only copy the main drawing showed cached DBMOD 0, then 1 at the first
-script statement, before the inventory. Both DWGs retained their respective
-SHA-256 digests. The cause remains open. Check the destination identity
-and use `requireClean` on writes that depend on a clean drawing.
-
-[Three earlier runs on `174834f`](docs/validation/live-smoke-174834f-2026-12-12.md)
-passed **23/23** road controls and **29/29** twice with earthwork. All
-three also warned at X4. The focused run omitted earthwork.
-
-The [earlier `d67e5bc` tests](docs/validation/live-smoke-d67e5bc-2026-12-12.md)
-included a V2 volume creation failure and a V3 boundary commit with a
-failed save. Neither failure recurred on the two full runs. Additional
-pre-write reads may affect timing. A permanent fix remains unproven.
-
-The [code workflow](docs/CORRIDOR_CODES.md) identified both stock lanes
-from the actual model. R18 compared both sides without unknown rows. R19
-exposed points on one style while the built geometry also had links and
-shapes. The [template workflow](docs/TEMPLATES.md) verified six names and
-the alignment, profile and view style assignments. Other style families,
-label and band appearance, project codes, survey keys, source style
-selection, sheet units, GIS field handling and plotting changes still
-need their own checks. The generated run uses one Hungarian metric environment.
+Earlier live runs (on `20428f9`, `174834f` and `d67e5bc`) and the checks of the
+[code workflow](docs/CORRIDOR_CODES.md) and the [template workflow](docs/TEMPLATES.md) are in the
+[change log](CHANGELOG.md) and the [validation records](docs/validation/README.md). Still open from
+them: the cause of the X4 warning (a drawing reported modified right after switching back to it,
+so writes that need a clean drawing use `requireClean`) and the intermittent V2 and V3 failures,
+both also in the tables below; and, beyond the six style names and assignments the template check
+verified, other style families, label and band appearance, project codes, survey keys, source
+style selection, sheet units, GIS field handling and plotting changes.
 
 ## At a glance
 
