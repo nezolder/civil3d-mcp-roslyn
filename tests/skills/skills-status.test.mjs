@@ -242,6 +242,7 @@ test("the default status is compact and keeps what a call is decided on", async 
     openDrawingsTruncated: false,
     authorized: true,
     tokenRequired: true,
+    runtime: ".NET 8.0.21",
   });
   const differing = instance({
     instanceId: SECOND_INSTANCE,
@@ -255,6 +256,7 @@ test("the default status is compact and keeps what a call is decided on", async 
     queueDepth: 1,
     authorized: false,
     tokenRequired: false,
+    runtime: ".NET 10.0.10",
   });
   const listInstances = async () => [matching, differing];
   const compactReply = await readStatus(listInstances);
@@ -286,12 +288,13 @@ test("the default status is compact and keeps what a call is decided on", async 
     queueDepth: 0,
     features: matching.features,
   });
-  for (const dropped of ["processId", "port", "startedAtUtc", "executionBackend", "openDrawings", "pluginBuild"]) {
+  for (const dropped of ["processId", "port", "startedAtUtc", "executionBackend", "openDrawings", "pluginBuild", "runtime"]) {
     assert.equal(Object.hasOwn(first, dropped), false, dropped);
   }
   // Anything unusual stays: another build, a refused token, a running operation.
   assert.deepEqual(second.pluginBuild, differing.pluginBuild);
   assert.equal(second.buildMatchesServer, false);
+  assert.equal(second.runtime, ".NET 10.0.10", "a runtime other than the one the plugin is built for is named");
   assert.equal(second.authorized, false);
   assert.equal(second.tokenRequired, false);
   assert.equal(second.operationInProgress, true);

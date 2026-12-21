@@ -135,10 +135,10 @@ separate calls.
 
 Rules for the script:
 
-- It must not save: no `Database.SaveAs`, no queued `QSAVE`. Use `saveDrawing: true`.
+- No `Database.SaveAs`, no queued `QSAVE`. Use `saveDrawing: true`.
 - `WBLOCK`, `-WBLOCK` and `Database.Wblock()` are not backups.
-- It runs on the main thread inside the provided `Transaction`, which the call commits. Do not
-  start parallel work or send two writes at once.
+- It runs on the main thread inside the provided `Transaction`, which the call commits. Open what
+  you change with it, `ForWrite`. No parallel work, no two writes at once.
 - Check postconditions inside the script. Throw or return `RejectWrite(reason, details)`
   on failure. Keep related changes atomic when a partial edit would be invalid; split a risky
   change of independent steps (clone, move to another layer, delete) into separate calls and
@@ -189,7 +189,7 @@ that do not apply are left out.
   report the check as missing.
 - To check the saved file itself rather than the open drawing, run the skill
   `saved_drawing_readback` with the handles from the receipt.
-- Do not automatically repeat a readback method that hung before.
+- Do not repeat a readback method that hung before.
 
 ### Older plugin
 
@@ -301,10 +301,11 @@ With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` g
   With `resultFiles: false`, filter in C#.
 - Refused before the script runs (`CIVIL3D.SANDBOX_VIOLATION`): starting processes, deleting
   files or folders, HTTP and sockets, loading assemblies, native calls, the registry, ending the
-  process. The check reads what the compiler resolved, so a comment or a similar name is not
-  refused. It is a guard rail against accidents, not a security boundary.
-- Refused in `civil3d_query` only: `SampleLineGroup.GetSectionSources()`, which needs write
-  access (topic `civil`).
+  process. It is a guard rail against accidents, not a security boundary.
+- Also refused, because Civil 3D could keep the change: in a query every change of Civil 3D data
+  (and `SampleLineGroup.GetSectionSources()`); in a query or preview a write in a transaction of
+  its own or a file save; in any call `Transaction.Commit()` and a change to a Civil object
+  opened `ForRead`. Open what you change `ForWrite`.
 - A reply can carry `{"apiNotes": [...]}`: notes on members the script uses that crashed or
   misled earlier work (`source` `live`, `field` or `api`). They refuse nothing; read them before
   trusting the result or sending the call again.
@@ -322,15 +323,13 @@ With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` g
   only when none does. Use `view: "card"` on `get` or `search` for parameter types, defaults and
   row fields.
 - For an API member you are not sure of, use `civil3d_skills` with `action: "api_lookup"`. It
-  searches the public metadata of the loaded Civil 3D assemblies and runs nothing. Do not dump
-  whole assemblies or objects.
-- A compile error (`CIVIL3D.COMPILATION_ERROR`) is reported before anything runs, for a write
-  as well. Fix it from the diagnostics and send again.
+  searches the loaded Civil 3D assemblies and runs nothing. Do not dump whole assemblies.
+- A compile error (`CIVIL3D.COMPILATION_ERROR`) is reported before anything runs. Fix it from the
+  diagnostics and send again.
 - A development checkout of this repository compiles a code body without Civil 3D as the plugin
-  does, with the `await` rule and the script guard:
-  `dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code <file.cs>`.
-  Success is exit code 0 with the line `... compilation passed: <file>`; without `--code` it
-  checks the catalog skills. It needs the Autodesk reference assemblies.
+  does, with the `await` rule and the script guards:
+  `dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code <file.cs> --as query`
+  (or `preview`, `write`). Success is exit code 0 and `... compilation passed: <file>`.
 - A successful compile proves neither run-time behaviour nor geometry, and it is not a
   permission to write.
 

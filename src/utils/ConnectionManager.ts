@@ -109,6 +109,8 @@ interface EndpointHealth {
   operationInProgress: boolean;
   queueDepth: number | null;
   executionBackend: string | null;
+  /** The .NET runtime Civil 3D runs on, such as ".NET 10.0.10"; null when the plugin does not say. */
+  runtime: string | null;
   /**
    * False when the plugin did not accept the session token and answered with
    * its short health reply only. Plugins without the token never say false.
@@ -175,6 +177,7 @@ export interface InstanceStatus extends OperationProgress {
   operationInProgress: boolean;
   queueDepth: number | null;
   executionBackend: string | null;
+  runtime: string | null;
   features: string[];
   /** False when this server could not present the session token the plugin asks for. */
   authorized: boolean;
@@ -239,6 +242,7 @@ export async function listInstances(lookup?: WriteLookup): Promise<InstanceStatu
       ...(lookup ? { writeStatus: health?.writeStatus ?? { state: "unavailable" as const } } : {}),
       queueDepth: health?.queueDepth ?? null,
       executionBackend: health?.executionBackend ?? null,
+      runtime: health?.runtime ?? null,
       features: health?.features ?? [],
       authorized: health?.authorized ?? true,
       tokenRequired: health?.tokenRequired ?? null,
@@ -695,6 +699,7 @@ function readEndpointHealth(payload: Record<string, unknown>): EndpointHealth {
     progress: readProgress(payload),
     queueDepth: Number.isSafeInteger(payload.queueDepth) && (payload.queueDepth as number) >= 0 ? (payload.queueDepth as number) : null,
     executionBackend: typeof payload.executionBackend === "string" ? payload.executionBackend : null,
+    runtime: typeof payload.runtime === "string" ? payload.runtime : null,
     authorized: payload.authorized !== false,
     tokenRequired: typeof payload.tokenRequired === "boolean" ? payload.tokenRequired : null,
   };

@@ -140,6 +140,11 @@ public static class RoslynExecutor
 
   /// <summary>
   /// Build ScriptOptions with all necessary references and imports.
+  ///
+  /// Scripts are compiled optimized. The scripting default is debug code, which
+  /// asks the runtime not to optimize it; on .NET 10, which Civil 3D 2025 uses
+  /// from 2025.2.7 on, another project saw such scripts crash Civil 3D 2027 in
+  /// long loops (michaelwachter20/Civil3d-MCP-Unified, bcc5987).
   /// </summary>
   private static ScriptOptions BuildOptions(Assembly[] loadedAssemblies)
   {
@@ -163,7 +168,8 @@ public static class RoslynExecutor
         "Autodesk.Civil.DatabaseServices",
         "Autodesk.Civil.Settings"
       )
-      .WithAllowUnsafe(false);
+      .WithAllowUnsafe(false)
+      .WithOptimizationLevel(OptimizationLevel.Release);
 
     return options;
   }
@@ -185,7 +191,8 @@ public static class RoslynExecutor
     CancellationToken cancellationToken = default,
     TimeSpan? timeLimit = null,
     bool readOnly = false,
-    List<ApiNote>? apiNotes = null)
+    List<ApiNote>? apiNotes = null,
+    bool preview = false)
   {
     progress?.SetStage(OperationStage.PreparingScript);
     ScriptSandbox.Validate(code);
@@ -252,8 +259,20 @@ public static class RoslynExecutor
     // A query may not reach members that are only safe in a write call. A
     // cached script compiled once; a failed one reports its errors below.
     if (readOnly && !compileFailed) ScriptSandbox.ValidateForQuery(code, script!.GetCompilation());
+    // Nor may any call keep a change past its transaction. Depends on how the
+    // same text was sent, so it is asked on every run; the answer is cached.
+    if (!compileFailed)
+    {
+      CivilWriteGuard.Validate(
+        script!.GetCompilation(),
+        readOnly ? ScriptCallKind.Query : preview ? ScriptCallKind.Preview : ScriptCallKind.Write);
+    }
     // Notes on members that surprised earlier work; they refuse nothing.
-    if (apiNotes != null && !compileFailed) apiNotes.AddRange(ApiNotes.Find(code, script!.GetCompilation()));
+    if (apiNotes != null && !compileFailed)
+    {
+      apiNotes.AddRange(ApiNotes.Find(code, script!.GetCompilation()));
+      if (preview && !readOnly) apiNotes.AddRange(CivilWriteGuard.PreviewNotes(script!.GetCompilation()));
+    }
 
     // Execute with a time limit. Loop checkpoints also observe the caller's
     // token, which the TCP server cancels when the client disconnects.

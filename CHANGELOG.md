@@ -10,6 +10,38 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-21 · Write guard for queries and previews, readiness for .NET 10
+
+- **What a call may not change.** A query and a preview take changes back by abandoning the
+  transaction, and some changes do not belong to it. The plugin now refuses them before the script
+  runs (`CIVIL3D.SANDBOX_VIOLATION` with the member and the line): in a query every change of Civil
+  3D data; in a query or a preview an object opened for write in a transaction of the script's own,
+  and a save; in every call a change through a Civil object that was opened `ForRead` only, and a
+  commit of the call's own transaction. The check follows an object through variables, casts, lists,
+  LINQ and the script's functions (`CivilWriteGuard.cs`). Where it cannot tell the open mode a
+  preview runs and carries the API note `preview-open-mode`. Details:
+  [docs/SECURITY.md](docs/SECURITY.md#changes-a-call-may-not-make).
+- **Optimized scripts.** Scripts were compiled as debug code, the default of the Roslyn scripting
+  library. They are now compiled optimized; line numbers in errors stay.
+- **Runtime in the status.** The plugin reports the .NET version it runs on; `status` shows
+  `runtime` when it is not .NET 8. Autodesk moved Civil 3D 2025 to .NET 10 with the update 2025.2.7.
+- **Checks.** Every recipe is checked against the guard as the kind of call it is sent as; none
+  needed a change. CI runs the transport, plugin core and Roslyn tests on .NET 10 too. The single
+  code check takes `--as query|preview|write`. New live check
+  `scripts/live-checks/write-guard-and-plot.mjs`: what a query and a preview leave behind, long
+  loops, and a plot of many sheets in one call.
+
+The reasons come from [michaelwachter20/Civil3d-MCP-Unified](https://github.com/michaelwachter20/Civil3d-MCP-Unified)
+(MIT, reviewed at `bcc5987`), which reports for Civil 3D 2027 that grade points changed through a
+profile open for read survived the rollback, that debug scripts crashed on .NET 10 in long loops,
+and that plotting many sheets inside a write crashed. The implementation here is its own.
+
+**Evidence boundaries.** Offline: 31 script shapes, each as query, preview and write, against the
+Civil 3D 2025 metadata; all 70 recipes; the test suites on .NET 8.0.34 and 10.0.16. Not proven: any
+of it in Civil 3D. Whether Civil 3D 2025 keeps a change made through an object open for read, whether
+the plugin runs in 2025.2.7, and whether `plot_layouts_to_pdf` holds with more than four sheets are
+the questions of the live check, which has not been run yet.
+
 ## 2026-12-20 · Repository housekeeping
 
 - Removed `deploy/Civil3dMcpPlugin.bundle/Contents/Windows/Civil3dMcpPlugin.deps.json` and

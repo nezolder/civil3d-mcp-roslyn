@@ -47,6 +47,8 @@ var tests = new (string Name, Func<Task> Run)[]
   ("a refused script runs nothing and is not cached", SandboxRefusalRunsNothingAsync),
   ("a query may not read section sources; a write may, cached or not", QueryRefusesSectionSourcesAsync),
   ("the query-only guard lets look-alike names through", QueryGuardAllowsLookAlikesAsync),
+  ("a change that could outlive the call is refused by how the script was sent", WriteGuardAsync),
+  ("scripts are compiled as optimized code and keep their line numbers", OptimizedScriptsAsync),
   ("API notes name noted members by what the compiler resolved and refuse nothing", ApiNotesFoundAsync),
   ("API notes skip look-alikes, comments, strings and failed compiles", ApiNotesSkipLookAlikesAsync),
   ("LINQ results serialize without ToList", LinqResultsAsync),
@@ -60,6 +62,7 @@ var tests = new (string Name, Func<Task> Run)[]
   ("unsupported values are still refused", UnsupportedResultsAsync),
 };
 
+Console.WriteLine($"Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
 foreach (var (name, run) in tests)
 {
   await run();
@@ -753,6 +756,81 @@ static async Task QueryGuardAllowsLookAlikesAsync()
     "return new Report().GetSectionSources() + (note.Length > 0 ? 0 : 1);",
     Context(), null, readOnly: true);
   Assert(Equals(result, 3), $"unexpected result: {result}");
+}
+
+static async Task WriteGuardAsync()
+{
+  RoslynExecutor.ClearCache();
+  static async Task<string?> RefusedAsync(string code, ScriptContext context, bool readOnly, bool preview, List<ApiNote>? notes = null)
+  {
+    try
+    {
+      await RoslynExecutor.ExecuteAsync(code, context, null, readOnly: readOnly, apiNotes: notes, preview: preview);
+      return null;
+    }
+    catch (JsonRpcDispatchException error)
+    {
+      Assert(error.Code == "CIVIL3D.SANDBOX_VIOLATION", $"unexpected code {error.Code}: {error.Message}");
+      Assert(error.Message.EndsWith("Nothing was run.", StringComparison.Ordinal), $"unexpected message: {error.Message}");
+      return error.Message;
+    }
+  }
+  static string Change(string mode) =>
+    $"Value = 99;\nvar profile = Transaction.GetProfile(OpenMode.{mode});\nprofile.PVIs.AddPVI(10, 100);\nreturn profile.PVIs.Count;";
+  const string member = "'Autodesk.Civil.DatabaseServices.ProfilePVICollection.AddPVI' at script line 3";
+
+  // Opened for write: a write and a preview run it, a query does not, cached or not.
+  var context = Context();
+  Assert(await RefusedAsync(Change("ForWrite"), context, readOnly: false, preview: false) is null && context.Value == 99, "the write runs");
+  Assert(RoslynExecutor.CachedScriptCount == 1, "the write was cached");
+  Assert(await RefusedAsync(Change("ForWrite"), context, readOnly: false, preview: true) is null, "the preview runs");
+  context.Value = 41;
+  var query = await RefusedAsync(Change("ForWrite"), context, readOnly: true, preview: false);
+  Assert(query is not null && query.StartsWith("Script blocked in civil3d_query: " + member, StringComparison.Ordinal)
+    && query.Contains("civil3d_execute", StringComparison.Ordinal), $"unexpected message: {query}");
+
+  // Opened for read: refused in every kind of call, and nothing runs.
+  foreach (var (readOnly, preview) in new[] { (true, false), (false, true), (false, false) })
+  {
+    var message = await RefusedAsync(Change("ForRead"), context, readOnly, preview);
+    Assert(message is not null && message.Contains(member, StringComparison.Ordinal), $"unexpected message: {message}");
+    Assert(readOnly || message!.Contains("OpenMode.ForWrite", StringComparison.Ordinal), $"the fix is missing: {message}");
+  }
+  Assert(context.Value == 41, "no statement of a refused script may run");
+
+  // A mode the check cannot follow: a preview runs with a note, a write without one.
+  var unclear = "var mode = Value > 0 ? OpenMode.ForWrite : OpenMode.ForRead;\nvar p = Transaction.GetProfile(mode);\np.PVIs.AddPVI(1, 2);\nreturn 1;";
+  var notes = new List<ApiNote>();
+  Assert(await RefusedAsync(unclear, context, readOnly: false, preview: true, notes) is null, "an unclear mode is not refused");
+  Assert(notes.Count == 1 && notes[0].Id == "preview-open-mode" && notes[0].Line == 3, "the preview carries the note");
+  notes.Clear();
+  Assert(await RefusedAsync(unclear, context, readOnly: false, preview: false, notes) is null && notes.Count == 0, "a write has no such note");
+
+  // The call's own transaction is never the script's to commit.
+  foreach (var readOnly in new[] { true, false })
+  {
+    var message = await RefusedAsync("var tr = Transaction;\ntr.Commit();\nreturn 1;", context, readOnly, preview: false);
+    Assert(message is not null && message.Contains("ScriptContext.Commit' at script line 2 commits", StringComparison.Ordinal), $"unexpected message: {message}");
+  }
+}
+
+static async Task OptimizedScriptsAsync()
+{
+  RoslynExecutor.ClearCache();
+  Assert(Equals(await RoslynExecutor.ExecuteAsync(
+    "class Probe { }\nreturn typeof(Probe).Assembly.GetCustomAttributes(false)" +
+    ".OfType<System.Diagnostics.DebuggableAttribute>().Any(mark => mark.IsJITOptimizerDisabled);", Context()), false),
+    "the script assembly must not ask the runtime for unoptimized code");
+  try
+  {
+    await RoslynExecutor.ExecuteAsync(
+      "var sum = 0;\nfor (var i = 3; i >= 0; i--)\n{\n  var rest = i;\n  sum += 12 / rest;\n}\nreturn sum;", Context());
+    throw new InvalidOperationException("the script was expected to fail");
+  }
+  catch (JsonRpcDispatchException error)
+  {
+    Assert(error.Message.Contains("DivideByZeroException at script line 5", StringComparison.Ordinal), $"unexpected message: {error.Message}");
+  }
 }
 
 static async Task<(object? Result, List<ApiNote> Notes)> RunWithNotesAsync(string code, bool readOnly = false)

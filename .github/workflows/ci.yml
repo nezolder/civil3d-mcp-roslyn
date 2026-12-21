@@ -27,9 +27,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # global.json keeps the build on the .NET 8 SDK; 10 is there for its runtime.
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: |
+            8.0.x
+            10.0.x
       - run: npm ci --ignore-scripts
       # The plugin runs on Hungarian Windows, where numbers are written with a
       # decimal comma. Test under that setting so culture-dependent text is caught.
@@ -46,6 +49,17 @@ jobs:
         run: npm run test:transport
       - name: Plugin core and Roslyn tests
         run: npm run test:plugin
+      # Civil 3D 2025 runs on .NET 10 from its update 2025.2.7 on. The same net8.0
+      # test programs again, on that runtime.
+      - name: Transport, plugin core and Roslyn tests on .NET 10
+        shell: bash
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+        run: |
+          dotnet tests/transport/bin/Release/net8.0/Civil3dMcpPlugin.TransportTests.dll
+          dotnet tests/plugin/bin/Release/net8.0/Civil3dMcpPlugin.CoreTests.dll
+          dotnet tests/roslyn/bin/Release/net8.0/Civil3dMcpPlugin.RoslynTests.dll | tee "$RUNNER_TEMP/roslyn-net10.log"
+          grep -F "Runtime: .NET 10." "$RUNNER_TEMP/roslyn-net10.log"
       - name: Synthetic road via MCP and Roslyn
         run: npm run test:road
       - name: Benchmark tests

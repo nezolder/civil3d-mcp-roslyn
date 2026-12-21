@@ -28,7 +28,7 @@ assistant --stdio--> Node MCP server (src/) --TCP JSON-RPC--> Civil 3D plugin (p
 | Path | What |
 | --- | --- |
 | `src/` | Node/TypeScript MCP server: tool registration (`src/tools/`), instance discovery and transport (`src/utils/`), structured errors and hints (`src/errors/`), guide loader (`src/usageGuide.ts`), benchmark (`src/benchmark/`) |
-| `plugin/Civil3dMcpPlugin/` | C# plugin (net8.0-windows): RPC server, `RoslynExecutor`, `ScriptSandbox`, `DrawingGuard`, `DrawingBackup`, `ChangeList`, `WriteJournal`, `SessionAuth`, `ResultSerializer` |
+| `plugin/Civil3dMcpPlugin/` | C# plugin (net8.0-windows): RPC server, `RoslynExecutor`, `ScriptSandbox`, `CivilWriteGuard`, `DrawingGuard`, `DrawingBackup`, `ChangeList`, `WriteJournal`, `SessionAuth`, `ResultSerializer` |
 | `skills/` | Recipe files by category |
 | `mcp-skills/` | Skills served through the MCP Skills extension: `<name>/SKILL.md`, instructions that point to recipes, no C# (`src/mcpSkills.ts`, `tests/skills/mcp-skills.test.mjs`) |
 | `README.md` | Short entry page for a visitor: what it is, quick start, links. Reference text goes to `docs/`, not here |
@@ -77,7 +77,8 @@ npm run test:packaging # connector plugin: files, privacy check, marketplace upd
   and builds the release package.
 - The Autodesk assemblies are mixed-mode and cannot be loaded on Linux: compile, do not run.
 - One code body can be compile-checked alone:
-  `dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code <file.cs>`.
+  `dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code <file.cs>`;
+  `--as query`, `--as preview` or `--as write` also checks what that kind of call may change.
 
 Text built from numbers must use `CultureInfo.InvariantCulture`: the plugin runs on Windows set to
 a decimal comma, and CI tests under that setting.
@@ -97,6 +98,9 @@ existing recipe of the same category. Easy to miss:
   drawing is open), and the full name of any type that exists in both AutoCAD and Civil 3D
   namespaces other than the defaults listed in `docs/SCRIPTING.md` "Type names".
 - Scripts are synchronous (`await` is refused) and may not return `DBObject`s.
+- Open what a recipe changes with `OpenMode.ForWrite`. `CivilWriteGuard` refuses a change through a
+  Civil object opened `ForRead`, and every change of Civil 3D data in a query; `npm run test:skills`
+  checks each recipe that way (a write recipe as a preview, the stricter case).
 - A read-only recipe must not create anything, not even temporarily: a rolled-back query can still
   leave the drawing marked modified. `SampleLineGroup.GetSectionSources()` needs write access and
   is refused in queries.

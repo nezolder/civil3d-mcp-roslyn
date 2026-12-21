@@ -63,7 +63,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public Handle Handle => _handle;
   }
 
-  public enum OpenMode { ForRead }
+  public enum OpenMode { ForRead, ForWrite }
   public class DBObject { }
 
   public class Entity
@@ -90,6 +90,18 @@ namespace Autodesk.Civil.DatabaseServices
 
   public class DBObject { }
   public class Entity : Autodesk.AutoCAD.DatabaseServices.Entity { }
+
+  // Stands in for the real profile, whose grade points take a change also when
+  // the profile is only open for read.
+  public class Profile : Entity
+  {
+    public ProfilePVICollection PVIs { get; } = new();
+  }
+  public class ProfilePVICollection
+  {
+    public int Count { get; private set; }
+    public void AddPVI(double station, double elevation) => Count++;
+  }
 
   // Stands in for the real group, whose section source list needs write access.
   public class SampleLineGroup : Entity
@@ -131,6 +143,8 @@ namespace Civil3DMcpPlugin
       => new[] { new Autodesk.AutoCAD.DatabaseServices.ObjectId(new(10)) };
     public object GetObject(Autodesk.AutoCAD.DatabaseServices.ObjectId id, Autodesk.AutoCAD.DatabaseServices.OpenMode mode)
       => new Autodesk.Civil.DatabaseServices.Alignment { Name = "Főút" };
+    public Autodesk.Civil.DatabaseServices.Profile GetProfile(Autodesk.AutoCAD.DatabaseServices.OpenMode mode) => new();
+    public void Commit() => Value = -1;
   }
 
   /// <summary>Same shape as the plugin's exception in PluginRuntime.cs.</summary>

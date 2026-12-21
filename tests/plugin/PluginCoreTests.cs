@@ -31,6 +31,7 @@ internal static partial class PluginCoreTests
 
   public static async Task Main()
   {
+    Console.WriteLine($"Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
     var previousEndpointDirectory = Environment.GetEnvironmentVariable(
       EndpointRegistration.DirectoryEnvironmentVariable
     );
@@ -3246,6 +3247,7 @@ internal static partial class PluginCoreTests
     Assert(!Directory.Exists(BackupDirectory) || Directory.GetFiles(BackupDirectory).Length == 0,
       "a preview makes no backup copy");
     var receipt = previewed["receipt"]!.AsObject();
+    Assert(RoslynExecutor.LastPreview == true, "a preview reaches the executor as a preview, for the write guard");
     Assert(receipt["preview"]?.GetValue<bool>() == true
       && receipt["committed"]?.GetValue<bool>() == false
       && receipt["saved"]?.GetValue<bool>() == false
@@ -3276,6 +3278,7 @@ internal static partial class PluginCoreTests
     Assert(real["receipt"]?["committed"]?.GetValue<bool>() == true && real["receipt"]?["saved"]?.GetValue<bool>() == true
       && real["receipt"]?["backupPath"] != null && real["receipt"]?["preview"]?.GetValue<bool>() == false,
       "the same call without preview commits, saves and backs up");
+    Assert(RoslynExecutor.LastPreview == false, "the real write reaches the executor as a write, not a preview");
     AssertError(await SendAsync(Preview("preview-real-again", preview: false)), "CIVIL3D.IDEMPOTENCY_COMPLETED");
     // A preview with a used key is still only a preview.
     Assert(JsonNode.Parse(await SendAsync(Preview("preview-after", preview: true)))!["receipt"]?["preview"]?.GetValue<bool>() == true,
@@ -4130,6 +4133,7 @@ internal static partial class PluginCoreTests
         "mode",
         "roslyn",
         "executionBackend",
+        "runtime",
         "activeDrawingKnown",
         "activeDrawing",
         "openDrawings",
@@ -4145,6 +4149,8 @@ internal static partial class PluginCoreTests
       Assert(health["listenerRunning"]?.GetValue<bool>() == true, "health must report the listener");
       Assert(health["executionBackend"]?.GetValue<string>() == (_modalHost == null ? "native" : "modal"),
         "shared contracts must exercise the selected execution backend");
+      Assert(health["runtime"]?.GetValue<string>() == System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+        "health must name the .NET runtime the plugin runs on");
       Assert(health["operationInProgress"]?.GetValue<bool>() == true,
         "health must report the active operation");
       Assert(health["currentOperation"]?.GetValue<string>() == "executeCode",

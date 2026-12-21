@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-12-20
+Updated: 2026-12-21
 
 What this repository contains today and how far each part is proven. The dated history, with the
 evidence boundaries of every change, is in [CHANGELOG.md](CHANGELOG.md); the records of the live
@@ -33,7 +33,9 @@ style selection, sheet units, GIS field handling and plotting changes.
 
 - **Target:** Autodesk Civil 3D 2025 on Windows. The live tests ran on Civil 3D 2025 with a
   Hungarian metric profile and the regional setting hu-HU (decimal comma). Other Civil 3D versions,
-  languages and templates are **unverified**.
+  languages and templates are **unverified**. That includes the update 2025.2.7, which moves Civil
+  3D 2025 from .NET 8 to .NET 10: the plugin's host-independent tests pass on both, a start inside
+  2025.2.7 has not been tried.
 - **Public surface:** exactly three MCP tools, `civil3d_query`, `civil3d_execute` and
   `civil3d_skills`. New capability goes into recipes, not into new tools.
 - **Server:** Node.js/TypeScript on the MCP TypeScript SDK v2; it answers a client of the 2025
@@ -103,11 +105,12 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Live 20428f9 and 174834f, 23/23 road controls each. Two extra 29/29 runs with earthwork on 174834f | Cause of X4, intermittent V2 and V3 failures on d67e5bc, other templates |
 | `road_samples` | Live active and saved grid at three stations by two offsets. Offline 300 station equation sequences, interval grids and incomplete coverage | Native equation fields, ambiguous XY projection and grade conventions in project data |
 | Change list, preview, session token | Live: the right objects for plain entities, layers, alignments, profiles and TIN surfaces; a preview that leaves nothing, also after 3D polylines; requests without the token refused | Corridors and sample lines in the list; Undo after a preview; a failed commit; the two switches that turn the token and the notifications off |
+| What a query and a preview may change (`CivilWriteGuard`) | Offline: 31 script shapes as query, preview and write against the 2025 metadata, every recipe, refusal before the first statement | Whether Civil 3D 2025 keeps a change made through an object open for read; refusals and false alarms in real use; writes hidden behind reflection or `dynamic` |
 | Saving, and saving until the drawing stays clean | Live: a host-managed save with an independent readback, and one extra save when Civil 3D re-marked the drawing right after it | Re-marking that comes much later (section views after about 30 s) |
 | Backup reuse and thinning | Live with a rule set for the test: reuse, thinning in the default and a requested folder, a hand-made file left alone, a UNC path | The default rule's day arithmetic in Civil 3D; the size limit; a real network drive; two instances at once |
 | Reading a saved file, switching drawings, open drawing list | Live W2 file reads and read-only activation, status listed both drawings. On 20428f9 X4 found DBMOD 1 at entry after a cached 0. Offline checks cover writes following a stale clean snapshot | When and why the destination became modified, opening for writing, an unreadable or busy file |
 | Long tables and results in a file (`SaveTable`, `fullResult`) | Offline tests of the serializer, the dispatcher and the server switch; live check R1-R8 on the smoke drawing at 93d2f0c ([record](docs/validation/result-files-93d2f0c-2026-12-08.md)) | Work-sized tables from Civil objects; pruning in a live folder; whether assistants use it; the token saving |
-| Pictures and PDF plots | Live: PNG and JPEG blocks, windows of the model space, a sheet that was not current, 16 sheet setups checked and four plotted | A window on a sheet; a twisted view; missing device or paper size cases; whether a client shows the picture to its model |
+| Pictures and PDF plots | Live: PNG and JPEG blocks, windows of the model space, a sheet that was not current, 16 sheet setups checked and four plotted | More than four sheets in one call; a window on a sheet; a twisted view; missing device or paper size cases; whether a client shows the picture to its model |
 | Output folder cleanup | Offline tests of ownership, same-size edits, missing or broken records, name collisions, age and size limits and script-generated image paths | Shared output folders in concurrent Civil 3D sessions |
 | Target assignment audit | Offline: full recipe simulation of 101 mappings, warnings beyond both page limits, empty scopes and incomplete access | Real populated mappings, optional assignments and self-surface relationships |
 | Mixed corridor branches | Offline: feature-line and alignment paths, nested intervals, usage and gap counts, unavailable station totals and the fixed-primitive dependency scan | Native mixed baselines, referenced stations and offset dependencies on a live model |

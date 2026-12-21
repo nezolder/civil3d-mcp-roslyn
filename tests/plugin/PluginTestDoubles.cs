@@ -156,6 +156,9 @@ public static class RoslynExecutor
   /// <summary>Whether the most recent call came from civil3d_query.</summary>
   public static bool? LastReadOnly { get; private set; }
 
+  /// <summary>Whether the most recent call was a write preview.</summary>
+  public static bool? LastPreview { get; private set; }
+
   public static int ActiveCount => Volatile.Read(ref _activeCount);
   public static int CallCount => Volatile.Read(ref _callCount);
   public static int MaxActiveCount => Volatile.Read(ref _maxActiveCount);
@@ -168,10 +171,12 @@ public static class RoslynExecutor
     CancellationToken cancellationToken = default,
     TimeSpan? timeLimit = null,
     bool readOnly = false,
-    List<ApiNote>? apiNotes = null)
+    List<ApiNote>? apiNotes = null,
+    bool preview = false)
   {
     LastTimeLimit = timeLimit;
     LastReadOnly = readOnly;
+    LastPreview = preview;
     if (apiNotes != null && NoteHandler != null) apiNotes.AddRange(NoteHandler(code));
     progress?.SetStage(OperationStage.RunningScript);
     Interlocked.Increment(ref _callCount);

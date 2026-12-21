@@ -61,6 +61,8 @@ function compactInstance(instance: InstanceStatus): Record<string, unknown> {
   // A matching build needs no detail; a different or unknown one is shown in full.
   if (instance.buildMatchesServer !== true) compact.pluginBuild = instance.pluginBuild;
   compact.buildMatchesServer = instance.buildMatchesServer;
+  // The plugin is built for .NET 8; a Civil 3D update can run it on a later one.
+  if (instance.runtime && !instance.runtime.startsWith(".NET 8.")) compact.runtime = instance.runtime;
   if (instance.authorized === false) compact.authorized = false;
   if (instance.tokenRequired === false) compact.tokenRequired = false;
   compact.activeDrawingKnown = instance.activeDrawingKnown;

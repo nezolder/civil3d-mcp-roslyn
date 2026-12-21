@@ -29,6 +29,7 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptDiagnostics.cs" Link="ScriptDiagnostics.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptInstrumentation.cs" Link="ScriptInstrumentation.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ScriptSandbox.cs" Link="ScriptSandbox.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\CivilWriteGuard.cs" Link="CivilWriteGuard.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\RoadMath.cs" Link="RoadMath.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\AlignmentStationing.cs" Link="AlignmentStationing.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\VerticalDesign.cs" Link="VerticalDesign.cs" />
