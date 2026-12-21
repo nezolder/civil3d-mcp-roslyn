@@ -47,11 +47,14 @@ internal static class CivilWriteGuard
 
   /// <summary>
   /// A call that makes objects writable (UpgradeOpen, a second open for write)
-  /// or takes that back (DowngradeOpen): the variables that hold them, the id
-  /// when it was opened by one, and for a downgrade the calls that opened them.
+  /// or takes that back (DowngradeOpen): what it was called on or opened by,
+  /// the variables behind that, and for a downgrade the calls that opened the
+  /// objects. A holder is true when all of it is meant, false when the call
+  /// picked one of several objects in it.
   /// </summary>
   private sealed record AccessChange(
-    SyntaxNode Call, HashSet<ISymbol> Holders, ExpressionSyntax? Id, bool Down, IReadOnlyList<ExpressionSyntax> OpenedBy);
+    SyntaxNode Call, ExpressionSyntax Held, Dictionary<ISymbol, bool> Holders, bool ById, bool Down,
+    IReadOnlyList<ExpressionSyntax> OpenedBy);
 
   /// <summary>
   /// A place where a statement takes effect: itself, or the call of the
@@ -86,6 +89,14 @@ internal static class CivilWriteGuard
     "CloneAndAddRule", "ExportAsAlignment", "ExportAsGradingFeatureLine", "ExportAsPolyline3d",
     "ExportAsPolyline3dCollection", "ExportAsProfile", "ExportFeatureLinesAsCogoPoints", "ExportSolids", "ExportTo",
     "SaveAsBandSetStyle",
+  };
+
+  /// <summary>LINQ methods that hand on every item; the others pick.</summary>
+  private static readonly HashSet<string> WholeSequence = new(StringComparer.Ordinal)
+  {
+    "Append", "AsEnumerable", "Cast", "Concat", "Distinct", "GroupBy", "OfType", "OrderBy", "OrderByDescending",
+    "Prepend", "Reverse", "Select", "SelectMany", "ThenBy", "ThenByDescending", "ToArray", "ToDictionary",
+    "ToHashSet", "ToList", "ToLookup", "Union",
   };
 
   // One script is often sent again; its compilation is cached with it.
@@ -205,29 +216,47 @@ internal static class CivilWriteGuard
       {
         if (NameOf(call.Expression) is not { } name) continue;
         var down = name.Identifier.ValueText is "DowngradeOpen" or "DowngradeToNotify";
-        ExpressionSyntax? held = null;
-        ExpressionSyntax? id = null;
-        if (down || IsUpgrade(name)) held = ReceiverOf(name);
-        else if (OpenModeOf(call) == Origin.Write) held = id = IdOf(call);
+        var byId = !down && !IsUpgrade(name);
+        var held = !byId ? ReceiverOf(name) : OpenModeOf(call) == Origin.Write ? IdOf(call) : null;
         if (held is null) continue;
-        var holders = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        CollectVariables(held, holders, 0);
-        _accessChanges.Add(new AccessChange(call, holders, id, down, down ? SourcesOf(held) : Array.Empty<ExpressionSyntax>()));
+        var holders = new Dictionary<ISymbol, bool>(SymbolEqualityComparer.Default);
+        CollectHolders(held, holders, true, 0);
+        _accessChanges.Add(new AccessChange(call, held, holders, byId, down, down ? SourcesOf(held) : Array.Empty<ExpressionSyntax>()));
       }
     }
 
     private static bool IsUpgrade(SimpleNameSyntax name) => name.Identifier.ValueText is "UpgradeOpen" or "UpgradeFromNotify";
 
-    /// <summary>The variables an expression is made of, and those they were set from.</summary>
-    private void CollectVariables(SyntaxNode expression, HashSet<ISymbol> into, int depth)
+    /// <summary>
+    /// The variables an expression is made of, and those they were set from;
+    /// each with whether the expression means all of it.
+    /// </summary>
+    private void CollectHolders(ExpressionSyntax expression, Dictionary<ISymbol, bool> into, bool whole, int depth)
     {
       if (depth > MaxDepth) return;
       foreach (var name in expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
       {
         var symbol = _model.GetSymbolInfo(name).Symbol;
-        if (symbol is null || !IsVariable(symbol) || !into.Add(symbol)) continue;
-        foreach (var value in ValuesOf(symbol)) CollectVariables(value.Expression, into, depth + 1);
+        if (symbol is null || !IsVariable(symbol)) continue;
+        var all = whole && MeansAllOf(name, expression);
+        if (into.TryGetValue(symbol, out var known) && (known || !all)) continue;
+        into[symbol] = all;
+        var values = ValuesOf(symbol);
+        var one = IsList(TypeOf(symbol)) || values.Count(value => value.Expression is not (LiteralExpressionSyntax or DefaultExpressionSyntax)) <= 1;
+        foreach (var value in values) CollectHolders(value.Expression, into, all && one, depth + 1);
       }
+    }
+
+    /// <summary>False when the expression takes one item out of what the name stands for, or one of two alternatives.</summary>
+    private bool MeansAllOf(SyntaxNode name, SyntaxNode expression)
+    {
+      for (var node = name; node != expression && node.Parent is { } parent; node = parent)
+      {
+        if (parent is ElementAccessExpressionSyntax or ConditionalExpressionSyntax || parent.IsKind(SyntaxKind.CoalesceExpression)) return false;
+        if (parent is InvocationExpressionSyntax call && (_model.GetSymbolInfo(call).Symbol is not IMethodSymbol method
+          || method.ContainingNamespace?.ToDisplayString() != "System.Linq" || !WholeSequence.Contains(method.Name))) return false;
+      }
+      return true;
     }
 
     private Finding? InspectName(SimpleNameSyntax name, List<Finding> unknown)
@@ -289,7 +318,7 @@ internal static class CivilWriteGuard
     private Finding? JudgeAt(ISymbol member, ExpressionSyntax? receiver, bool isStatic, SyntaxNode at, List<Finding> unknown)
     {
       if (member.ContainingType.IsValueType) return null;
-      var origin = receiver is null ? Origin.Unknown : OriginOf(receiver);
+      var origin = receiver is null ? Origin.Unknown : IsHeldForWrite(receiver) ? Origin.Write : OriginOf(receiver);
       if (origin == Origin.Fresh) return null;
 
       if (_kind == ScriptCallKind.Query) return Found(Rule.QueryChange, member, at);
@@ -374,7 +403,7 @@ internal static class CivilWriteGuard
       return origins.Count switch
       {
         1 => origins[0]!.Value,
-        > 1 when origins.Contains(Origin.Write) => Origin.Write,
+        2 when origins.Contains(Origin.Write) && origins.Contains(Origin.Fresh) => Origin.Write,
         _ => Origin.Unknown,
       };
     }
@@ -391,41 +420,100 @@ internal static class CivilWriteGuard
         case InvocationExpressionSyntax call when OpenModeOf(call) is { } mode:
           if (mode == Origin.Write) return IsDowngraded(call) ? Origin.Unknown : mode;
           if (mode != Origin.Read || IdOf(call) is not { } id) return mode;
-          return WriteAccess(change => change.Id is { } open && SyntaxFactory.AreEquivalent(open, id), null) switch
-          {
-            Earlier.Yes => Origin.Write,
-            Earlier.Maybe => Origin.Unknown,
-            _ => mode,
-          };
+          if (WriteAccess(change => change.ById && IsSame(change.Held, id) ? true : null, null) == Earlier.Yes) return Origin.Write;
+          return MayBeOpenedForWrite(id) ? Origin.Unknown : mode;
       }
       return _model.GetSymbolInfo(source).Symbol is { } symbol && WriteAccess(symbol) == Earlier.Yes ? Origin.Write : Origin.Unknown;
     }
 
     // Whether an object is open for write by the time it is changed.
 
-    private Earlier WriteAccess(ISymbol holder) => WriteAccess(change => change.Holders.Contains(holder), holder);
+    private Earlier WriteAccess(ISymbol holder)
+      => WriteAccess(change => !change.ById && change.Holders.TryGetValue(holder, out var all) ? all : null, holder);
 
     /// <summary>
     /// Whether one of the matching calls has made the object writable when the
-    /// judged change runs. A downgrade in between leaves it open; so does an
-    /// upgrade further down in a loop around both.
+    /// judged change runs. A match is true for the object itself and false for
+    /// one of several it may be. A downgrade or another value for the variable
+    /// in between leaves it open.
     /// </summary>
-    private Earlier WriteAccess(Func<AccessChange, bool> matches, ISymbol? holder)
+    private Earlier WriteAccess(Func<AccessChange, bool?> match, ISymbol? holder)
     {
       if (_at is null) return Earlier.No;
       var result = Earlier.No;
-      foreach (var up in _accessChanges.Where(change => !change.Down && matches(change)))
+      foreach (var up in _accessChanges)
       {
+        if (up.Down || match(up) is not { } certain) continue;
         var earlier = HappensBefore(up.Call, _at, holder);
-        if (earlier == Earlier.Yes && _accessChanges.Any(down => down.Down && down.Holders.Overlaps(up.Holders)
-          && HappensBefore(up.Call, down.Call, holder) == Earlier.Yes && HappensBefore(down.Call, _at, holder) == Earlier.Yes))
-        {
-          earlier = Earlier.Maybe;
-        }
+        if (earlier == Earlier.Yes && (!certain || IsUndone(up, holder))) earlier = Earlier.Maybe;
         if (earlier > result) result = earlier;
       }
       return result;
     }
+
+    private bool IsUndone(AccessChange up, ISymbol? holder)
+    {
+      bool Between(SyntaxNode node)
+        => HappensBefore(up.Call, node, holder) == Earlier.Yes && HappensBefore(node, _at!, holder) != Earlier.No;
+      return _accessChanges.Any(down => down.Down && down.Holders.Keys.Any(up.Holders.ContainsKey) && Between(down.Call))
+        || holder is not null && _root.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(set =>
+          set.Left is IdentifierNameSyntax left && left.Identifier.ValueText == holder.Name
+          && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(left).Symbol, holder) && Between(set));
+    }
+
+    /// <summary>Whether the change is made on the very expression that was upgraded: rows[i].line.UpgradeOpen(), then rows[i].line.</summary>
+    private bool IsHeldForWrite(ExpressionSyntax receiver)
+      => receiver.DescendantNodesAndSelf().OfType<ExpressionSyntax>().Any(part => part is not IdentifierNameSyntax
+        && WriteAccess(change => !change.ById && IsSame(change.Held, part) ? true : null, null) == Earlier.Yes);
+
+    /// <summary>The same text about the same variables.</summary>
+    private bool IsSame(ExpressionSyntax one, ExpressionSyntax other)
+      => SyntaxFactory.AreEquivalent(one, other)
+        && one.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Zip(other.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+          .All(pair => SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(pair.First).Symbol, _model.GetSymbolInfo(pair.Second).Symbol));
+
+    /// <summary>
+    /// Whether another call may have made the object of this id writable: one
+    /// that got it by an id from the same variable or list. The closest shared
+    /// variable decides: in a loop over a list each round has an id of its own.
+    /// </summary>
+    private bool MayBeOpenedForWrite(ExpressionSyntax id)
+    {
+      if (_at is null) return false;
+      var ids = new List<ISymbol>();
+      CollectIds(id, ids, 0);
+      return _accessChanges.Any(up => !up.Down
+        && !(ItemOf(up.Held) is { } one && ItemOf(id) is { } other && one != other)
+        && ids.FirstOrDefault(up.Holders.ContainsKey) is { } shared
+        && HappensBefore(up.Call, _at, shared) != Earlier.No);
+    }
+
+    /// <summary>The number in ids[0], when it is written out.</summary>
+    private static string? ItemOf(ExpressionSyntax expression)
+      => Unwrap(expression) is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: LiteralExpressionSyntax number }] }
+        ? number.Token.ValueText
+        : null;
+
+    /// <summary>The variables that hold the id or the list it is from; the object that handed the list out is not one.</summary>
+    private void CollectIds(ExpressionSyntax expression, List<ISymbol> into, int depth)
+    {
+      if (depth > MaxDepth) return;
+      foreach (var name in expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+      {
+        if (_model.GetSymbolInfo(name).Symbol is not { } symbol || !IsVariable(symbol) || !HoldsIds(TypeOf(symbol))
+          || into.Contains(symbol, SymbolEqualityComparer.Default)) continue;
+        into.Add(symbol);
+        foreach (var value in ValuesOf(symbol)) CollectIds(value.Expression, into, depth + 1);
+      }
+    }
+
+    private static bool HoldsIds(ITypeSymbol? type) => type switch
+    {
+      IArrayTypeSymbol array => HoldsIds(array.ElementType),
+      INamedTypeSymbol named => IsType(named, DatabaseNamespace, "ObjectId") || IsType(named, DatabaseNamespace, "ObjectIdCollection")
+        || named.TypeArguments.Any(HoldsIds),
+      _ => false,
+    };
 
     /// <summary>Whether an object this call opened for write is downgraded before the judged change; a later upgrade is found with its variable.</summary>
     private bool IsDowngraded(InvocationExpressionSyntax opened)
@@ -451,7 +539,7 @@ internal static class CivilWriteGuard
       return Earlier.No;
     }
 
-    private static Earlier InOrder(SyntaxNode first, SyntaxNode second, SyntaxNode function, ISymbol? holder)
+    private Earlier InOrder(SyntaxNode first, SyntaxNode second, SyntaxNode function, ISymbol? holder)
     {
       // An argument is evaluated before the call it is passed to.
       if (second.Span.Contains(first.Span)) return Earlier.Yes;
@@ -464,7 +552,7 @@ internal static class CivilWriteGuard
         SwitchStatementSyntax choice => !choice.Expression.Span.Contains(first.Span) && !choice.Expression.Span.Contains(second.Span),
         _ => false,
       };
-      if (!exclusive && first.SpanStart < second.SpanStart) return Earlier.Yes;
+      if (!exclusive && first.SpanStart < second.SpanStart) return IsSkippable(first, common, holder) ? Earlier.Maybe : Earlier.Yes;
 
       // In the next round of a loop, unless each round has a variable of its own.
       for (var node = common; node is not null && node != function; node = node.Parent)
@@ -477,6 +565,40 @@ internal static class CivilWriteGuard
       }
       return Earlier.No;
     }
+
+    /// <summary>
+    /// Whether the text up to the common part may run without this statement:
+    /// it is in a branch, or in a try whose failure is caught. The object is
+    /// writable all the same after "if (!x.IsWriteEnabled) x.UpgradeOpen()",
+    /// and when the other branch opens it for write as well.
+    /// </summary>
+    private bool IsSkippable(SyntaxNode statement, SyntaxNode common, ISymbol? holder)
+    {
+      for (var node = statement; node != common && node.Parent is { } parent; node = parent)
+      {
+        if (parent == common) return false;
+        var branch = parent switch
+        {
+          IfStatementSyntax choice => node == choice.Statement && !OpensForWrite(choice.Else, holder)
+            && !choice.Condition.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Any(name => name.Identifier.ValueText == "IsWriteEnabled"),
+          ElseClauseSyntax { Parent: IfStatementSyntax choice } => !OpensForWrite(choice.Statement, holder),
+          SwitchSectionSyntax or CatchClauseSyntax => true,
+          ConditionalExpressionSyntax choice => node != choice.Condition,
+          TryStatementSyntax attempt => node == attempt.Block && attempt.Catches.Count > 0,
+          _ => false,
+        };
+        if (branch) return true;
+      }
+      return false;
+    }
+
+    /// <summary>Whether a branch upgrades what the variable holds, or sets it to an object opened for write.</summary>
+    private bool OpensForWrite(SyntaxNode? branch, ISymbol? holder)
+      => branch is not null && holder is not null
+        && (_accessChanges.Any(up => !up.Down && !up.ById && branch.Span.Contains(up.Call.Span) && up.Holders.GetValueOrDefault(holder))
+          || branch.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(set =>
+            SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(set.Left).Symbol, holder)
+            && Unwrap(set.Right) is InvocationExpressionSyntax opened && OpenModeOf(opened) == Origin.Write));
 
     /// <summary>
     /// The places where a statement takes effect, innermost first: where it

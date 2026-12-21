@@ -31,7 +31,7 @@ A query and a preview take their changes back by abandoning the transaction. Som
 
 The reason for the second row is a report from another project ([michaelwachter20/Civil3d-MCP-Unified](https://github.com/michaelwachter20/Civil3d-MCP-Unified)): on Civil 3D 2027, grade points changed through a profile that was open for read stayed in the drawing after the rollback. Whether Civil 3D 2025 does the same is not yet tested here; the refusal does not depend on it, because such a script has to open the object for write anyway.
 
-The check follows an object from where the script opened it through variables, casts, patterns, lists, LINQ and the script's own functions. When it cannot tell how the owner was opened, a preview runs and its reply carries the note `preview-open-mode`; read the value back then. A change of a plain AutoCAD object (a line, a layer) opened with the call's `Transaction` is allowed in every call, because the rollback covers it.
+The check follows an object from where the script opened it through variables, casts, patterns, lists, LINQ and the script's own functions, and looks at what comes first, the upgrade or the change. It refuses the second row only when it is certain. When it is not (an upgrade in one branch only, one item picked from a list, a delegate run later), a write runs as before, and a preview runs with the note `preview-open-mode` in its reply; read the value back then. A change of a plain AutoCAD object (a line, a layer) opened with the call's `Transaction` is allowed in every call, because the rollback covers it.
 
 ## Who may send requests
 
