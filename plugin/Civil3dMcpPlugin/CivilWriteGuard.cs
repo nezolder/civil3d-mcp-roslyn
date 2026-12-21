@@ -55,8 +55,8 @@ internal static class CivilWriteGuard
 
   /// <summary>
   /// A place where a statement takes effect: itself, or the call of the
-  /// function it is in. Certain is false behind a stored delegate, whose call
-  /// is not followed.
+  /// function it is in. Certain is false behind a delegate that is stored or
+  /// passed on to run later, if at all.
   /// </summary>
   private readonly record struct Place(SyntaxNode Function, SyntaxNode Node, bool Certain);
 
@@ -498,7 +498,7 @@ internal static class CivilWriteGuard
         places.Add(new Place(function, next.Node, next.Certain));
         if (function is AnonymousFunctionExpressionSyntax lambda)
         {
-          pending.Enqueue((lambda, next.Certain && lambda.Parent is ArgumentSyntax));
+          pending.Enqueue((lambda, next.Certain && RunsAtOnce(lambda)));
         }
         else if (function != _root && _model.GetDeclaredSymbol(function) is IMethodSymbol owner)
         {
@@ -511,6 +511,32 @@ internal static class CivilWriteGuard
       }
       return _places[node] = places;
     }
+
+    /// <summary>
+    /// Whether a lambda has run when the statement it stands in is done: passed
+    /// to a list's own method (ForEach), or to LINQ that is read to a result
+    /// there. A LINQ sequence that is only built has run nothing yet.
+    /// </summary>
+    private bool RunsAtOnce(AnonymousFunctionExpressionSyntax lambda)
+    {
+      if (lambda.Parent is not ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call }) return false;
+      if (_model.GetSymbolInfo(call).Symbol is not IMethodSymbol method) return false;
+      if (IsList(method.ContainingType) || IsType(method.ContainingType, "System", "Array")) return true;
+      while (method.ContainingNamespace?.ToDisplayString() == "System.Linq")
+      {
+        if (!IsLazy(method.ReturnType)) return true;
+        if (call.Parent is CommonForEachStatementSyntax loop && loop.Expression == call) return true;
+        if (call.Parent is not MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax next }
+          || _model.GetSymbolInfo(next).Symbol is not IMethodSymbol following) return false;
+        call = next;
+        method = following;
+      }
+      return false;
+    }
+
+    private static bool IsLazy(ITypeSymbol type)
+      => type.TypeKind == TypeKind.Interface
+        && (InNamespace(type as INamedTypeSymbol, "System.Collections") || InNamespace(type as INamedTypeSymbol, "System.Linq"));
 
     /// <summary>
     /// The expressions an object can come from: the calls that opened it, the
