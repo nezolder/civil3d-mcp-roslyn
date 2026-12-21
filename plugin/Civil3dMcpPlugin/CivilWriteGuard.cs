@@ -47,10 +47,11 @@ internal static class CivilWriteGuard
 
   /// <summary>
   /// A call that makes objects writable (UpgradeOpen, a second open for write)
-  /// or takes that back (DowngradeOpen): the variables that hold them, and the
-  /// id when it was opened by one.
+  /// or takes that back (DowngradeOpen): the variables that hold them, the id
+  /// when it was opened by one, and for a downgrade the calls that opened them.
   /// </summary>
-  private sealed record AccessChange(SyntaxNode Call, HashSet<ISymbol> Holders, ExpressionSyntax? Id, bool Down);
+  private sealed record AccessChange(
+    SyntaxNode Call, HashSet<ISymbol> Holders, ExpressionSyntax? Id, bool Down, IReadOnlyList<ExpressionSyntax> OpenedBy);
 
   /// <summary>
   /// A place where a statement takes effect: itself, or the call of the
@@ -211,7 +212,7 @@ internal static class CivilWriteGuard
         if (held is null) continue;
         var holders = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         CollectVariables(held, holders, 0);
-        _accessChanges.Add(new AccessChange(call, holders, id, down));
+        _accessChanges.Add(new AccessChange(call, holders, id, down, down ? SourcesOf(held) : Array.Empty<ExpressionSyntax>()));
       }
     }
 
@@ -388,6 +389,7 @@ internal static class CivilWriteGuard
         case BaseObjectCreationExpressionSyntax creation:
           return IsCivil(_model.GetTypeInfo(creation).Type as INamedTypeSymbol) ? Origin.Fresh : Origin.Unknown;
         case InvocationExpressionSyntax call when OpenModeOf(call) is { } mode:
+          if (mode == Origin.Write) return IsDowngraded(call) ? Origin.Unknown : mode;
           if (mode != Origin.Read || IdOf(call) is not { } id) return mode;
           return WriteAccess(change => change.Id is { } open && SyntaxFactory.AreEquivalent(open, id), null) switch
           {
@@ -424,6 +426,11 @@ internal static class CivilWriteGuard
       }
       return result;
     }
+
+    /// <summary>Whether an object this call opened for write is downgraded before the judged change; a later upgrade is found with its variable.</summary>
+    private bool IsDowngraded(InvocationExpressionSyntax opened)
+      => _at is not null && _accessChanges.Any(change => change.Down && change.OpenedBy.Contains(opened)
+        && HappensBefore(change.Call, _at, null) == Earlier.Yes);
 
     /// <summary>
     /// Compares two places in the innermost function where both take effect,
