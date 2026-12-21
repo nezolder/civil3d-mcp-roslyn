@@ -99,6 +99,18 @@ internal static class CivilWriteGuard
     "ToHashSet", "ToList", "ToLookup", "Union",
   };
 
+  /// <summary>LINQ methods that read a sequence to its end; First or Any stop early.</summary>
+  private static readonly HashSet<string> ReadsAll = new(StringComparer.Ordinal)
+  {
+    "Aggregate", "Average", "Count", "LongCount", "Max", "Min", "Sum", "ToArray", "ToDictionary", "ToHashSet", "ToList", "ToLookup",
+  };
+
+  /// <summary>Methods of a list after which an index can mean another item.</summary>
+  private static readonly HashSet<string> Reorders = new(StringComparer.Ordinal)
+  {
+    "Clear", "Insert", "InsertRange", "Remove", "RemoveAll", "RemoveAt", "RemoveRange", "Reverse", "Sort",
+  };
+
   // One script is often sent again; its compilation is cached with it.
   private static readonly ConditionalWeakTable<Compilation, Report?[]> Reports = new();
 
@@ -445,20 +457,42 @@ internal static class CivilWriteGuard
       {
         if (up.Down || match(up) is not { } certain) continue;
         var earlier = HappensBefore(up.Call, _at, holder);
-        if (earlier == Earlier.Yes && (!certain || IsUndone(up, holder))) earlier = Earlier.Maybe;
+        if (earlier == Earlier.Yes && (!certain || IsUndone(up, holder is null ? VariablesOf(up.Held) : new[] { holder }))) earlier = Earlier.Maybe;
         if (earlier > result) result = earlier;
       }
       return result;
     }
 
-    private bool IsUndone(AccessChange up, ISymbol? holder)
+    /// <summary>Whether the object is downgraded, or a variable it was found by means another one, before the judged change.</summary>
+    private bool IsUndone(AccessChange up, IReadOnlyCollection<ISymbol> variables)
     {
       bool Between(SyntaxNode node)
-        => HappensBefore(up.Call, node, holder) == Earlier.Yes && HappensBefore(node, _at!, holder) != Earlier.No;
+        => HappensBefore(up.Call, node, null) == Earlier.Yes && HappensBefore(node, _at!, null) != Earlier.No;
       return _accessChanges.Any(down => down.Down && down.Holders.Keys.Any(up.Holders.ContainsKey) && Between(down.Call))
-        || holder is not null && _root.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(set =>
-          set.Left is IdentifierNameSyntax left && left.Identifier.ValueText == holder.Name
-          && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(left).Symbol, holder) && Between(set));
+        || _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => variables.Any(variable => variable.Name == name.Identifier.ValueText)
+          && IsSetAt(name) && _model.GetSymbolInfo(name).Symbol is { } symbol && variables.Contains(symbol, SymbolEqualityComparer.Default)
+          && Between(name));
+    }
+
+    private IReadOnlyCollection<ISymbol> VariablesOf(ExpressionSyntax expression)
+      => expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Select(name => _model.GetSymbolInfo(name).Symbol)
+        .OfType<ISymbol>().Where(IsVariable).ToList();
+
+    /// <summary>Whether a variable, or an item of the list in it, gets another value here.</summary>
+    private static bool IsSetAt(IdentifierNameSyntax name)
+    {
+      ExpressionSyntax target = name;
+      while (target.Parent is ElementAccessExpressionSyntax element && element.Expression == target) target = element;
+      return target.Parent switch
+      {
+        AssignmentExpressionSyntax set => set.Left == target,
+        PrefixUnaryExpressionSyntax step => IsStep(step.Kind()),
+        PostfixUnaryExpressionSyntax step => IsStep(step.Kind()),
+        ArgumentSyntax passed => !passed.RefKindKeyword.IsKind(SyntaxKind.None) && !passed.RefKindKeyword.IsKind(SyntaxKind.InKeyword),
+        MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } member => member.Expression == target
+          && Reorders.Contains(member.Name.Identifier.ValueText),
+        _ => false,
+      };
     }
 
     /// <summary>Whether the change is made on the very expression that was upgraded: rows[i].line.UpgradeOpen(), then rows[i].line.</summary>
@@ -568,7 +602,9 @@ internal static class CivilWriteGuard
 
     /// <summary>
     /// Whether the text up to the common part may run without this statement:
-    /// it is in a branch, or in a try whose failure is caught. The object is
+    /// it is in a branch, in a loop that may have no round, or in a try whose
+    /// failure is caught. A foreach over the objects themselves reaches each of
+    /// them. The object is
     /// writable all the same after "if (!x.IsWriteEnabled) x.UpgradeOpen()",
     /// and when the other branch opens it for write as well.
     /// </summary>
@@ -583,6 +619,12 @@ internal static class CivilWriteGuard
             && !choice.Condition.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Any(name => name.Identifier.ValueText == "IsWriteEnabled"),
           ElseClauseSyntax { Parent: IfStatementSyntax choice } => !OpensForWrite(choice.Statement, holder),
           SwitchSectionSyntax or CatchClauseSyntax => true,
+          ForEachStatementSyntax loop => node == loop.Statement && !statement.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
+            .Any(name => name.Identifier.ValueText == loop.Identifier.ValueText),
+          ForEachVariableStatementSyntax loop => node == loop.Statement && !statement.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
+            .Any(name => loop.Variable.DescendantNodes().OfType<SingleVariableDesignationSyntax>().Any(own => own.Identifier.ValueText == name.Identifier.ValueText)),
+          ForStatementSyntax loop => node == loop.Statement || node is ExpressionSyntax step && loop.Incrementors.Contains(step),
+          WhileStatementSyntax loop => node == loop.Statement,
           ConditionalExpressionSyntax choice => node != choice.Condition,
           TryStatementSyntax attempt => node == attempt.Block && attempt.Catches.Count > 0,
           _ => false,
@@ -636,17 +678,18 @@ internal static class CivilWriteGuard
 
     /// <summary>
     /// Whether a lambda has run when the statement it stands in is done: passed
-    /// to a list's own method (ForEach), or to LINQ that is read to a result
-    /// there. A LINQ sequence that is only built has run nothing yet.
+    /// to a list's own ForEach, or to LINQ that is read to its end there. A LINQ
+    /// sequence that is only built has run nothing yet, and First stops early.
     /// </summary>
     private bool RunsAtOnce(AnonymousFunctionExpressionSyntax lambda)
     {
       if (lambda.Parent is not ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call }) return false;
       if (_model.GetSymbolInfo(call).Symbol is not IMethodSymbol method) return false;
-      if (IsList(method.ContainingType) || IsType(method.ContainingType, "System", "Array")) return true;
+      if (method.Name == "ForEach" && (IsList(method.ContainingType) || IsType(method.ContainingType, "System", "Array"))) return true;
       while (method.ContainingNamespace?.ToDisplayString() == "System.Linq")
       {
-        if (!IsLazy(method.ReturnType)) return true;
+        if (ReadsAll.Contains(method.Name)) return true;
+        if (!WholeSequence.Contains(method.Name) && method.Name != "Where") return false;
         if (call.Parent is CommonForEachStatementSyntax loop && loop.Expression == call) return true;
         if (call.Parent is not MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax next }
           || _model.GetSymbolInfo(next).Symbol is not IMethodSymbol following) return false;
@@ -655,10 +698,6 @@ internal static class CivilWriteGuard
       }
       return false;
     }
-
-    private static bool IsLazy(ITypeSymbol type)
-      => type.TypeKind == TypeKind.Interface
-        && (InNamespace(type as INamedTypeSymbol, "System.Collections") || InNamespace(type as INamedTypeSymbol, "System.Linq"));
 
     /// <summary>
     /// The expressions an object can come from: the calls that opened it, the
