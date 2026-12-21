@@ -24,8 +24,8 @@ A query and a preview take their changes back by abandoning the transaction. Som
 | Refused | In |
 | --- | --- |
 | Any change of Civil 3D data: setting a property of a Civil object, its parts (grade points, entities, regions, styles) or the drawing settings, and the methods that add, remove, create, rebuild and so on | query |
-| A change of a Civil object, or of a part of it, that the script opened `OpenMode.ForRead` and nowhere for write | query, preview, write |
-| Opening an object for write in a transaction the script started itself (`StartTransaction`, `StartOpenCloseTransaction`), or with `ObjectId.Open` | query, preview |
+| A change of a Civil object, or of a part of it, that the script opened `OpenMode.ForRead` and had not opened for write or upgraded by then | query, preview, write |
+| Opening an object for write, or upgrading it, in an open/close transaction of the script's own (`StartOpenCloseTransaction`) or with `ObjectId.Open`. A nested `StartTransaction` is allowed: the call's transaction takes it back as well | query, preview |
 | Saving a drawing file (`Database.Save`, `SaveAs`, `CloseAndSave`) | query, preview |
 | Committing the call's own `Transaction` | query, preview, write |
 

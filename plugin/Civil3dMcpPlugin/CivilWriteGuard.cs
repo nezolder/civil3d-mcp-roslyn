@@ -23,9 +23,9 @@ internal enum ScriptCallKind { Query, Preview, Write }
 ///
 /// A query is refused every change of Civil 3D data. A preview and a write are
 /// refused only what is certain: a change through an object the script opened
-/// ForRead and never for write. Where an object comes from is followed through
-/// variables, casts, patterns, LINQ and the script's own functions; when it
-/// cannot be told, a preview gets a note and runs.
+/// ForRead and had not opened for write by then. Where an object comes from is
+/// followed through variables, casts, patterns, LINQ and the script's own
+/// functions; when it cannot be told, a preview gets a note and runs.
 ///
 /// Like <see cref="ScriptSandbox"/> it reads what the compiler resolved and is
 /// a guard rail, not a security boundary.
@@ -41,6 +41,23 @@ internal static class CivilWriteGuard
 
   /// <summary>Where the object a script changes comes from.</summary>
   private enum Origin { Unknown, Read, Write, Fresh }
+
+  /// <summary>Whether something in the script has happened by the time another part of it runs.</summary>
+  private enum Earlier { No, Maybe, Yes }
+
+  /// <summary>
+  /// A call that makes objects writable (UpgradeOpen, a second open for write)
+  /// or takes that back (DowngradeOpen): the variables that hold them, and the
+  /// id when it was opened by one.
+  /// </summary>
+  private sealed record AccessChange(SyntaxNode Call, HashSet<ISymbol> Holders, ExpressionSyntax? Id, bool Down);
+
+  /// <summary>
+  /// A place where a statement takes effect: itself, or the call of the
+  /// function it is in. Certain is false behind a stored delegate, whose call
+  /// is not followed.
+  /// </summary>
+  private readonly record struct Place(SyntaxNode Function, SyntaxNode Node, bool Certain);
 
   private const string CivilNamespace = "Autodesk.Civil";
   private const string DatabaseNamespace = "Autodesk.AutoCAD.DatabaseServices";
@@ -130,10 +147,12 @@ internal static class CivilWriteGuard
   {
     private readonly Compilation _compilation;
     private readonly ScriptCallKind _kind;
-    private readonly List<ExpressionSyntax> _openedForWrite = new();
-    private readonly HashSet<ISymbol> _upgraded = new(SymbolEqualityComparer.Default);
+    private readonly List<AccessChange> _accessChanges = new();
     private readonly Dictionary<ISymbol, IReadOnlyList<(ExpressionSyntax Expression, int? Part)>> _values = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<SyntaxNode, IReadOnlyList<Place>> _places = new();
     private int _steps;
+    /// <summary>The change being judged; null while a source is followed for another reason.</summary>
+    private SyntaxNode? _at;
     private SemanticModel _model = null!;
     private SyntaxNode _root = null!;
 
@@ -175,26 +194,28 @@ internal static class CivilWriteGuard
       is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression
       or SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression;
 
-    /// <summary>Objects and ids the script opens for write anywhere: what it does to them is its own affair.</summary>
+    /// <summary>Where the script opens objects and ids for write, or gives that up again.</summary>
     private void CollectWriteAccess()
     {
-      _openedForWrite.Clear();
-      _upgraded.Clear();
+      _accessChanges.Clear();
       _values.Clear();
+      _places.Clear();
       foreach (var call in _root.DescendantNodes().OfType<InvocationExpressionSyntax>())
       {
         if (NameOf(call.Expression) is not { } name) continue;
-        if (name.Identifier.ValueText is "UpgradeOpen" or "UpgradeFromNotify")
-        {
-          if (ReceiverOf(name) is { } receiver) CollectVariables(receiver, _upgraded, 0);
-        }
-        else if (OpenModeOf(call) == Origin.Write && IdOf(call) is { } id)
-        {
-          _openedForWrite.Add(id);
-          CollectVariables(id, _upgraded, 0);
-        }
+        var down = name.Identifier.ValueText is "DowngradeOpen" or "DowngradeToNotify";
+        ExpressionSyntax? held = null;
+        ExpressionSyntax? id = null;
+        if (down || IsUpgrade(name)) held = ReceiverOf(name);
+        else if (OpenModeOf(call) == Origin.Write) held = id = IdOf(call);
+        if (held is null) continue;
+        var holders = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        CollectVariables(held, holders, 0);
+        _accessChanges.Add(new AccessChange(call, holders, id, down));
       }
     }
+
+    private static bool IsUpgrade(SimpleNameSyntax name) => name.Identifier.ValueText is "UpgradeOpen" or "UpgradeFromNotify";
 
     /// <summary>The variables an expression is made of, and those they were set from.</summary>
     private void CollectVariables(SyntaxNode expression, HashSet<ISymbol> into, int depth)
@@ -213,6 +234,7 @@ internal static class CivilWriteGuard
       var text = name.Identifier.ValueText;
       if (text == "Commit") return InspectCommit(name);
       if (text is "GetObject" or "Open") return InspectOwnTransaction(name);
+      if (IsUpgrade(name)) return InspectOwnUpgrade(name);
       if (text is "Save" or "SaveAs" or "CloseAndSave") return InspectSave(name);
       if (!IsChangingName(text)) return null;
 
@@ -251,6 +273,19 @@ internal static class CivilWriteGuard
 
     /// <summary>One change of Civil 3D data: refused, allowed, or allowed with a note.</summary>
     private Finding? Judge(ISymbol member, ExpressionSyntax? receiver, bool isStatic, SyntaxNode at, List<Finding> unknown)
+    {
+      _at = at;
+      try
+      {
+        return JudgeAt(member, receiver, isStatic, at, unknown);
+      }
+      finally
+      {
+        _at = null;
+      }
+    }
+
+    private Finding? JudgeAt(ISymbol member, ExpressionSyntax? receiver, bool isStatic, SyntaxNode at, List<Finding> unknown)
     {
       if (member.ContainingType.IsValueType) return null;
       var origin = receiver is null ? Origin.Unknown : OriginOf(receiver);
@@ -299,13 +334,30 @@ internal static class CivilWriteGuard
     {
       if (_kind == ScriptCallKind.Write) return null;
       var call = name.FirstAncestorOrSelf<InvocationExpressionSyntax>();
-      if (call is null || NameOf(call.Expression) != name || OpenModeOf(call) == Origin.Read) return null;
-      if (_model.GetSymbolInfo(call).Symbol is not IMethodSymbol method || !TakesOpenMode(method)) return null;
+      return call is not null && NameOf(call.Expression) == name && OpenModeOf(call) != Origin.Read && OpensOutside(call)
+        && _model.GetSymbolInfo(call).Symbol is { } method
+          ? Found(Rule.OwnTransaction, method, name)
+          : null;
+    }
 
-      var own = name.Identifier.ValueText == "Open"
+    /// <summary>The same in two steps: opened there for read, then upgraded.</summary>
+    private Finding? InspectOwnUpgrade(SimpleNameSyntax name)
+    {
+      if (_kind == ScriptCallKind.Write || ReceiverOf(name) is not { } receiver) return null;
+      return SourcesOf(receiver).OfType<InvocationExpressionSyntax>().Any(OpensOutside)
+        && _model.GetSymbolInfo(name).Symbol is { } method
+          ? Found(Rule.OwnTransaction, method, name)
+          : null;
+    }
+
+    /// <summary>Whether a call opens an object outside the call's transaction: in an open/close transaction, or by its id alone.</summary>
+    private bool OpensOutside(InvocationExpressionSyntax call)
+    {
+      if (_model.GetSymbolInfo(call).Symbol is not IMethodSymbol method || !TakesOpenMode(method)
+        || NameOf(call.Expression) is not { } name) return false;
+      return name.Identifier.ValueText == "Open"
         ? IsType(method.ContainingType, DatabaseNamespace, "ObjectId")
-        : ReceiverOf(name) is { } receiver && IsOpenCloseTransaction(receiver);
-      return own ? Found(Rule.OwnTransaction, method, name) : null;
+        : name.Identifier.ValueText == "GetObject" && ReceiverOf(name) is { } receiver && IsOpenCloseTransaction(receiver);
     }
 
     private bool IsOpenCloseTransaction(ExpressionSyntax expression)
@@ -336,11 +388,121 @@ internal static class CivilWriteGuard
         case BaseObjectCreationExpressionSyntax creation:
           return IsCivil(_model.GetTypeInfo(creation).Type as INamedTypeSymbol) ? Origin.Fresh : Origin.Unknown;
         case InvocationExpressionSyntax call when OpenModeOf(call) is { } mode:
-          return mode == Origin.Read && IdOf(call) is { } id && _openedForWrite.Any(open => SyntaxFactory.AreEquivalent(open, id))
-            ? Origin.Write
-            : mode;
+          if (mode != Origin.Read || IdOf(call) is not { } id) return mode;
+          return WriteAccess(change => change.Id is { } open && SyntaxFactory.AreEquivalent(open, id), null) switch
+          {
+            Earlier.Yes => Origin.Write,
+            Earlier.Maybe => Origin.Unknown,
+            _ => mode,
+          };
       }
-      return _model.GetSymbolInfo(source).Symbol is { } symbol && _upgraded.Contains(symbol) ? Origin.Write : Origin.Unknown;
+      return _model.GetSymbolInfo(source).Symbol is { } symbol && WriteAccess(symbol) == Earlier.Yes ? Origin.Write : Origin.Unknown;
+    }
+
+    // Whether an object is open for write by the time it is changed.
+
+    private Earlier WriteAccess(ISymbol holder) => WriteAccess(change => change.Holders.Contains(holder), holder);
+
+    /// <summary>
+    /// Whether one of the matching calls has made the object writable when the
+    /// judged change runs. A downgrade in between leaves it open; so does an
+    /// upgrade further down in a loop around both.
+    /// </summary>
+    private Earlier WriteAccess(Func<AccessChange, bool> matches, ISymbol? holder)
+    {
+      if (_at is null) return Earlier.No;
+      var result = Earlier.No;
+      foreach (var up in _accessChanges.Where(change => !change.Down && matches(change)))
+      {
+        var earlier = HappensBefore(up.Call, _at, holder);
+        if (earlier == Earlier.Yes && _accessChanges.Any(down => down.Down && down.Holders.Overlaps(up.Holders)
+          && HappensBefore(up.Call, down.Call, holder) == Earlier.Yes && HappensBefore(down.Call, _at, holder) == Earlier.Yes))
+        {
+          earlier = Earlier.Maybe;
+        }
+        if (earlier > result) result = earlier;
+      }
+      return result;
+    }
+
+    /// <summary>
+    /// Compares two places in the innermost function where both take effect,
+    /// by their order in the text. A call in a function nobody calls never does.
+    /// </summary>
+    private Earlier HappensBefore(SyntaxNode first, SyntaxNode second, ISymbol? holder)
+    {
+      var firsts = PlacesOf(first);
+      foreach (var level in PlacesOf(second).GroupBy(place => place.Function))
+      {
+        var pairs = firsts.Where(place => place.Function == level.Key)
+          .SelectMany(place => level.Where(other => other.Node != place.Node), (place, other) => (place, other))
+          .ToList();
+        if (pairs.Count == 0) continue;
+        return pairs.Max(pair => InOrder(pair.place.Node, pair.other.Node, level.Key, holder) is var order
+          && order == Earlier.Yes && !pair.place.Certain ? Earlier.Maybe : order);
+      }
+      return Earlier.No;
+    }
+
+    private static Earlier InOrder(SyntaxNode first, SyntaxNode second, SyntaxNode function, ISymbol? holder)
+    {
+      // An argument is evaluated before the call it is passed to.
+      if (second.Span.Contains(first.Span)) return Earlier.Yes;
+      var common = first.AncestorsAndSelf().First(node => node.Span.Contains(second.Span));
+      var exclusive = common switch
+      {
+        IfStatementSyntax { Else: { } other } choice => choice.Statement.Span.Contains(first.Span) && other.Span.Contains(second.Span)
+          || choice.Statement.Span.Contains(second.Span) && other.Span.Contains(first.Span),
+        ConditionalExpressionSyntax choice => !choice.Condition.Span.Contains(first.Span) && !choice.Condition.Span.Contains(second.Span),
+        SwitchStatementSyntax choice => !choice.Expression.Span.Contains(first.Span) && !choice.Expression.Span.Contains(second.Span),
+        _ => false,
+      };
+      if (!exclusive && first.SpanStart < second.SpanStart) return Earlier.Yes;
+
+      // In the next round of a loop, unless each round has a variable of its own.
+      for (var node = common; node is not null && node != function; node = node.Parent)
+      {
+        if (node is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax
+          && holder?.DeclaringSyntaxReferences.Any(declared => node.Span.Contains(declared.Span)) != true)
+        {
+          return Earlier.Maybe;
+        }
+      }
+      return Earlier.No;
+    }
+
+    /// <summary>
+    /// The places where a statement takes effect, innermost first: where it
+    /// stands, then every call of the function it is in, and so on outwards. A
+    /// lambda takes effect where it is passed on.
+    /// </summary>
+    private IReadOnlyList<Place> PlacesOf(SyntaxNode node)
+    {
+      if (_places.TryGetValue(node, out var known)) return known;
+      var places = new List<Place>();
+      var pending = new Queue<(SyntaxNode Node, bool Certain)>();
+      var seen = new HashSet<SyntaxNode>();
+      pending.Enqueue((node, true));
+      while (pending.TryDequeue(out var next))
+      {
+        if (!seen.Add(next.Node) || seen.Count > MaxSteps) continue;
+        var function = next.Node.Ancestors().FirstOrDefault(outer =>
+          outer is LocalFunctionStatementSyntax or BaseMethodDeclarationSyntax or AnonymousFunctionExpressionSyntax) ?? _root;
+        places.Add(new Place(function, next.Node, next.Certain));
+        if (function is AnonymousFunctionExpressionSyntax lambda)
+        {
+          pending.Enqueue((lambda, next.Certain && lambda.Parent is ArgumentSyntax));
+        }
+        else if (function != _root && _model.GetDeclaredSymbol(function) is IMethodSymbol owner)
+        {
+          foreach (var call in _root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+          {
+            if (_model.GetSymbolInfo(call).Symbol is IMethodSymbol called
+              && SymbolEqualityComparer.Default.Equals(called.OriginalDefinition, owner)) pending.Enqueue((call, next.Certain));
+          }
+        }
+      }
+      return _places[node] = places;
     }
 
     /// <summary>
@@ -425,7 +587,7 @@ internal static class CivilWriteGuard
       var symbol = _model.GetSymbolInfo(expression).Symbol;
       if (symbol is not null && IsVariable(symbol))
       {
-        if (_upgraded.Contains(symbol))
+        if (WriteAccess(symbol) != Earlier.No)
         {
           sources.Add(expression);
           return;

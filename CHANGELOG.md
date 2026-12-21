@@ -15,10 +15,11 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 - **What a call may not change.** A query and a preview take changes back by abandoning the
   transaction, and some changes do not belong to it. The plugin now refuses them before the script
   runs (`CIVIL3D.SANDBOX_VIOLATION` with the member and the line): in a query every change of Civil
-  3D data; in a query or a preview an object opened for write in a transaction of the script's own,
-  and a save; in every call a change through a Civil object that was opened `ForRead` only, and a
-  commit of the call's own transaction. The check follows an object through variables, casts, lists,
-  LINQ and the script's functions (`CivilWriteGuard.cs`). Where it cannot tell the open mode a
+  3D data; in a query or a preview an object opened for write or upgraded in an open/close
+  transaction of the script's own, and a save; in every call a change through a Civil object that
+  was opened `ForRead` and not made writable before it, and a commit of the call's own transaction.
+  The check follows an object through variables, casts, lists, LINQ and the script's functions, and
+  the order of upgrade and change (`CivilWriteGuard.cs`). Where it cannot tell the open mode a
   preview runs and carries the API note `preview-open-mode`. Details:
   [docs/SECURITY.md](docs/SECURITY.md#changes-a-call-may-not-make).
 - **Optimized scripts.** Scripts were compiled as debug code, the default of the Roslyn scripting
@@ -36,7 +37,7 @@ The reasons come from [michaelwachter20/Civil3d-MCP-Unified](https://github.com/
 profile open for read survived the rollback, that debug scripts crashed on .NET 10 in long loops,
 and that plotting many sheets inside a write crashed. The implementation here is its own.
 
-**Evidence boundaries.** Offline: 31 script shapes, each as query, preview and write, against the
+**Evidence boundaries.** Offline: 47 script shapes, each as query, preview and write, against the
 Civil 3D 2025 metadata; all 70 recipes; the test suites on .NET 8.0.34 and 10.0.16. Not proven: any
 of it in Civil 3D. Whether Civil 3D 2025 keeps a change made through an object open for read, whether
 the plugin runs in 2025.2.7, and whether `plot_layouts_to_pdf` holds with more than four sheets are
