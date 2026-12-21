@@ -549,10 +549,10 @@ internal static class CivilWriteGuard
       _ => false,
     };
 
-    /// <summary>Whether an object this call opened for write is downgraded before the judged change; a later upgrade is found with its variable.</summary>
+    /// <summary>Whether an object this call opened for write may be downgraded before the judged change; a later upgrade is found with its variable.</summary>
     private bool IsDowngraded(InvocationExpressionSyntax opened)
       => _at is not null && _accessChanges.Any(change => change.Down && change.OpenedBy.Contains(opened)
-        && HappensBefore(change.Call, _at, null) == Earlier.Yes);
+        && HappensBefore(change.Call, _at, _model.GetSymbolInfo(Unwrap(change.Held)).Symbol) != Earlier.No);
 
     /// <summary>
     /// Compares two places in the innermost function where both take effect,
@@ -591,8 +591,7 @@ internal static class CivilWriteGuard
       // In the next round of a loop, unless each round has a variable of its own.
       for (var node = common; node is not null && node != function; node = node.Parent)
       {
-        if (node is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax
-          && holder?.DeclaringSyntaxReferences.Any(declared => node.Span.Contains(declared.Span)) != true)
+        if (IsLoop(node) && holder?.DeclaringSyntaxReferences.Any(declared => node.Span.Contains(declared.Span)) != true)
         {
           return Earlier.Maybe;
         }
@@ -604,9 +603,9 @@ internal static class CivilWriteGuard
     /// Whether the text up to the common part may run without this statement:
     /// it is in a branch, in a loop that may have no round, or in a try whose
     /// failure is caught. A foreach over the objects themselves reaches each of
-    /// them. The object is
-    /// writable all the same after "if (!x.IsWriteEnabled) x.UpgradeOpen()",
-    /// and when the other branch opens it for write as well.
+    /// them, unless a round is cut short. The object is writable all the same
+    /// after "if (!x.IsWriteEnabled) x.UpgradeOpen()", and when the other branch
+    /// opens it for write as well.
     /// </summary>
     private bool IsSkippable(SyntaxNode statement, SyntaxNode common, ISymbol? holder)
     {
@@ -616,9 +615,11 @@ internal static class CivilWriteGuard
         var branch = parent switch
         {
           IfStatementSyntax choice => node == choice.Statement && !OpensForWrite(choice.Else, holder)
-            && !choice.Condition.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Any(name => name.Identifier.ValueText == "IsWriteEnabled"),
-          ElseClauseSyntax { Parent: IfStatementSyntax choice } => !OpensForWrite(choice.Statement, holder),
-          SwitchSectionSyntax or CatchClauseSyntax => true,
+            && !MeansWritable(choice.Condition, false, statement, holder),
+          ElseClauseSyntax { Parent: IfStatementSyntax choice } => !OpensForWrite(choice.Statement, holder)
+            && !MeansWritable(choice.Condition, true, statement, holder),
+          SwitchSectionSyntax or SwitchExpressionArmSyntax or CatchClauseSyntax => true,
+          CommonForEachStatementSyntax loop when node == loop.Statement && IsCutShort(loop, statement) => true,
           ForEachStatementSyntax loop => node == loop.Statement && !statement.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
             .Any(name => name.Identifier.ValueText == loop.Identifier.ValueText),
           ForEachVariableStatementSyntax loop => node == loop.Statement && !statement.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
@@ -626,6 +627,8 @@ internal static class CivilWriteGuard
           ForStatementSyntax loop => node == loop.Statement || node is ExpressionSyntax step && loop.Incrementors.Contains(step),
           WhileStatementSyntax loop => node == loop.Statement,
           ConditionalExpressionSyntax choice => node != choice.Condition,
+          BinaryExpressionSyntax both => node == both.Right
+            && both.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression or SyntaxKind.CoalesceExpression,
           TryStatementSyntax attempt => node == attempt.Block && attempt.Catches.Count > 0,
           _ => false,
         };
@@ -633,6 +636,58 @@ internal static class CivilWriteGuard
       }
       return false;
     }
+
+    /// <summary>
+    /// Whether the object the statement upgrades is surely open for write when
+    /// the condition has this value: x.IsWriteEnabled itself, not one of another
+    /// object. A null has nothing to change.
+    /// </summary>
+    private bool MeansWritable(ExpressionSyntax condition, bool value, SyntaxNode statement, ISymbol? holder)
+    {
+      bool Means(ExpressionSyntax part, bool when) => MeansWritable(part, when, statement, holder);
+      bool IsTheObject(ExpressionSyntax part)
+        => holder is not null && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(Unwrap(part)).Symbol, holder)
+          || _accessChanges.Any(up => up.Call == statement && !up.ById && IsSame(Unwrap(up.Held), Unwrap(part)));
+      return Unwrap(condition) switch
+      {
+        PrefixUnaryExpressionSyntax not when not.IsKind(SyntaxKind.LogicalNotExpression) => Means(not.Operand, !value),
+        BinaryExpressionSyntax both when both.IsKind(SyntaxKind.LogicalAndExpression)
+          => value ? Means(both.Left, true) || Means(both.Right, true) : Means(both.Left, false) && Means(both.Right, false),
+        BinaryExpressionSyntax either when either.IsKind(SyntaxKind.LogicalOrExpression)
+          => value ? Means(either.Left, true) && Means(either.Right, true) : Means(either.Left, false) || Means(either.Right, false),
+        BinaryExpressionSyntax compared when compared.Right.IsKind(SyntaxKind.FalseLiteralExpression) && compared.IsKind(SyntaxKind.EqualsExpression)
+          => Means(compared.Left, !value),
+        BinaryExpressionSyntax compared when compared.Right.IsKind(SyntaxKind.NullLiteralExpression)
+          => compared.IsKind(value ? SyntaxKind.EqualsExpression : SyntaxKind.NotEqualsExpression) && IsTheObject(compared.Left),
+        MemberAccessExpressionSyntax { Name.Identifier.ValueText: "IsWriteEnabled" } read => value && IsTheObject(read.Expression),
+        _ => false,
+      };
+    }
+
+    /// <summary>
+    /// Whether the statement may be passed over in a round of the loop, or in
+    /// the function when that is given: a continue or return before it, or a
+    /// jump out of the loop anywhere, after which the later rounds never run.
+    /// </summary>
+    private static bool IsCutShort(SyntaxNode outer, SyntaxNode statement)
+      => outer.DescendantNodes(inner => inner == outer || inner is not (LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax))
+        .Any(jump => jump switch
+        {
+          BreakStatementSyntax => LeftBy(jump, true) == outer,
+          ContinueStatementSyntax => jump.SpanStart < statement.SpanStart && LeftBy(jump, false) == outer,
+          ReturnStatementSyntax => IsFunction(outer) && (jump.SpanStart < statement.SpanStart
+            || statement.Ancestors().TakeWhile(node => node != outer).Any(node => IsLoop(node) && node.Span.Contains(jump.Span))),
+          _ => false,
+        });
+
+    private static SyntaxNode? LeftBy(SyntaxNode jump, bool orSwitch)
+      => jump.Ancestors().FirstOrDefault(node => IsLoop(node) || orSwitch && node is SwitchStatementSyntax);
+
+    private static bool IsLoop(SyntaxNode node)
+      => node is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax;
+
+    private static bool IsFunction(SyntaxNode node)
+      => node is LocalFunctionStatementSyntax or BaseMethodDeclarationSyntax or AnonymousFunctionExpressionSyntax;
 
     /// <summary>Whether a branch upgrades what the variable holds, or sets it to an object opened for write.</summary>
     private bool OpensForWrite(SyntaxNode? branch, ISymbol? holder)
@@ -645,7 +700,8 @@ internal static class CivilWriteGuard
     /// <summary>
     /// The places where a statement takes effect, innermost first: where it
     /// stands, then every call of the function it is in, and so on outwards. A
-    /// lambda takes effect where it is passed on.
+    /// lambda takes effect where it is passed on. A statement its function may
+    /// pass over is not certain further out.
     /// </summary>
     private IReadOnlyList<Place> PlacesOf(SyntaxNode node)
     {
@@ -657,19 +713,19 @@ internal static class CivilWriteGuard
       while (pending.TryDequeue(out var next))
       {
         if (!seen.Add(next.Node) || seen.Count > MaxSteps) continue;
-        var function = next.Node.Ancestors().FirstOrDefault(outer =>
-          outer is LocalFunctionStatementSyntax or BaseMethodDeclarationSyntax or AnonymousFunctionExpressionSyntax) ?? _root;
+        var function = next.Node.Ancestors().FirstOrDefault(IsFunction) ?? _root;
         places.Add(new Place(function, next.Node, next.Certain));
+        var certain = next.Certain && function != _root && !IsSkippable(next.Node, function, null) && !IsCutShort(function, next.Node);
         if (function is AnonymousFunctionExpressionSyntax lambda)
         {
-          pending.Enqueue((lambda, next.Certain && RunsAtOnce(lambda)));
+          pending.Enqueue((lambda, certain && RunsAtOnce(lambda)));
         }
         else if (function != _root && _model.GetDeclaredSymbol(function) is IMethodSymbol owner)
         {
           foreach (var call in _root.DescendantNodes().OfType<InvocationExpressionSyntax>())
           {
             if (_model.GetSymbolInfo(call).Symbol is IMethodSymbol called
-              && SymbolEqualityComparer.Default.Equals(called.OriginalDefinition, owner)) pending.Enqueue((call, next.Certain));
+              && SymbolEqualityComparer.Default.Equals(called.OriginalDefinition, owner)) pending.Enqueue((call, certain));
           }
         }
       }

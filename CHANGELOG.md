@@ -37,7 +37,7 @@ The reasons come from [michaelwachter20/Civil3d-MCP-Unified](https://github.com/
 profile open for read survived the rollback, that debug scripts crashed on .NET 10 in long loops,
 and that plotting many sheets inside a write crashed. The implementation here is its own.
 
-**Evidence boundaries.** Offline: 67 script shapes, each as query, preview and write, against the
+**Evidence boundaries.** Offline: 78 script shapes, each as query, preview and write, against the
 Civil 3D 2025 metadata; all 70 recipes; the test suites on .NET 8.0.34 and 10.0.16. Not proven: any
 of it in Civil 3D. Whether Civil 3D 2025 keeps a change made through an object open for read, whether
 the plugin runs in 2025.2.7, and whether `plot_layouts_to_pdf` holds with more than four sheets are
