@@ -689,13 +689,15 @@ internal static class CivilWriteGuard
     private static bool IsFunction(SyntaxNode node)
       => node is LocalFunctionStatementSyntax or BaseMethodDeclarationSyntax or AnonymousFunctionExpressionSyntax;
 
-    /// <summary>Whether a branch upgrades what the variable holds, or sets it to an object opened for write.</summary>
+    /// <summary>Whether a branch surely upgrades what the variable holds, or sets it to an object opened for write.</summary>
     private bool OpensForWrite(SyntaxNode? branch, ISymbol? holder)
       => branch is not null && holder is not null
-        && (_accessChanges.Any(up => !up.Down && !up.ById && branch.Span.Contains(up.Call.Span) && up.Holders.GetValueOrDefault(holder))
+        && (_accessChanges.Any(up => !up.Down && !up.ById && branch.Span.Contains(up.Call.Span) && up.Holders.GetValueOrDefault(holder)
+            && !IsSkippable(up.Call, branch, holder))
           || branch.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(set =>
             SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(set.Left).Symbol, holder)
-            && Unwrap(set.Right) is InvocationExpressionSyntax opened && OpenModeOf(opened) == Origin.Write));
+            && Unwrap(set.Right) is InvocationExpressionSyntax opened && OpenModeOf(opened) == Origin.Write
+            && !IsSkippable(set, branch, holder)));
 
     /// <summary>
     /// The places where a statement takes effect, innermost first: where it
@@ -718,7 +720,8 @@ internal static class CivilWriteGuard
         var certain = next.Certain && function != _root && !IsSkippable(next.Node, function, null) && !IsCutShort(function, next.Node);
         if (function is AnonymousFunctionExpressionSyntax lambda)
         {
-          pending.Enqueue((lambda, certain && RunsAtOnce(lambda)));
+          // For no item it never runs: only what is done to the items themselves is certain.
+          pending.Enqueue((lambda, certain && RunsAtOnce(lambda) && UsesItemOf(lambda, next.Node)));
         }
         else if (function != _root && _model.GetDeclaredSymbol(function) is IMethodSymbol owner)
         {
@@ -730,6 +733,18 @@ internal static class CivilWriteGuard
         }
       }
       return _places[node] = places;
+    }
+
+    private static bool UsesItemOf(AnonymousFunctionExpressionSyntax lambda, SyntaxNode node)
+    {
+      var items = lambda switch
+      {
+        SimpleLambdaExpressionSyntax simple => new[] { simple.Parameter.Identifier.ValueText },
+        ParenthesizedLambdaExpressionSyntax full => full.ParameterList.Parameters.Select(item => item.Identifier.ValueText).ToArray(),
+        AnonymousMethodExpressionSyntax { ParameterList: { } list } => list.Parameters.Select(item => item.Identifier.ValueText).ToArray(),
+        _ => Array.Empty<string>(),
+      };
+      return node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name => items.Contains(name.Identifier.ValueText));
     }
 
     /// <summary>
