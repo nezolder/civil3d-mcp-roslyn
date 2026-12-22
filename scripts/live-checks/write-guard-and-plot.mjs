@@ -219,7 +219,8 @@ try {
   const names = (await query({ code: body("names") })).data;
   const length = names.end - names.start;
   const at = (share) => Number((names.start + share * length).toFixed(3));
-  const added = at(0.25);
+  // A station of its own for each case: a point that an earlier case left behind must not make the next one fail.
+  const stations = { G2: at(0.1), G3: at(0.2), G4: at(0.3), G7: at(0.4) };
   const made = await execute({
     skill: "create_design_profile_from_pvis",
     params: { alignmentHandle: names.alignment, profileName: TEST_PROFILE, profileStyleName: names.profileStyle,
@@ -245,9 +246,9 @@ try {
     await settle(`${id.split(" ")[0]}b clean after`);
   }
   await probe("G1 query, height through a read owner", "civil3d_query", { code: body("heightThroughRead", handle), description: undefined });
-  await probe("G2 preview, point through a read owner", "civil3d_execute", { code: body("addThroughRead", handle, added), preview: true });
-  await probe("G3 query, point through a write owner", "civil3d_query", { code: body("addThroughWrite", handle, added), description: undefined });
-  await probe("G4 preview, point through a write owner", "civil3d_execute", { code: body("addThroughWrite", handle, added), preview: true }, { mustRun: true });
+  await probe("G2 preview, point through a read owner", "civil3d_execute", { code: body("addThroughRead", handle, stations.G2), preview: true });
+  await probe("G3 query, point through a write owner", "civil3d_query", { code: body("addThroughWrite", handle, stations.G3), description: undefined });
+  await probe("G4 preview, point through a write owner", "civil3d_execute", { code: body("addThroughWrite", handle, stations.G4), preview: true }, { mustRun: true });
   await probe("G5 query, transaction of its own", "civil3d_query", { code: body("ownTransaction", handle), description: undefined });
   // Without the guard this commits the call's own transaction under the plugin, so it is not tried there.
   if (guarded) await probe("G6 preview, commit by the script", "civil3d_execute", { code: body("commit", handle), preview: true });
@@ -255,9 +256,9 @@ try {
   // G7: the same change as a real write, read back, and taken out again.
   const count = async () => JSON.parse(await state()).pvis.length;
   const beforeWrite = await count();
-  const written = await execute({ code: body("addThroughWrite", handle, added), saveDrawing: true, description: "Guard live check: real point" });
+  const written = await execute({ code: body("addThroughWrite", handle, stations.G7), saveDrawing: true, description: "Guard live check: real point" });
   const afterWrite = await count();
-  await execute({ code: body("removeAdded", handle, added), saveDrawing: true, description: "Guard live check: remove the point" });
+  await execute({ code: body("removeAdded", handle, stations.G7), saveDrawing: true, description: "Guard live check: remove the point" });
   const afterRemove = await count();
   record("G7 real write", written.receipt?.saved === true && afterWrite === beforeWrite + 1 && afterRemove === beforeWrite, { beforeWrite, afterWrite, afterRemove });
   await settle("G7b clean after");
