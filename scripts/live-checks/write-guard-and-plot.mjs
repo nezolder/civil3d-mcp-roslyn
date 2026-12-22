@@ -14,8 +14,9 @@
 // drawing: that is the question the guard answers, so run it once with the plugin that is
 // installed before the update. G4 (a preview through an owner opened for write) must run and must
 // leave nothing in both. G7 is a real write with a readback: the guard must not be in its way.
-// L1 runs long loops, a check for the .NET version of the host. P1-P4 make sheets, check their
-// page setup, plot them all in one call, `rounds` times, and look at the PDF files.
+// L1 runs long loops, a check for the .NET version of the host. P1-P4 make sheets with a viewport
+// on the model, check their page setup, plot them all in one call, `rounds` times, and look at the
+// PDF files. What the viewports show has to be looked at by eye.
 // The drawing is a throwaway: test profile, sheets and changes stay in it.
 // A call with an unknown outcome stops the run; nothing is sent again.
 import fs from "node:fs";
@@ -118,6 +119,7 @@ for (var number = 1; number <= ${count}; number++)
     var paper = validator.GetCanonicalMediaNameList(layout).Cast<string>()
         .First(item => item.Contains(a4 ? "A4_(297" : "A3_(420", StringComparison.OrdinalIgnoreCase));
     validator.SetPlotConfigurationName(layout, Device, paper);
+    validator.SetPlotRotation(layout, PlotRotation.Degrees000);
     validator.SetPlotType(layout, Autodesk.AutoCAD.DatabaseServices.PlotType.Layout);
     validator.SetUseStandardScale(layout, true);
     validator.SetStdScaleType(layout, StdScaleType.StdScale1To1);
@@ -130,11 +132,35 @@ for (var number = 1; number <= ${count}; number++)
     var view = new Viewport { CenterPoint = new Point3d(width / 2, height / 2 + 20, 0), Width = width - 60, Height = height - 100,
         ViewDirection = Vector3d.ZAxis, ViewCenter = new Point2d(1000 + 20 * number, 2000), ViewHeight = 160 };
     Add(view);
-    string viewportProblem = null;
-    try { view.On = true; } catch (System.Exception error) { viewportProblem = error.Message; }
-    made.Add(new { name, paper, viewportOn = view.On, viewportProblem });
+    made.Add(new { name, paper });
 }
 return new { made };`],
+  // A viewport can only be switched on while its layout is the current one (eNotInPaperspace otherwise).
+  viewportsOn: ["write", () => `var manager = LayoutManager.Current;
+var start = manager.CurrentLayout;
+var names = ((DBDictionary)Transaction.GetObject(Database.LayoutDictionaryId, OpenMode.ForRead)).Cast<DBDictionaryEntry>()
+    .Where(entry => entry.Key.StartsWith(${csharpString(SHEET_PREFIX)}, StringComparison.Ordinal)).Select(entry => (Name: entry.Key, Id: entry.Value)).ToList();
+var views = new List<object>();
+var on = 0;
+try
+{
+    foreach (var (name, id) in names)
+    {
+        manager.CurrentLayout = name;
+        var layout = (Layout)Transaction.GetObject(id, OpenMode.ForRead);
+        foreach (ObjectId item in (BlockTableRecord)Transaction.GetObject(layout.BlockTableRecordId, OpenMode.ForRead))
+        {
+            if (Transaction.GetObject(item, OpenMode.ForRead) is not Viewport view || view.Number == 1) continue;
+            view.UpgradeOpen();
+            string problem = null;
+            try { view.On = true; } catch (System.Exception error) { problem = error.Message; }
+            if (view.On) on++;
+            views.Add(new { name, on = view.On, problem });
+        }
+    }
+}
+finally { manager.CurrentLayout = start; }
+return new { on, views };`],
 };
 const body = (name, ...args) => BODIES[name][1](...args);
 
@@ -278,7 +304,9 @@ try {
   const sheets = await execute({ code: body("sheets", options.sheets), saveDrawing: true, timeoutSeconds: 300, description: "Guard live check: sheets" });
   const layoutNames = (sheets.data?.made ?? []).map((item) => item.name);
   record("P1 sheets", layoutNames.length === options.sheets && sheets.receipt?.saved === true, sheets.data, { stop: true });
-  await settle("P1b clean after");
+  const shown = await attempt("civil3d_execute", { expectedDrawing, code: body("viewportsOn"), saveDrawing: true, timeoutSeconds: 300, description: "Guard live check: viewports on" });
+  record("P1b viewports on", !shown.isError && shown.data?.on === options.sheets, shown.isError ? { error: shown.error?.code, message: shown.error?.message } : shown.data);
+  await settle("P1c clean after");
   const check = (await query({ skill: "plot_layouts_to_pdf", params: { layoutNames, plot: false } })).data;
   record("P2 page setups", check?.layoutCount === options.sheets && check?.problemCount === 0,
     { layoutCount: check?.layoutCount, problemCount: check?.problemCount, problems: check?.layouts?.flatMap?.((item) => item.problems) }, { stop: true });
