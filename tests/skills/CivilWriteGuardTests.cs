@@ -176,6 +176,12 @@ internal static class CivilWriteGuardTests
     ("upgraded once for each item of another sequence",
       "var p = (Profile)Transaction.GetObject(ObjectId.Null, OpenMode.ForRead);\nnew int[0].Select(_ => { p.UpgradeOpen(); return 0; }).ToList();\np.PVIs.AddPVI(10, 100);\nreturn 1;",
       "QueryChange:3", "note", ""),
+    ("another object handed out by the same call",
+      "var p = (Profile)Transaction.GetObject(ObjectId.Null, OpenMode.ForRead);\nvar q = (Profile)Transaction.GetObject(CivilDoc.GetAlignmentIds()[0], OpenMode.ForRead);\nvar queue = new Queue<Profile>(new[] { p, q });\nqueue.Dequeue().UpgradeOpen();\nqueue.Dequeue().PVIs.AddPVI(10, 100);\nreturn 1;",
+      "QueryChange:5", "note", ""),
+    ("a loop left before its upgrade",
+      "var p = (Profile)Transaction.GetObject(ObjectId.Null, OpenMode.ForRead);\ndo { if (!p.IsWriteEnabled) break; p.UpgradeOpen(); } while (false);\np.PVIs.AddPVI(10, 100);\nreturn 1;",
+      "QueryChange:3", "note", ""),
     ("each one changed, then upgraded, in a loop",
       "foreach (ObjectId i in CivilDoc.GetAlignmentIds())\n{\n  var a = (Alignment)Transaction.GetObject(i, OpenMode.ForRead);\n  a.Entities.Clear();\n  a.UpgradeOpen();\n}\nreturn 1;",
       "QueryChange:4", "OpenedForRead:4", "OpenedForRead:4"),
@@ -273,6 +279,7 @@ internal static class CivilWriteGuardTests
       })
       {
         var report = CivilWriteGuard.Inspect(compilation, kind);
+        if (report.Failure is { } failure) failures.Add($"{item.Name} as {kind}: the check broke off: {failure}");
         var actual = report.Refused is { } refused
           ? $"{refused.Rule}:{refused.Line}"
           : kind == ScriptCallKind.Preview && report.UnknownOwners.Count > 0 ? "note" : "";
@@ -282,5 +289,7 @@ internal static class CivilWriteGuardTests
     if (failures.Count > 0)
       throw new InvalidOperationException("The write guard misjudged:" + Environment.NewLine + string.Join(Environment.NewLine, failures));
     Console.WriteLine($"PASS the write guard judges {Cases.Length} script shapes as query, preview and write against the Civil 3D 2025 metadata");
+    // Civil 3D 2025 runs the plugin on its own Roslyn 4.0; CI runs these tests on that one too.
+    Console.WriteLine($"Roslyn: {typeof(Compilation).Assembly.GetName().Version}");
   }
 }

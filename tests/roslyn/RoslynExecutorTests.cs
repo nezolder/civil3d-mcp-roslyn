@@ -63,6 +63,7 @@ var tests = new (string Name, Func<Task> Run)[]
 };
 
 Console.WriteLine($"Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
+Console.WriteLine($"Roslyn: {typeof(Microsoft.CodeAnalysis.Compilation).Assembly.GetName().Version}");
 foreach (var (name, run) in tests)
 {
   await run();

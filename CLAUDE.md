@@ -80,6 +80,12 @@ npm run test:packaging # connector plugin: files, privacy check, marketplace upd
   `dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code <file.cs>`;
   `--as query`, `--as preview` or `--as write` also checks what that kind of call may change.
 
+Civil 3D 2025 loads its own Roslyn 4.0 (C# 10) and runs the plugin on it, not on the 4.12 the plugin
+ships (`Directory.Build.props`). A syntax type or API that is newer compiles here and fails there, and
+so does a recipe in newer C#. After a change of the plugin's Roslyn code or a recipe, run
+`tests/roslyn` and `tests/skills` with `-p:RoslynVersion=4.0.1` too (recipes first with the default);
+CI does.
+
 Text built from numbers must use `CultureInfo.InvariantCulture`: the plugin runs on Windows set to
 a decimal comma, and CI tests under that setting.
 

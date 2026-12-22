@@ -9,7 +9,7 @@
 
   <!-- Same Roslyn version as the plugin; Autodesk types are replaced by RoslynTestStubs.cs. -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.12.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="$(RoslynVersion)" />
   </ItemGroup>
 
   <ItemGroup>

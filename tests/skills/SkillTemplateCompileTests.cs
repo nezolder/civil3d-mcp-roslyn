@@ -66,16 +66,29 @@ var platform = trustedPlatformAssemblies
   .Select(path => MetadataReference.CreateFromFile(path))
   .ToArray();
 // Expose the actual script helper without referencing the assembly containing Civil doubles.
-var helperTrees = new[] { "RoadMath.cs", "SectionGeometry.cs", "CorridorCodeIndex.cs", "SlopeSchedule.cs", "OffsetPath.cs", "DrawingDependencies.cs", "VerticalDesign.cs", "AlignmentStationing.cs" }
-  .Select(name => Path.Combine(repositoryRoot, "plugin", "Civil3dMcpPlugin", name))
-  .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: path));
-var support = CSharpCompilation.Create("Civil3dRecipeSupport",
-  helperTrees,
-  platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-using var image = new MemoryStream();
-var emitted = support.Emit(image);
-if (!emitted.Success) throw new InvalidOperationException(string.Join(Environment.NewLine, emitted.Diagnostics));
-var references = platform.Append(MetadataReference.CreateFromImage(image.ToArray())).ToArray();
+var supportPath = Path.Combine(repositoryRoot, "tests", "skills", "obj", "Civil3dRecipeSupport.dll");
+byte[] supportImage;
+if (typeof(Compilation).Assembly.GetName().Version < new Version(4, 8))
+{
+  // The Roslyn of Civil 3D 2025 compiles scripts there, not the plugin, whose C# is newer than it can read.
+  if (!File.Exists(supportPath)) throw new InvalidOperationException("Run the recipe tests with the default Roslyn first: they leave the script helpers in " + supportPath);
+  supportImage = File.ReadAllBytes(supportPath);
+}
+else
+{
+  var helperTrees = new[] { "RoadMath.cs", "SectionGeometry.cs", "CorridorCodeIndex.cs", "SlopeSchedule.cs", "OffsetPath.cs", "DrawingDependencies.cs", "VerticalDesign.cs", "AlignmentStationing.cs" }
+    .Select(name => Path.Combine(repositoryRoot, "plugin", "Civil3dMcpPlugin", name))
+    .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: path));
+  var support = CSharpCompilation.Create("Civil3dRecipeSupport",
+    helperTrees,
+    platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+  using var image = new MemoryStream();
+  var emitted = support.Emit(image);
+  if (!emitted.Success) throw new InvalidOperationException(string.Join(Environment.NewLine, emitted.Diagnostics));
+  supportImage = image.ToArray();
+  File.WriteAllBytes(supportPath, supportImage);
+}
+var references = platform.Append(MetadataReference.CreateFromImage(supportImage)).ToArray();
 
 if (singleCodePath is not null)
 {

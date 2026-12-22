@@ -61,6 +61,13 @@ jobs:
           dotnet exec --fx-version "$net10" tests/plugin/bin/Release/net8.0/Civil3dMcpPlugin.CoreTests.dll
           dotnet exec --fx-version "$net10" tests/roslyn/bin/Release/net8.0/Civil3dMcpPlugin.RoslynTests.dll | tee "$RUNNER_TEMP/roslyn-net10.log"
           grep -F "Runtime: .NET 10." "$RUNNER_TEMP/roslyn-net10.log"
+      # Civil 3D 2025 loads its own Roslyn 4.0 and the plugin runs on that one, not
+      # on the version it ships with (Directory.Build.props).
+      - name: Roslyn tests on the Roslyn version of Civil 3D 2025
+        shell: bash
+        run: |
+          dotnet run --project tests/roslyn/Civil3dMcpPlugin.RoslynTests.csproj --configuration Release -p:RoslynVersion=4.0.1 | tee "$RUNNER_TEMP/roslyn-host.log"
+          grep -F "Roslyn: 4.0." "$RUNNER_TEMP/roslyn-host.log"
       - name: Synthetic road via MCP and Roslyn
         run: npm run test:road
       - name: Benchmark tests
@@ -116,3 +123,11 @@ jobs:
             dist/release/SHA256SUMS.txt
           retention-days: 14
           if-no-files-found: error
+      # Civil 3D 2025 runs the plugin on its own Roslyn 4.0. Last, because it rebuilds
+      # with other packages what the release package was made from.
+      - name: Recipes, write guard and plugin on the Roslyn version of Civil 3D 2025
+        shell: bash
+        run: |
+          dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -p:RoslynVersion=4.0.1 | tee "$RUNNER_TEMP/skills-host.log"
+          grep -F "Roslyn: 4.0." "$RUNNER_TEMP/skills-host.log"
+          dotnet build plugin/Civil3dMcpPlugin -c Release -p:RoslynVersion=4.0.1 -o "$RUNNER_TEMP/plugin-host"

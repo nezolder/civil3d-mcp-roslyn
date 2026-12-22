@@ -261,16 +261,13 @@ public static class RoslynExecutor
     if (readOnly && !compileFailed) ScriptSandbox.ValidateForQuery(code, script!.GetCompilation());
     // Nor may any call keep a change past its transaction. Depends on how the
     // same text was sent, so it is asked on every run; the answer is cached.
-    if (!compileFailed)
-    {
-      CivilWriteGuard.Validate(
-        script!.GetCompilation(),
-        readOnly ? ScriptCallKind.Query : preview ? ScriptCallKind.Preview : ScriptCallKind.Write);
-    }
+    var kind = readOnly ? ScriptCallKind.Query : preview ? ScriptCallKind.Preview : ScriptCallKind.Write;
+    if (!compileFailed) CivilWriteGuard.Validate(script!.GetCompilation(), kind);
     // Notes on members that surprised earlier work; they refuse nothing.
     if (apiNotes != null && !compileFailed)
     {
       apiNotes.AddRange(ApiNotes.Find(code, script!.GetCompilation()));
+      apiNotes.AddRange(CivilWriteGuard.FailureNotes(script!.GetCompilation(), kind));
       if (preview && !readOnly) apiNotes.AddRange(CivilWriteGuard.PreviewNotes(script!.GetCompilation()));
     }
 

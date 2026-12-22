@@ -29,6 +29,10 @@ internal enum ScriptCallKind { Query, Preview, Write }
 ///
 /// Like <see cref="ScriptSandbox"/> it reads what the compiler resolved and is
 /// a guard rail, not a security boundary.
+///
+/// Civil 3D 2025 loads its own Roslyn 4.0 and the plugin runs on that one: a
+/// syntax type that came later is missing there, and the method that names it
+/// fails as a whole. CI builds and tests with both versions.
 /// </summary>
 internal static class CivilWriteGuard
 {
@@ -36,8 +40,12 @@ internal static class CivilWriteGuard
 
   internal sealed record Finding(Rule Rule, string Name, int Line);
 
-  /// <summary>What the guard found in one script; <see cref="Refused"/> is the first refusal.</summary>
-  internal sealed record Report(Finding? Refused, IReadOnlyList<Finding> UnknownOwners);
+  /// <summary>
+  /// What the guard found in one script; <see cref="Refused"/> is the first
+  /// refusal. <see cref="Failure"/> says that a part of the check broke, so the
+  /// rest is not to be relied on.
+  /// </summary>
+  internal sealed record Report(Finding? Refused, IReadOnlyList<Finding> UnknownOwners, string? Failure = null);
 
   /// <summary>Where the object a script changes comes from.</summary>
   private enum Origin { Unknown, Read, Write, Fresh }
@@ -161,6 +169,22 @@ internal static class CivilWriteGuard
           "Civil 3D can keep the change although this was a preview. Read the value back before the real call.",
         "writing"));
 
+  /// <summary>A note for any call whose check broke; without it a hole in the guard would look like a pass.</summary>
+  internal static IEnumerable<ApiNote> FailureNotes(Compilation compilation, ScriptCallKind kind)
+  {
+    if (Inspect(compilation, kind).Failure is { } failure)
+    {
+      yield return new ApiNote(
+        "write-guard-incomplete",
+        "CivilWriteGuard",
+        1,
+        "plugin",
+        "The check of what this call may change broke off (" + failure + "), so a change that a rollback cannot take " +
+          "back may have passed. Report it as a fault of the plugin, and read values back after a query or a preview.",
+        "writing");
+    }
+  }
+
   internal static Report Inspect(Compilation compilation, ScriptCallKind kind)
   {
     var reports = Reports.GetValue(compilation, _ => new Report?[3]);
@@ -175,6 +199,7 @@ internal static class CivilWriteGuard
     private readonly Dictionary<ISymbol, IReadOnlyList<(ExpressionSyntax Expression, int? Part)>> _values = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<SyntaxNode, IReadOnlyList<Place>> _places = new();
     private int _steps;
+    private string? _failure;
     /// <summary>The change being judged; null while a source is followed for another reason.</summary>
     private SyntaxNode? _at;
     private SemanticModel _model = null!;
@@ -211,7 +236,7 @@ internal static class CivilWriteGuard
         }
         if (refused is not null) break;
       }
-      return new Report(refused, unknown);
+      return new Report(refused, unknown, _failure);
     }
 
     private static bool IsStep(SyntaxKind kind) => kind
@@ -498,6 +523,8 @@ internal static class CivilWriteGuard
     /// <summary>Whether the change is made on the very expression that was upgraded: rows[i].line.UpgradeOpen(), then rows[i].line.</summary>
     private bool IsHeldForWrite(ExpressionSyntax receiver)
       => receiver.DescendantNodesAndSelf().OfType<ExpressionSyntax>().Any(part => part is not IdentifierNameSyntax
+        // Another call can hand out another object: queue.Dequeue(), then queue.Dequeue().
+        && part.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().All(call => OpenModeOf(call) is not null)
         && WriteAccess(change => !change.ById && IsSame(change.Held, part) ? true : null, null) == Earlier.Yes);
 
     /// <summary>The same text about the same variables.</summary>
@@ -620,6 +647,7 @@ internal static class CivilWriteGuard
             && !MeansWritable(choice.Condition, true, statement, holder),
           SwitchSectionSyntax or SwitchExpressionArmSyntax or CatchClauseSyntax => true,
           CommonForEachStatementSyntax loop when node == loop.Statement && IsCutShort(loop, statement) => true,
+          DoStatementSyntax loop => node == loop.Statement && IsCutShort(loop, statement),
           ForEachStatementSyntax loop => node == loop.Statement && !statement.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
             .Any(name => name.Identifier.ValueText == loop.Identifier.ValueText),
           ForEachVariableStatementSyntax loop => node == loop.Statement && !statement.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
@@ -782,9 +810,10 @@ internal static class CivilWriteGuard
       {
         Follow(expression, sources, new HashSet<ISymbol>(SymbolEqualityComparer.Default), 0);
       }
-      catch (Exception)
+      catch (Exception error)
       {
-        // Not being able to tell must neither fail the script nor clear it.
+        // Not being able to tell must neither fail the script nor clear it, nor stay unseen.
+        _failure ??= $"{error.GetType().Name}: {error.Message}";
         sources.Add(expression);
       }
       return sources;
@@ -833,8 +862,9 @@ internal static class CivilWriteGuard
         case ImplicitArrayCreationExpressionSyntax array:
           foreach (var item in array.Initializer.Expressions) Next(item);
           return;
-        case CollectionExpressionSyntax collection:
-          foreach (var item in collection.Elements) Next(item is ExpressionElementSyntax one ? one.Expression : (item as SpreadElementSyntax)?.Expression);
+        // [a, ..b] is newer than the Roslyn of Civil 3D 2025, so its types are not named here.
+        case { } when expression.GetType().Name == "CollectionExpressionSyntax":
+          foreach (var item in expression.ChildNodes()) Next(item.ChildNodes().OfType<ExpressionSyntax>().FirstOrDefault());
           return;
         case BaseObjectCreationExpressionSyntax creation when IsList(_model.GetTypeInfo(creation).Type):
           // An empty list holds nothing yet; what is added to it is found with its variable.

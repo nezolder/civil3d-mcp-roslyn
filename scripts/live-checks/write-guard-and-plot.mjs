@@ -10,10 +10,11 @@
 //
 // It runs against a plugin with the write guard and against one without it, and tells them apart
 // by the runtime field of status. With the guard, G1-G3, G5 and G6 must be refused before
-// anything runs. Without it they run, and the check records whether the change stayed in the
-// drawing: that is the question the guard answers, so run it once with the plugin that is
-// installed before the update. G4 (a preview through an owner opened for write) must run and must
-// leave nothing in both. G7 is a real write with a readback: the guard must not be in its way.
+// anything runs (G2c is G2 through a list and a function). Without it they run, and the check
+// records whether the change stayed in the drawing: that is the question the guard answers, so run
+// it once with the plugin that is installed before the update. G4 and G4c (a preview through an
+// owner opened for write, or upgraded) must run and must leave nothing in both. G7 is a real write
+// with a readback: the guard must not be in its way.
 // L1 runs long loops, a check for the .NET version of the host. P1-P4 make sheets with a viewport
 // on the model, check their page setup, plot them all in one call, `rounds` times, and look at the
 // PDF files. What the viewports show has to be looked at by eye.
@@ -87,6 +88,13 @@ return profile.PVIs[1].Elevation;`],
 return profile.PVIs.Count;`],
   addThroughWrite: ["preview", (handle = "1F", station = 50) => `${openProfile(handle, "ForWrite")}profile.PVIs.AddPVI(${station}, 102.5);
 return profile.PVIs.Count;`],
+  addThroughList: ["preview", (handle = "1F", station = 50) => `void Add(Profile item) { item.PVIs.AddPVI(${station}, 102.5); }
+var owners = new List<Profile> { (Profile)Transaction.GetObject(${objectId(handle)}, OpenMode.ForRead) };
+foreach (var owner in owners) Add(owner);
+return owners[0].PVIs.Count;`],
+  addAfterUpgrade: ["preview", (handle = "1F", station = 50) => `${openProfile(handle, "ForRead")}profile.UpgradeOpen();
+profile.PVIs.AddPVI(${station}, 102.5);
+return profile.PVIs.Count;`],
   ownTransaction: ["query", (handle = "1F") => `using (var own = Database.TransactionManager.StartOpenCloseTransaction())
 {
     var profile = (Profile)own.GetObject(${objectId(handle)}, OpenMode.ForWrite);
@@ -138,8 +146,9 @@ return new { made };`],
   // A viewport can only be switched on while its layout is the current one (eNotInPaperspace otherwise).
   viewportsOn: ["write", () => `var manager = LayoutManager.Current;
 var start = manager.CurrentLayout;
-var names = ((DBDictionary)Transaction.GetObject(Database.LayoutDictionaryId, OpenMode.ForRead)).Cast<DBDictionaryEntry>()
-    .Where(entry => entry.Key.StartsWith(${csharpString(SHEET_PREFIX)}, StringComparison.Ordinal)).Select(entry => (Name: entry.Key, Id: entry.Value)).ToList();
+var names = new List<(string Name, ObjectId Id)>();
+foreach (DBDictionaryEntry entry in (DBDictionary)Transaction.GetObject(Database.LayoutDictionaryId, OpenMode.ForRead))
+    if (entry.Key.StartsWith(${csharpString(SHEET_PREFIX)}, StringComparison.Ordinal)) names.Add((entry.Key, entry.Value));
 var views = new List<object>();
 var on = 0;
 try
@@ -192,6 +201,11 @@ const transport = new StdioClientTransport({
 });
 const client = new Client({ name: "civil3d-mcp-guard-check", version: "1.0.0" });
 
+/** The ids of the API notes next to a reply. */
+const noteIds = (raw) => (raw?.content ?? []).flatMap((block) => {
+  try { return JSON.parse(block.text)?.apiNotes?.map((note) => note.id) ?? []; } catch { return []; }
+});
+
 /** One call; an error reply comes back as a result, an unknown outcome ends the run. */
 async function attempt(name, args) {
   let raw;
@@ -201,6 +215,8 @@ async function attempt(name, args) {
     throw new StopRun(`${name}: no reply (${error?.message ?? error}); the outcome is unknown, nothing more is sent.`);
   }
   const result = readToolResult(raw);
+  result.notes = noteIds(raw);
+  if (result.notes.includes("write-guard-incomplete")) print("write guard", "fail", { note: raw.content.map((block) => block.text).find((text) => text?.includes("write-guard-incomplete")) });
   if (result.isError && (result.error?.outcome ?? "unknown") === "unknown") {
     throw new StopRun(`${name}: ${result.error?.code ?? "error"}: ${result.error?.message ?? result.text}; the outcome is unknown, nothing more is sent.`);
   }
@@ -246,7 +262,7 @@ try {
   const length = names.end - names.start;
   const at = (share) => Number((names.start + share * length).toFixed(3));
   // A station of its own for each case: a point that an earlier case left behind must not make the next one fail.
-  const stations = { G2: at(0.1), G3: at(0.2), G4: at(0.3), G7: at(0.4) };
+  const stations = { G2: at(0.1), G2c: at(0.15), G3: at(0.2), G4: at(0.3), G4c: at(0.35), G7: at(0.4) };
   const made = await execute({
     skill: "create_design_profile_from_pvis",
     params: { alignmentHandle: names.alignment, profileName: TEST_PROFILE, profileStyleName: names.profileStyle,
@@ -264,7 +280,7 @@ try {
     const result = await attempt(tool, { expectedDrawing, description: `Guard live check: ${id}`, ...args });
     const after = await state();
     const detail = { ran: !result.isError, error: result.error?.code, message: result.error?.message?.slice(0, 300), result: result.data,
-      kept: before !== after, rolledBack: result.receipt?.changes?.rolledBack, leftTypes: result.receipt?.changes?.leftTypes,
+      notes: result.notes, kept: before !== after, rolledBack: result.receipt?.changes?.rolledBack, leftTypes: result.receipt?.changes?.leftTypes,
       before: before === after ? undefined : JSON.parse(before), after: before === after ? undefined : JSON.parse(after), dbmod: await readDbmod() };
     if (mustRun) record(id, !result.isError && before === after, detail);
     else if (guarded) record(id, result.error?.code === "CIVIL3D.SANDBOX_VIOLATION" && before === after, detail);
@@ -273,8 +289,10 @@ try {
   }
   await probe("G1 query, height through a read owner", "civil3d_query", { code: body("heightThroughRead", handle), description: undefined });
   await probe("G2 preview, point through a read owner", "civil3d_execute", { code: body("addThroughRead", handle, stations.G2), preview: true });
+  await probe("G2c preview, the same through a list and a function", "civil3d_execute", { code: body("addThroughList", handle, stations.G2c), preview: true });
   await probe("G3 query, point through a write owner", "civil3d_query", { code: body("addThroughWrite", handle, stations.G3), description: undefined });
   await probe("G4 preview, point through a write owner", "civil3d_execute", { code: body("addThroughWrite", handle, stations.G4), preview: true }, { mustRun: true });
+  await probe("G4c preview, point through an upgraded read owner", "civil3d_execute", { code: body("addAfterUpgrade", handle, stations.G4c), preview: true }, { mustRun: true });
   await probe("G5 query, transaction of its own", "civil3d_query", { code: body("ownTransaction", handle), description: undefined });
   // Without the guard this commits the call's own transaction under the plugin, so it is not tried there.
   if (guarded) await probe("G6 preview, commit by the script", "civil3d_execute", { code: body("commit", handle), preview: true });

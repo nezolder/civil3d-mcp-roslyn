@@ -208,6 +208,11 @@ internal static class SingleCodeCheck
             message = $"{path}({refused.Line}): {Civil3DMcpPlugin.CivilWriteGuard.Describe(refused, sentAs)}";
             return 1;
           }
+          if (report.Failure is { } failure)
+          {
+            message = $"{path}: the write guard broke off: {failure}";
+            return 1;
+          }
           if (report.UnknownOwners.Count > 0)
           {
             var first = report.UnknownOwners[0];
