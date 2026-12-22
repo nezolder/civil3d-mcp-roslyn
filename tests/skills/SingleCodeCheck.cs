@@ -60,9 +60,13 @@ internal static class SingleCodeCheck
   private static readonly CSharpParseOptions ScriptParse =
     new(LanguageVersion.Latest, kind: SourceCodeKind.Script);
 
-  public static int Run(string code, string path, IReadOnlyList<MetadataReference> references)
+  public static int Run(
+    string code,
+    string path,
+    IReadOnlyList<MetadataReference> references,
+    Civil3DMcpPlugin.ScriptCallKind? kind = null)
   {
-    var exitCode = Check(code, path, references, out var message);
+    var exitCode = Check(code, path, references, out var message, kind);
     if (exitCode == 0) Console.WriteLine(message);
     else Console.Error.WriteLine(message);
     return exitCode;
@@ -119,8 +123,30 @@ internal static class SingleCodeCheck
     Console.WriteLine($"The {paths.Length} live smoke test scripts pass the single code check.");
   }
 
-  internal static int Check(string code, string path, IReadOnlyList<MetadataReference> references, out string message)
+  /// <summary>The compiled body, for checks that look at what it resolved to; throws when it does not compile.</summary>
+  internal static Compilation CompileBody(string code, string path, IReadOnlyList<MetadataReference> references)
+    => Check(code, path, references, out var message, out var compilation, null) == 0
+      ? compilation!
+      : throw new InvalidOperationException(message);
+
+  /// <param name="kind">How the body will be sent; null checks only what every call refuses.</param>
+  internal static int Check(
+    string code,
+    string path,
+    IReadOnlyList<MetadataReference> references,
+    out string message,
+    Civil3DMcpPlugin.ScriptCallKind? kind = null)
+    => Check(code, path, references, out message, out _, kind);
+
+  private static int Check(
+    string code,
+    string path,
+    IReadOnlyList<MetadataReference> references,
+    out string message,
+    out Compilation? compiled,
+    Civil3DMcpPlugin.ScriptCallKind? kind)
   {
+    compiled = null;
     if (string.IsNullOrWhiteSpace(code))
     {
       message = $"C# code file is empty: {path}";
@@ -174,6 +200,27 @@ internal static class SingleCodeCheck
           message = $"{path}({violation.Line}): the script guard refuses '{violation.Name}': {violation.Reason}.";
           return 1;
         }
+        if (kind is { } sentAs)
+        {
+          var report = Civil3DMcpPlugin.CivilWriteGuard.Inspect(compilation, sentAs);
+          if (report.Refused is { } refused)
+          {
+            message = $"{path}({refused.Line}): {Civil3DMcpPlugin.CivilWriteGuard.Describe(refused, sentAs)}";
+            return 1;
+          }
+          if (report.Failure is { } failure)
+          {
+            message = $"{path}: the write guard broke off: {failure}";
+            return 1;
+          }
+          if (report.UnknownOwners.Count > 0)
+          {
+            var first = report.UnknownOwners[0];
+            message = $"{path}({first.Line}): the write guard cannot tell how the owner of '{first.Name}' was opened.";
+            return 1;
+          }
+        }
+        compiled = compilation;
         message = $"Civil 3D single C# code-body compilation passed: {path}";
         return 0;
       }

@@ -234,7 +234,7 @@ public static class ScriptSandbox
       : containingNamespace.ToDisplayString() + "." + name;
   }
 
-  private static string DisplayName(ISymbol symbol)
+  internal static string DisplayName(ISymbol symbol)
   {
     if (symbol is INamedTypeSymbol type) return FullName(type);
     var owner = symbol.ContainingType is null ? string.Empty : FullName(symbol.ContainingType) + ".";

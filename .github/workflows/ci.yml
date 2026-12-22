@@ -27,9 +27,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # global.json keeps the build on the .NET 8 SDK; 10 is there for its runtime.
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: |
+            8.0.x
+            10.0.x
       - run: npm ci --ignore-scripts
       # The plugin runs on Hungarian Windows, where numbers are written with a
       # decimal comma. Test under that setting so culture-dependent text is caught.
@@ -46,6 +49,25 @@ jobs:
         run: npm run test:transport
       - name: Plugin core and Roslyn tests
         run: npm run test:plugin
+      # Civil 3D 2025 runs on .NET 10 from its update 2025.2.7 on. The same net8.0
+      # test programs again, on that runtime. Rolling forward would take the newest
+      # .NET on the machine, so the version is named.
+      - name: Transport, plugin core and Roslyn tests on .NET 10
+        shell: bash
+        run: |
+          net10=$(dotnet --list-runtimes | sed -n 's/^Microsoft\.NETCore\.App \(10\.0\.[0-9]*\) .*/\1/p' | tail -n 1)
+          echo "Runtime for this step: ${net10:?no .NET 10 runtime found}"
+          dotnet exec --fx-version "$net10" tests/transport/bin/Release/net8.0/Civil3dMcpPlugin.TransportTests.dll
+          dotnet exec --fx-version "$net10" tests/plugin/bin/Release/net8.0/Civil3dMcpPlugin.CoreTests.dll
+          dotnet exec --fx-version "$net10" tests/roslyn/bin/Release/net8.0/Civil3dMcpPlugin.RoslynTests.dll | tee "$RUNNER_TEMP/roslyn-net10.log"
+          grep -F "Runtime: .NET 10." "$RUNNER_TEMP/roslyn-net10.log"
+      # Civil 3D 2025 loads its own Roslyn 4.0 and the plugin runs on that one, not
+      # on the version it ships with (Directory.Build.props).
+      - name: Roslyn tests on the Roslyn version of Civil 3D 2025
+        shell: bash
+        run: |
+          dotnet run --project tests/roslyn/Civil3dMcpPlugin.RoslynTests.csproj --configuration Release -p:RoslynVersion=4.0.1 | tee "$RUNNER_TEMP/roslyn-host.log"
+          grep -F "Roslyn: 4.0." "$RUNNER_TEMP/roslyn-host.log"
       - name: Synthetic road via MCP and Roslyn
         run: npm run test:road
       - name: Benchmark tests
@@ -101,3 +123,11 @@ jobs:
             dist/release/SHA256SUMS.txt
           retention-days: 14
           if-no-files-found: error
+      # Civil 3D 2025 runs the plugin on its own Roslyn 4.0. Last, because it rebuilds
+      # with other packages what the release package was made from.
+      - name: Recipes, write guard and plugin on the Roslyn version of Civil 3D 2025
+        shell: bash
+        run: |
+          dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -p:RoslynVersion=4.0.1 | tee "$RUNNER_TEMP/skills-host.log"
+          grep -F "Roslyn: 4.0." "$RUNNER_TEMP/skills-host.log"
+          dotnet build plugin/Civil3dMcpPlugin -c Release -p:RoslynVersion=4.0.1 -o "$RUNNER_TEMP/plugin-host"

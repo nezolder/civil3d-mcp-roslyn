@@ -11,11 +11,27 @@ Before a script runs, the plugin refuses it (`CIVIL3D.SANDBOX_VIOLATION`) when i
 - Native calls (`DllImport`, `Marshal`, `NativeLibrary`)
 - Ending the process (`Environment.Exit`, `Environment.FailFast`)
 
-All Civil 3D API operations are allowed, with one exception in `civil3d_query` only: `SampleLineGroup.GetSectionSources()` needs the group opened for write and has closed Civil 3D 2025 in a read-only call, so a query that calls it is refused with the same code. The same script runs in `civil3d_execute`, where `preview: true` keeps nothing.
+Civil 3D API operations are allowed in `civil3d_execute`. What a call may *change* depends on how it is sent, see the next section. One read is refused in `civil3d_query` as well: `SampleLineGroup.GetSectionSources()` needs the group opened for write and has closed Civil 3D 2025 in a read-only call. The same script runs in `civil3d_execute`, where `preview: true` keeps nothing.
 
 The check reads what the compiler resolved, not the script text. A comment, a string or a name that only looks similar (`process.StartStation`, `styleRegistry.Add`) is therefore not refused, and a short name behind a `using` line (`File.Delete`) is. The error names the type or member and its script line.
 
-This guard is defense in depth, not a trust boundary: a script can still reach these operations indirectly, for example through reflection. Both code tools receive mutable Civil 3D and AutoCAD API objects; `civil3d_query` skips the host's transaction commit but cannot guarantee that arbitrary dynamic C# is side-effect-free. Run only trusted, approval-gated code.
+This guard is defense in depth, not a trust boundary: a script can still reach these operations indirectly, for example through reflection. Both code tools receive mutable Civil 3D and AutoCAD API objects; `civil3d_query` skips the host's transaction commit and refuses the changes listed below, but cannot guarantee that arbitrary dynamic C# is side-effect-free. Run only trusted, approval-gated code.
+
+## Changes a call may not make
+
+A query and a preview take their changes back by abandoning the transaction. Some changes do not belong to that transaction and would stay, so the plugin refuses them before the script runs, with the same `CIVIL3D.SANDBOX_VIOLATION`, the member's name and its script line:
+
+| Refused | In |
+| --- | --- |
+| Any change of Civil 3D data: setting a property of a Civil object, its parts (grade points, entities, regions, styles) or the drawing settings, and the methods that add, remove, create, rebuild and so on | query |
+| A change of a Civil object, or of a part of it, that the script opened `OpenMode.ForRead` and had not opened for write or upgraded by then | query, preview, write |
+| Opening an object for write, or upgrading it, in an open/close transaction of the script's own (`StartOpenCloseTransaction`) or with `ObjectId.Open`. A nested `StartTransaction` is allowed: the call's transaction takes it back as well | query, preview |
+| Saving a drawing file (`Database.Save`, `SaveAs`, `CloseAndSave`) | query, preview |
+| Committing the call's own `Transaction` | query, preview, write |
+
+The reason for the second row is a report from another project ([michaelwachter20/Civil3d-MCP-Unified](https://github.com/michaelwachter20/Civil3d-MCP-Unified)): on Civil 3D 2027, grade points changed through a profile that was open for read stayed in the drawing after the rollback. Civil 3D 2025 does the same: in a [live check](validation/write-guard-a696440-2026-12-22.md) on 2025.2.6 such a change stayed after a query and after a preview, the receipt said it was rolled back, and the drawing was not marked modified. The refusal costs a script nothing it needs, because it has to open the object for write anyway.
+
+The check follows an object from where the script opened it through variables, casts, patterns, lists, LINQ and the script's own functions, and looks at what comes first, the upgrade or the change. It refuses the second row only when it is certain. When it is not (an upgrade in one branch only, one item picked from a list, a delegate run later), a write runs as before, and a preview runs with the note `preview-open-mode` in its reply; read the value back then. Should a part of the check itself break off, the reply carries the note `write-guard-incomplete`: the script ran without that part of the check. The check is a safety net, not a proof: a list that is filtered (`OfType`) or mapped to other objects (`Select`) before its items are upgraded counts as upgraded as a whole, without a note. A change of a plain AutoCAD object (a line, a layer) opened with the call's `Transaction` is allowed in every call, because the rollback covers it.
 
 ## Who may send requests
 

@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    The Roslyn version the plugin is built with and ships. Civil 3D 2025 has a
+    Roslyn of its own (4.0) and, seen live, runs the plugin on that one, so the
+    plugin's code may only use what 4.0 has. CI runs the Roslyn and recipe
+    tests with it too: -p:RoslynVersion=4.0.1
+  -->
+  <PropertyGroup>
+    <RoslynVersion Condition="'$(RoslynVersion)' == ''">4.12.0</RoslynVersion>
+  </PropertyGroup>
+</Project>

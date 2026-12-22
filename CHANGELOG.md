@@ -10,6 +10,51 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-21 · Write guard for queries and previews, readiness for .NET 10
+
+- **What a call may not change.** A query and a preview take changes back by abandoning the
+  transaction, and some changes do not belong to it. The plugin now refuses them before the script
+  runs (`CIVIL3D.SANDBOX_VIOLATION` with the member and the line): in a query every change of Civil
+  3D data; in a query or a preview an object opened for write or upgraded in an open/close
+  transaction of the script's own, and a save; in every call a change through a Civil object that
+  was opened `ForRead` and not made writable before it, and a commit of the call's own transaction.
+  The check follows an object through variables, casts, lists, LINQ and the script's functions, and
+  the order of upgrade and change (`CivilWriteGuard.cs`). Where it cannot tell the open mode a
+  preview runs and carries the API note `preview-open-mode`. Details:
+  [docs/SECURITY.md](docs/SECURITY.md#changes-a-call-may-not-make).
+- **Optimized scripts.** Scripts were compiled as debug code, the default of the Roslyn scripting
+  library. They are now compiled optimized; line numbers in errors stay.
+- **Runtime in the status.** The plugin reports the .NET version it runs on; `status` shows
+  `runtime` when it is not .NET 8. Autodesk moved Civil 3D 2025 to .NET 10 with the update 2025.2.7.
+- **Checks.** Every recipe is checked against the guard as the kind of call it is sent as; none
+  needed a change. CI runs the transport, plugin core and Roslyn tests on .NET 10 too. The single
+  code check takes `--as query|preview|write`. New live check
+  `scripts/live-checks/write-guard-and-plot.mjs`: what a query and a preview leave behind, long
+  loops, and a plot of many sheets in one call.
+- **The Roslyn of Civil 3D.** The live check showed that Civil 3D 2025 loads its own Roslyn 4.0 (C#
+  10) and the plugin runs on that, not on the 4.12 it ships with. The first candidate named newer
+  syntax types there, and a preview slipped past the guard without a word. The plugin no longer names
+  them, a check that breaks off is reported with the API note `write-guard-incomplete`, and CI
+  compiles the recipes and runs the script tests on 4.0.1 as well (`Directory.Build.props`,
+  `-p:RoslynVersion=4.0.1`).
+
+The reasons come from [michaelwachter20/Civil3d-MCP-Unified](https://github.com/michaelwachter20/Civil3d-MCP-Unified)
+(MIT, reviewed at `bcc5987`), which reports for Civil 3D 2027 that grade points changed through a
+profile open for read survived the rollback, that debug scripts crashed on .NET 10 in long loops,
+and that plotting many sheets inside a write crashed. The implementation here is its own.
+
+**Evidence boundaries.** Offline: 83 script shapes, each as query, preview and write, against the
+Civil 3D 2025 metadata, and all 70 recipes, on Roslyn 4.12 and 4.0.1; the test suites on .NET 8.0.34
+and 10.0.16. Live on 2025.2.6 with the smoke drawing
+([record](docs/validation/write-guard-a696440-2026-12-22.md)): without the guard a grade point changed
+through a profile open for read stayed after a query and after a preview that said `rolledBack: true`,
+with the drawing not marked modified; with it every such script was refused and left nothing, a preview
+through an object open for write was taken back, and a real write worked. The smoke test passed 60
+cases with the known X4 warning. `plot_layouts_to_pdf` plotted ten sheets in one call, twice. Not
+proven: the plugin in 2025.2.7 on .NET 10, and Civil objects other than profiles in the live check.
+Known gap: when a list is filtered (`OfType`) or mapped to other objects (`Select`) before its items
+are upgraded, the check takes every object of the list as upgraded, so a preview may lack the note.
+
 ## 2026-12-20 · Repository housekeeping
 
 - Removed `deploy/Civil3dMcpPlugin.bundle/Contents/Windows/Civil3dMcpPlugin.deps.json` and

@@ -132,7 +132,8 @@ public static class CommandDispatcher
       // Run the Roslyn script synchronously within the command context
       // (we're already on the main thread here)
       var rawResult = RoslynExecutor
-        .ExecuteAsync(code, context, benchmarkMeasurement, progress, cancellationToken, timeLimit, readOnly, record?.Notes)
+        .ExecuteAsync(code, context, benchmarkMeasurement, progress, cancellationToken, timeLimit, readOnly, record?.Notes,
+          preview: record is { Preview: true })
         .GetAwaiter()
         .GetResult();
       progress?.SetStage(OperationStage.SerializingResult);
@@ -305,6 +306,8 @@ public static class CommandDispatcher
       mode = "code_execution",
       roslyn = true,
       executionBackend = CivilExecution.UseNativeBackend ? "native" : "modal",
+      // Civil 3D 2025 changed from .NET 8 to .NET 10 with 2025.2.7.
+      runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
       // Which drawing was active when the application was last idle. Read
       // from memory, so asking for it runs no command. False until the first
       // look; a null drawing with true means no drawing is open.

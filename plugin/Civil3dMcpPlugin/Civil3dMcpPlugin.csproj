@@ -11,7 +11,7 @@
 
   <!-- Roslyn scripting for code execution -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.12.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="$(RoslynVersion)" />
   </ItemGroup>
 
   <!-- Civil 3D / AutoCAD references -->

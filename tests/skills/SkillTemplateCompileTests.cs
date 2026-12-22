@@ -4,13 +4,22 @@ using Microsoft.CodeAnalysis.CSharp;
 
 var repositoryRoot = FindRepositoryRoot(AppContext.BaseDirectory);
 string? singleCodePath = null;
+Civil3DMcpPlugin.ScriptCallKind? singleCodeKind = null;
 if (args.Length > 0)
 {
-  if (args.Length != 2 || !string.Equals(args[0], "--code", StringComparison.Ordinal)
+  var kindIsValid = args.Length == 2;
+  if (args.Length == 4 && string.Equals(args[2], "--as", StringComparison.Ordinal)
+      && args[3].All(char.IsAsciiLetter)
+      && Enum.TryParse<Civil3DMcpPlugin.ScriptCallKind>(args[3], ignoreCase: true, out var kind))
+  {
+    singleCodeKind = kind;
+    kindIsValid = true;
+  }
+  if (!kindIsValid || !string.Equals(args[0], "--code", StringComparison.Ordinal)
       || !Path.IsPathFullyQualified(args[1])
       || !string.Equals(Path.GetExtension(args[1]), ".cs", StringComparison.OrdinalIgnoreCase))
   {
-    Console.Error.WriteLine("Usage: Civil3dMcp.SkillTests [--code <absolute .cs body file>]");
+    Console.Error.WriteLine("Usage: Civil3dMcp.SkillTests [--code <absolute .cs body file> [--as query|preview|write]]");
     Environment.ExitCode = 2;
     return;
   }
@@ -57,20 +66,33 @@ var platform = trustedPlatformAssemblies
   .Select(path => MetadataReference.CreateFromFile(path))
   .ToArray();
 // Expose the actual script helper without referencing the assembly containing Civil doubles.
-var helperTrees = new[] { "RoadMath.cs", "SectionGeometry.cs", "CorridorCodeIndex.cs", "SlopeSchedule.cs", "OffsetPath.cs", "DrawingDependencies.cs", "VerticalDesign.cs", "AlignmentStationing.cs" }
-  .Select(name => Path.Combine(repositoryRoot, "plugin", "Civil3dMcpPlugin", name))
-  .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: path));
-var support = CSharpCompilation.Create("Civil3dRecipeSupport",
-  helperTrees,
-  platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-using var image = new MemoryStream();
-var emitted = support.Emit(image);
-if (!emitted.Success) throw new InvalidOperationException(string.Join(Environment.NewLine, emitted.Diagnostics));
-var references = platform.Append(MetadataReference.CreateFromImage(image.ToArray())).ToArray();
+var supportPath = Path.Combine(repositoryRoot, "tests", "skills", "obj", "Civil3dRecipeSupport.dll");
+byte[] supportImage;
+if (typeof(Compilation).Assembly.GetName().Version < new Version(4, 8))
+{
+  // The Roslyn of Civil 3D 2025 compiles scripts there, not the plugin, whose C# is newer than it can read.
+  if (!File.Exists(supportPath)) throw new InvalidOperationException("Run the recipe tests with the default Roslyn first: they leave the script helpers in " + supportPath);
+  supportImage = File.ReadAllBytes(supportPath);
+}
+else
+{
+  var helperTrees = new[] { "RoadMath.cs", "SectionGeometry.cs", "CorridorCodeIndex.cs", "SlopeSchedule.cs", "OffsetPath.cs", "DrawingDependencies.cs", "VerticalDesign.cs", "AlignmentStationing.cs" }
+    .Select(name => Path.Combine(repositoryRoot, "plugin", "Civil3dMcpPlugin", name))
+    .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: path));
+  var support = CSharpCompilation.Create("Civil3dRecipeSupport",
+    helperTrees,
+    platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+  using var image = new MemoryStream();
+  var emitted = support.Emit(image);
+  if (!emitted.Success) throw new InvalidOperationException(string.Join(Environment.NewLine, emitted.Diagnostics));
+  supportImage = image.ToArray();
+  File.WriteAllBytes(supportPath, supportImage);
+}
+var references = platform.Append(MetadataReference.CreateFromImage(supportImage)).ToArray();
 
 if (singleCodePath is not null)
 {
-  Environment.ExitCode = SingleCodeCheck.Run(File.ReadAllText(singleCodePath), singleCodePath, references);
+  Environment.ExitCode = SingleCodeCheck.Run(File.ReadAllText(singleCodePath), singleCodePath, references, singleCodeKind);
   return;
 }
 
@@ -100,7 +122,11 @@ foreach (var skillPath in Directory.EnumerateFiles(
 
     // A method wrapper alone misses script-specific name binding and aliases.
     // Also check each submission with the same globals as an individual probe.
-    if (SingleCodeCheck.Check(code, $"{relativePath}#csharp-{index + 1}", references, out var diagnostic) != 0)
+    // The write guard sees a read recipe as a query and a write recipe as its preview.
+    var sentAs = markdown.Contains("requires_write: false", StringComparison.Ordinal)
+      ? Civil3DMcpPlugin.ScriptCallKind.Query
+      : Civil3DMcpPlugin.ScriptCallKind.Preview;
+    if (SingleCodeCheck.Check(code, $"{relativePath}#csharp-{index + 1}", references, out var diagnostic, sentAs) != 0)
       scriptFailures.Add(diagnostic);
     if (index == 0 && markdown.Contains("requires_write: false", StringComparison.Ordinal))
     {
@@ -232,6 +258,7 @@ try
     trustedPlatformAssemblies.Select(path => MetadataReference.CreateFromFile(path)));
   RecipeFixtures.Cases.Run(repositoryRoot, trustedPlatformAssemblies);
   SingleCodeCheck.SelfTest(references);
+  CivilWriteGuardTests.Run(references);
   SingleCodeCheck.CheckLiveSmokeScripts(repositoryRoot, references);
 }
 catch (Exception error)
