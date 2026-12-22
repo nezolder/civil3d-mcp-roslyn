@@ -31,6 +31,12 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
   code check takes `--as query|preview|write`. New live check
   `scripts/live-checks/write-guard-and-plot.mjs`: what a query and a preview leave behind, long
   loops, and a plot of many sheets in one call.
+- **The Roslyn of Civil 3D.** The live check showed that Civil 3D 2025 loads its own Roslyn 4.0 (C#
+  10) and the plugin runs on that, not on the 4.12 it ships with. The first candidate named newer
+  syntax types there, and a preview slipped past the guard without a word. The plugin no longer names
+  them, a check that breaks off is reported with the API note `write-guard-incomplete`, and CI
+  compiles the recipes and runs the script tests on 4.0.1 as well (`Directory.Build.props`,
+  `-p:RoslynVersion=4.0.1`).
 
 The reasons come from [michaelwachter20/Civil3d-MCP-Unified](https://github.com/michaelwachter20/Civil3d-MCP-Unified)
 (MIT, reviewed at `bcc5987`), which reports for Civil 3D 2027 that grade points changed through a
@@ -38,10 +44,16 @@ profile open for read survived the rollback, that debug scripts crashed on .NET 
 and that plotting many sheets inside a write crashed. The implementation here is its own.
 
 **Evidence boundaries.** Offline: 83 script shapes, each as query, preview and write, against the
-Civil 3D 2025 metadata; all 70 recipes; the test suites on .NET 8.0.34 and 10.0.16. Not proven: any
-of it in Civil 3D. Whether Civil 3D 2025 keeps a change made through an object open for read, whether
-the plugin runs in 2025.2.7, and whether `plot_layouts_to_pdf` holds with more than four sheets are
-the questions of the live check, which has not been run yet.
+Civil 3D 2025 metadata, and all 70 recipes, on Roslyn 4.12 and 4.0.1; the test suites on .NET 8.0.34
+and 10.0.16. Live on 2025.2.6 with the smoke drawing
+([record](docs/validation/write-guard-a696440-2026-12-22.md)): without the guard a grade point changed
+through a profile open for read stayed after a query and after a preview that said `rolledBack: true`,
+with the drawing not marked modified; with it every such script was refused and left nothing, a preview
+through an object open for write was taken back, and a real write worked. The smoke test passed 60
+cases with the known X4 warning. `plot_layouts_to_pdf` plotted ten sheets in one call, twice. Not
+proven: the plugin in 2025.2.7 on .NET 10, and Civil objects other than profiles in the live check.
+Known gap: when a list is filtered (`OfType`) or mapped to other objects (`Select`) before its items
+are upgraded, the check takes every object of the list as upgraded, so a preview may lack the note.
 
 ## 2026-12-20 · Repository housekeeping
 
