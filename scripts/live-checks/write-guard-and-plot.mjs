@@ -5,7 +5,7 @@
 //
 //   npm run build
 //   node scripts/live-checks/write-guard-and-plot.mjs --port <port> --drawing <mcp_smoke*.dwg>
-//        [--out <folder>] [--sheets 10] [--rounds 2]
+//        [--out <folder>] [--sheets 10] [--rounds 2] [--only plot]
 //   node scripts/live-checks/write-guard-and-plot.mjs --bodies <folder>   (only writes the C# bodies, for a compile check)
 //
 // It runs against a plugin with the write guard and against one without it, and tells them apart
@@ -15,7 +15,7 @@
 // it once with the plugin that is installed before the update. G4 and G4c (a preview through an
 // owner opened for write, or upgraded) must run and must leave nothing in both. G7 is a real write
 // with a readback: the guard must not be in its way.
-// L1 runs long loops, a check for the .NET version of the host. P1-P4 make sheets with a viewport
+// L1 runs long loops, a check for the .NET version of the host. P1-P4 (alone: --only plot) make sheets with a viewport
 // on the model, check their page setup, plot them all in one call, `rounds` times, and look at the
 // PDF files. What the viewports show has to be looked at by eye.
 // The drawing is a throwaway: test profile, sheets and changes stay in it.
@@ -44,8 +44,9 @@ function parseArguments(argv) {
     else if (key === "--out") options.out = value;
     else if (key === "--sheets") options.sheets = Number(value);
     else if (key === "--rounds") options.rounds = Number(value);
+    else if (key === "--only" && value === "plot") options.only = value;
     else if (key === "--bodies") options.bodies = value;
-    else throw new Error(`Unknown option ${key}`);
+    else throw new Error(`Unknown option ${key} ${value ?? ""}`);
   }
   if (options.bodies) return options;
   if (!Number.isInteger(options.port)) throw new Error("--port is required.");
@@ -131,20 +132,16 @@ for (var number = 1; number <= ${count}; number++)
     validator.SetPlotType(layout, Autodesk.AutoCAD.DatabaseServices.PlotType.Layout);
     validator.SetUseStandardScale(layout, true);
     validator.SetStdScaleType(layout, StdScaleType.StdScale1To1);
-    var width = a4 ? 297.0 : 420.0;
-    var height = a4 ? 210.0 : 297.0;
     var space = (BlockTableRecord)Transaction.GetObject(layout.BlockTableRecordId, OpenMode.ForWrite);
     void Add(Entity item) { space.AppendEntity(item); Transaction.AddNewlyCreatedDBObject(item, true); }
     for (var i = 0; i < 40; i++) Add(new Line(new Point3d(10, 10 + i, 0), new Point3d(60, 10 + i, 0)));
     Add(new DBText { Position = new Point3d(10, 60, 0), Height = 5, TextString = name });
-    var view = new Viewport { CenterPoint = new Point3d(width / 2, height / 2 + 20, 0), Width = width - 60, Height = height - 100,
-        ViewDirection = Vector3d.ZAxis, ViewCenter = new Point2d(1000 + 20 * number, 2000), ViewHeight = 160 };
-    Add(view);
     made.Add(new { name, paper });
 }
 return new { made };`],
-  // A viewport can only be switched on while its layout is the current one (eNotInPaperspace otherwise).
-  viewportsOn: ["write", () => `var manager = LayoutManager.Current;
+  // The first activation of a sheet gives it its own paper viewport (number 1); a viewport added before
+  // that is taken for it. One can only be switched on while its sheet is the current one (eNotInPaperspace).
+  viewports: ["write", () => `var manager = LayoutManager.Current;
 var start = manager.CurrentLayout;
 var names = new List<(string Name, ObjectId Id)>();
 foreach (DBDictionaryEntry entry in (DBDictionary)Transaction.GetObject(Database.LayoutDictionaryId, OpenMode.ForRead))
@@ -156,16 +153,19 @@ try
     foreach (var (name, id) in names)
     {
         manager.CurrentLayout = name;
+        var number = int.Parse(name.Substring(name.Length - 2), System.Globalization.CultureInfo.InvariantCulture);
+        var width = number % 2 == 0 ? 297.0 : 420.0;
+        var height = number % 2 == 0 ? 210.0 : 297.0;
         var layout = (Layout)Transaction.GetObject(id, OpenMode.ForRead);
-        foreach (ObjectId item in (BlockTableRecord)Transaction.GetObject(layout.BlockTableRecordId, OpenMode.ForRead))
-        {
-            if (Transaction.GetObject(item, OpenMode.ForRead) is not Viewport view || view.Number == 1) continue;
-            view.UpgradeOpen();
-            string problem = null;
-            try { view.On = true; } catch (System.Exception error) { problem = error.Message; }
-            if (view.On) on++;
-            views.Add(new { name, on = view.On, problem });
-        }
+        var space = (BlockTableRecord)Transaction.GetObject(layout.BlockTableRecordId, OpenMode.ForWrite);
+        var view = new Viewport { CenterPoint = new Point3d(width / 2, height / 2 + 20, 0), Width = width - 60, Height = height - 100,
+            ViewDirection = Vector3d.ZAxis, ViewCenter = new Point2d(1000 + 20 * number, 2000), ViewHeight = 160 };
+        space.AppendEntity(view);
+        Transaction.AddNewlyCreatedDBObject(view, true);
+        string problem = null;
+        try { view.On = true; } catch (System.Exception error) { problem = error.Message; }
+        if (view.On) on++;
+        views.Add(new { name, number = view.Number, on = view.On, width = view.Width, height = view.Height, problem });
     }
 }
 finally { manager.CurrentLayout = start; }
@@ -257,72 +257,74 @@ try {
   expectedDrawing = identity;
   await settle("S2b clean before");
 
-  // S3: a profile of its own, so that the smoke test's design profile and corridor stay as they are.
-  const names = (await query({ code: body("names") })).data;
-  const length = names.end - names.start;
-  const at = (share) => Number((names.start + share * length).toFixed(3));
-  // A station of its own for each case: a point that an earlier case left behind must not make the next one fail.
-  const stations = { G2: at(0.1), G2c: at(0.15), G3: at(0.2), G4: at(0.3), G4c: at(0.35), G7: at(0.4) };
-  const made = await execute({
-    skill: "create_design_profile_from_pvis",
-    params: { alignmentHandle: names.alignment, profileName: TEST_PROFILE, profileStyleName: names.profileStyle,
-      profileLabelSetName: names.profileLabelSet, pviData: [[at(0), 101, 0], [at(0.5), 104, 0], [at(1), 103, 0]] },
-    saveDrawing: true, description: "Guard live check: test profile",
-  });
-  record("S3 test profile", made.data?.success === true && made.receipt?.saved === true, made.data, { stop: true });
-  const handle = (await query({ code: body("profileHandle", TEST_PROFILE) })).data;
-  await settle("S3b clean after setup");
-  const state = async () => JSON.stringify((await query({ code: body("state", handle) })).data);
+  if (options.only !== "plot") {
+    // S3: a profile of its own, so that the smoke test's design profile and corridor stay as they are.
+    const names = (await query({ code: body("names") })).data;
+    const length = names.end - names.start;
+    const at = (share) => Number((names.start + share * length).toFixed(3));
+    // A station of its own for each case: a point that an earlier case left behind must not make the next one fail.
+    const stations = { G2: at(0.1), G2c: at(0.15), G3: at(0.2), G4: at(0.3), G4c: at(0.35), G7: at(0.4) };
+    const made = await execute({
+      skill: "create_design_profile_from_pvis",
+      params: { alignmentHandle: names.alignment, profileName: TEST_PROFILE, profileStyleName: names.profileStyle,
+        profileLabelSetName: names.profileLabelSet, pviData: [[at(0), 101, 0], [at(0.5), 104, 0], [at(1), 103, 0]] },
+      saveDrawing: true, description: "Guard live check: test profile",
+    });
+    record("S3 test profile", made.data?.success === true && made.receipt?.saved === true, made.data, { stop: true });
+    const handle = (await query({ code: body("profileHandle", TEST_PROFILE) })).data;
+    await settle("S3b clean after setup");
+    const state = async () => JSON.stringify((await query({ code: body("state", handle) })).data);
 
-  /** Sends a change that must not stay: refused by the guard, or recorded with what it left behind. */
-  async function probe(id, tool, args, { mustRun = false } = {}) {
-    const before = await state();
-    const result = await attempt(tool, { expectedDrawing, description: `Guard live check: ${id}`, ...args });
-    const after = await state();
-    const detail = { ran: !result.isError, error: result.error?.code, message: result.error?.message?.slice(0, 300), result: result.data,
-      notes: result.notes, kept: before !== after, rolledBack: result.receipt?.changes?.rolledBack, leftTypes: result.receipt?.changes?.leftTypes,
-      before: before === after ? undefined : JSON.parse(before), after: before === after ? undefined : JSON.parse(after), dbmod: await readDbmod() };
-    if (mustRun) record(id, !result.isError && before === after, detail);
-    else if (guarded) record(id, result.error?.code === "CIVIL3D.SANDBOX_VIOLATION" && before === after, detail);
-    else print(id, "info", detail);
-    await settle(`${id.split(" ")[0]}b clean after`);
+    /** Sends a change that must not stay: refused by the guard, or recorded with what it left behind. */
+    async function probe(id, tool, args, { mustRun = false } = {}) {
+      const before = await state();
+      const result = await attempt(tool, { expectedDrawing, description: `Guard live check: ${id}`, ...args });
+      const after = await state();
+      const detail = { ran: !result.isError, error: result.error?.code, message: result.error?.message?.slice(0, 300), result: result.data,
+        notes: result.notes, kept: before !== after, rolledBack: result.receipt?.changes?.rolledBack, leftTypes: result.receipt?.changes?.leftTypes,
+        before: before === after ? undefined : JSON.parse(before), after: before === after ? undefined : JSON.parse(after), dbmod: await readDbmod() };
+      if (mustRun) record(id, !result.isError && before === after, detail);
+      else if (guarded) record(id, result.error?.code === "CIVIL3D.SANDBOX_VIOLATION" && before === after, detail);
+      else print(id, "info", detail);
+      await settle(`${id.split(" ")[0]}b clean after`);
+    }
+    await probe("G1 query, height through a read owner", "civil3d_query", { code: body("heightThroughRead", handle), description: undefined });
+    await probe("G2 preview, point through a read owner", "civil3d_execute", { code: body("addThroughRead", handle, stations.G2), preview: true });
+    await probe("G2c preview, the same through a list and a function", "civil3d_execute", { code: body("addThroughList", handle, stations.G2c), preview: true });
+    await probe("G3 query, point through a write owner", "civil3d_query", { code: body("addThroughWrite", handle, stations.G3), description: undefined });
+    await probe("G4 preview, point through a write owner", "civil3d_execute", { code: body("addThroughWrite", handle, stations.G4), preview: true }, { mustRun: true });
+    await probe("G4c preview, point through an upgraded read owner", "civil3d_execute", { code: body("addAfterUpgrade", handle, stations.G4c), preview: true }, { mustRun: true });
+    await probe("G5 query, transaction of its own", "civil3d_query", { code: body("ownTransaction", handle), description: undefined });
+    // Without the guard this commits the call's own transaction under the plugin, so it is not tried there.
+    if (guarded) await probe("G6 preview, commit by the script", "civil3d_execute", { code: body("commit", handle), preview: true });
+
+    // G7: the same change as a real write, read back, and taken out again.
+    const count = async () => JSON.parse(await state()).pvis.length;
+    const beforeWrite = await count();
+    const written = await execute({ code: body("addThroughWrite", handle, stations.G7), saveDrawing: true, description: "Guard live check: real point" });
+    const afterWrite = await count();
+    await execute({ code: body("removeAdded", handle, stations.G7), saveDrawing: true, description: "Guard live check: remove the point" });
+    const afterRemove = await count();
+    record("G7 real write", written.receipt?.saved === true && afterWrite === beforeWrite + 1 && afterRemove === beforeWrite, { beforeWrite, afterWrite, afterRemove });
+    await settle("G7b clean after");
+
+    // L1: long loops, three different texts so that each is compiled.
+    const whole = Math.floor(LOOP_STEPS / 7);
+    const expectedSum = whole * 21 + ((LOOP_STEPS % 7) * ((LOOP_STEPS % 7) - 1)) / 2;
+    const loops = [];
+    for (const salt of [1, 2, 3]) {
+      const started = Date.now();
+      const data = (await query({ code: body("loops", salt), timeoutSeconds: 120 })).data;
+      loops.push({ ok: data?.sum === expectedSum + salt && Math.abs(data?.curve - Math.sqrt(50000000)) < 0.01, ...data, ms: Date.now() - started });
+    }
+    record("L1 long loops", loops.every((item) => item.ok), { expectedSum, loops });
   }
-  await probe("G1 query, height through a read owner", "civil3d_query", { code: body("heightThroughRead", handle), description: undefined });
-  await probe("G2 preview, point through a read owner", "civil3d_execute", { code: body("addThroughRead", handle, stations.G2), preview: true });
-  await probe("G2c preview, the same through a list and a function", "civil3d_execute", { code: body("addThroughList", handle, stations.G2c), preview: true });
-  await probe("G3 query, point through a write owner", "civil3d_query", { code: body("addThroughWrite", handle, stations.G3), description: undefined });
-  await probe("G4 preview, point through a write owner", "civil3d_execute", { code: body("addThroughWrite", handle, stations.G4), preview: true }, { mustRun: true });
-  await probe("G4c preview, point through an upgraded read owner", "civil3d_execute", { code: body("addAfterUpgrade", handle, stations.G4c), preview: true }, { mustRun: true });
-  await probe("G5 query, transaction of its own", "civil3d_query", { code: body("ownTransaction", handle), description: undefined });
-  // Without the guard this commits the call's own transaction under the plugin, so it is not tried there.
-  if (guarded) await probe("G6 preview, commit by the script", "civil3d_execute", { code: body("commit", handle), preview: true });
-
-  // G7: the same change as a real write, read back, and taken out again.
-  const count = async () => JSON.parse(await state()).pvis.length;
-  const beforeWrite = await count();
-  const written = await execute({ code: body("addThroughWrite", handle, stations.G7), saveDrawing: true, description: "Guard live check: real point" });
-  const afterWrite = await count();
-  await execute({ code: body("removeAdded", handle, stations.G7), saveDrawing: true, description: "Guard live check: remove the point" });
-  const afterRemove = await count();
-  record("G7 real write", written.receipt?.saved === true && afterWrite === beforeWrite + 1 && afterRemove === beforeWrite, { beforeWrite, afterWrite, afterRemove });
-  await settle("G7b clean after");
-
-  // L1: long loops, three different texts so that each is compiled.
-  const whole = Math.floor(LOOP_STEPS / 7);
-  const expectedSum = whole * 21 + ((LOOP_STEPS % 7) * ((LOOP_STEPS % 7) - 1)) / 2;
-  const loops = [];
-  for (const salt of [1, 2, 3]) {
-    const started = Date.now();
-    const data = (await query({ code: body("loops", salt), timeoutSeconds: 120 })).data;
-    loops.push({ ok: data?.sum === expectedSum + salt && Math.abs(data?.curve - Math.sqrt(50000000)) < 0.01, ...data, ms: Date.now() - started });
-  }
-  record("L1 long loops", loops.every((item) => item.ok), { expectedSum, loops });
 
   // P1-P4: many sheets, plotted in one call.
   const sheets = await execute({ code: body("sheets", options.sheets), saveDrawing: true, timeoutSeconds: 300, description: "Guard live check: sheets" });
   const layoutNames = (sheets.data?.made ?? []).map((item) => item.name);
   record("P1 sheets", layoutNames.length === options.sheets && sheets.receipt?.saved === true, sheets.data, { stop: true });
-  const shown = await attempt("civil3d_execute", { expectedDrawing, code: body("viewportsOn"), saveDrawing: true, timeoutSeconds: 300, description: "Guard live check: viewports on" });
+  const shown = await attempt("civil3d_execute", { expectedDrawing, code: body("viewports"), saveDrawing: true, timeoutSeconds: 300, description: "Guard live check: viewports on" });
   record("P1b viewports on", !shown.isError && shown.data?.on === options.sheets, shown.isError ? { error: shown.error?.code, message: shown.error?.message } : shown.data);
   await settle("P1c clean after");
   const check = (await query({ skill: "plot_layouts_to_pdf", params: { layoutNames, plot: false } })).data;
