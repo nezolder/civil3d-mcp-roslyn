@@ -322,21 +322,66 @@ internal static class CivilWriteGuard
       _sameLists.Clear();
       foreach (var name in _root.DescendantNodes().OfType<IdentifierNameSyntax>())
       {
-        SyntaxNode whole = name;
-        while (whole.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax or PostfixUnaryExpressionSyntax) whole = whole.Parent;
-        var other = whole.Parent switch
+        if (_model.GetSymbolInfo(name).Symbol is not { } list || !IsVariable(list) || !IsList(TypeOf(list))) continue;
+        foreach (var other in HoldersAfter(name, new HashSet<SyntaxNode>()))
         {
-          EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } => _model.GetDeclaredSymbol(declarator),
-          AssignmentExpressionSyntax set when set.Right == whole => _model.GetSymbolInfo(set.Left).Symbol,
-          ArgumentSyntax argument => ParameterOf(argument),
-          _ => null,
-        };
-        if (other is null || !IsVariable(other) || !IsList(TypeOf(other)) || _model.GetSymbolInfo(name).Symbol is not { } list || !IsVariable(list)) continue;
-        var same = SameLists(list).Concat(SameLists(other)).ToHashSet<ISymbol>(SymbolEqualityComparer.Default);
-        foreach (var symbol in same) _sameLists[symbol] = same;
+          if (other is null || !IsVariable(other) || !IsList(TypeOf(other)) || SameLists(list).Contains(other, SymbolEqualityComparer.Default)) continue;
+          var same = SameLists(list).Concat(SameLists(other)).ToHashSet<ISymbol>(SymbolEqualityComparer.Default);
+          foreach (var symbol in same) _sameLists[symbol] = same;
+        }
       }
     }
 
+    /// <summary>
+    /// The variables that may hold a list, or a list in it, after the place
+    /// where it stands: "b = a", "b = c ? a : d", "foreach (var b in new[] { a })",
+    /// "a.TryGetValue(key, out b)", an argument, a result of a function.
+    /// </summary>
+    private IEnumerable<ISymbol?> HoldersAfter(SyntaxNode node, HashSet<SyntaxNode> passed)
+    {
+      while (passed.Add(node) && node.Parent is { } parent)
+      {
+        switch (parent)
+        {
+          case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
+            return new[] { _model.GetDeclaredSymbol(declarator) };
+          case ForEachStatementSyntax loop when loop.Expression == node:
+            return new[] { _model.GetDeclaredSymbol(loop) };
+          case ForEachVariableStatementSyntax loop when loop.Expression == node:
+            return loop.Variable.DescendantNodesAndSelf().Select(item => item is SingleVariableDesignationSyntax own ? _model.GetDeclaredSymbol(own) : _model.GetSymbolInfo(item).Symbol).ToList();
+          case AssignmentExpressionSyntax set when set.Right == node:
+            return set.Left.DescendantNodesAndSelf().Select(item => item is SingleVariableDesignationSyntax own ? _model.GetDeclaredSymbol(own) : _model.GetSymbolInfo(item).Symbol)
+              .Concat(HoldersAfter(set, passed)).ToList();
+          case ArgumentSyntax { Parent: not TupleExpressionSyntax } argument:
+            return new[] { ParameterOf(argument) };
+          case MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax call } access when access.Expression == node:
+            var handed = call.ArgumentList.Arguments.SelectMany(argument => argument.Expression switch
+            {
+              DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax own } => new[] { _model.GetDeclaredSymbol(own) },
+              // groups.Values.ToList().ForEach(list => list.Add(x))
+              AnonymousFunctionExpressionSyntax lambda => (_model.GetSymbolInfo(lambda).Symbol as IMethodSymbol)?.Parameters.Cast<ISymbol?>() ?? Array.Empty<ISymbol?>(),
+              _ => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) ? new[] { _model.GetSymbolInfo(argument.Expression).Symbol } : Array.Empty<ISymbol?>(),
+            });
+            return (HandsListOn(access, call) ? handed.Concat(HoldersAfter(call, passed)) : handed).ToList();
+          case ReturnStatementSyntax or ArrowExpressionClauseSyntax or LambdaExpressionSyntax:
+            var function = FunctionOf(node);
+            return function == _root ? Array.Empty<ISymbol?>() : UsesOf(function).OfType<InvocationExpressionSyntax>().SelectMany(call => HoldersAfter(call, passed)).ToList();
+          case ConditionalExpressionSyntax choice when choice.Condition == node:
+          case MemberAccessExpressionSyntax or ElementAccessExpressionSyntax when !IsList(_model.GetTypeInfo(parent).Type):
+          case StatementSyntax:
+            return Array.Empty<ISymbol?>();
+          default:
+            node = parent;
+            break;
+        }
+      }
+      return Array.Empty<ISymbol?>();
+    }
+
+    /// <summary>
+    /// All variables that may hold the same list. They need not: a function
+    /// called for two lists connects both. So this may only add a doubt.
+    /// </summary>
     private IEnumerable<ISymbol> SameLists(ISymbol list) => _sameLists.TryGetValue(list, out var same) ? same : new[] { list };
 
     /// <summary>One change of the open mode, and the same about what is handed over at each use of the function it is in.</summary>
@@ -418,7 +463,7 @@ internal static class CivilWriteGuard
             : Unwrap(value.Expression) is TupleExpressionSyntax tuple && part >= 0 && part < tuple.Arguments.Count ? (tuple.Arguments[part].Expression, true)
             : (value.Expression, false);
           // What is put into a list later, or perhaps not at all, is not in it here.
-          if (isList && PutBy(source) is { } put) meant = meant && all && one && IsPutBefore(put, source, at);
+          if (isList && PutBy(source) is { } put) meant = meant && all && one && IsPutInto(put, symbol) && IsPutBefore(put, source, at);
           CollectHolders(source, into, all && one && meant, at, depth + 1);
         }
       }
@@ -428,6 +473,23 @@ internal static class CivilWriteGuard
         if (_model.GetSymbolInfo(call).Symbol is not IMethodSymbol method || BodyOf(method) is not { } body || !into.TryAdd(method.OriginalDefinition, false)) continue;
         foreach (var result in ResultsOf(body)) CollectHolders(result, into, false, at, depth + 1);
       }
+    }
+
+    /// <summary>Whether something is put into the list by this very name, not by another one that may mean another list.</summary>
+    private bool IsPutInto(SyntaxNode put, ISymbol list)
+    {
+      var target = put switch
+      {
+        InvocationExpressionSyntax call => NameOf(call.Expression) is { } name ? ReceiverOf(name) : null,
+        AssignmentExpressionSyntax set => set.Left,
+        _ => null,
+      };
+      if (target is null) return true;
+      while (Unwrap(target) is ElementAccessExpressionSyntax or MemberAccessExpressionSyntax)
+      {
+        target = Unwrap(target) is ElementAccessExpressionSyntax item ? item.Expression : ((MemberAccessExpressionSyntax)Unwrap(target)).Expression;
+      }
+      return SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(Unwrap(target)).Symbol, list);
     }
 
     /// <summary>Whether something is in a list by the time of the statement, on every way that one is reached.</summary>
@@ -477,7 +539,7 @@ internal static class CivilWriteGuard
 
     /// <summary>Whether something is taken out of a list or put in the place of another item anywhere.</summary>
     private bool LosesItems(ISymbol list)
-      => _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText == list.Name
+      => _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => SameLists(list).Any(same => same.Name == name.Identifier.ValueText)
         && name.Parent switch
         {
           MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } member => member.Expression == name && TakesOut.Contains(member.Name.Identifier.ValueText),
@@ -485,7 +547,7 @@ internal static class CivilWriteGuard
           ArgumentSyntax => WriterOf(name) is not null,
           _ => false,
         }
-        && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, list));
+        && _model.GetSymbolInfo(name).Symbol is { } symbol && SameLists(list).Contains(symbol, SymbolEqualityComparer.Default));
 
     /// <summary>
     /// Whether the expression stands for everything the name in it holds: the
@@ -1117,12 +1179,16 @@ internal static class CivilWriteGuard
     private bool IsOwnMember(ISymbol symbol) => symbol is IFieldSymbol or IPropertySymbol && !IsVariable(symbol)
       && symbol.DeclaringSyntaxReferences.Any(reference => reference.SyntaxTree == _root.SyntaxTree);
 
+    /// <summary>A list that is a part of another one: pair.Value of a dictionary of lists.</summary>
+    private bool IsListPart(MemberAccessExpressionSyntax access)
+      => access.Parent is not InvocationExpressionSyntax && _model.GetSymbolInfo(access).Symbol is IPropertySymbol && IsList(_model.GetTypeInfo(access).Type);
+
     /// <summary>Whether a variable, or an item of the list in it, gets another value here.</summary>
     private bool IsSetAt(IdentifierNameSyntax name)
     {
       ExpressionSyntax target = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
       while (target.Parent is ElementAccessExpressionSyntax element && element.Expression == target
-        || target.Parent is MemberAccessExpressionSyntax part && part.Expression == target && TupleFieldOf(part) is not null)
+        || target.Parent is MemberAccessExpressionSyntax part && part.Expression == target && (TupleFieldOf(part) is not null || IsListPart(part)))
       {
         target = (ExpressionSyntax)target.Parent;
       }
@@ -1856,20 +1922,64 @@ internal static class CivilWriteGuard
         }
         if (!IsList(TypeOf(symbol)) || !SameLists(symbol).Contains(found, SymbolEqualityComparer.Default)) continue;
         // list[i] = x, list.Add(x), and groups[key].Add(x) for a list in the list.
-        ExpressionSyntax target = use;
-        while (target.Parent is ElementAccessExpressionSyntax item && item.Expression == target) target = item;
-        var added = target != use && AssignedTo(target) is { } put ? put
-          : target.Parent is MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax call } access && access.Expression == target
-            && PutsIn.Contains(access.Name.Identifier.ValueText) && call.ArgumentList.Arguments is { Count: > 0 } items
+        foreach (var target in StandingFor(use, new HashSet<SyntaxNode>()))
+        {
+          if (target != use && AssignedTo(target) is { } put) values.Add(put);
+          else if (target.Parent is MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax call } access && access.Expression == target
+            && PutsIn.Contains(access.Name.Identifier.ValueText) && call.ArgumentList.Arguments is { Count: > 0 } items)
+          {
             // A priority queue takes the item first.
-            ? ((access.Name.Identifier.ValueText == "Enqueue" ? items[0] : items.Last()).Expression, null)
-          : WriterOf(target) is { } writer ? (writer, Elsewhere)
-            : ((ExpressionSyntax, int?)?)null;
-        if (added is null) continue;
-        values.Add(added.Value);
+            values.Add(((access.Name.Identifier.ValueText == "Enqueue" ? items[0] : items.Last()).Expression, null));
+          }
+          else if (WriterOf(target) is { } writer) values.Add((writer, Elsewhere));
+        }
       }
       return _values[symbol] = values;
     }
+
+    /// <summary>
+    /// The whole expressions that may stand for a list, or for a list in it,
+    /// where its name stands: "groups[key]", "pair.Value", "(c ? a : b)",
+    /// "groups.Values.First()", and each call of a function that returns it.
+    /// </summary>
+    private IEnumerable<ExpressionSyntax> StandingFor(ExpressionSyntax list, HashSet<SyntaxNode> passed)
+    {
+      while (passed.Add(list) && list.Parent is { } parent)
+      {
+        if (parent is ReturnStatementSyntax or ArrowExpressionClauseSyntax or LambdaExpressionSyntax)
+        {
+          var function = FunctionOf(list);
+          return function == _root ? Array.Empty<ExpressionSyntax>()
+            : UsesOf(function).OfType<InvocationExpressionSyntax>().SelectMany(call => StandingFor(call, passed)).ToList();
+        }
+        var whole = parent switch
+        {
+          ElementAccessExpressionSyntax item when item.Expression == list => item,
+          MemberAccessExpressionSyntax part when part.Expression == list && IsListPart(part) => part,
+          MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax call } access when access.Expression == list && HandsListOn(access, call) => call,
+          ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax or CastExpressionSyntax => (ExpressionSyntax)parent,
+          ConditionalExpressionSyntax choice when choice.Condition != list => choice,
+          BinaryExpressionSyntax either when either.IsKind(SyntaxKind.CoalesceExpression) => either,
+          _ => null,
+        };
+        if (whole is null) break;
+        list = whole;
+      }
+      return new[] { list };
+    }
+
+    /// <summary>Whether a call on a list of lists gives one of them, or some of them: groups.Values.First().</summary>
+    private bool HandsListOn(MemberAccessExpressionSyntax access, InvocationExpressionSyntax call)
+      => HoldsLists(_model.GetTypeInfo(access.Expression).Type) && IsList(_model.GetTypeInfo(call).Type);
+
+    /// <summary>Whether the items of a list are lists, or pairs with a list.</summary>
+    private static bool HoldsLists(ITypeSymbol? type) => type switch
+    {
+      IArrayTypeSymbol array => IsList(array.ElementType) || HoldsLists(array.ElementType),
+      // The values of a dictionary are a type inside it.
+      INamedTypeSymbol named => named.TypeArguments.Any(item => IsList(item) || HoldsLists(item)) || HoldsLists(named.ContainingType),
+      _ => false,
+    };
 
     private static ITypeSymbol? TypeOf(ISymbol symbol) => symbol switch
     {
