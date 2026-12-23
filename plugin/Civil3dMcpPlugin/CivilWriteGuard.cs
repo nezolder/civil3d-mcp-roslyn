@@ -131,7 +131,8 @@ internal static class CivilWriteGuard
   /// <summary>Methods that put an item into a list.</summary>
   private static readonly HashSet<string> PutsIn = new(StringComparer.Ordinal)
   {
-    "Add", "AddFirst", "AddLast", "AddRange", "Enqueue", "Insert", "InsertRange", "Push",
+    "Add", "AddAfter", "AddBefore", "AddFirst", "AddLast", "AddOrUpdate", "AddRange", "Enqueue", "GetOrAdd", "Insert", "InsertRange",
+    "Push", "TryAdd", "UnionWith",
   };
 
   /// <summary>Methods after which a list may no longer hold what was put in.</summary>
@@ -143,6 +144,9 @@ internal static class CivilWriteGuard
 
   /// <summary>More methods of a list after which an index can mean another item.</summary>
   private static readonly HashSet<string> Reorders = new(StringComparer.Ordinal) { "Reverse", "Sort" };
+
+  /// <summary>Methods that change a list they are handed: Array.Fill(items, x), other.CopyTo(items).</summary>
+  private static readonly HashSet<string> WritesInto = new(StringComparer.Ordinal) { "ConstrainedCopy", "Copy", "CopyTo", "Fill", "Reverse", "Sort" };
 
   // One script is often sent again; its compilation is cached with it.
   private static readonly ConditionalWeakTable<Compilation, Report?[]> Reports = new();
@@ -467,6 +471,10 @@ internal static class CivilWriteGuard
       _ => null,
     };
 
+    /// <summary>The call that writes into a list it is handed.</summary>
+    private static InvocationExpressionSyntax? WriterOf(ExpressionSyntax list)
+      => list.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call } && NameOf(call.Expression) is { } name && WritesInto.Contains(name.Identifier.ValueText) ? call : null;
+
     /// <summary>Whether something is taken out of a list or put in the place of another item anywhere.</summary>
     private bool LosesItems(ISymbol list)
       => _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText == list.Name
@@ -474,6 +482,7 @@ internal static class CivilWriteGuard
         {
           MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } member => member.Expression == name && TakesOut.Contains(member.Name.Identifier.ValueText),
           ElementAccessExpressionSyntax item => item.Expression == name && AssignedTo(item) is not null,
+          ArgumentSyntax => WriterOf(name) is not null,
           _ => false,
         }
         && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, list));
@@ -813,7 +822,7 @@ internal static class CivilWriteGuard
     /// <summary>What is handed over for a parameter at one use of its function; a list's ForEach and LINQ hand over the items of the list.</summary>
     private IReadOnlyList<ExpressionSyntax> ArgumentsAt(SyntaxNode use, IParameterSymbol parameter)
     {
-      if (use is not InvocationExpressionSyntax call) return ItemsFor(use) is { } items ? new[] { items } : Array.Empty<ExpressionSyntax>();
+      if (use is not InvocationExpressionSyntax call) return ItemsFor(use, parameter) is { } items ? new[] { items } : Array.Empty<ExpressionSyntax>();
       var arguments = call.ArgumentList.Arguments;
       if (arguments.FirstOrDefault(item => item.NameColon?.Name.Identifier.ValueText == parameter.Name) is { } named) return new[] { named.Expression };
       var index = parameter.Ordinal;
@@ -826,16 +835,48 @@ internal static class CivilWriteGuard
       return index < arguments.Count && arguments[index].NameColon is null ? new[] { arguments[index].Expression } : Array.Empty<ExpressionSyntax>();
     }
 
-    /// <summary>The list whose items a function passed to a call is run for: items.ForEach(f), Array.ForEach(items, f).</summary>
-    private ExpressionSyntax? ItemsFor(SyntaxNode passed)
+    /// <summary>
+    /// The list a parameter of a function passed to a call is one item of:
+    /// items.ForEach(f), Array.ForEach(items, f), a.Zip(b, f). The type
+    /// parameters of the called method tell which list goes to which one; null
+    /// when they do not, as for the result that Aggregate hands on.
+    /// </summary>
+    private ExpressionSyntax? ItemsFor(SyntaxNode passed, IParameterSymbol parameter)
     {
-      if (passed.Parent is not ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call } || NameOf(call.Expression) is not { } name) return null;
-      if (_model.GetSymbolInfo(call).Symbol is IMethodSymbol { IsStatic: true, MethodKind: not MethodKind.ReducedExtension })
+      if (passed.Parent is not ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax call } list } argument
+        || _model.GetSymbolInfo(call).Symbol is not IMethodSymbol method) return null;
+      var whole = (method.ReducedFrom ?? method).OriginalDefinition;
+      var isReduced = method.MethodKind == MethodKind.ReducedExtension;
+      var taker = argument.NameColon is { } named ? whole.Parameters.FirstOrDefault(item => item.Name == named.Name.Identifier.ValueText)
+        : whole.Parameters.ElementAtOrDefault(list.Arguments.IndexOf(argument) + (isReduced ? 1 : 0));
+      if ((taker?.Type as INamedTypeSymbol)?.DelegateInvokeMethod is not { } run || run.Parameters.ElementAtOrDefault(parameter.Ordinal)?.Type is not { } wanted
+        || whole.Name == "Aggregate" && parameter.Ordinal == 0) return null;
+      if (!whole.IsStatic)
       {
-        return call.ArgumentList.Arguments[0].Expression is var first && first != passed ? first : null;
+        return IsList(method.ContainingType) && wanted is ITypeParameterSymbol && whole.ContainingType.TypeArguments.Contains(wanted, SymbolEqualityComparer.Default)
+          && NameOf(call.Expression) is { } name ? ReceiverOf(name) : null;
       }
-      return ReceiverOf(name);
+      var givers = whole.Parameters.Where(giver => wanted is ITypeParameterSymbol ? IsListOf(giver.Type, wanted) : IsListOf(wanted, giver.Type)).ToList();
+      return givers.Count == 1 ? ArgumentFor(call, givers[0], isReduced) : null;
     }
+
+    /// <summary>Whether a type of a method's declaration is a list of the other: T[] or IEnumerable&lt;T&gt;; or, the other way round, the same list.</summary>
+    private static bool IsListOf(ITypeSymbol list, ITypeSymbol item)
+      => list is IArrayTypeSymbol array ? SymbolEqualityComparer.Default.Equals(array.ElementType, item)
+        : list is INamedTypeSymbol { DelegateInvokeMethod: null, TypeArguments: { Length: 1 } own } && IsList(list)
+          && (SymbolEqualityComparer.Default.Equals(own[0], item) || SymbolEqualityComparer.Default.Equals(list, item));
+
+    private ExpressionSyntax? ArgumentFor(InvocationExpressionSyntax call, IParameterSymbol parameter, bool isReduced)
+    {
+      var arguments = call.ArgumentList.Arguments;
+      if (arguments.FirstOrDefault(item => item.NameColon?.Name.Identifier.ValueText == parameter.Name) is { } named) return named.Expression;
+      var index = parameter.Ordinal - (isReduced ? 1 : 0);
+      if (index < 0) return NameOf(call.Expression) is { } name ? ReceiverOf(name) : null;
+      return index < arguments.Count && arguments[index].NameColon is null ? arguments[index].Expression : null;
+    }
+
+    private static SyntaxNode? FunctionOfParameter(IParameterSymbol parameter)
+      => parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax().Ancestors().FirstOrDefault(IsFunction);
 
     /// <summary>What a function sets its own parameter to instead of what was handed over.</summary>
     private IEnumerable<(ExpressionSyntax Expression, int? Part)> SetTo(IParameterSymbol parameter)
@@ -1090,7 +1131,7 @@ internal static class CivilWriteGuard
         AssignmentExpressionSyntax or ArgumentSyntax { Parent: TupleExpressionSyntax } => AssignedTo(target) is not null,
         PrefixUnaryExpressionSyntax step => IsStep(step.Kind()),
         PostfixUnaryExpressionSyntax step => IsStep(step.Kind()),
-        ArgumentSyntax passed => !passed.RefKindKeyword.IsKind(SyntaxKind.None) && !passed.RefKindKeyword.IsKind(SyntaxKind.InKeyword),
+        ArgumentSyntax passed => !passed.RefKindKeyword.IsKind(SyntaxKind.None) && !passed.RefKindKeyword.IsKind(SyntaxKind.InKeyword) || WriterOf(target) is not null,
         MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } member => member.Expression == target
           && member.Name.Identifier.ValueText is var method && (Reorders.Contains(method) || PutsIn.Contains(method) || TakesOut.Contains(method)),
         _ => false,
@@ -1475,7 +1516,8 @@ internal static class CivilWriteGuard
         foreach (var use in UsesOf(function))
         {
           // For no item a passed function never runs: only what is done to the items themselves is certain.
-          var given = use is InvocationExpressionSyntax || !UsesItemOf(function, next.About) ? null : ItemsFor(use);
+          var given = use is InvocationExpressionSyntax || !UsesItemOf(function, next.About) ? null
+            : next.About.OfType<IParameterSymbol>().Where(parameter => FunctionOfParameter(parameter) == function).Select(parameter => ItemsFor(use, parameter)).FirstOrDefault(items => items is not null);
           pending.Enqueue(new Place(FunctionOf(use), use, certain && (use is InvocationExpressionSyntax || given is not null && RunsAtOnce(use)),
             given is null ? Array.Empty<ISymbol>() : SymbolsOf(given)));
         }
@@ -1656,18 +1698,9 @@ internal static class CivilWriteGuard
         return;
       }
 
-      var receiver = NameOf(call.Expression) is { } name ? ReceiverOf(name) : null;
       if (method.ContainingNamespace?.ToDisplayString() == "System.Linq")
       {
-        var arguments = call.ArgumentList.Arguments;
-        if (method.Name.StartsWith("Select", StringComparison.Ordinal))
-        {
-          var lambda = arguments.Select(argument => argument.Expression).OfType<LambdaExpressionSyntax>().FirstOrDefault();
-          if (lambda is null) next(null);
-          else foreach (var result in ResultsOf(lambda.Body)) next(result);
-          return;
-        }
-        next(method.MethodKind == MethodKind.ReducedExtension ? receiver : arguments.FirstOrDefault()?.Expression);
+        FollowLinq(call, method, next);
         return;
       }
 
@@ -1681,9 +1714,45 @@ internal static class CivilWriteGuard
       }
 
       next(!method.IsStatic && (IsCivil(method.ContainingType) || IsList(method.ContainingType)) && !IsWholeObjectOf(method)
-        ? receiver
-        : null);
+        && NameOf(call.Expression) is { } name ? ReceiverOf(name) : null);
     }
+
+    /// <summary>
+    /// What a LINQ call hands on: the items of every list it is given that are
+    /// of a type in its result (both of a.Concat(b), but not b of a.Except(b)),
+    /// the single ones (Append, FirstOrDefault), and what its functions return.
+    /// </summary>
+    private void FollowLinq(InvocationExpressionSyntax call, IMethodSymbol method, Action<ExpressionSyntax?> next)
+    {
+      var whole = (method.ReducedFrom ?? method).OriginalDefinition;
+      var isReduced = method.MethodKind == MethodKind.ReducedExtension;
+      var isAny = false;
+      foreach (var parameter in whole.Parameters)
+      {
+        if (whole.Name is "Except" or "ExceptBy" or "IntersectBy" && parameter.Ordinal == 1) continue;
+        var isFunction = (parameter.Type as INamedTypeSymbol)?.DelegateInvokeMethod;
+        var made = isFunction is null ? parameter.Type : isFunction.ReturnType;
+        // The key of a group or a dictionary is no item of it.
+        if (!whole.TypeParameters.Any(item => item.Name != "TKey" && Mentions(whole.ReturnType, item) && (SymbolEqualityComparer.Default.Equals(made, item) || IsListOf(made, item)))) continue;
+        if (ArgumentFor(call, parameter, isReduced) is not { } given)
+        {
+          if (!parameter.IsOptional) next(null);
+        }
+        else if (isFunction is null) next(given);
+        else if (given is LambdaExpressionSyntax lambda) foreach (var result in ResultsOf(lambda.Body)) next(result);
+        else next(null);
+        isAny = true;
+      }
+      // Cast and OfType say nothing about where the items come from.
+      if (!isAny) next(ArgumentFor(call, whole.Parameters[0], isReduced));
+    }
+
+    private static bool Mentions(ITypeSymbol type, ITypeSymbol item) => SymbolEqualityComparer.Default.Equals(type, item) || type switch
+    {
+      IArrayTypeSymbol array => Mentions(array.ElementType, item),
+      INamedTypeSymbol named => named.TypeArguments.Any(own => Mentions(own, item)),
+      _ => false,
+    };
 
     /// <summary>The text of a function of the script; null for any other.</summary>
     private SyntaxNode? BodyOf(IMethodSymbol method)
@@ -1764,7 +1833,7 @@ internal static class CivilWriteGuard
           case ParameterSyntax when symbol is IParameterSymbol parameter:
             // items.Where(item => ...), items.ForEach(item => ...): one item of the list.
             var given = OwnFunctionOf(parameter) is { } function ? UsesOf(function).SelectMany(use => ArgumentsAt(use, parameter))
-              : declaration.Ancestors().FirstOrDefault(IsFunction) is { } lambda && ItemsFor(lambda) is { } items ? new[] { items }
+              : declaration.Ancestors().FirstOrDefault(IsFunction) is { } lambda && ItemsFor(lambda, parameter) is { } items ? new[] { items }
               : Enumerable.Empty<ExpressionSyntax>();
             values.AddRange(given.Select(argument => (argument, (int?)null)));
             break;
@@ -1791,8 +1860,10 @@ internal static class CivilWriteGuard
         while (target.Parent is ElementAccessExpressionSyntax item && item.Expression == target) target = item;
         var added = target != use && AssignedTo(target) is { } put ? put
           : target.Parent is MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax call } access && access.Expression == target
-            && PutsIn.Contains(access.Name.Identifier.ValueText) && call.ArgumentList.Arguments.LastOrDefault() is { } last
-            ? (last.Expression, null)
+            && PutsIn.Contains(access.Name.Identifier.ValueText) && call.ArgumentList.Arguments is { Count: > 0 } items
+            // A priority queue takes the item first.
+            ? ((access.Name.Identifier.ValueText == "Enqueue" ? items[0] : items.Last()).Expression, null)
+          : WriterOf(target) is { } writer ? (writer, Elsewhere)
             : ((ExpressionSyntax, int?)?)null;
         if (added is null) continue;
         values.Add(added.Value);
