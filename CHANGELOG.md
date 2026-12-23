@@ -25,17 +25,20 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 - **More shapes.** Also covered: items put into or taken out of a list around the upgrade, one part
   of a tuple, a variable or parameter that is set to another object, an object opened twice by the
   same id, a downgrade in an earlier round of a loop, an argument that changes what the call then
-  upgrades, functions with `yield`, extension functions.
+  upgrades, functions with `yield`, extension functions. Further, functions that call themselves,
+  variables that change places (`(p, q) = (q, p)`) or are set through `ref` and `out`, functions
+  handed to a function of the script or kept for later, a list known under two names or kept in a
+  dictionary, fields of classes the script declares, and a downgrade of an object that cannot be told.
 
-**Evidence boundaries.** Offline: 147 script shapes (83 before), each as query, preview and write,
+**Evidence boundaries.** Offline: 168 script shapes (83 before), each as query, preview and write,
 against the Civil 3D 2025 metadata, and all 70 recipes, on Roslyn 4.12 and 4.0.1. A throwaway tool,
 not part of the repository, also made random scripts, really ran them on stand-in types that record
 whether an object was open for write, and compared that with the verdict of the guard. It found
-eleven of the shapes above. On the finished code, 4600 such scripts showed no wrong change that
-passed without a refusal or a note, and no right one that was refused; about one in five got a note
-although nothing was wrong with it. Not proven: this version in a running Civil 3D;
-`scripts/live-checks/write-guard-and-plot.mjs` has two new cases for it (G2d, G4d). The guard stays
-a check of the script's text, not a proof.
+many of the shapes above; two came from the review of the pull request. On the finished code, 4290
+such scripts showed no wrong change that passed without a refusal or a note, and no right one that
+was refused; about one in four got a note although nothing was wrong with it. Not proven: this
+version in a running Civil 3D; `scripts/live-checks/write-guard-and-plot.mjs` has two new cases for
+it (G2d, G4d). The guard stays a check of the script's text, not a proof.
 
 ## 2026-12-21 · Write guard for queries and previews, readiness for .NET 10
 

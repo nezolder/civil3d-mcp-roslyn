@@ -225,6 +225,11 @@ internal static class CivilWriteGuard
     private readonly Dictionary<object, IReadOnlyList<Place>> _places = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, IReadOnlyList<SyntaxNode>> _uses = new();
     private readonly Dictionary<AccessChange, HashSet<ISymbol>> _reach = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxNode, HashSet<SyntaxNode>> _callers = new();
+    /// <summary>The lists that are kept in several variables; for each variable, all that may hold the same list.</summary>
+    private readonly Dictionary<ISymbol, HashSet<ISymbol>> _sameLists = new(SymbolEqualityComparer.Default);
+    /// <summary>The functions that run themselves again; for each, whether every round gets the same objects.</summary>
+    private readonly Dictionary<SyntaxNode, bool> _recursive = new();
     /// <summary>Upgraded variables of which one of several earlier values may be meant.</summary>
     private readonly HashSet<ExpressionSyntax> _several = new();
     private int _steps;
@@ -282,6 +287,9 @@ internal static class CivilWriteGuard
       _places.Clear();
       _uses.Clear();
       _reach.Clear();
+      _callers.Clear();
+      CollectSameLists();
+      _recursive.Clear();
       var found = new List<(SyntaxNode Call, ExpressionSyntax Held, bool ById, bool Down)>();
       foreach (var call in _root.DescendantNodes().OfType<InvocationExpressionSyntax>())
       {
@@ -299,7 +307,33 @@ internal static class CivilWriteGuard
           down ? SourcesOf(held) : Array.Empty<ExpressionSyntax>(), null, null), new HashSet<SyntaxNode>());
       }
       _places.Clear();
+      foreach (var function in _root.DescendantNodes().Where(IsFunction))
+      {
+        if (CallersOf(function).Contains(function)) _recursive[function] = GetsTheSameAgain(function);
+      }
     }
+
+    private void CollectSameLists()
+    {
+      _sameLists.Clear();
+      foreach (var name in _root.DescendantNodes().OfType<IdentifierNameSyntax>())
+      {
+        SyntaxNode whole = name;
+        while (whole.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax or PostfixUnaryExpressionSyntax) whole = whole.Parent;
+        var other = whole.Parent switch
+        {
+          EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } => _model.GetDeclaredSymbol(declarator),
+          AssignmentExpressionSyntax set when set.Right == whole => _model.GetSymbolInfo(set.Left).Symbol,
+          ArgumentSyntax argument => ParameterOf(argument),
+          _ => null,
+        };
+        if (other is null || !IsVariable(other) || !IsList(TypeOf(other)) || _model.GetSymbolInfo(name).Symbol is not { } list || !IsVariable(list)) continue;
+        var same = SameLists(list).Concat(SameLists(other)).ToHashSet<ISymbol>(SymbolEqualityComparer.Default);
+        foreach (var symbol in same) _sameLists[symbol] = same;
+      }
+    }
+
+    private IEnumerable<ISymbol> SameLists(ISymbol list) => _sameLists.TryGetValue(list, out var same) ? same : new[] { list };
 
     /// <summary>One change of the open mode, and the same about what is handed over at each use of the function it is in.</summary>
     private void AddAccessChange(AccessChange change, HashSet<SyntaxNode> passed)
@@ -311,9 +345,12 @@ internal static class CivilWriteGuard
       }
       var owners = change.Holders.Keys.OfType<IParameterSymbol>().Select(parameter => (Parameter: parameter, Function: OwnFunctionOf(parameter))).ToList();
       var function = change.Call.Ancestors().FirstOrDefault(node => owners.Any(owner => owner.Function == node));
-      var open = owners.Any(owner => owner.Function is null && ValuesOf(owner.Parameter).Count == 0)
+      var open = change.Open || owners.Any(owner => owner.Function is null && ValuesOf(owner.Parameter).Count == 0)
+        || change.Holders.Keys.Any(holder => ValuesOf(holder).Any(value => value.Part == Elsewhere && value.Expression is not InvocationExpressionSyntax))
         || change.Held.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
           .Any(call => _model.GetSymbolInfo(call).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke });
+      open |= change.Down && change.OpenedBy.Any(source => source is not (LiteralExpressionSyntax or BaseObjectCreationExpressionSyntax)
+        && !(source is InvocationExpressionSyntax opened && OpenModeOf(opened) is not null));
       change = change with { Within = function, Open = open };
       _accessChanges.Add(change);
       if (function is null || !passed.Add(function)) return;
@@ -338,6 +375,8 @@ internal static class CivilWriteGuard
           Certain = change.Certain && places.Any(place => place.Node == use && place.Certain),
           OpenedBy = change.Down ? given.SelectMany(item => SourcesOf(item.argument)).ToList() : change.OpenedBy,
           Inner = change,
+          // Handed on in a way that does not show for what it runs.
+          Open = given.Count == 0,
         }, passed);
       }
       passed.Remove(function);
@@ -347,8 +386,8 @@ internal static class CivilWriteGuard
 
     /// <summary>
     /// The variables an expression is made of, and those they were set from;
-    /// each with whether the expression means all of it at that place. A
-    /// parameter of the script's own function ends the search.
+    /// each with whether the expression means all of it at that place. Inside
+    /// a function of the script its parameter ends the search.
     /// </summary>
     private void CollectHolders(ExpressionSyntax expression, Dictionary<ISymbol, bool> into, bool whole, SyntaxNode at, int depth)
     {
@@ -361,9 +400,10 @@ internal static class CivilWriteGuard
         var all = whole && MeansAllOf(name, expression) && !(depth > 0 && IsReplacedBetween(symbol, name, at));
         if (into.TryGetValue(symbol, out var known) && (known || !all)) continue;
         into[symbol] = all;
-        if (symbol is IParameterSymbol parameter && OwnFunctionOf(parameter) is not null)
+        if (symbol is IParameterSymbol parameter && OwnFunctionOf(parameter) is { } function)
         {
-          foreach (var value in SetTo(parameter)) CollectHolders(value, into, false, at, depth + 1);
+          // Outside its function, what a function has put into a list is any of its arguments.
+          foreach (var value in function.Span.Contains(at.Span) ? SetTo(parameter) : ValuesOf(parameter)) CollectHolders(value.Expression, into, false, at, depth + 1);
           continue;
         }
         var isList = IsList(TypeOf(symbol));
@@ -371,7 +411,7 @@ internal static class CivilWriteGuard
         foreach (var value in ValuesOf(symbol))
         {
           var (source, meant) = value.Part is not { } part ? (value.Expression, true)
-            : Unwrap(value.Expression) is TupleExpressionSyntax tuple && part < tuple.Arguments.Count ? (tuple.Arguments[part].Expression, true)
+            : Unwrap(value.Expression) is TupleExpressionSyntax tuple && part >= 0 && part < tuple.Arguments.Count ? (tuple.Arguments[part].Expression, true)
             : (value.Expression, false);
           // What is put into a list later, or perhaps not at all, is not in it here.
           if (isList && PutBy(source) is { } put) meant = meant && all && one && IsPutBefore(put, source, at);
@@ -397,12 +437,7 @@ internal static class CivilWriteGuard
     /// <summary>Whether a variable may be set to something else after it is read at one place and before the other place.</summary>
     private bool IsReplacedBetween(ISymbol symbol, SyntaxNode read, SyntaxNode then)
       => _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText == symbol.Name
-        && name.Parent switch
-        {
-          AssignmentExpressionSyntax set => set.Left == name,
-          ArgumentSyntax passed => passed.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword,
-          _ => false,
-        }
+        && SetHere(name) is not null
         && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, symbol)
         && PlacesOf(name) is var places
         && Compare(PlacesOf(read), places, null) != Earlier.No
@@ -418,8 +453,10 @@ internal static class CivilWriteGuard
       var isList = IsList(TypeOf(symbol));
       var values = ValuesOf(symbol).Select(value => value.Expression)
         .Where(value => value is not (LiteralExpressionSyntax or DefaultExpressionSyntax) && !(isList && PutBy(value) is InvocationExpressionSyntax)).ToList();
-      return values.Count > 1 || values.Any(value => value.Parent is AssignmentExpressionSyntax set && set.Right == value
-        && set.Ancestors().Any(node => IsLoop(node) && !symbol.DeclaringSyntaxReferences.Any(declared => node.Span.Contains(declared.Span))));
+      return values.Count > 1 || _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText == symbol.Name
+        && SetHere(name) is { } set && set.Expression is not (LiteralExpressionSyntax or DefaultExpressionSyntax)
+        && name.Ancestors().Any(node => IsLoop(node) && !symbol.DeclaringSyntaxReferences.Any(declared => node.Span.Contains(declared.Span)))
+        && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, symbol));
     }
 
     /// <summary>The call or assignment that puts this expression into a list: list.Add(x), list[i] = x.</summary>
@@ -436,7 +473,7 @@ internal static class CivilWriteGuard
         && name.Parent switch
         {
           MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } member => member.Expression == name && TakesOut.Contains(member.Name.Identifier.ValueText),
-          ElementAccessExpressionSyntax { Parent: AssignmentExpressionSyntax set } item => item.Expression == name && set.Left == item,
+          ElementAccessExpressionSyntax item => item.Expression == name && AssignedTo(item) is not null,
           _ => false,
         }
         && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, list));
@@ -580,6 +617,24 @@ internal static class CivilWriteGuard
     /// </summary>
     private Origin OriginAt(ExpressionSyntax receiver, SyntaxNode at)
     {
+      var again = _recursive.Count > 0 && RunsAgain(at);
+      var origin = OriginOnWays(receiver, at, again);
+      if (_recursive.Count == 0) return origin;
+      if (again)
+      {
+        // The ways end before the second round. Only what is opened for write
+        // where it comes from, in every round, needs no order to be right.
+        _at = null;
+        var opened = OriginOf(receiver);
+        _at = at;
+        if (opened == Origin.Fresh || opened == Origin.Write && !_accessChanges.Any(change => change.Down)) return opened;
+        return origin == Origin.Read && !IsLostInRounds(down: false) ? Origin.Read : Origin.Unknown;
+      }
+      return origin == Origin.Read && IsLostInRounds(down: false) || origin == Origin.Write && IsLostInRounds(down: true) ? Origin.Unknown : origin;
+    }
+
+    private Origin OriginOnWays(ExpressionSyntax receiver, SyntaxNode at, bool again)
+    {
       var ways = WaysTo(at);
       var origins = new HashSet<Origin>();
       try
@@ -588,7 +643,7 @@ internal static class CivilWriteGuard
         {
           _way = way;
           var origin = IsHeldForWrite(receiver) ? Origin.Write : OriginOf(receiver);
-          if (origin == Origin.Read && (ways.Count == 1 || IsSureToRun(at, receiver))) return Origin.Read;
+          if (origin == Origin.Read && (ways.Count == 1 && !again || IsSureToRun(at, receiver))) return Origin.Read;
           origins.Add(origin);
         }
       }
@@ -596,7 +651,7 @@ internal static class CivilWriteGuard
       {
         _way = new Dictionary<SyntaxNode, SyntaxNode>();
       }
-      if (ways.Count >= MaxWays || origins.Contains(Origin.Unknown)) return Origin.Unknown;
+      if (again || ways.Count >= MaxWays || origins.Contains(Origin.Unknown)) return Origin.Unknown;
       if (origins.Count == 1) return origins.First();
       return origins.Contains(Origin.Read) ? Origin.Unknown : Origin.Write;
     }
@@ -628,6 +683,52 @@ internal static class CivilWriteGuard
         way.Remove(function);
       }
     }
+
+    /// <summary>The functions a function is run from, directly or through others.</summary>
+    private HashSet<SyntaxNode> CallersOf(SyntaxNode function)
+    {
+      if (_callers.TryGetValue(function, out var known)) return known;
+      var callers = new HashSet<SyntaxNode>();
+      var pending = new Queue<SyntaxNode>();
+      pending.Enqueue(function);
+      while (pending.TryDequeue(out var next))
+      {
+        foreach (var use in UsesOf(next))
+        {
+          if (FunctionOf(use) is var caller && caller != _root && callers.Add(caller)) pending.Enqueue(caller);
+        }
+      }
+      return _callers[function] = callers;
+    }
+
+    /// <summary>Whether a function that calls itself hands over its own parameters as they are; numbers and texts may differ.</summary>
+    private bool GetsTheSameAgain(SyntaxNode function)
+      => UsesOf(function).Where(use => FunctionOf(use) == function || CallersOf(FunctionOf(use)).Contains(function)).All(use =>
+        use is InvocationExpressionSyntax call && FunctionOf(use) == function && _model.GetSymbolInfo(call).Symbol is IMethodSymbol method
+        && method.Parameters.All(parameter => parameter.Type.TypeKind == TypeKind.Enum
+          || parameter.Type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_String
+          || ArgumentsAt(use, parameter) is [var argument] && _model.GetSymbolInfo(Unwrap(argument)).Symbol is IParameterSymbol own
+            && own.Name == parameter.Name && own.Ordinal == parameter.Ordinal && OwnFunctionOf(own) == function && !IsSetSomewhere(own)));
+
+    private bool IsSetSomewhere(ISymbol variable)
+      => _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText == variable.Name && IsSetAt(name)
+        && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, variable));
+
+    /// <summary>
+    /// Whether the change may run again in a later round of a function that
+    /// calls itself, on another object or after the open mode was changed.
+    /// </summary>
+    private bool RunsAgain(SyntaxNode at)
+      => FunctionOf(at) is var inner && inner != _root && CallersOf(inner).Append(inner).Any(function => _recursive.TryGetValue(function, out var same)
+        && (!same || _accessChanges.Any(change => change.Inner is null && IsRunBy(function, change))));
+
+    private bool IsRunBy(SyntaxNode function, AccessChange change)
+      => FunctionOf(change.Call) is var inner && inner != _root && (inner == function || CallersOf(inner).Contains(function));
+
+    /// <summary>Whether an object may be upgraded or downgraded in a later round that was not followed, as it is handed over there in another place.</summary>
+    private bool IsLostInRounds(bool down)
+      => _recursive.Any(function => !function.Value && _accessChanges.Any(change => change.Inner is null && change.Down == down && IsRunBy(function.Key, change)
+        && change.Holders.Keys.OfType<IParameterSymbol>().Any(parameter => OwnFunctionOf(parameter) is not null)));
 
     /// <summary>Whether every function on the way gets to the change when it is called.</summary>
     private bool IsSureToRun(SyntaxNode at, ExpressionSyntax receiver)
@@ -737,9 +838,47 @@ internal static class CivilWriteGuard
     }
 
     /// <summary>What a function sets its own parameter to instead of what was handed over.</summary>
-    private IEnumerable<ExpressionSyntax> SetTo(IParameterSymbol parameter)
-      => ValuesOf(parameter).Select(value => value.Expression).Where(value => value.Parent is AssignmentExpressionSyntax set && set.Right == value
-        && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(set.Left).Symbol, parameter));
+    private IEnumerable<(ExpressionSyntax Expression, int? Part)> SetTo(IParameterSymbol parameter)
+      => _root.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name => name.Identifier.ValueText == parameter.Name)
+        .Select(name => (Name: name, Value: SetHere(name))).Where(set => set.Value is not null
+          && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(set.Name).Symbol, parameter)).Select(set => set.Value!.Value);
+
+    /// <summary>The part of a value that cannot be told: set by a call through "ref" or "out".</summary>
+    private const int Elsewhere = -1;
+
+    /// <summary>What a variable is set to where its name stands; null where it is only read.</summary>
+    private static (ExpressionSyntax Expression, int? Part)? SetHere(IdentifierNameSyntax name) => name.Parent switch
+    {
+      ArgumentSyntax passed when passed.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword => (name, Elsewhere),
+      _ => AssignedTo(name),
+    };
+
+    /// <summary>What a call sets a variable to that is passed by "ref" or "out": for a function of the script what it sets its parameter to.</summary>
+    private IEnumerable<(ExpressionSyntax Expression, int? Part)> HandedBack(ArgumentSyntax passed)
+    {
+      if (ParameterOf(passed) is { } parameter) return SetTo(parameter);
+      return new[] { (passed.Parent?.Parent as InvocationExpressionSyntax ?? passed.Expression, (int?)Elsewhere) };
+    }
+
+    /// <summary>What a target is set to: by "a = b", or as one of several by "(a, b) = (b, a)" and "foreach ((a, b) in pairs)".</summary>
+    private static (ExpressionSyntax Expression, int? Part)? AssignedTo(ExpressionSyntax target)
+    {
+      var parts = new Stack<int>();
+      while (target.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax whole } item)
+      {
+        parts.Push(whole.Arguments.IndexOf(item));
+        target = whole;
+      }
+      var value = target.Parent switch
+      {
+        AssignmentExpressionSyntax set when set.Left == target => set.Right,
+        ForEachVariableStatementSyntax loop when loop.Variable == target => loop.Expression,
+        _ => null,
+      };
+      if (value is null) return null;
+      while (parts.Count > 0 && Unwrap(value) is TupleExpressionSyntax given && parts.Peek() < given.Arguments.Count) value = given.Arguments[parts.Pop()].Expression;
+      return (value, parts.Count switch { 0 => null, 1 => parts.Pop(), _ => Elsewhere });
+    }
 
     /// <summary>All variables something is made of, and those they were set from.</summary>
     private IReadOnlyCollection<ISymbol> SymbolsOf(SyntaxNode node)
@@ -884,10 +1023,11 @@ internal static class CivilWriteGuard
     /// another one or a list more than then, before the judged change.
     /// </summary>
     private bool IsUndone(AccessChange up, IReadOnlyCollection<ISymbol> variables)
-      => _accessChanges.Any(down => down.Down && ReachOf(down).Overlaps(ReachOf(up))
-          && IsBefore(up, down) && HappensBefore(down, null) != Earlier.No)
-        || _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => variables.Any(variable => variable.Name == name.Identifier.ValueText)
-          && IsSetAt(name) && _model.GetSymbolInfo(name).Symbol is { } symbol && variables.Contains(symbol, SymbolEqualityComparer.Default)
+      => _accessChanges.Any(down => down.Down && (down.Open || ReachOf(down).Overlaps(ReachOf(up)))
+          && (IsBefore(up, down) || PlacesOf(down).Any(place => CallThatRuns(place.Node) is not null || RunsLater(place.Node))) && HappensBefore(down, null) != Earlier.No)
+        || _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => variables.SelectMany(SameLists).Any(variable => variable.Name == name.Identifier.ValueText)
+          && IsSetAt(name) && _model.GetSymbolInfo(name).Symbol is { } symbol
+          && (variables.Contains(symbol, SymbolEqualityComparer.Default) || SetHere(name) is null && variables.SelectMany(SameLists).Contains(symbol, SymbolEqualityComparer.Default))
           && PlacesOf(name) is var places
           && IsAfter(up, Compare(PlacesOf(up), places, null), name) && Compare(places, PlacesOnWay(_at!, _way), null) != Earlier.No);
 
@@ -930,12 +1070,16 @@ internal static class CivilWriteGuard
 
     private IReadOnlyCollection<ISymbol> VariablesOf(ExpressionSyntax expression)
       => expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Select(name => _model.GetSymbolInfo(name).Symbol)
-        .OfType<ISymbol>().Where(IsVariable).ToList();
+        .OfType<ISymbol>().Where(symbol => IsVariable(symbol) || IsOwnMember(symbol)).ToList();
+
+    /// <summary>A field or property of a class the script declares.</summary>
+    private bool IsOwnMember(ISymbol symbol) => symbol is IFieldSymbol or IPropertySymbol && !IsVariable(symbol)
+      && symbol.DeclaringSyntaxReferences.Any(reference => reference.SyntaxTree == _root.SyntaxTree);
 
     /// <summary>Whether a variable, or an item of the list in it, gets another value here.</summary>
     private bool IsSetAt(IdentifierNameSyntax name)
     {
-      ExpressionSyntax target = name;
+      ExpressionSyntax target = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
       while (target.Parent is ElementAccessExpressionSyntax element && element.Expression == target
         || target.Parent is MemberAccessExpressionSyntax part && part.Expression == target && TupleFieldOf(part) is not null)
       {
@@ -943,7 +1087,7 @@ internal static class CivilWriteGuard
       }
       return target.Parent switch
       {
-        AssignmentExpressionSyntax set => set.Left == target,
+        AssignmentExpressionSyntax or ArgumentSyntax { Parent: TupleExpressionSyntax } => AssignedTo(target) is not null,
         PrefixUnaryExpressionSyntax step => IsStep(step.Kind()),
         PostfixUnaryExpressionSyntax step => IsStep(step.Kind()),
         ArgumentSyntax passed => !passed.RefKindKeyword.IsKind(SyntaxKind.None) && !passed.RefKindKeyword.IsKind(SyntaxKind.InKeyword),
@@ -1042,7 +1186,7 @@ internal static class CivilWriteGuard
 
     /// <summary>Whether an object this call opened for write may be downgraded before the judged change; a later upgrade is found with its variable.</summary>
     private bool IsDowngraded(InvocationExpressionSyntax opened)
-      => _at is not null && _accessChanges.Any(change => change.Down && change.OpenedBy.OfType<InvocationExpressionSyntax>().Any(call => MayBeSame(call, opened))
+      => _at is not null && _accessChanges.Any(change => change.Down && (change.Open || change.OpenedBy.OfType<InvocationExpressionSyntax>().Any(call => MayBeSame(call, opened)))
         && HappensBefore(change, _model.GetSymbolInfo(Unwrap(change.Held)).Symbol) != Earlier.No);
 
     /// <summary>
@@ -1090,6 +1234,44 @@ internal static class CivilWriteGuard
       => holder?.DeclaringSyntaxReferences.Any(declared => node.Span.Contains(declared.Span)) == true;
 
     private Earlier InOrder(Place place, SyntaxNode second, ISymbol? holder)
+    {
+      var order = InText(place, second, holder);
+      return order == Earlier.No && MayRunAfter(second, place.Node) ? Earlier.Maybe : order;
+    }
+
+    /// <summary>
+    /// Whether a function that is handed on where it stands may run after a
+    /// statement: anywhere inside the call when a function of the script only
+    /// calls it, and at any later time when it is kept or read by LINQ later.
+    /// </summary>
+    private bool MayRunAfter(SyntaxNode passed, SyntaxNode first)
+      => CallThatRuns(passed) is var call && (call is null ? RunsLater(passed) : call.Span.Contains(first.Span));
+
+    private bool RunsLater(SyntaxNode passed)
+      => passed is ExpressionSyntax and not InvocationExpressionSyntax && CallThatRuns(passed) is null && !RunsAtOnce(passed)
+        && _model.GetTypeInfo((ExpressionSyntax)passed).ConvertedType is INamedTypeSymbol { DelegateInvokeMethod: not null };
+
+    /// <summary>The call of a function of the script that a function is handed to, when it only calls it.</summary>
+    private InvocationExpressionSyntax? CallThatRuns(SyntaxNode passed)
+      => passed.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax call } } argument && ParameterOf(argument) is { } parameter
+        && parameter.Type is INamedTypeSymbol { DelegateInvokeMethod: not null }
+        && _root.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name => name.Identifier.ValueText == parameter.Name
+          && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, parameter)).All(name =>
+            name.Parent is InvocationExpressionSyntax run && run.Expression == name && FunctionOf(name) == OwnFunctionOf(parameter))
+          ? call
+          : null;
+
+    /// <summary>The parameter of a function of the script an argument is handed over for.</summary>
+    private IParameterSymbol? ParameterOf(ArgumentSyntax argument)
+    {
+      if (argument.Parent is not ArgumentListSyntax { Parent: InvocationExpressionSyntax call } list
+        || _model.GetSymbolInfo(call).Symbol is not IMethodSymbol method || BodyOf(method) is null) return null;
+      var parameters = method.OriginalDefinition.Parameters;
+      return argument.NameColon is { } named ? parameters.FirstOrDefault(item => item.Name == named.Name.Identifier.ValueText)
+        : parameters.ElementAtOrDefault(list.Arguments.IndexOf(argument));
+    }
+
+    private Earlier InText(Place place, SyntaxNode second, ISymbol? holder)
     {
       var (function, first) = (place.Function, place.Node);
       // An argument is evaluated before the call it is passed to, and a value before it is set.
@@ -1430,7 +1612,7 @@ internal static class CivilWriteGuard
         if (WriteAccess(symbol) != Earlier.No)
         {
           // "all.Add(a)" in a loop, then a.UpgradeOpen(): that is the last one only.
-          if (path.Count > 0 && _accessChanges.Any(up => !up.Down && up.Holders.ContainsKey(symbol) && IsReplacedBetween(symbol, expression, up.Call))) _several.Add(expression);
+          if (depth > 0 && _accessChanges.Any(up => !up.Down && up.Holders.ContainsKey(symbol) && IsReplacedBetween(symbol, expression, up.Call))) _several.Add(expression);
           sources.Add(expression);
           return;
         }
@@ -1438,7 +1620,8 @@ internal static class CivilWriteGuard
         if (values.Count == 0) sources.Add(expression);
         foreach (var value in values)
         {
-          if (value.Part is not { } part) Next(value.Expression);
+          if (value.Part == Elsewhere) sources.Add(expression);
+          else if (value.Part is not { } part) Next(value.Expression);
           else FollowPart(value.Expression, null, part, Next, path, depth);
         }
         path.Remove(symbol);
@@ -1462,7 +1645,7 @@ internal static class CivilWriteGuard
     /// <summary>What a parameter is at the use of its function that is on the way looked at; null when it is none of these.</summary>
     private IReadOnlyList<(ExpressionSyntax Expression, int? Part)>? HandedOver(ISymbol symbol)
       => symbol is IParameterSymbol parameter && OwnFunctionOf(parameter) is { } function && _way.TryGetValue(function, out var use)
-        ? ArgumentsAt(use, parameter).Concat(SetTo(parameter)).Select(argument => (argument, (int?)null)).ToList()
+        ? ArgumentsAt(use, parameter).Select(argument => (argument, (int?)null)).Concat(SetTo(parameter)).ToList()
         : null;
 
     private void FollowCall(InvocationExpressionSyntax call, Action<ExpressionSyntax?> next, HashSet<ISymbol> path)
@@ -1535,9 +1718,9 @@ internal static class CivilWriteGuard
       // "t.Item1 = other": found by the part alone, whichever tuple it is.
       if (member is IFieldSymbol field && NameOfPart(field) is { } own)
       {
-        foreach (var set in _root.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+        foreach (var part in _root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
         {
-          if (set.Left is MemberAccessExpressionSyntax left && TupleFieldOf(left) is { } other && NameOfPart(other) == own) next(set.Right);
+          if (AssignedTo(part) is { } set && TupleFieldOf(part) is { } other && NameOfPart(other) == own) next(set.Part is null ? set.Expression : null);
         }
       }
       foreach (var holder in holders)
@@ -1572,6 +1755,9 @@ internal static class CivilWriteGuard
           case ForEachStatementSyntax loop:
             values.Add((loop.Expression, null));
             break;
+          case SingleVariableDesignationSyntax { Parent: DeclarationExpressionSyntax { Parent: ArgumentSyntax { Parent: ArgumentListSyntax } passed } }:
+            values.AddRange(HandedBack(passed));
+            break;
           case SingleVariableDesignationSyntax designation when DesignatedBy(designation) is { } matched:
             values.Add(matched);
             break;
@@ -1587,19 +1773,29 @@ internal static class CivilWriteGuard
 
       foreach (var use in _root.DescendantNodes().OfType<IdentifierNameSyntax>())
       {
-        if (use.Identifier.ValueText != symbol.Name) continue;
-        var added = use.Parent switch
+        if (use.Identifier.ValueText != symbol.Name && !SameLists(symbol).Any(same => same.Name == use.Identifier.ValueText)) continue;
+        if (use.Parent is ArgumentSyntax passed && SetHere(use) is { Part: Elsewhere })
         {
-          AssignmentExpressionSyntax assignment when assignment.Left == use => assignment.Right,
-          ElementAccessExpressionSyntax { Parent: AssignmentExpressionSyntax set } item when item.Expression == use && set.Left == item => set.Right,
-          MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax call } access when access.Expression == use
-            && PutsIn.Contains(access.Name.Identifier.ValueText)
-            => call.ArgumentList.Arguments.LastOrDefault()?.Expression,
-          _ => null,
-        };
-        if (added is null || !SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(use).Symbol, symbol)) continue;
-        if (use.Parent is not AssignmentExpressionSyntax && !IsList(TypeOf(symbol))) continue;
-        values.Add((added, null));
+          if (SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(use).Symbol, symbol)) values.AddRange(HandedBack(passed));
+          continue;
+        }
+        if (_model.GetSymbolInfo(use).Symbol is not { } found) continue;
+        if (SetHere(use) is { } set)
+        {
+          if (SymbolEqualityComparer.Default.Equals(found, symbol)) values.Add(set);
+          continue;
+        }
+        if (!IsList(TypeOf(symbol)) || !SameLists(symbol).Contains(found, SymbolEqualityComparer.Default)) continue;
+        // list[i] = x, list.Add(x), and groups[key].Add(x) for a list in the list.
+        ExpressionSyntax target = use;
+        while (target.Parent is ElementAccessExpressionSyntax item && item.Expression == target) target = item;
+        var added = target != use && AssignedTo(target) is { } put ? put
+          : target.Parent is MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax call } access && access.Expression == target
+            && PutsIn.Contains(access.Name.Identifier.ValueText) && call.ArgumentList.Arguments.LastOrDefault() is { } last
+            ? (last.Expression, null)
+            : ((ExpressionSyntax, int?)?)null;
+        if (added is null) continue;
+        values.Add(added.Value);
       }
       return _values[symbol] = values;
     }
