@@ -128,6 +128,12 @@ internal static class CivilWriteGuard
     "Aggregate", "Average", "Max", "Min", "Sum", "ToArray", "ToDictionary", "ToHashSet", "ToList", "ToLookup",
   };
 
+  // Methods that "using", "foreach", "var (a, b) = x" and "new() { a, b }" call without naming them.
+  private static readonly HashSet<string> RunsByItself = new(StringComparer.Ordinal)
+  {
+    "Dispose", "GetEnumerator", "MoveNext", "Deconstruct", "Add", "GetAwaiter", "Slice",
+  };
+
   /// <summary>Methods that put an item into a list.</summary>
   private static readonly HashSet<string> PutsIn = new(StringComparer.Ordinal)
   {
@@ -232,11 +238,16 @@ internal static class CivilWriteGuard
     private readonly Dictionary<SyntaxNode, HashSet<SyntaxNode>> _callers = new();
     /// <summary>The lists that are kept in several variables; for each variable, all that may hold the same list.</summary>
     private readonly Dictionary<ISymbol, HashSet<ISymbol>> _sameLists = new(SymbolEqualityComparer.Default);
+    /// <summary>The members of classes that run where their name does not stand.</summary>
+    private readonly HashSet<SyntaxNode> _unseen = new();
+    private bool? _unseenSets;
     /// <summary>For each name the script declares, all names that statements connect it with.</summary>
     private Dictionary<ISymbol, HashSet<ISymbol>>? _together;
     private readonly Dictionary<ExpressionSyntax, IReadOnlyList<HashSet<ISymbol>?>> _groups = new();
     private IReadOnlyList<(ExpressionSyntax Tuple, string Part, ExpressionSyntax? Value)>? _partsSet;
     private readonly HashSet<ExpressionSyntax> _partsFollowed = new();
+    /// <summary>Whether what is followed may have been set by another call than the one on the way.</summary>
+    private bool _anyCall;
     /// <summary>The functions that run themselves again; for each, whether every round gets the same objects.</summary>
     private readonly Dictionary<SyntaxNode, bool> _recursive = new();
     /// <summary>Upgraded variables of which one of several earlier values may be meant.</summary>
@@ -297,6 +308,9 @@ internal static class CivilWriteGuard
       _uses.Clear();
       _reach.Clear();
       _callers.Clear();
+      _unseen.Clear();
+      _unseen.UnionWith(_root.DescendantNodes().Where(IsUnseen));
+      _unseenSets = null;
       CollectSameLists();
       _recursive.Clear();
       var found = new List<(SyntaxNode Call, ExpressionSyntax Held, bool ById, bool Down)>();
@@ -399,7 +413,7 @@ internal static class CivilWriteGuard
       }
       var owners = change.Holders.Keys.OfType<IParameterSymbol>().Select(parameter => (Parameter: parameter, Function: OwnFunctionOf(parameter))).ToList();
       var function = change.Call.Ancestors().FirstOrDefault(node => owners.Any(owner => owner.Function == node));
-      var open = change.Open || owners.Any(owner => owner.Function is null && ValuesOf(owner.Parameter).Count == 0)
+      var open = change.Open || UnseenAround(change.Call) is not null || owners.Any(owner => owner.Function is null && ValuesOf(owner.Parameter).Count == 0)
         || change.Holders.Keys.Any(holder => ValuesOf(holder).Any(value => value.Part == Elsewhere && value.Expression is not InvocationExpressionSyntax))
         || change.Held.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
           .Any(call => _model.GetSymbolInfo(call).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke });
@@ -1130,7 +1144,7 @@ internal static class CivilWriteGuard
       {
         if (up.Down || match(up) is not { } certain) continue;
         var earlier = HappensBefore(up, holder, within);
-        if (earlier == Earlier.Yes && (!certain || IsUndone(up, variables))) earlier = Earlier.Maybe;
+        if (earlier == Earlier.Yes && (!certain || UnseenSets() || IsUndone(up, variables))) earlier = Earlier.Maybe;
         if (earlier > result) result = earlier;
       }
       return result;
@@ -1142,7 +1156,7 @@ internal static class CivilWriteGuard
     /// </summary>
     private bool IsUndone(AccessChange up, IReadOnlyCollection<ISymbol> variables)
       => _accessChanges.Any(down => down.Down && (down.Open || ReachOf(down).Overlaps(ReachOf(up)))
-          && (IsBefore(up, down) || PlacesOf(down).Any(place => CallThatRuns(place.Node) is not null || RunsLater(place.Node))) && HappensBefore(down, null) != Earlier.No)
+          && (IsBefore(up, down) || UnseenAround(down.Call) != UnseenAround(up.Call) || PlacesOf(down).Any(place => CallThatRuns(place.Node) is not null || RunsLater(place.Node))) && HappensBefore(down, null) != Earlier.No)
         || _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => variables.SelectMany(SameLists).Any(variable => variable.Name == name.Identifier.ValueText)
           && IsSetAt(name) && _model.GetSymbolInfo(name).Symbol is { } symbol
           && (variables.Contains(symbol, SymbolEqualityComparer.Default) || SetHere(name) is null && variables.SelectMany(SameLists).Contains(symbol, SymbolEqualityComparer.Default))
@@ -1318,6 +1332,8 @@ internal static class CivilWriteGuard
     /// </summary>
     private Earlier HappensBefore(AccessChange change, ISymbol? holder, SyntaxNode? within = null)
     {
+      // A method of a class has no place in the script when only the framework calls it.
+      if (UnseenAround(change.Call) != UnseenAround(_at!)) return Earlier.Maybe;
       var earlier = Compare(PlacesOf(change), PlacesOnWay(_at!, _way, within), holder);
       if (earlier == Earlier.Yes || change.Inner is not { Within: { } function } inner
         || !_way.TryGetValue(function, out var use) || use != change.Call) return earlier;
@@ -1357,6 +1373,7 @@ internal static class CivilWriteGuard
 
     private Earlier InOrder(Place place, SyntaxNode second, ISymbol? holder)
     {
+      if (UnseenAround(place.Node) != UnseenAround(second)) return Earlier.Maybe;
       var order = InText(place, second, holder);
       return order == Earlier.No && MayRunAfter(second, place.Node) ? Earlier.Maybe : order;
     }
@@ -1554,6 +1571,53 @@ internal static class CivilWriteGuard
     private static bool IsLoop(SyntaxNode node)
       => node is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax;
 
+    /// <summary>
+    /// The member of a class around a place that runs where its name does not
+    /// stand, or stands for a value: an accessor, an operator, a constructor,
+    /// Compare for a sort, Dispose at the end of "using". When it runs cannot be
+    /// told; null for all other places.
+    /// </summary>
+    private SyntaxNode? UnseenAround(SyntaxNode place) => _unseen.Count == 0 ? null : place.AncestorsAndSelf().FirstOrDefault(_unseen.Contains);
+
+    private bool IsUnseen(SyntaxNode node) => node switch
+    {
+      AccessorDeclarationSyntax accessor => accessor.Body is not null || accessor.ExpressionBody is not null,
+      PropertyDeclarationSyntax property => property.ExpressionBody is not null,
+      IndexerDeclarationSyntax indexer => indexer.ExpressionBody is not null,
+      MethodDeclarationSyntax method => RunsByItself.Contains(method.Identifier.ValueText)
+        || method.Parent is BaseTypeDeclarationSyntax && (UsesOf(method).Count == 0 || _model.GetDeclaredSymbol(method) is { } own
+          && (own.IsOverride || own.ContainingType.AllInterfaces.SelectMany(contract => contract.GetMembers())
+            .Any(member => SymbolEqualityComparer.Default.Equals(own.ContainingType.FindImplementationForInterfaceMember(member), own)))),
+      BaseMethodDeclarationSyntax => true,
+      EqualsValueClauseSyntax value => value.Parent is PropertyDeclarationSyntax
+        || value.Parent is VariableDeclaratorSyntax { Parent.Parent: FieldDeclarationSyntax { Parent: BaseTypeDeclarationSyntax } },
+      _ => false,
+    };
+
+    /// <summary>Whether such a member changes more than variables of its own; a constructor may set the fields of the new object.</summary>
+    private bool UnseenSets() => _unseenSets ??= _unseen.Any(member => member.DescendantNodes().Any(node => node switch
+    {
+      AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax } => false,
+      AssignmentExpressionSyntax set => SetsOutside(member, set.Left),
+      PrefixUnaryExpressionSyntax step when IsStep(step.Kind()) => SetsOutside(member, step.Operand),
+      PostfixUnaryExpressionSyntax step when IsStep(step.Kind()) => SetsOutside(member, step.Operand),
+      ArgumentSyntax passed => passed.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword && passed.Expression is not DeclarationExpressionSyntax
+        && SetsOutside(member, passed.Expression) || WriterOf(passed.Expression) is not null,
+      InvocationExpressionSyntax call => _model.GetSymbolInfo(call).Symbol is not IMethodSymbol method || method.MethodKind == MethodKind.DelegateInvoke || BodyOf(method) is not null
+        || NameOf(call.Expression) is { } name && ReceiverOf(name) is { } list && IsList(_model.GetTypeInfo(list).Type) && SetsOutside(member, list)
+          && name.Identifier.ValueText is var verb && (PutsIn.Contains(verb) || TakesOut.Contains(verb) || Reorders.Contains(verb)),
+      _ => false,
+    }));
+
+    private bool SetsOutside(SyntaxNode member, ExpressionSyntax target)
+    {
+      target = Unwrap(target);
+      if (target is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } own) target = own.Name;
+      if (target is DeclarationExpressionSyntax) return false;
+      return target is not IdentifierNameSyntax || _model.GetSymbolInfo(target).Symbol is not { } symbol
+        || !(symbol is ILocalSymbol or IParameterSymbol && IsDeclaredIn(member, symbol) || member is ConstructorDeclarationSyntax && !symbol.IsStatic && IsOwnMember(symbol));
+    }
+
     private static bool IsFunction(SyntaxNode node)
       => node is LocalFunctionStatementSyntax or BaseMethodDeclarationSyntax or AnonymousFunctionExpressionSyntax;
 
@@ -1656,6 +1720,7 @@ internal static class CivilWriteGuard
       _several.Clear();
       _steps = 0;
       _partsFollowed.Clear();
+      _anyCall = false;
       try
       {
         Follow(expression, sources, new HashSet<ISymbol>(SymbolEqualityComparer.Default), 0);
@@ -1745,6 +1810,14 @@ internal static class CivilWriteGuard
         foreach (var value in values)
         {
           if (value.Part == Elsewhere) sources.Add(expression);
+          else if (!_anyCall && FunctionOf(value.Expression) is var setter && _way.ContainsKey(setter) && !IsDeclaredIn(setter, symbol))
+          {
+            // "last = x" in a function that is on the way: another call of it may have set it.
+            _anyCall = true;
+            if (value.Part is not { } item) Follow(value.Expression, sources, new HashSet<ISymbol>(SymbolEqualityComparer.Default) { symbol }, depth + 1);
+            else FollowPart(value.Expression, null, item, Next, path, depth);
+            _anyCall = false;
+          }
           else if (value.Part is not { } part) Next(value.Expression);
           else FollowPart(value.Expression, null, part, Next, path, depth);
         }
@@ -1768,7 +1841,7 @@ internal static class CivilWriteGuard
 
     /// <summary>What a parameter is at the use of its function that is on the way looked at; null when it is none of these.</summary>
     private IReadOnlyList<(ExpressionSyntax Expression, int? Part)>? HandedOver(ISymbol symbol)
-      => symbol is IParameterSymbol parameter && OwnFunctionOf(parameter) is { } function && _way.TryGetValue(function, out var use)
+      => !_anyCall && symbol is IParameterSymbol parameter && OwnFunctionOf(parameter) is { } function && _way.TryGetValue(function, out var use)
         ? ArgumentsAt(use, parameter).Select(argument => (argument, (int?)null)).Concat(SetTo(parameter)).ToList()
         : null;
 
