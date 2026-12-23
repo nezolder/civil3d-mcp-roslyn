@@ -10,6 +10,33 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-23 · Write guard: every call of a function, filtered lists, reused variables
+
+- **Known gaps closed.** The guard of 2026-12-21 took a list as upgraded as a whole when it was
+  filtered (`OfType`) or mapped to other objects (`Select`) before the upgrade, and a function that
+  changes an object as right when any one of its calls came after the upgrade (`Cut(); Up(); Cut();`).
+  Both ran in a preview without the note. The guard now looks at a change once for each way its
+  function is called, with what is handed over there, and keeps apart which items a list surely
+  holds. A certain mistake in one of the calls is refused, an unclear one gets the note
+  `preview-open-mode`.
+- **Refused by mistake.** Some right scripts were refused: a function that upgrades again after its
+  own change, a function passed on by its name (`ForEach(Cut)`), a delegate that is stored before
+  the upgrade and run after it, `Array.ForEach`. They run now.
+- **More shapes.** Also covered: items put into or taken out of a list around the upgrade, one part
+  of a tuple, a variable or parameter that is set to another object, an object opened twice by the
+  same id, a downgrade in an earlier round of a loop, an argument that changes what the call then
+  upgrades, functions with `yield`, extension functions.
+
+**Evidence boundaries.** Offline: 141 script shapes (83 before), each as query, preview and write,
+against the Civil 3D 2025 metadata, and all 70 recipes, on Roslyn 4.12 and 4.0.1. A throwaway tool,
+not part of the repository, also made random scripts, really ran them on stand-in types that record
+whether an object was open for write, and compared that with the verdict of the guard. It found
+seven of the shapes above. On the finished code, 1800 such scripts showed no wrong change that
+passed without a refusal or a note, and no right one that was refused; about one in five got a note
+although nothing was wrong with it. Not proven: this version in a running Civil 3D;
+`scripts/live-checks/write-guard-and-plot.mjs` has two new cases for it (G2d, G4d). The guard stays
+a check of the script's text, not a proof.
+
 ## 2026-12-21 · Write guard for queries and previews, readiness for .NET 10
 
 - **What a call may not change.** A query and a preview take changes back by abandoning the
