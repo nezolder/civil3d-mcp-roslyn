@@ -224,6 +224,7 @@ internal static class CivilWriteGuard
     private readonly Dictionary<ISymbol, IReadOnlyList<(ExpressionSyntax Expression, int? Part)>> _values = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<object, IReadOnlyList<Place>> _places = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, IReadOnlyList<SyntaxNode>> _uses = new();
+    private readonly Dictionary<AccessChange, HashSet<ISymbol>> _reach = new(ReferenceEqualityComparer.Instance);
     /// <summary>Upgraded variables of which one of several earlier values may be meant.</summary>
     private readonly HashSet<ExpressionSyntax> _several = new();
     private int _steps;
@@ -280,6 +281,7 @@ internal static class CivilWriteGuard
       _values.Clear();
       _places.Clear();
       _uses.Clear();
+      _reach.Clear();
       var found = new List<(SyntaxNode Call, ExpressionSyntax Held, bool ById, bool Down)>();
       foreach (var call in _root.DescendantNodes().OfType<InvocationExpressionSyntax>())
       {
@@ -326,7 +328,7 @@ internal static class CivilWriteGuard
         var holders = change.Holders.Where(holder => !parameters.Contains(holder.Key, SymbolEqualityComparer.Default))
           .ToDictionary(holder => holder.Key, holder => holder.Value, (IEqualityComparer<ISymbol>)SymbolEqualityComparer.Default);
         foreach (var (parameter, argument) in given) CollectHolders(argument, holders, change.Holders[parameter] && !SetTo(parameter).Any(), use, 0);
-        var isParameter = given.Count == 1 && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(Unwrap(change.Held)).Symbol, given[0].parameter);
+        var isParameter = given.Count == 1 && !SetTo(given[0].parameter).Any() && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(Unwrap(change.Held)).Symbol, given[0].parameter);
         AddAccessChange(change with
         {
           Call = use,
@@ -882,12 +884,29 @@ internal static class CivilWriteGuard
     /// another one or a list more than then, before the judged change.
     /// </summary>
     private bool IsUndone(AccessChange up, IReadOnlyCollection<ISymbol> variables)
-      => _accessChanges.Any(down => down.Down && down.Holders.Keys.Any(up.Holders.ContainsKey)
+      => _accessChanges.Any(down => down.Down && ReachOf(down).Overlaps(ReachOf(up))
           && IsBefore(up, down) && HappensBefore(down, null) != Earlier.No)
         || _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => variables.Any(variable => variable.Name == name.Identifier.ValueText)
           && IsSetAt(name) && _model.GetSymbolInfo(name).Symbol is { } symbol && variables.Contains(symbol, SymbolEqualityComparer.Default)
           && PlacesOf(name) is var places
           && IsAfter(up, Compare(PlacesOf(up), places, null), name) && Compare(places, PlacesOnWay(_at!, _way), null) != Earlier.No);
+
+    /// <summary>All variables the objects of an open mode change may be in, the ones handed over to its function included.</summary>
+    private HashSet<ISymbol> ReachOf(AccessChange change)
+    {
+      if (_reach.TryGetValue(change, out var known)) return known;
+      var reach = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+      var pending = new Queue<ISymbol>(change.Holders.Keys);
+      while (pending.TryDequeue(out var symbol))
+      {
+        if (!reach.Add(symbol) || symbol is not IParameterSymbol parameter) continue;
+        foreach (var value in ValuesOf(parameter))
+        {
+          foreach (var next in SymbolsOf(value.Expression)) pending.Enqueue(next);
+        }
+      }
+      return _reach[change] = reach;
+    }
 
     /// <summary>Whether one change of the open mode comes before another; inside one call the order in the function counts.</summary>
     private bool IsBefore(AccessChange up, AccessChange down)
@@ -914,10 +933,14 @@ internal static class CivilWriteGuard
         .OfType<ISymbol>().Where(IsVariable).ToList();
 
     /// <summary>Whether a variable, or an item of the list in it, gets another value here.</summary>
-    private static bool IsSetAt(IdentifierNameSyntax name)
+    private bool IsSetAt(IdentifierNameSyntax name)
     {
       ExpressionSyntax target = name;
-      while (target.Parent is ElementAccessExpressionSyntax element && element.Expression == target) target = element;
+      while (target.Parent is ElementAccessExpressionSyntax element && element.Expression == target
+        || target.Parent is MemberAccessExpressionSyntax part && part.Expression == target && TupleFieldOf(part) is not null)
+      {
+        target = (ExpressionSyntax)target.Parent;
+      }
       return target.Parent switch
       {
         AssignmentExpressionSyntax set => set.Left == target,
@@ -932,10 +955,28 @@ internal static class CivilWriteGuard
 
     /// <summary>Whether the change is made on the very expression that was upgraded: rows[i].line.UpgradeOpen(), then rows[i].line.</summary>
     private bool IsHeldForWrite(ExpressionSyntax receiver)
-      => receiver.DescendantNodesAndSelf().OfType<ExpressionSyntax>().Any(part => part is not IdentifierNameSyntax
+      => OwnersIn(receiver).Any(part => part is not IdentifierNameSyntax
         // Another call can hand out another object: queue.Dequeue(), then queue.Dequeue().
         && part.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().All(call => OpenModeOf(call) is not null)
-        && WriteAccess(change => !change.ById && change.Exact && IsSame(change.Held, part) ? true : null, null, VariablesOf(part)) == Earlier.Yes);
+        && WriteAccess(change => !change.ById && change.Exact && IsSame(Unwrap(change.Held), part) ? true : null, null, VariablesOf(part)) == Earlier.Yes);
+
+    /// <summary>What a receiver is a part of, from the inside out, up to the whole object: row.line.PVIs, then row.line.</summary>
+    private IEnumerable<ExpressionSyntax> OwnersIn(ExpressionSyntax receiver)
+    {
+      for (ExpressionSyntax? part = receiver; part is not null;)
+      {
+        part = Unwrap(part);
+        yield return part;
+        if (IsDatabaseObject(_model.GetTypeInfo(part).Type)) yield break;
+        part = part switch
+        {
+          ElementAccessExpressionSyntax element => element.Expression,
+          ElementBindingExpressionSyntax binding => ConditionalReceiverOf(binding),
+          InvocationExpressionSyntax call => NameOf(call.Expression) is { } name ? ReceiverOf(name) : null,
+          _ => NameOf(part) is { } name ? ReceiverOf(name) : null,
+        };
+      }
+    }
 
     /// <summary>The same text about the same variables.</summary>
     private bool IsSame(ExpressionSyntax one, ExpressionSyntax other)
@@ -1016,7 +1057,8 @@ internal static class CivilWriteGuard
         || !_way.TryGetValue(function, out var use) || use != change.Call) return earlier;
       var inside = HappensBefore(inner, holder, within);
       // Run for each item of a list, it has done only some of them by then.
-      if (inside == Earlier.Yes && use is not InvocationExpressionSyntax && !IsDeclaredIn(function, holder)) inside = Earlier.Maybe;
+      if (inside == Earlier.Yes && (use is not InvocationExpressionSyntax ? !IsDeclaredIn(function, holder)
+        : holder is not null && IsDoneInRounds(new Place(FunctionOf(use), use, true, SymbolsOf(change.Held)), use, use, holder))) inside = Earlier.Maybe;
       return inside > earlier ? inside : earlier;
     }
 
@@ -1472,6 +1514,12 @@ internal static class CivilWriteGuard
     /// <summary>A Civil member that hands out another whole object; a list's own items are what was put in.</summary>
     private static bool IsWholeObjectOf(IMethodSymbol method) => IsCivil(method.ContainingType) && IsDatabaseObject(method.ReturnType);
 
+    /// <summary>The part of a tuple a member access means; null for a member of anything else.</summary>
+    private IFieldSymbol? TupleFieldOf(MemberAccessExpressionSyntax access)
+      => _model.GetSymbolInfo(access).Symbol is IFieldSymbol { ContainingType.IsTupleType: true } field ? field : null;
+
+    private static string? NameOfPart(IFieldSymbol field) => field.ContainingType.IsTupleType ? (field.CorrespondingTupleField ?? field).Name : null;
+
     /// <summary>One named or numbered part of the tuples or anonymous objects an expression holds.</summary>
     private void FollowPart(
       ExpressionSyntax container, ISymbol? member, int index, Action<ExpressionSyntax?> next, HashSet<ISymbol> path, int depth)
@@ -1483,6 +1531,14 @@ internal static class CivilWriteGuard
         && int.TryParse(element.Name.AsSpan(4), out var number))
       {
         index = number - 1;
+      }
+      // "t.Item1 = other": found by the part alone, whichever tuple it is.
+      if (member is IFieldSymbol field && NameOfPart(field) is { } own)
+      {
+        foreach (var set in _root.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+        {
+          if (set.Left is MemberAccessExpressionSyntax left && TupleFieldOf(left) is { } other && NameOfPart(other) == own) next(set.Right);
+        }
       }
       foreach (var holder in holders)
       {
