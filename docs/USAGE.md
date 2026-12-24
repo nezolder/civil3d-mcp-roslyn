@@ -402,6 +402,11 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
   access violation, also with the profile open for write, and are refused in every call;
   `IsReferenceObject` tells whether the profile is a data reference. Do not read all
   properties of a Civil object in a loop through reflection: the refusals cannot see that.
+- Not refused, but each ended Civil 3D with an old drawing: a property of
+  `GetDisplayStylePlan(ProfileViewDisplayStyleType.GridAtHGP)` of a profile view style, and
+  `Block.BlockName.Value` of a label style's block component. Leave them out of a loop over all styles.
+- Not refused either: a loop over `GetTriangles()` of a TIN surface that has no triangle. Call
+  `GetGeneralProperties()` in a `try` first; it throws a catchable error for an empty surface.
 
 ### Data shortcuts
 
@@ -461,9 +466,9 @@ by this repository's own tests.
 - One code can sit on several links of a section, for example a top surface in pieces. Take an
   edge from every point carrying the code in that section, not from the end of the first link
   (reported: that gave a wrong pavement edge). `road_section` collects every coded point and link.
-- Read region targets (`GetTargets()`) in the open drawing. Reported: a `drawingFile` read of a
-  backup copy gave empty target lists for regions that had targets in the open drawing. A disk
-  copy still serves to compare built points and surfaces.
+- Read region targets (`GetTargets()`) in the open drawing. With `drawingFile` Civil 3D answers
+  empty lists, also for regions that have targets; the recipes then say that the targets are
+  unknown. A disk copy still serves to compare built points and surfaces.
 - Reported: a corridor surface read in the same call as `Corridor.Rebuild()` still showed the
   old state. Read surfaces in the next call.
 

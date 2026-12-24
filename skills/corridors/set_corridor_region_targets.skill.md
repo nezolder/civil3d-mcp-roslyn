@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["korridorrégió célpontjainak beállítása", "szélességcél vagy magasságcél hozzárendelése régióhoz", "nyomterv célfelület cseréje", "set corridor region targets", "assign width or elevation target to corridor regions", "replace target surface of corridor regions", "clear corridor target mapping"]
 workflow_tags: ["modeling", "target_mapping"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 310517e: 3D polylines set, added, removed and cleared on width and elevation slots, options, rebuild, refusals; other slots unchanged; a preview left nothing. Feature lines, surfaces, alignments and profiles as targets unverified live."
+validation_summary: "Live 2025.2.6: 3D, 2D and old-style polylines, feature lines, alignments, profiles and surfaces as targets, the built edge or slope at the target; wrong kinds refused; an offset assembly's lane; other slots unchanged; one preview left nothing. Pipe targets unverified."
 verify_after: "Read `corridor_target_audit`; after the rebuild check the built edge with `corridor_offset_check` or `corridor_elevation_check`."
 parameters:
   - name: corridorHandle
@@ -213,7 +213,9 @@ if (plan.Select(p => p.type).Distinct().Count() > 1)
 
 var writeOptions = targetToOption.Length > 0 || useSameSideTarget.Length > 0;
 var changes = plan.Where(p => writeOptions || !p.before.SequenceEqual(p.after)).ToList();
-if (changes.Count > 0)
+// An earlier call may have left the corridor out of date, so a requested rebuild does not depend on a change in this one.
+var build = rebuild && (changes.Count > 0 || corridor.IsOutOfDate);
+if (changes.Count > 0 || build)
 {
     var writable = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForWrite);
     BaselineRegion RegionOf(Guid baselineGuid, Guid regionGuid)
@@ -261,7 +263,7 @@ if (changes.Count > 0)
         }
     }
     CheckTargets("after the edit");
-    if (rebuild)
+    if (build)
     {
         writable.Rebuild();
         CheckTargets("after the rebuild");
@@ -275,7 +277,7 @@ return new
     regionsMatched, mappingsMatched = plan.Count, mappingsChanged = changes.Count,
     otherMappingsKept = state.Values.Sum(v => v.Count) - plan.Count,
     targets = given.Select(g => new { handle = Hex(g.id), g.type }).ToList(),
-    rebuilt = rebuild && changes.Count > 0, corridorOutOfDate = result.IsOutOfDate,
+    rebuilt = build, corridorOutOfDate = result.IsOutOfDate,
     mappingsListed = Math.Min(plan.Count, 100),
     mappings = plan.Take(100).Select(p => new
     {
@@ -293,6 +295,6 @@ return new
 - Accepted objects: Offset takes alignments, feature lines, survey figures and 2D or 3D polylines; Elevation takes profiles, feature lines, survey figures and 3D polylines; Surface takes one TIN or grid surface. Pipe targets are not supported. A surface of the same corridor is refused, because the corridor would depend on its own result.
 - With several targets in a slot Civil 3D chooses at each station. `targetToOption` and `useSameSideTarget` set the rule; the API allows them only with at least two targets.
 - The recipe reads all slots of a changed region back and fails, keeping nothing, when any other slot lost its objects. With `rebuild: true` it reads them once more after the rebuild. In field use target mappings came back empty after other corridor changes, so compare `corridor_target_audit` again when the rebuild is a call of its own.
-- The corridor stays out of date until it is rebuilt. Leave `rebuild` false for a large corridor and run `rebuild_corridors` in the next call. Then check the built edge with `corridor_offset_check`, or heights with `corridor_elevation_check`.
+- The corridor stays out of date until it is rebuilt. `rebuild: true` builds it also when this call changed nothing but an earlier one left it out of date. Leave `rebuild` false for a large corridor and run `rebuild_corridors` in the next call. Then check the built edge with `corridor_offset_check`, or heights with `corridor_elevation_check`.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`.
 - Targets belong to a region. Splitting a region, adding one or exchanging its assembly needs a new check of its targets.

@@ -80,8 +80,15 @@ public sealed record CorridorSurface(string Name, ObjectId SurfaceId)
   public string[] LinkCodes() => LinkLabels;
   public string[] FeatureLineCodes() => FeatureLabels;
 }
-public sealed partial class Baseline
+public enum CorridorBaselineType { None, MainBaseline, OffsetBaseline, HardcodedOffsetBaseline }
+public interface BaseBaseline
 {
+  Point3d StationOffsetElevationToXYZ(Point3d soe);
+}
+public sealed partial class Baseline : BaseBaseline
+{
+  /// <summary>The same drawing position as a CalculatedPoint of the main assembly has.</summary>
+  public Point3d StationOffsetElevationToXYZ(Point3d soe) => new(100, 200 + soe.Y, 90 + soe.Z);
   public string Name { get; init; } = "Main";
   public bool NeedsProcessing { get; set; } = true;
   public Guid BaselineGuid { get; init; } = Guid.NewGuid();
@@ -105,7 +112,10 @@ public sealed partial class BaselineRegion
   public string Name { get; init; } = "Start";
   public Guid RegionGUID { get; init; } = Guid.NewGuid();
   public double StartStation { get; init; }
-  public double EndStation { get; init; } = 100;
+  private double _end = 100;
+  /// <summary>Each end that is set, with the end that Civil 3D keeps.</summary>
+  public Func<double, double>? OnEndSet { get; set; }
+  public double EndStation { get => _end; set => _end = OnEndSet?.Invoke(value) ?? value; }
   public ObjectId AssemblyId { get; set; }
   public bool IsProcessed => NeedsProcessing;
   public bool NeedsProcessing { get; set; } = true;
@@ -130,8 +140,12 @@ public sealed partial class BaselineRegion
     OnSetTargets?.Invoke(targets);
   }
 }
-public sealed record OffsetBaseline(string Name, bool FeatureBased, ObjectId Axis)
+public sealed record OffsetBaseline(string Name, bool FeatureBased, ObjectId Axis) : BaseBaseline
 {
+  public CorridorBaselineType BaselineType { get; init; } = CorridorBaselineType.OffsetBaseline;
+  public double Height { get; init; } = 95;
+  public Point3d StationOffsetElevationToXYZ(Point3d soe) => BaselineType == CorridorBaselineType.OffsetBaseline
+    ? new(100, 220 + soe.Y, Height + soe.Z) : throw new InvalidOperationException("eNullObjectId");
   public Guid OffsetGUID { get; } = Guid.NewGuid();
   public ObjectId FeatureLineId => FeatureBased ? Axis : throw new InvalidOperationException("No offset line");
   public ObjectId FeatureLineIdVertical => FeatureLineId;
@@ -155,13 +169,12 @@ public sealed class AssemblySettings
     FrequencyAlongProfileCurves, FrequencyAlongTargetCurves, MODAlongTargetCurves;
   /// <summary>What a save keeps. In Civil 3D it can differ from what a new corridor shows, and the distance that is already shown is not written.</summary>
   public (CorridorAlongCurveOption Rule, double Distance) Saved { get; private set; }
-  public Action? OnRuleSet { get; set; }
   private CorridorAlongCurveOption _rule;
   private double _distance;
   public CorridorAlongCurveOption CorridorAlongCurvesOption
   {
     get => _rule;
-    set { _rule = value; Saved = (value, Saved.Distance); OnRuleSet?.Invoke(); }
+    set { _rule = value; Saved = (value, Saved.Distance); }
   }
   public double MODAlongCurves
   {
@@ -232,6 +245,15 @@ internal static partial class Cases
       Check((string?)rows[0]!["featureLineHandle"] == "B0" && (string?)rows[1]!["alignmentHandle"] == "A1"
         && (string?)rows[1]!["profileHandle"] == "A2" && (string?)rows[1]!["baselineGuid"] == main.BaselineGuid.ToString(),
         recipe + " keeps both feature-line and alignment identities");
+      model.DrawingFile = model.Database.Filename;
+      var filed = model.Read();
+      model.DrawingFile = null;
+      Check(recipe == "corridor_summary"
+        ? (int?)result["corridors"]![0]!["targetGroupCount"] == 0 && filed["corridors"]![0]!["targetGroupCount"] == null && (int?)filed["readErrors"] == 0
+        : (int?)result["regions"]![0]!["targetCount"] == 0 && (int?)result["regionsWithUnknownTargets"] == 0
+          && filed["regions"]![0]!["targetCount"] == null && filed["regions"]![0]!["targetsWithoutObject"] == null
+          && (int?)filed["regionsWithUnknownTargets"] == 3 && (int?)filed["findingCount"] == 1,
+        recipe + " does not count the targets of a corridor read from a file as zero");
       if (recipe == "corridor_summary") continue;
       Check((int?)result["findingCount"] == 1 && (double?)result["findings"]![0]!["length"] == 10,
         "a nested region overlaps by its own length and creates no artificial gap");
@@ -267,15 +289,22 @@ internal static partial class Cases
     Check(rebuilt["builtStationsBefore"] == null && rebuilt["builtStationsAfter"] == null
       && (int?)rebuilt["stationReadErrorsAfter"] == 1, "an unreadable branch cannot report zero or a partial sum as total");
     var aimed = new BaselineRegion { Targets = [new() { TargetIds = new([rebuild.Database.Add(0x30, new Polyline3d())]) }] };
-    road.Baselines[1].BaselineRegions.AddRange([aimed, new() { Name = "Open", Targets = [new()] }]);
+    road.Baselines[1].BaselineRegions.AddRange([aimed, new() { Name = "Open", Targets = [new()] },
+      new() { Name = "Leftover", StartStation = 100, EndStation = 100, Targets = [new() { TargetIds = new([new ObjectId(new(0x30))]) }] }]);
     rebuild.Inputs["rereadTargets"] = true;
-    aimed.AppliedAssemblySetting.OnRuleSet = () => road.IsOutOfDate = true;
+    var ends = new List<double>();
+    aimed.OnEndSet = end => { ends.Add(end); road.IsOutOfDate = true; return end; };
     Check(((string?)rebuild.Read()["error"])!.Contains("onlyOutOfDate") && road.Rebuilds == 1, "targets read again only on request for every corridor");
     rebuild.Inputs["onlyOutOfDate"] = false;
     rebuilt = rebuild.Read()["corridors"]![0]!;
     Check((bool?)rebuilt["wasOutOfDate"] == false && (int?)rebuilt["regionsReread"] == 1 && aimed.TargetWrites == 0
-      && road.Rebuilds == 2, "a region with targets is built anew, one without is not marked: " + rebuilt.ToJsonString());
-    aimed.AppliedAssemblySetting.OnRuleSet = null;
+      && ends.SequenceEqual([99.99, 100]) && road.Rebuilds == 2, "a region with targets is built anew, one without targets or length is not marked: " + rebuilt.ToJsonString());
+    aimed.OnEndSet = end => { road.IsOutOfDate = true; return end - 1e-11; };
+    try { rebuild.Read(); Check(false, "an inexact end passed"); }
+    catch (InvalidOperationException ex) { Check(ex.Message.Contains("its own stations") && road.Rebuilds == 2, "an end that does not come back: " + ex.Message); }
+    road.IsOutOfDate = false;
+    aimed.OnEndSet = null;
+    aimed.EndStation = 100;
     try { rebuild.Read(); Check(false, "a corridor that stayed up to date passed"); }
     catch (InvalidOperationException ex) { Check(ex.Message.Contains("kept the corridor up to date"), "a corridor that would not be built anew: " + ex.Message); }
     Console.WriteLine("PASS mixed baselines, nested regions, full finding and usage counts, unknown station totals");
@@ -360,6 +389,11 @@ internal static partial class Cases
     var empty = model.Read();
     Check((string?)empty["status"] == "noMappings" && (bool?)empty["allMatchedTargetsInspected"] == false,
       "a matched empty region is distinguishable");
+    model.DrawingFile = model.Database.Filename;
+    empty = model.Read();
+    Check((string?)empty["status"] == "unknownFromFile" && (bool?)empty["allMatchedTargetsInspected"] == false && empty["note"] != null,
+      "an empty list read from a file does not say that targets are missing");
+    model.DrawingFile = null;
     targets.Add(new());
     var noId = model.Read();
     Check((int?)noId["unassignedMappings"] == 1 && (string?)noId["status"] == "unassigned"

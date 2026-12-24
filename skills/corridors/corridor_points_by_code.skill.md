@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor pontkódok eltolása és magassága több szelvényen", "corridor point codes offset elevation along stations", "nyomterv szelvénypontjai kód szerint szelvénytartományban", "corridor feature points by code over a station range", "burkolatszél pontok magassága szelvényenként", "ETW point offsets and elevations"]
 workflow_tags: ["geometry_query", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 174834f confirmed five nonempty stations after rebuild using codes from the drawing. DREF and truncation controls tested offline."
+validation_summary: "Live 2025 on 174834f confirmed five nonempty stations after rebuild using codes from the drawing; on 1342382 the heights of an offset assembly equal the corridor's feature line. DREF and truncation controls tested offline."
 parameters:
   - name: corridorHandle
     type: string
@@ -182,6 +182,38 @@ bool Wanted(List<string> codes, string[] filter) =>
 bool OnSide(double offset) =>
     sideKey == "both" || (sideKey == "left" ? offset <= 1e-6 : offset >= -1e-6);
 
+// Civil 3D gives the XYZ of a point of an offset assembly in that assembly's own system: X is the
+// station and Z the height above its baseline. Its station, offset and height count from the main
+// baseline, or from the offset baseline when that one follows its own alignment or feature line.
+var offsetParts = new SortedDictionary<string, object>(StringComparer.Ordinal);
+Func<CalculatedPoint, Point3d> Placer(AppliedAssembly applied, AppliedSubassembly sub, double at)
+{
+    List<BaseBaseline> sources = null;
+    return point =>
+    {
+        var soe = point.StationOffsetElevationToBaseline;
+        var xyz = point.XYZ;
+        if (Math.Abs(xyz.X - soe.X) > 1e-6) return xyz;
+        if (sources == null)
+        {
+            string assemblyOffset = null;
+            if (!sub.SubassemblyId.IsNull && Transaction.GetObject(sub.SubassemblyId, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.AttachedToOffsetAssembly)
+                assemblyOffset = part.OffsetAssemblyName;
+            var own = assemblyOffset == null ? new List<OffsetBaseline>() : baseline.BaselineRegions.Cast<BaselineRegion>()
+                .Where(r => r.AssemblyId == applied.AssemblyId && at >= r.StartStation - 1e-6 && at <= r.EndStation + 1e-6)
+                .SelectMany(r => r.OffsetBaselines.Cast<OffsetBaseline>())
+                .Where(o => o.Name == assemblyOffset && o.BaselineType == CorridorBaselineType.OffsetBaseline).ToList();
+            sources = own.Count > 0 ? own.Cast<BaseBaseline>().ToList() : new List<BaseBaseline> { baseline };
+            if (assemblyOffset != null)
+                offsetParts[sub.SubassemblyId.Handle.ToString()] = new { subassemblyHandle = sub.SubassemblyId.Handle.ToString(), offsetAssembly = assemblyOffset,
+                    measuredFrom = own.Count > 0 ? "offsetBaseline" : "mainBaseline" };
+        }
+        var places = sources.Select(b => b.StationOffsetElevationToXYZ(soe)).ToList();
+        // Two regions that meet here can carry different offset baselines; without one answer there is none.
+        return places.All(p => p.DistanceTo(places[0]) < 0.001) ? places[0] : new Point3d(double.NaN, double.NaN, double.NaN);
+    };
+}
+
 var table = view == "table";
 var summary = view == "summary";
 var listed = 0;
@@ -251,6 +283,7 @@ for (; position < end; position++)
         foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
         {
             var handle = sub.SubassemblyId.IsNull ? null : sub.SubassemblyId.Handle.ToString();
+            var place = Placer(applied, sub, raw);
             foreach (CalculatedPoint point in sub.Points)
             {
                 var codes = Codes(point.CorridorCodes);
@@ -259,7 +292,7 @@ for (; position < end; position++)
                 var soe = point.StationOffsetElevationToBaseline;
                 if (!double.IsFinite(soe.Y)) throw new InvalidOperationException("Non-finite point offset.");
                 if (!OnSide(soe.Y)) continue;
-                var z = point.XYZ.Z;
+                var z = place(point).Z;
                 if (!double.IsFinite(z) || !double.IsFinite(soe.Z)) throw new InvalidOperationException("Non-finite point elevation.");
                 pointMatches.UnionWith(codes);
                 labels.UnionWith(codes.Where(c => Asked(c, pointCodes)));
@@ -387,6 +420,7 @@ return new
     stationsByPointCode = matchedCodes, stationsByShapeCode = includeShapes ? matchedShapes : null,
     profileStatus = featureBased ? "featureLine" : profile == null ? "unavailable" : profileErrors > 0 ? "partial" : "readable",
     profileErrors,
+    offsetAssemblyParts = offsetParts.Count > 0 ? offsetParts.Values.ToList() : null,
     archive = archive ? SaveTable("corridor-points", records, compact: true) : null,
     regions = regions.Where(r => usedRegions.Contains(r.guid))
         .Select(r => new { regionGuid = r.guid, r.name, startKey = Road.StationKey(r.start), endKey = Road.StationKey(r.end) }).ToList(),
@@ -412,4 +446,5 @@ return new
 - At shared boundaries, `regionGuids` includes all containing regions and the single name remains null. `assemblyHandle` identifies the actual application when available. `pointCodesFound` covers all encountered point codes on the page. `stationsByPointCode` counts stations with each code among matching points on the selected side. Shape areas cover the full section independently of the point side.
 - Read-only: it reads the corridor and changes nothing. With `corridorOutOfDate` true the values are not a fresh build, and they are not simply the old one either: in a live test the points of a corridor left out of date by a profile change were already read at the changed profile's elevation. Rebuild first (`rebuild_corridors`); do not judge from the elevations whether a rebuild is needed.
 - `offset` is measured from the baseline: negative is left. `elevation` is the drawing elevation of the point; `elevationToBaseline` is relative to the baseline's profile point at that station. `profileElevation` is the baseline profile's elevation there, `null` when the baseline has no profile or the station is outside it. The last built station can lie a fraction of a millimetre past the profile's end (seen with a profile drawn to a rounded end station), so `null` there is normal.
+- `offsetAssemblyParts` names the subassemblies of an offset assembly among the listed points. With `measuredFrom: "mainBaseline"` (the constant offset of the assembly) `offset` counts from this baseline, as for the others. With `"offsetBaseline"` the offset assembly follows its own alignment and profile or feature line: `offset`, `side` and `elevationToBaseline` then count from that one. `elevation` is the drawing elevation in both cases; Civil 3D itself gives such points in the assembly's own system, and earlier versions of this recipe passed that height on.
 - `corridor_applied_section` shows one station in full (links with slope, subassembly names); `corridor_section_check` checks many stations for faults.

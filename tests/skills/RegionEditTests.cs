@@ -24,6 +24,11 @@ internal static partial class Cases
     input["edgeCode"] = "etw";
     input["expectedLogicalName"] = "TargetElevation";
     Check((string?)model.Read()["status"] == "unassigned", "an empty optional elevation target");
+    region.Targets.Clear();
+    model.DrawingFile = model.Database.Filename;
+    Check(((string?)model.Read()["error"])?.Contains("cannot be read from a file") == true, "no slot in a file read: the reason, not a wrong slot");
+    model.DrawingFile = null;
+    region.Targets.Add(mapping);
     // The built edge lies 3 to the right of the axis (y = 3) at 90 + station / 100.
     double[] stations = [10, 20, 30, 40, 50];
     region.AppliedAssemblies.Values.AddRange(stations);
@@ -165,6 +170,11 @@ internal static partial class Cases
     input["rebuild"] = true;
     data = model.Read();
     Check(Slots(a) == "33|30||33" && (bool?)data["rebuilt"] == true && corridor.Rebuilds == 1, "a removed target with a rebuild: " + data.ToJsonString());
+    // Nothing to change, but an earlier call left the corridor out of date.
+    Check((bool?)model.Read()["rebuilt"] == false && corridor.Rebuilds == 1, "an up-to-date corridor without a change is not built again");
+    corridor.IsOutOfDate = true;
+    data = model.Read();
+    Check((int?)data["mappingsChanged"] == 0 && (bool?)data["rebuilt"] == true && corridor.Rebuilds == 2 && !corridor.IsOutOfDate, "a requested rebuild of an outdated corridor needs no change: " + data.ToJsonString());
     input["mode"] = "clear";
     input["logicalName"] = "SurfaceTarget";
     input["targetHandles"] = Array.Empty<string>();
@@ -227,6 +237,9 @@ internal static partial class Cases
     input.Remove("curveRule");
     data = model.Read();
     Check((int?)data["regionsChanged"] == 0 && (int?)data["regionsWritten"] == 0 && corridor.Rebuilds == 1, "a second identical call writes nothing: " + data.ToJsonString());
+    corridor.IsOutOfDate = true;
+    data = model.Read();
+    Check((int?)data["regionsWritten"] == 0 && (bool?)data["rebuilt"] == true && corridor.Rebuilds == 2 && !corridor.IsOutOfDate, "a requested rebuild of an outdated corridor needs no change: " + data.ToJsonString());
     // A new corridor shows a rule and a distance that the file does not hold.
     set.Show(CorridorAlongCurveOption.CurveByCurvature, 0.2);
     foreach (var name in new[] { "atPoints", "rebuild", "alongTangents" }) input.Remove(name);
@@ -314,6 +327,66 @@ internal static partial class Cases
       model.Inputs["exactCodes"] = true;
       Check(model.Read()["mergedCodes"] == null, recipe + " merges nothing with verbatim labels");
     }
-    Console.WriteLine("PASS leftover regions, copied baselines, projected and repeated targets, merged labels");
+    foreach (var recipe in new[] { "corridor_points_by_code", "corridor_applied_section", "road_section" }) OffsetAssemblyPoints(recipes, recipe);
+    Console.WriteLine("PASS leftover regions, copied baselines, projected and repeated targets, merged labels, points of offset assemblies");
+  }
+
+  /// <summary>
+  /// As read live on 2025.2.6: a point of an offset assembly has the station as X and the height above its
+  /// baseline as Z. A constant offset counts from the main baseline, another one from the offset baseline.
+  /// </summary>
+  private static void OffsetAssemblyPoints(Recipes recipes, string recipe)
+  {
+    var model = recipes.Create("corridors/" + recipe);
+    var db = model.Database;
+    var lane = db.Add(0x50, new Subassembly { Name = "Path lane", OffsetAssemblyName = "Path" });
+    var assembly = db.Add(0x51, new Assembly());
+    var region = new BaselineRegion { AssemblyId = assembly };
+    var next = new BaselineRegion { AssemblyId = assembly, StartStation = 100 };
+    region.OffsetBaselines.Add(new("Path", false, ObjectId.Null) { BaselineType = CorridorBaselineType.HardcodedOffsetBaseline });
+    region.OffsetBaselines.Add(new("Other", false, ObjectId.Null) { Height = 1 });
+    var baseline = new Baseline { Built = [100], BaselineRegions = { region, next } };
+    AddCorridor(model).Baselines.Add(baseline);
+    var applied = new AppliedAssembly { AssemblyId = assembly };
+    var sub = new AppliedSubassembly { SubassemblyId = lane };
+    applied.Subs.Add(sub);
+    baseline.Applied[100] = applied;
+    void Points(double shift)
+    {
+      CalculatedPoint Point(double offset, double z, string code) =>
+        new(0, 0, code) { Local = (new(100, shift + offset, z), new(100, offset, z)) };
+      sub.Points.Clear();
+      sub.Links.Clear();
+      sub.Points.AddRange([Point(0, 0, "Crown"), Point(3.6, -0.072, "ETW")]);
+      sub.Links.Add(new("Top", sub.Points[0], sub.Points[1]));
+    }
+    if (recipe == "corridor_applied_section") model.Inputs["station"] = 100.0;
+    if (recipe == "road_section")
+      foreach (var (key, value) in new (string, object)[] { ("innerCode", "Crown"), ("outerCode", "ETW"), ("view", "detail"), ("side", "right") }) model.Inputs[key] = value;
+    (double? Elevation, System.Text.Json.Nodes.JsonNode Result) Edge()
+    {
+      var result = model.Read();
+      static System.Text.Json.Nodes.JsonNode? At(System.Text.Json.Nodes.JsonNode? list, int index) =>
+        list is System.Text.Json.Nodes.JsonArray items && items.Count > index ? items[index] : null;
+      var node = recipe switch
+      {
+        "corridor_points_by_code" => At(At(result["rows"], 0)?["points"], 1)?["elevation"],
+        "corridor_applied_section" => At(At(result["subassemblies"], 0)?["points"], 1)?["elevation"],
+        _ => At(At(result["rows"], 0)?["sides"], 0)?["outerElevation"]
+      };
+      return ((double?)node, result);
+    }
+    Points(15);
+    var (elevation, data) = Edge();
+    Check(elevation is double z && Math.Abs(z - 89.928) < 1e-6 && (string?)data["offsetAssemblyParts"]?[0]?["measuredFrom"] == "mainBaseline",
+      recipe + ": a constant offset gets the height of the main baseline: " + data.ToJsonString());
+    region.OffsetBaselines[0] = new("Path", false, ObjectId.Null);
+    Points(0);
+    (elevation, data) = Edge();
+    Check(elevation is double y && Math.Abs(y - 94.928) < 1e-6 && (string?)data["offsetAssemblyParts"]?[0]?["measuredFrom"] == "offsetBaseline"
+      && (string?)data["offsetAssemblyParts"]?[0]?["offsetAssembly"] == "Path", recipe + ": an offset baseline of its own gives the height: " + data.ToJsonString());
+    next.OffsetBaselines.Add(new("Path", false, ObjectId.Null) { Height = 96 });
+    (elevation, data) = Edge();
+    Check(elevation == null, recipe + ": two regions with different offset baselines give no height: " + data.ToJsonString());
   }
 }

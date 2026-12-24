@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["LandXML export", "nyomvonal és hossz-szelvény kiadása LandXML fájlba", "terepmodell exportálása LandXML formátumba", "LandXML átadása kitűzéshez, gépvezérléshez", "export alignment, profile and TIN surface to LandXML", "write a LandXML file for machine control"]
 workflow_tags: ["gis_exchange", "alignment_export", "surface_export"]
 tested_civil_version: "2025"
-validation_summary: "Live in Civil 3D 2025: plan within 0.001 mm and profile within 0.0001 mm of the drawing, spirals included; Civil 3D imported the surface unchanged. Import of alignments, other software and the official schema unverified."
+validation_summary: "Live 2025.2.6: plan within 0.001 mm and profile within 0.0001 mm of the drawing, spirals included; Civil 3D imported the surface unchanged; 124 files valid against the official 1.2 schema. Import of alignments and other software unverified."
 parameters:
   - name: outputPath
     type: string
@@ -188,7 +188,7 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
     Close();
     if (epsg > 0 || drawingCode.Length > 0)
         Text("CoordinateSystem", "", ("name", drawingCode.Length > 0 ? Clean(drawingCode) : null), ("epsgCode", epsg > 0 ? epsg.ToString(invariant) : null));
-    var title = Document != null && !Document.IsNamedDrawing ? "Unsaved drawing" : System.IO.Path.GetFileNameWithoutExtension(Database.Filename);
+    var title = DrawingFile == null && !Document.IsNamedDrawing ? "Unsaved drawing" : System.IO.Path.GetFileNameWithoutExtension(Database.Filename);
     Text("Project", "", ("name", Clean(title)));
     Text("Application", "", ("name", "civil3d-mcp-roslyn"), ("desc", "Written from Civil 3D objects by the export_landxml recipe"));
 
@@ -300,9 +300,15 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
             if (pvis.Count < 2) { warnings.Add("Profile '" + profile.Name + "' has fewer than two PVIs and was left out."); continue; }
             double profileWorst = 0;
             var notCompared = 0;
-            void Level(double station, double level)
+            var steps = 0;
+            double highestStep = 0;
+            void Level(double station, double low, double high)
             {
-                try { profileWorst = Math.Max(profileWorst, Math.Abs(profile.ElevationAt(station) - level)); }
+                try
+                {
+                    var actual = profile.ElevationAt(station);
+                    profileWorst = Math.Max(profileWorst, Math.Max(low - actual, actual - high));
+                }
                 catch (System.Exception ex) when (ex is not OperationCanceledException) { notCompared++; }
             }
             if (Sampled(profile))
@@ -310,7 +316,17 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
                 Open("ProfSurf", ("name", Clean(profile.Name)));
                 Text("PntList2D", string.Join(" ", pvis.Select(p => Fine(p.RawStation) + " " + Fine(p.Elevation))));
                 Close();
-                foreach (var p in pvis) Level(p.RawStation, p.Elevation);
+                // A surface with a vertical face gives several PVIs at one station (0.04 mm apart at most as seen);
+                // the drawing answers with one of their heights or one between them.
+                for (int from = 0, to; from < pvis.Count; from = to + 1)
+                {
+                    to = from;
+                    while (to + 1 < pvis.Count && pvis[to + 1].RawStation - pvis[to].RawStation <= 0.0001) to++;
+                    var run = pvis.GetRange(from, to - from + 1);
+                    double low = run.Min(p => p.Elevation), high = run.Max(p => p.Elevation);
+                    if (high - low > 0.005) { steps++; highestStep = Math.Max(highestStep, high - low); }
+                    foreach (var p in run) Level(p.RawStation, low, high);
+                }
             }
             else
             {
@@ -342,12 +358,12 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
                     if (into > 0 && outOf > 0 && i > 0 && i < pvis.Count - 1)
                         lift = ((pvis[i + 1].Elevation - pvis[i].Elevation) / (pvis[i + 1].RawStation - pvis[i].RawStation)
                             - (pvis[i].Elevation - pvis[i - 1].Elevation) / (pvis[i].RawStation - pvis[i - 1].RawStation)) * into * outOf / (2 * (into + outOf));
-                    Level(pvis[i].RawStation, pvis[i].Elevation + lift);
+                    Level(pvis[i].RawStation, pvis[i].Elevation + lift, pvis[i].Elevation + lift);
                 }
                 Close();
             }
             profileReports.Add(new { name = profile.Name, handle = profile.Handle.ToString(), type = profile.ProfileType.ToString(), points = pvis.Count,
-                largestDifference = Math.Round(profileWorst, 5), notCompared });
+                largestDifference = Math.Round(profileWorst, 5), notCompared, verticalSteps = steps, highestVerticalStep = Math.Round(highestStep, 4) });
             if (profileWorst > 0.005) warnings.Add("Profile '" + profile.Name + "': the written heights differ from the drawing by up to " + Fixed(profileWorst, 4) + ".");
         }
         if (chosen.Count > 0) Close();
@@ -421,7 +437,15 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
             places.Add(at, index);
             return index;
         }
-        foreach (TinSurfaceTriangle triangle in surface.GetTriangles(false))
+        // Walking through the triangles of a surface that has none ended Civil 3D 2025 with an access violation.
+        // Its statistics answer with an error that a script can catch, so they are asked first.
+        string nothing = null;
+        try { surface.GetGeneralProperties(); }
+        catch (InvalidOperationException ex) { nothing = ex.Message; }
+        var triangles = nothing == null ? surface.GetTriangles(false) : null;
+        if (triangles == null || triangles.Count == 0)
+            return new { success = false, error = "The surface has no visible triangles. Nothing was written.", surface = surface.Name, detail = nothing };
+        foreach (TinSurfaceTriangle triangle in triangles)
         {
             if (++faceTotal > maxFaces) return new { success = false, error = "More than maxFaces triangles. Nothing was written; raise maxFaces or export the surfaces one by one.", maxFaces, surface = surface.Name };
             var a = triangle.Vertex1.Location;
@@ -437,8 +461,7 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
             faces.Add(face);
         }
         var area = (double)doubled / 2;
-        if (faces.Count == 0) return new { success = false, error = collapsed == 0 ? "The surface has no visible triangles. Nothing was written."
-            : "No triangle of the surface keeps an area at this precision. Nothing was written; raise surfaceDecimals.", surface = surface.Name };
+        if (faces.Count == 0) return new { success = false, error = "No triangle of the surface keeps an area at this precision. Nothing was written; raise surfaceDecimals.", surface = surface.Name };
         if (collapsed > 0) warnings.Add("Surface '" + surface.Name + "': " + collapsed.ToString(invariant) + " triangles have no area left at "
             + surfaceDecimals.ToString(invariant) + " decimals and were left out; raise surfaceDecimals to keep them.");
         var numbers = new int[corners.Count];
@@ -486,7 +509,7 @@ return new
 
 - Runs through `civil3d_query`: it reads the drawing and writes one file outside it. With no handles and no point groups the reply lists what the drawing has. The folder must exist. An existing file is replaced only with `overwrite: true`, and only when it is a LandXML file.
 - Alignments are written as lines, arcs and spirals, not as a polyline. Stations are raw; station equations are written next to them. LandXML stores positions as northing, easting, elevation, so Y comes first. A receiver that shows the axis mirrored or far away usually swaps the two.
-- `largestDifference` compares the written points of an alignment with the position that Civil 3D gives for the same station (ends of the elements and the middle of the arcs), and the written profile with the profile height at the PVIs, vertical curves included. More than 1 mm or 5 mm gives a warning.
+- `largestDifference` compares the written points of an alignment with the position that Civil 3D gives for the same station (ends of the elements and the middle of the arcs), and the written profile with the profile height at the PVIs, vertical curves included. More than 1 mm or 5 mm gives a warning. A sampled profile can have a vertical step, two PVIs at one station with different heights (`verticalSteps`, `highestVerticalStep`); both are in the file, and there the height in the drawing has to lie between them.
 - An offset alignment of a spiral has no LandXML spiral type. Such a spiral is written as short lines within about 1 mm (`spiralLinesBeside`), with a warning. Inside an offset spiral Civil 3D does not count the stations along the curve but in proportion to the parent spiral, so a receiver that counts them from the file gets other stations there, by `spiralStationShift` at most (15 cm in the middle of a 40 m spiral to radius 120 at an offset of 3.5 m). The position of the curve and the stations at the ends of the spiral agree.
 - `profiles: "design"` writes layout, offset and curb return profiles with their PVIs and vertical curves. `"all"` adds surface, superimposed and corridor feature profiles as station and elevation lists.
 - Surfaces are written with their visible triangles. Breaklines, boundaries and contours are not written, only the triangles that they led to. Invisible triangles are left out, so a hidden area stays a hole. Corners that are the same at `surfaceDecimals` become one point; triangles that keep no area there are left out, counted in `collapsedTriangles` and named in a warning. `area2D` is the plan area of the triangles in the file, `areaDifference` that area less the one in the drawing.

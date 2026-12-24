@@ -121,6 +121,10 @@ internal static partial class Cases
       var data = JsonNode.Parse(File.ReadAllText(path))!;
       Check((string?)data["source"]!["handle"] == "11" && (bool?)export.Read()["success"] == true,
         "an updated export of the same axis can replace its file");
+      export.DrawingFile = export.Database.Filename;
+      Check((bool?)export.Read()["success"] == true && (string?)JsonNode.Parse(File.ReadAllText(path))!["drawing"] == export.Database.Filename,
+        "a drawing that is read from disk, without a document");
+      export.DrawingFile = null;
       var prior = File.ReadAllText(path);
       var other = new Alignment { Name = "A_1" };
       export.CivilDoc.Alignments.Add(export.Database.Add(0x12, other));

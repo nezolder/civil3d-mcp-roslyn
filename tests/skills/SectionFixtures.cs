@@ -30,10 +30,12 @@ public sealed class CorridorCodeCollection(params string[] codes) : List<string>
 public sealed class CalculatedPoint(double offset, double relative, params string[] codes)
 {
   public CorridorCodeCollection CorridorCodes { get; } = new(codes);
-  public Point3d StationOffsetElevationToBaseline => new(0, offset, relative);
+  public Point3d StationOffsetElevationToBaseline => Local?.Soe ?? new(0, offset, relative);
+  /// <summary>A point of an offset assembly: Civil 3D gives its XYZ in the assembly's own system.</summary>
+  public (Point3d Soe, Point3d Xyz)? Local { get; set; }
   public double East { get; set; } = 100;
   public double North { get; set; } = 200 + offset;
-  public Point3d XYZ => new(East, North, 90 + relative);
+  public Point3d XYZ => Local?.Xyz ?? new(East, North, 90 + relative);
 }
 public sealed class CalculatedLink(string code, params CalculatedPoint[] points)
 {

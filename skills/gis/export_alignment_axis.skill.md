@@ -85,10 +85,11 @@ to = Math.Min(to, last);
 // Where the file goes. The default sits next to the drawing, so the GIS tool's cache and
 // source log travel with the project folder.
 var warnings = new List<string>();
+var named = DrawingFile != null || Document.IsNamedDrawing;
 string path;
 if (outputPath.Length == 0)
 {
-    if (!Document.IsNamedDrawing)
+    if (!named)
         return new { success = false, error = "The drawing is not saved yet; save it first or give outputPath." };
     var invalid = System.IO.Path.GetInvalidFileNameChars();
     var safe = new Func<string, string>(text => new string(text.Select(c => invalid.Contains(c) || c == ' ' ? '_' : c).ToArray()));
@@ -110,7 +111,7 @@ if (System.IO.File.Exists(path))
     try
     {
         using var stream = System.IO.File.OpenRead(path);
-        if (Document.IsNamedDrawing && stream.Length <= 64 * 1024 * 1024)
+        if (named && stream.Length <= 64 * 1024 * 1024)
         {
             using var previous = System.Text.Json.JsonDocument.Parse(stream);
             var root = previous.RootElement;
@@ -184,7 +185,7 @@ if (!units.Equals("Meters", StringComparison.OrdinalIgnoreCase)) warnings.Add("T
 var json = new StringBuilder();
 json.Append("{\n  \"format\": \"civil3d-mcp-axis/1\",\n");
 json.Append("  \"created\": ").Append(quote(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", invariant))).Append(",\n");
-json.Append("  \"drawing\": ").Append(quote(Document.IsNamedDrawing ? Database.Filename : "")).Append(",\n");
+json.Append("  \"drawing\": ").Append(quote(named ? Database.Filename : "")).Append(",\n");
 json.Append("  \"source\": { \"kind\": \"alignment\", \"name\": ").Append(quote(alignment.Name))
     .Append(", \"handle\": ").Append(quote(alignment.Handle.ToString())).Append(" },\n");
 json.Append("  \"crs\": { \"epsg\": ").Append(epsg > 0 ? epsg.ToString(invariant) : "null")

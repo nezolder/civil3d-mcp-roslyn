@@ -6,6 +6,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public double EndParam => 1;
     public double GetDistanceAtParameter(double value) => Length;
     public virtual RecipeFixtures.Point3d GetPointAtDist(double distance) => throw new System.NotSupportedException();
+    public virtual RecipeFixtures.Point3d EndPoint => throw new System.NotSupportedException();
   }
 }
 

@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["túlemelés kiolvasása és ellenőrzése", "oldalesés átmenetek kritikus szelvényei", "túlemelés kifuttatás járulékos emelkedő ellenőrzése", "lapos burkolatfelület vízelvezetés eredő esés", "superelevation table and critical stations", "superelevation transition rate and flat spot check", "cross slope of lanes at a station from superelevation"]
 workflow_tags: ["audit", "geometry_query", "quality_control"]
 tested_civil_version: "2025"
-validation_summary: "Live in Civil 3D 2025 on a test alignment: set slopes, transitions, level stations and limits as expected, slopes between stations equal to Civil 3D's. Wizard superelevation, divided roads, shoulders and axis of rotation unverified live."
+validation_summary: "Live 2025.2.6 on test alignments: slopes, transitions, level stations and limits as expected, eight lanes and shoulders of a divided road, a CSV import; slopes between stations equal to Civil 3D's. Wizard superelevation and axis of rotation unverified live."
 parameters:
   - name: alignmentHandle
     type: string

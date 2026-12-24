@@ -27,6 +27,11 @@ internal static partial class Cases
     input["edgeCode"] = "ETW";
     input["view"] = "rows";
     Check((string?)model.Read()["status"] == "unassigned", "optional empty width target");
+    region.Targets.Clear();
+    model.DrawingFile = model.Database.Filename;
+    Check(((string?)model.Read()["error"])?.Contains("cannot be read from a file") == true, "no slot in a file read: the reason, not a wrong slot");
+    model.DrawingFile = null;
+    region.Targets.Add(mapping);
     var stations = new[] { 10d, 20, 30, 40, 50, 60, 70 };
     region.AppliedAssemblies.Values.AddRange(stations);
     foreach (var station in stations)

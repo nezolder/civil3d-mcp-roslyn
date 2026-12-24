@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["mintakeresztszelvény gyakoriság beállítása", "korridorrégió szelvénysűrűsége", "nyomterv szelvénykiosztás sűrítése", "set corridor region frequency", "assembly insertion frequency", "denser corridor sections along curves", "apply assembly at profile high low points"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 310517e: spacing, curve rule, mid-ordinate distance and geometry points read back alike from drawing and file, with a rebuild; checkOnly changed nothing. Spirals, superelevation points and target curves unverified live."
+validation_summary: "Live 2025.2.6: spacing, curve rule, mid-ordinate distance, geometry points, spirals, superelevation stations and target curves read back alike from drawing and file, with a rebuild; checkOnly changed nothing."
 no_preview: "Civil 3D keeps a new mid-ordinate distance in the open drawing after the preview is taken back. Use checkOnly: true instead."
 verify_after: "Rebuild the corridor, then read `corridor_region_inventory`: frequency, builtStationCount and largestStationSpacing."
 parameters:
@@ -199,7 +199,9 @@ var changes = plan.Where(p => Differences(p.before, p.after).Count > 0).ToList()
 // that is given is therefore written also when it already reads so, and any write takes the shown curve settings along.
 var curveSettings = new[] { "curveRule", "midOrdinate", "targetCurveRule", "targetMidOrdinate" };
 var writes = curveSettings.Any(wanted.ContainsKey) ? plan : changes;
-if (writes.Count > 0 && !checkOnly)
+// An earlier call may have left the corridor out of date, so a requested rebuild does not depend on a change in this one.
+var build = rebuild && !checkOnly && (writes.Count > 0 || corridor.IsOutOfDate);
+if ((writes.Count > 0 && !checkOnly) || build)
 {
     var writable = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForWrite);
     BaselineRegion RegionOf(Guid guid)
@@ -246,7 +248,7 @@ if (writes.Count > 0 && !checkOnly)
             Write(RegionOf(item.guid), name, item.after[name]);
     }
     CheckSettings("after the edit");
-    if (rebuild)
+    if (build)
     {
         writable.Rebuild();
         CheckSettings("after the rebuild");
@@ -261,7 +263,7 @@ return new
 {
     success = true, checkOnly, corridor = result.Name, corridorHandle = result.Handle.ToString(),
     regionsMatched = plan.Count, regionsChanged = changes.Count, regionsWritten = checkOnly ? 0 : writes.Count,
-    rebuilt = rebuild && !checkOnly && writes.Count > 0, corridorOutOfDate = result.IsOutOfDate,
+    rebuilt = build, corridorOutOfDate = result.IsOutOfDate,
     regions = plan.Take(100).Select(p => new
     {
         baseline = p.baseline, region = p.region, regionGuid = p.guid,
