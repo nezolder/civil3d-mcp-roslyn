@@ -148,8 +148,8 @@ internal static class CivilWriteGuard
     "RemoveRange", "RemoveWhere", "SymmetricExceptWith", "TryDequeue", "TryPop",
   };
 
-  /// <summary>More methods of a list after which an index can mean another item.</summary>
-  private static readonly HashSet<string> Reorders = new(StringComparer.Ordinal) { "Reverse", "Sort" };
+  /// <summary>More methods of a list or its enumerator after which an index or Current can mean another item.</summary>
+  private static readonly HashSet<string> Reorders = new(StringComparer.Ordinal) { "MoveNext", "Reset", "Reverse", "Sort" };
 
   /// <summary>Methods that change a list they are handed: Array.Fill(items, x), other.CopyTo(items).</summary>
   private static readonly HashSet<string> WritesInto = new(StringComparer.Ordinal) { "ConstrainedCopy", "Copy", "CopyTo", "Fill", "Reverse", "Sort" };
@@ -252,6 +252,8 @@ internal static class CivilWriteGuard
     private readonly Dictionary<SyntaxNode, bool> _recursive = new();
     /// <summary>Upgraded variables of which one of several earlier values may be meant.</summary>
     private readonly HashSet<ExpressionSyntax> _several = new();
+    private readonly Dictionary<SyntaxNode, bool> _jumps = new();
+    private readonly Dictionary<ExpressionSyntax, IReadOnlyList<(ExpressionSyntax List, string? Item)>> _idPlaces = new();
     private int _steps;
     private string? _failure;
     /// <summary>The change being judged; null while a source is followed for another reason.</summary>
@@ -327,7 +329,7 @@ internal static class CivilWriteGuard
         var holders = new Dictionary<ISymbol, bool>(SymbolEqualityComparer.Default);
         CollectHolders(held, holders, true, call, 0);
         AddAccessChange(new AccessChange(call, held, true, holders, byId, down, true, false,
-          down ? SourcesOf(held) : Array.Empty<ExpressionSyntax>(), null, null), new HashSet<SyntaxNode>());
+          byId ? Array.Empty<ExpressionSyntax>() : SourcesOf(held), null, null), new HashSet<SyntaxNode>());
       }
       _places.Clear();
       foreach (var function in _root.DescendantNodes().Where(IsFunction))
@@ -443,7 +445,7 @@ internal static class CivilWriteGuard
               && (IsVariable(symbol) || IsOwnMember(symbol)) && IsReplacedInCall(symbol, name, use)),
           Holders = holders,
           Certain = change.Certain && places.Any(place => place.Node == use && place.Certain),
-          OpenedBy = change.Down ? given.SelectMany(item => SourcesOf(item.argument)).ToList() : change.OpenedBy,
+          OpenedBy = !change.ById ? given.SelectMany(item => SourcesOf(item.argument)).ToList() : change.OpenedBy,
           Inner = change,
           // Handed on in a way that does not show for what it runs.
           Open = given.Count == 0,
@@ -575,12 +577,13 @@ internal static class CivilWriteGuard
     /// <summary>The call that writes into a list it is handed.</summary>
     private InvocationExpressionSyntax? WriterOf(ExpressionSyntax list)
       => list.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call } argument && NameOf(call.Expression) is { } name
-        && WritesInto.Contains(name.Identifier.ValueText) && !IsCopiedFrom(argument, call) ? call : null;
+        && WritesInto.Contains(name.Identifier.ValueText) && !IsOnlyRead(argument, call) ? call : null;
 
-    /// <summary>Whether an argument is what Array.Copy only reads: its first one, or sourceArray by name.</summary>
-    private bool IsCopiedFrom(ArgumentSyntax argument, InvocationExpressionSyntax call)
-      => _model.GetSymbolInfo(call).Symbol is IMethodSymbol { ContainingType.SpecialType: SpecialType.System_Array } method
-        && (argument.NameColon?.Name.Identifier.ValueText ?? method.Parameters.ElementAtOrDefault(call.ArgumentList.Arguments.IndexOf(argument))?.Name) == "sourceArray";
+    /// <summary>Whether a method only reads an argument: Enumerable.Reverse(items), the first one of Array.Copy, or sourceArray by name.</summary>
+    private bool IsOnlyRead(ArgumentSyntax argument, InvocationExpressionSyntax call)
+      => _model.GetSymbolInfo(call).Symbol is IMethodSymbol method && (method.ContainingNamespace?.ToDisplayString() == "System.Linq"
+        || method.ContainingType.SpecialType == SpecialType.System_Array
+          && (argument.NameColon?.Name.Identifier.ValueText ?? method.Parameters.ElementAtOrDefault(call.ArgumentList.Arguments.IndexOf(argument))?.Name) == "sourceArray");
 
     /// <summary>Whether something is taken out of a list or put in the place of another item anywhere.</summary>
     private bool LosesItems(ISymbol list)
@@ -957,7 +960,8 @@ internal static class CivilWriteGuard
       var taker = argument.NameColon is { } named ? whole.Parameters.FirstOrDefault(item => item.Name == named.Name.Identifier.ValueText)
         : whole.Parameters.ElementAtOrDefault(list.Arguments.IndexOf(argument) + (isReduced ? 1 : 0));
       if ((taker?.Type as INamedTypeSymbol)?.DelegateInvokeMethod is not { } run || run.Parameters.ElementAtOrDefault(parameter.Ordinal)?.Type is not { } wanted
-        || whole.Name == "Aggregate" && parameter.Ordinal == 0) return null;
+        // Without a start value the first item goes to the first parameter, not to the second.
+        || whole.Name == "Aggregate" && (parameter.Ordinal == 0 || SymbolEqualityComparer.Default.Equals(run.Parameters[0].Type, wanted))) return null;
       if (!whole.IsStatic)
       {
         return IsList(method.ContainingType) && wanted is ITypeParameterSymbol && whole.ContainingType.TypeArguments.Contains(wanted, SymbolEqualityComparer.Default)
@@ -1132,7 +1136,7 @@ internal static class CivilWriteGuard
         case InvocationExpressionSyntax call when OpenModeOf(call) is { } mode:
           if (mode == Origin.Write) return IsDowngraded(call) ? Origin.Unknown : mode;
           if (mode != Origin.Read || IdOf(call) is not { } id) return mode;
-          if (WriteAccess(change => change.ById && change.Exact && IsSame(change.Held, id) ? true : null, null, VariablesOf(id)) == Earlier.Yes) return Origin.Write;
+          if (MeansTheSame(id) && WriteAccess(change => change.ById && change.Exact && IsSame(change.Held, id) ? true : null, null, VariablesOf(id)) == Earlier.Yes) return Origin.Write;
           return MayBeOpenedForWrite(id) ? Origin.Unknown : mode;
       }
       return _model.GetSymbolInfo(source).Symbol is { } symbol && !_several.Contains(source) && WriteAccess(symbol) == Earlier.Yes ? Origin.Write : Origin.Unknown;
@@ -1284,6 +1288,17 @@ internal static class CivilWriteGuard
       }
     }
 
+    /// <summary>Whether an id read twice is the same one: ids[i++], queue.Dequeue() or a function of the script can give another each time.</summary>
+    private bool MeansTheSame(ExpressionSyntax id) => id.DescendantNodesAndSelf().All(node => node switch
+    {
+      AssignmentExpressionSyntax => false,
+      PrefixUnaryExpressionSyntax step => !IsStep(step.Kind()),
+      PostfixUnaryExpressionSyntax step => !IsStep(step.Kind()),
+      InvocationExpressionSyntax call => _model.GetSymbolInfo(call).Symbol is IMethodSymbol { MethodKind: not MethodKind.DelegateInvoke } method
+        && BodyOf(method) is null && !TakesOut.Contains(method.Name),
+      _ => true,
+    });
+
     /// <summary>The same text about the same variables.</summary>
     private bool IsSame(ExpressionSyntax one, ExpressionSyntax other)
       => SyntaxFactory.AreEquivalent(one, other)
@@ -1294,6 +1309,7 @@ internal static class CivilWriteGuard
     /// Whether another call may have made the object of this id writable: one
     /// that got it by an id from the same variable or list. The closest shared
     /// variable decides: in a loop over a list each round has an id of its own.
+    /// Without one, the ids may still be read from the same place.
     /// </summary>
     private bool MayBeOpenedForWrite(ExpressionSyntax id)
     {
@@ -1301,8 +1317,9 @@ internal static class CivilWriteGuard
       var ids = new List<ISymbol>();
       CollectIds(id, ids, 0);
       return _accessChanges.Any(up => !up.Down && !AreOtherItems(up.Held, id)
-        && ids.FirstOrDefault(up.Holders.ContainsKey) is { } shared
-        && HappensBefore(up, shared) != Earlier.No);
+        && (ids.FirstOrDefault(up.Holders.ContainsKey) is { } shared ? HappensBefore(up, shared) != Earlier.No
+          : (up.ById ? new[] { up.Held } : up.OpenedBy.OfType<InvocationExpressionSyntax>().Select(IdOf).OfType<ExpressionSyntax>()).Any(held => AreFromSamePlace(held, id))
+            && HappensBefore(up, null) != Earlier.No));
     }
 
     /// <summary>Whether two calls may open the same object: by ids from the same variable or list.</summary>
@@ -1313,7 +1330,51 @@ internal static class CivilWriteGuard
       var (ids, others) = (new List<ISymbol>(), new List<ISymbol>());
       CollectIds(first, ids, 0);
       CollectIds(second, others, 0);
-      return ids.Intersect(others, SymbolEqualityComparer.Default).Any() || IsSame(first, second);
+      return ids.Intersect(others, SymbolEqualityComparer.Default).Any() || AreFromSamePlace(first, second);
+    }
+
+    /// <summary>Whether two ids can be the same item of a list the drawing hands out: line.GetProfileIds()[0], and [i] of the same.</summary>
+    private bool AreFromSamePlace(ExpressionSyntax one, ExpressionSyntax other)
+      => PlacesOfId(one).Any(first => PlacesOfId(other).Any(second => IsSame(first.List, second.List)
+        && (first.Item is null || second.Item is null || first.Item == second.Item)));
+
+    /// <summary>Where an id is read from, through variables and functions of the script, with the item when its number is written out.</summary>
+    private IReadOnlyList<(ExpressionSyntax List, string? Item)> PlacesOfId(ExpressionSyntax id)
+    {
+      if (_idPlaces.TryGetValue(id, out var known)) return known;
+      var places = new List<(ExpressionSyntax, string?)>();
+      var seen = new HashSet<ExpressionSyntax>();
+      Trace(id, null);
+      return _idPlaces[id] = places;
+
+      void Trace(ExpressionSyntax? from, string? item)
+      {
+        if (from is null || !seen.Add(from = Unwrap(from)) || seen.Count > MaxSteps) return;
+        var symbol = _model.GetSymbolInfo(from).Symbol;
+        switch (from)
+        {
+          case ConditionalExpressionSyntax choice:
+            Trace(choice.WhenTrue, item);
+            Trace(choice.WhenFalse, item);
+            return;
+          case AssignmentExpressionSyntax assignment:
+            Trace(assignment.Right, item);
+            return;
+          case ElementAccessExpressionSyntax element:
+            Trace(element.Expression, ItemOf(element));
+            return;
+          case InvocationExpressionSyntax when symbol is IMethodSymbol method && BodyOf(method) is { } body:
+            foreach (var result in ResultsOf(body)) Trace(result, null);
+            return;
+          case InvocationExpressionSyntax call when symbol is IMethodSymbol { ContainingNamespace: { } space } && space.ToDisplayString() == "System.Linq" && NameOf(call.Expression) is { } name:
+            Trace(ReceiverOf(name), null);
+            return;
+          case IdentifierNameSyntax when symbol is not null && IsVariable(symbol) && ValuesOf(symbol) is { Count: > 0 } values:
+            foreach (var value in values) Trace(value.Expression, IsList(TypeOf(symbol)) ? item : null);
+            return;
+        }
+        places.Add((from, item));
+      }
     }
 
     private static bool AreOtherItems(ExpressionSyntax one, ExpressionSyntax other)
@@ -1331,8 +1392,14 @@ internal static class CivilWriteGuard
       if (depth > MaxDepth) return;
       foreach (var name in expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
       {
-        if (_model.GetSymbolInfo(name).Symbol is not { } symbol || !IsVariable(symbol) || !HoldsIds(TypeOf(symbol))
-          || into.Contains(symbol, SymbolEqualityComparer.Default)) continue;
+        if (_model.GetSymbolInfo(name).Symbol is not { } symbol || into.Contains(symbol, SymbolEqualityComparer.Default)) continue;
+        if (symbol is IMethodSymbol method && BodyOf(method) is { } body)
+        {
+          into.Add(method.OriginalDefinition);
+          foreach (var result in ResultsOf(body)) CollectIds(result, into, depth + 1);
+          continue;
+        }
+        if (!IsVariable(symbol) || !HoldsIds(TypeOf(symbol))) continue;
         into.Add(symbol);
         foreach (var value in ValuesOf(symbol)) CollectIds(value.Expression, into, depth + 1);
       }
@@ -1382,13 +1449,18 @@ internal static class CivilWriteGuard
         foreach (var first in firsts)
         {
           if (first.Function != second.Function) continue;
-          var order = first.Node != second.Node ? InOrder(first, second.Node, holder) : InNextRound(first.Node, first.Node, first.Function, holder);
+          // After a "goto" the text does not tell the order.
+          var order = HasJumps(first.Function) ? Earlier.Maybe : first.Node != second.Node ? InOrder(first, second.Node, holder) : InNextRound(first.Node, first.Node, first.Function, holder);
           if (order == Earlier.Yes && !first.Certain) order = Earlier.Maybe;
           if (order > result) result = order;
         }
       }
       return result;
     }
+
+    private bool HasJumps(SyntaxNode function)
+      => _jumps.TryGetValue(function, out var known) ? known
+        : _jumps[function] = function.DescendantNodes(node => node == function || !IsFunction(node)).OfType<GotoStatementSyntax>().Any();
 
     /// <summary>Whether a variable is declared by this very function, not by one inside or around it.</summary>
     private static bool IsLocalOf(SyntaxNode function, ISymbol variable)
@@ -1686,6 +1758,7 @@ internal static class CivilWriteGuard
         if (function == _root || function == within) continue;
         // A function with "yield" runs only while its result is read.
         var certain = next.Certain && !IsSkippable(next.Node, function, null, next.About) && !IsCutShort(function, next.Node)
+          && !HasJumps(function)
           && !function.DescendantNodes(inner => inner == function || !IsFunction(inner)).OfType<YieldStatementSyntax>().Any();
         foreach (var use in UsesOf(function))
         {
@@ -2210,13 +2283,12 @@ internal static class CivilWriteGuard
       return tested is null ? null : (tested, null);
     }
 
-    /// <summary>What a lambda or a function body evaluates to; returns of nested functions are not its own.</summary>
+    /// <summary>What a lambda or a function body evaluates to, item by item with "yield"; returns of nested functions are not its own.</summary>
     private static IEnumerable<ExpressionSyntax> ResultsOf(SyntaxNode body) => body is ExpressionSyntax expression
       ? new[] { expression }
       : body.DescendantNodes(node => node == body || node is not (LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax))
-        .OfType<ReturnStatementSyntax>()
-        .Where(statement => statement.Expression is not null)
-        .Select(statement => statement.Expression!);
+        .Select(statement => statement is ReturnStatementSyntax result ? result.Expression : (statement as YieldStatementSyntax)?.Expression)
+        .OfType<ExpressionSyntax>();
 
     // Open modes.
 

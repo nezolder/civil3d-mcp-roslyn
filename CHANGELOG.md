@@ -10,6 +10,28 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-24 · Write guard: objects a function hands out, jumps, ids read twice
+
+- **Objects handed out with `yield return`.** `foreach (var p in Profiles()) p.PVIs.AddPVI(...)`,
+  where `Profiles` opens them for read and returns them one by one, passed without a refusal or a
+  note. It is now judged like a function that returns a list.
+- **Smaller gaps, each now with the note `preview-open-mode`:** a `goto` that jumps over the
+  upgrade, `Current` of an enumerator after another `MoveNext`, an id from a function or an
+  expression that can give another one each time (`Next()`, `ids[i++]`, `queue.Dequeue()`), and an
+  upgrade in an `Aggregate` without a start value, which never sees the first item as its second
+  argument.
+- **Refused by mistake.** An object opened for read and once more for write, by an id read from the
+  same list in another way (`line.GetProfileIds()[0]`, then a loop over `line.GetProfileIds()`), was
+  refused; now it gets the note. `Enumerable.Reverse(items)` no longer counts as a change of `items`.
+- **Live check.** `scripts/live-checks/write-guard-and-plot.mjs` has two more cases: G2e, objects
+  handed out for read, must be refused; G4e, the same for write, must run and leave nothing.
+
+**Evidence boundaries.** Not yet tried live. Offline: 220 script shapes (208 before) on Roslyn 4.12 and 4.0.1,
+and all 70 recipes. The random-script tool now also writes functions that hand out objects and ids:
+of 330 such scripts the guard before this change let 50 wrong changes through and refused 66 right
+ones; with it, 990 of this kind and 1980 of the others showed neither. About a third got a note
+although nothing was wrong.
+
 ## 2026-12-23 · Write guard: every call of a function, filtered lists, reused variables
 
 - **Known gaps closed.** The guard of 2026-12-21 took a list as upgraded as a whole when it was
@@ -57,10 +79,9 @@ object was open for write, and compared that with the verdict of the guard. It f
 shapes above; nine came from the review of the pull request. On the finished code, 3300 such scripts
 showed no wrong change that passed without a refusal or a note, and no right one that was refused;
 about a third got a note although nothing was wrong with them. Such a run covers only the kinds
-of script the tool can write. The guard stays a check of the script's text, not a proof. **Known
-and still open:** a change passes without a note when a function hands the object out with
-`yield return`, when a `goto` jumps over the upgrade, and when the upgrade happens in an `Aggregate`
-without a start value; these come next.
+of script the tool can write. The guard stays a check of the script's text, not a proof. A
+function with `yield return` that hands the object out, a `goto` over the upgrade and an `Aggregate`
+without a start value still passed without a note; see the entry above.
 
 ## 2026-12-21 · Write guard for queries and previews, readiness for .NET 10
 
