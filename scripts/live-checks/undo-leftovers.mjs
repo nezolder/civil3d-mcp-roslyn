@@ -256,6 +256,16 @@ x.Rebuild();`, "x.BreaklinesDefinition.Count + \"|\" + x.GetGeneralProperties().
     ((TinSurface)own.GetObject(Id("$surface"), OpenMode.ForWrite)).RaiseSurface(0.5);
     own.Commit();
 }`, `((TinSurface)Transaction.GetObject(Id("$surface"), OpenMode.ForRead)).GetGeneralProperties().MaximumElevation`],
+  // Writes that only use a surface: do they count as a change of it?
+  usedByProfile: [OPEN_ONE("Alignment", "smokeAlignment"), `var profile = (Profile)Transaction.GetObject(Id("$smokeProfile"), OpenMode.ForRead);
+Profile.CreateFromSurface("$prefix_Used", x.ObjectId, Id("$surface"), profile.LayerId, profile.StyleId, CivilDoc.Styles.LabelSetStyles.ProfileLabelSetStyles[0]);`, "x.GetProfileIds().Count"],
+  usedBySections: [OPEN_ONE("SampleLine", "sampleLine"), `var group = (SampleLineGroup)Transaction.GetObject(x.GroupId, OpenMode.ForWrite);
+foreach (SectionSource source in group.GetSectionSources())
+    if (source.SourceId == Id("$surface")) source.IsSampled = !source.IsSampled;`, "x.GetSectionIds().Count"],
+  usedByVolume: [OPEN_ONE("Alignment", "alignment"), `var other = (TinSurface)Transaction.GetObject(TinSurface.Create("$prefix_Other", CivilDoc.Styles.SurfaceStyles[0]), OpenMode.ForWrite);
+other.PasteSurface(Id("$surface"));
+other.RaiseSurface(1);
+TinVolumeSurface.Create("$prefix_Between", Id("$surface"), other.ObjectId);`, "CivilDoc.GetSurfaceIds().Count"],
   // Surfaces that Civil 3D updates because what they are made from has changed.
   belowCorridor: [CORRIDOR, `var lane = (Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(Id("$laneHandle"), OpenMode.ForWrite);
 lane.ParamsDouble["Width"].Value = lane.ParamsDouble["Width"].Value + 0.5;
