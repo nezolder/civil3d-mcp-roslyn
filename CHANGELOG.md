@@ -25,8 +25,9 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 
 **Evidence boundaries.** That the settings stay is proven live on Civil 3D 2025.2.6
 ([record](docs/validation/preview-leftovers-55a73fb-2026-12-24.md)), for lines and arcs of an alignment;
-spirals and sub-entities are included because they have the same settings. The refusal is not yet tried
-live. Offline: 227 script shapes (220 before) on Roslyn 4.12 and 4.0.1, and every recipe.
+spirals and sub-entities are included because they have the same settings. The refusal is
+proven live on `1da4411` for `MODAlongCurves` ([record](docs/validation/write-guard-1da4411-2026-12-24.md)),
+and that another setting of the same region is taken back; for the other four it is offline only. Offline: 227 script shapes (220 before) on Roslyn 4.12 and 4.0.1, and every recipe.
 
 ## 2026-12-24 · Live checks: a loading Civil 3D, what previews and file reads leave behind
 
