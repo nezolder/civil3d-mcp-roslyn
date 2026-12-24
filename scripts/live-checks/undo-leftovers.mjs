@@ -189,10 +189,6 @@ x.Bands.SetBottomBandItems(items);`, "x.Bands.GetBottomBandItems().Count + \"|\"
 x.StationEnd = x.StationEnd - 20;`, "x.StationRangeMode + \"|\" + x.StationEnd"],
   profileViewOverride: [OPEN_ONE("ProfileView", "profileView"), "foreach (GraphOverride item in x.GraphOverrides) item.Draw = !item.Draw;",
     `string.Join(";", x.GraphOverrides.Cast<GraphOverride>().Select(item => item.Draw))`],
-  breakline: [OPEN_ONE("TinSurface", "surface"), `x.BreaklinesDefinition.AddStandardBreaklines(new Point3dCollection(new[] { new Point3d(1100, 1990, 109), new Point3d(1200, 1995, 110) }), 1, 0, 0, 0);
-x.Rebuild();`, "x.BreaklinesDefinition.Count + \"|\" + x.GetGeneralProperties().NumberOfPoints + \"|\" + x.FindElevationAtXY(1150, 1992.5)"],
-  boundary: [OPEN_ONE("TinSurface", "surface"), `x.BoundariesDefinition.AddBoundaries(new Point3dCollection(new[] { new Point3d(1050, 1950, 0), new Point3d(1300, 1950, 0), new Point3d(1300, 2050, 0), new Point3d(1050, 2050, 0) }), 1, Autodesk.Civil.SurfaceBoundaryType.Outer, false);
-x.Rebuild();`, "x.BoundariesDefinition.Count + \"|\" + x.GetTerrainProperties().SurfaceArea2D"],
   raisedSurface: [OPEN_ONE("TinSurface", "surface"), "x.RaiseSurface(0.5);", "x.GetGeneralProperties().MaximumElevation + \"|\" + x.FindElevationAtXY(1150, 1992.5)"],
   addedVertex: [OPEN_ONE("TinSurface", "surface"), "x.AddVertex(new Point3d(1111, 1999, 120));", "x.GetGeneralProperties().NumberOfPoints + \"|\" + x.GetGeneralProperties().MaximumElevation"],
   surfaceStyle: [OPEN_ONE("TinSurface", "surface"), `x.StyleId = ${OTHER("CivilDoc.Styles.SurfaceStyles")};`, "x.StyleName"],
@@ -241,6 +237,13 @@ x.RawDescription = "B";`, "x.Elevation + \"|\" + x.Easting + \"|\" + x.RawDescri
 `, "CivilDoc.CogoPoints.SetElevation(x.ObjectId, x.Elevation + 1);", "x.Elevation"],
   drawingScale: [`var x = CivilDoc.Settings.DrawingSettings.UnitZoneSettings;
 `, "x.DrawingScale = x.DrawingScale * 2;", "x.DrawingScale"],
+  // The last three: a breakline given as points ended Civil 3D, see the steps in otherCases.
+  breaklineOfLine: [OPEN_ONE("TinSurface", "surface"), `x.BreaklinesDefinition.AddStandardBreaklines(new ObjectIdCollection(new[] { Id("$near") }), 1, 0, 0, 0);
+x.Rebuild();`, "x.BreaklinesDefinition.Count + \"|\" + x.GetGeneralProperties().NumberOfPoints + \"|\" + x.FindElevationAtXY(1150, 1992.5)"],
+  boundary: [OPEN_ONE("TinSurface", "surface"), `x.BoundariesDefinition.AddBoundaries(new Point3dCollection(new[] { new Point3d(1050, 1950, 0), new Point3d(1300, 1950, 0), new Point3d(1300, 2050, 0), new Point3d(1050, 2050, 0) }), 1, Autodesk.Civil.SurfaceBoundaryType.Outer, false);
+x.Rebuild();`, "x.BoundariesDefinition.Count + \"|\" + x.GetTerrainProperties().SurfaceArea2D"],
+  breakline: [OPEN_ONE("TinSurface", "surface"), `x.BreaklinesDefinition.AddStandardBreaklines(new Point3dCollection(new[] { new Point3d(1100, 1990, 109), new Point3d(1200, 1995, 110) }), 1, 0, 0, 0);
+x.Rebuild();`, "x.BreaklinesDefinition.Count + \"|\" + x.GetGeneralProperties().NumberOfPoints + \"|\" + x.FindElevationAtXY(1150, 1992.5)"],
 };
 for (const [name, [open, change, read]] of Object.entries(OTHERS)) {
   const text = (mode) => ID + open.replaceAll("OpenMode.MODE", `OpenMode.${mode}`);
@@ -280,7 +283,7 @@ for (let index = 2; index < process.argv.length; index += 2) {
 }
 if (options.bodies) {
   fs.mkdirSync(options.bodies, { recursive: true });
-  const sample = { corridor: "1F", alignment: "1F", profile: "1F", line: "1F", lane: "X", laneHandle: "1F", prefix: "X", surface: "1F", assembly: "1F", profileView: "1F", sampleLine: "1F", smokeAlignment: "1F", smokeProfile: "1F", featureLine: "1F", point: "1F", name: "X", text: "X", region: "X", end: "100.0",
+  const sample = { corridor: "1F", alignment: "1F", profile: "1F", line: "1F", lane: "X", laneHandle: "1F", prefix: "X", surface: "1F", assembly: "1F", profileView: "1F", sampleLine: "1F", smokeAlignment: "1F", smokeProfile: "1F", featureLine: "1F", point: "1F", near: "1F", name: "X", text: "X", region: "X", end: "100.0",
     tangents: "25", rule: "CurveAtIncrement", highLow: "false", midOrdinate: "0.1", midOrdinateTargets: "0.1" };
   for (const [name, [kind, text]] of Object.entries(BODIES)) fs.writeFileSync(path.join(options.bodies, `${kind}.${name}.${name === "change-drawingScale" ? "note" : "passes"}.cs`), fill(text, sample));
   process.exit(0);
@@ -386,7 +389,7 @@ try {
   made.profile = (await recipe("create_design_profile_from_pvis", { alignmentHandle: axis.handle, profileName: `${PREFIX}_Design`, profileStyleName: styles.profileStyle, profileLabelSetName: styles.profileLabelSet,
     pviData: [[0, 100, 0], [160, 104, 40], [Math.floor(axis.endStation * 1000) / 1000, 101, 0]] })).handle;
   const road = (await write("corridor", {}, { saveDrawing: true })).data;
-  Object.assign(made, { corridor: road.corridor, lane: road.lane });
+  Object.assign(made, { corridor: road.corridor, lane: road.lane, near: road.near });
   const first = await state();
   print("S1 the corridor", { road, first });
   if (options.only !== "others") await corridorCases(road, first);
@@ -410,22 +413,26 @@ async function otherCases() {
     return result.isError ? `${result.error.code}: ${result.error.message}`.slice(0, 200) : result.data;
   };
   for (const name of options.cases?.split(",") ?? Object.keys(OTHERS)) {
-    console.log(`... ${name}`);
+    // Each step is named before it is sent: when Civil 3D ends, the last line says where. .NET cleans up
+    // after every step, because Civil 3D ended here while an object was cleaned up that was already gone.
+    const step = async (text, action) => {
+      console.log(`... ${name}: ${text}`);
+      const result = await action();
+      await query("collect");
+      return result;
+    };
     const id = `M ${name}`;
-    const before = await look(name);
-    const written = await call("civil3d_execute", { code: fill(BODIES[`change-${name}`][1], { ...made, prefix: PREFIX }), description: `Undo leftovers: ${name}` });
+    const before = await step("read", () => look(name));
+    const written = await step("write", () => call("civil3d_execute", { code: fill(BODIES[`change-${name}`][1], { ...made, prefix: PREFIX }), description: `Undo leftovers: ${name}` }));
     if (written.isError) {
       print(id, { refused: `${written.error.code}: ${written.error.message}`.slice(0, 300), same: before === await look(name) });
       continue;
     }
-    const between = await look(name);
-    const reply = await call("civil3d_execute", { undoWriteId: written.receipt.writeId, description: "Undo leftovers: undo" });
-    const after = await look(name);
+    const between = await step("read after the write", () => look(name));
+    const reply = await step("undo", () => call("civil3d_execute", { undoWriteId: written.receipt.writeId, description: "Undo leftovers: undo" }));
+    const after = await step("read after the undo", () => look(name));
     const undo = reply.isError ? `${reply.error.code}: ${reply.error.message}` : reply.receipt?.undo;
     print(id, before === between ? { changedNothing: before, undo } : before === after ? { back: true, undo } : { back: false, before, between, after, undo });
-    // Civil 3D ended here once while .NET cleaned up an object that was gone. Cleaning up after every
-    // case shows which one leaves such an object behind.
-    await query("collect");
     if (reply.isError && before !== between && reply.error.code !== "CIVIL3D.UNDO_FAILED") throw new StopRun(`${name}: the write could not be undone and is still in the drawing.`);
   }
 }
