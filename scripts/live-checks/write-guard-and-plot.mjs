@@ -11,10 +11,11 @@
 // It runs against a plugin with the write guard and against one without it, and tells them apart
 // by the runtime field of status. With the guard, G1-G3, G5 and G6 must be refused before
 // anything runs (G2c is G2 through a list and a function, G2d a function called before and after
-// the upgrade; a plugin before 2026-12-23 lets G2d through). Without it they run, and the check
+// the upgrade, G2e a function with "yield return"; a plugin before 2026-12-23 lets G2d through, one before
+// 2026-12-24 G2e). Without it they run, and the check
 // records whether the change stayed in the drawing: that is the question the guard answers, so run
-// it once with the plugin that is installed before the update. G4, G4c and G4d (a preview through an
-// owner opened for write, upgraded, or upgraded by a function) must run and must leave nothing in both. G7 is a real write
+// it once with the plugin that is installed before the update. G4, G4c, G4d and G4e (a preview through an
+// owner opened for write, upgraded, upgraded by a function, or handed out by one) must run and must leave nothing in both. G7 is a real write
 // with a readback: the guard must not be in its way.
 // L1 runs long loops, a check for the .NET version of the host. P1-P4 (alone: --only plot) make sheets with a viewport
 // on the model, check their page setup, plot them all in one call, `rounds` times, and look at the
@@ -104,6 +105,12 @@ var owners = new List<Profile> { (Profile)Transaction.GetObject(${objectId(handl
 foreach (var owner in owners) Up(owner);
 foreach (var owner in owners) { Add(owner, ${station}); Add(owner, ${next}); }
 return owners[0].PVIs.Count;`],
+  addToHandedOut: ["preview", (handle = "1F", station = 50) => `IEnumerable<Profile> Owners() { foreach (var id in new[] { ${objectId(handle)} }) yield return (Profile)Transaction.GetObject(id, OpenMode.ForRead); }
+foreach (var owner in Owners()) owner.PVIs.AddPVI(${station}, 102.5);
+return Owners().First().PVIs.Count;`],
+  addToHandedOutForWrite: ["preview", (handle = "1F", station = 50) => `IEnumerable<Profile> Owners() { foreach (var id in new[] { ${objectId(handle)} }) yield return (Profile)Transaction.GetObject(id, OpenMode.ForWrite); }
+foreach (var owner in Owners()) owner.PVIs.AddPVI(${station}, 102.5);
+return Owners().First().PVIs.Count;`],
   addAfterUpgrade: ["preview", (handle = "1F", station = 50) => `${openProfile(handle, "ForRead")}profile.UpgradeOpen();
 profile.PVIs.AddPVI(${station}, 102.5);
 return profile.PVIs.Count;`],
@@ -184,7 +191,7 @@ return new { on, views };`],
 };
 const body = (name, ...args) => BODIES[name][1](...args);
 // What the write guard refuses; it passes the others without a note. tests/skills checks both.
-const REFUSED = new Set(["heightThroughRead", "addThroughRead", "addThroughList", "addBeforeAndAfter", "ownTransaction", "commit"]);
+const REFUSED = new Set(["heightThroughRead", "addThroughRead", "addThroughList", "addBeforeAndAfter", "addToHandedOut", "ownTransaction", "commit"]);
 
 const options = parseArguments(process.argv.slice(2));
 if (options.bodies) {
@@ -278,7 +285,7 @@ try {
     const length = names.end - names.start;
     const at = (share) => Number((names.start + share * length).toFixed(3));
     // A station of its own for each case: a point that an earlier case left behind must not make the next one fail.
-    const stations = { G2: at(0.1), G2c: at(0.15), G2d: [at(0.17), at(0.18)], G3: at(0.2), G4: at(0.3), G4c: at(0.35), G4d: [at(0.37), at(0.38)], G7: at(0.4) };
+    const stations = { G2: at(0.1), G2c: at(0.15), G2d: [at(0.17), at(0.18)], G2e: at(0.19), G3: at(0.2), G4: at(0.3), G4c: at(0.35), G4d: [at(0.37), at(0.38)], G4e: at(0.39), G7: at(0.4) };
     const made = await execute({
       skill: "create_design_profile_from_pvis",
       params: { alignmentHandle: names.alignment, profileName: TEST_PROFILE, profileStyleName: names.profileStyle,
@@ -307,10 +314,12 @@ try {
     await probe("G2 preview, point through a read owner", "civil3d_execute", { code: body("addThroughRead", handle, stations.G2), preview: true });
     await probe("G2c preview, the same through a list and a function", "civil3d_execute", { code: body("addThroughList", handle, stations.G2c), preview: true });
     await probe("G2d preview, a function called before and after the upgrade", "civil3d_execute", { code: body("addBeforeAndAfter", handle, ...stations.G2d), preview: true });
+    await probe("G2e preview, owners a function hands out one by one, for read", "civil3d_execute", { code: body("addToHandedOut", handle, stations.G2e), preview: true });
     await probe("G3 query, point through a write owner", "civil3d_query", { code: body("addThroughWrite", handle, stations.G3), description: undefined });
     await probe("G4 preview, point through a write owner", "civil3d_execute", { code: body("addThroughWrite", handle, stations.G4), preview: true }, { mustRun: true });
     await probe("G4c preview, point through an upgraded read owner", "civil3d_execute", { code: body("addAfterUpgrade", handle, stations.G4c), preview: true }, { mustRun: true });
     await probe("G4d preview, upgraded and changed by functions", "civil3d_execute", { code: body("addThroughFunctions", handle, ...stations.G4d), preview: true }, { mustRun: true });
+    await probe("G4e preview, owners a function hands out one by one, for write", "civil3d_execute", { code: body("addToHandedOutForWrite", handle, stations.G4e), preview: true }, { mustRun: true });
     await probe("G5 query, transaction of its own", "civil3d_query", { code: body("ownTransaction", handle), description: undefined });
     // Without the guard this commits the call's own transaction under the plugin, so it is not tried there.
     if (guarded) await probe("G6 preview, commit by the script", "civil3d_execute", { code: body("commit", handle), preview: true });
