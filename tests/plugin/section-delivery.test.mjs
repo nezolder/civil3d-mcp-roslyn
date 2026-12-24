@@ -188,7 +188,9 @@ test("a cut page of a list goes on where it was cut, not where the recipe's page
 
 test("every paged recipe of the table has the fields the table names", async () => {
   const { readFile, readdir } = await import("node:fs/promises");
-  const source = await readFile(new URL("../../src/tools/sectionDelivery.ts", import.meta.url), "utf8");
+  // A checkout on Windows has CRLF line ends.
+  const read = async (path) => (await readFile(new URL(`../../${path}`, import.meta.url), "utf8")).replaceAll("\r\n", "\n");
+  const source = await read("src/tools/sectionDelivery.ts");
   const table = source.slice(source.indexOf("const PAGES"), source.indexOf("};", source.indexOf("const PAGES")));
   const folders = await readdir(new URL("../../skills/", import.meta.url));
   const names = [...table.matchAll(/^  (\w+): /gm)].map((match) => match[1]);
@@ -196,7 +198,7 @@ test("every paged recipe of the table has the fields the table names", async () 
   for (const name of names) {
     const start = table.indexOf(`  ${name}: `);
     const block = table.slice(start, table.indexOf("\n  ", table.indexOf("]", start)));
-    const texts = await Promise.all(folders.map((folder) => readFile(new URL(`../../skills/${folder}/${name}.skill.md`, import.meta.url), "utf8").catch(() => null)));
+    const texts = await Promise.all(folders.map((folder) => read(`skills/${folder}/${name}.skill.md`).catch(() => null)));
     const reply = texts.find(Boolean).split("return new\n{").at(-1).split("```")[0];
     for (const [, field] of block.matchAll(/(?:next|total|offset|listed|complete): "(\w+)"/g))
       assert.match(reply, new RegExp(`\\b${field}\\b`), `${name}: ${field}`);
