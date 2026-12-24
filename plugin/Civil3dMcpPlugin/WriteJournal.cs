@@ -52,6 +52,7 @@ internal static class WriteJournal
         ["drawing"] = record.DatabaseFilename,
         ["fingerprintGuid"] = record.FingerprintGuid,
         ["description"] = record.Description,
+        ["undoOf"] = record.UndoOf,
         ["codeSha256"] = record.CodeSha256,
         ["codeBytes"] = record.CodeBytes,
         ["ok"] = errorCode == null,

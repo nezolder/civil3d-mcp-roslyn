@@ -1,5 +1,5 @@
 import * as path from "path";
-import type { InstanceStatus, OpenDrawing } from "../utils/ConnectionManager.js";
+import type { InstanceStatus, LastWrite, OpenDrawing } from "../utils/ConnectionManager.js";
 
 /**
  * Shorter forms of the replies the server itself shapes: status, the write
@@ -73,7 +73,7 @@ function compactInstance(instance: InstanceStatus): Record<string, unknown> {
   const activeMeaning = active ? unusualDbmod(active.dbmod) : undefined;
   compact.activeDrawing = active
     ? {
-        ...active,
+        ...withoutEmptyPrompt(active),
         ...(activeMeaning ? { dbmodMeaning: activeMeaning } : {}),
         ...(activeEntry?.isReadOnly === true ? { isReadOnly: true } : {}),
       }
@@ -81,6 +81,11 @@ function compactInstance(instance: InstanceStatus): Record<string, unknown> {
   // The active drawing is already above; only the others are listed again.
   if (open) compact.otherOpenDrawings = open.filter((drawing) => !drawing.isActive).map(compactOpenDrawing);
   if (instance.openDrawingsTruncated) compact.openDrawingsTruncated = true;
+
+  // Said only when there is something to say.
+  if (instance.blockingWindow) compact.blockingWindow = instance.blockingWindow;
+  if (instance.notResponding) compact.notResponding = true;
+  if (instance.lastWrite) compact.lastWrite = compactLastWrite(instance.lastWrite);
 
   compact.operationInProgress = instance.operationInProgress;
   if (instance.operationInProgress && instance.authorized !== false) {
@@ -92,6 +97,21 @@ function compactInstance(instance: InstanceStatus): Record<string, unknown> {
   if (instance.writeStatus) compact.writeStatus = instance.writeStatus;
   compact.features = instance.features;
   return compact;
+}
+
+function withoutEmptyPrompt(drawing: NonNullable<InstanceStatus["activeDrawing"]>): Record<string, unknown> {
+  const { commandPrompt, ...rest } = drawing;
+  return commandPrompt ? { ...rest, commandPrompt } : rest;
+}
+
+/** What undoWriteId needs, and the reason only when the write cannot be undone any more. */
+function compactLastWrite(write: LastWrite): Record<string, unknown> {
+  return {
+    writeId: write.writeId,
+    ...(write.description ? { description: write.description } : {}),
+    undoable: write.undoable,
+    ...(write.reason ? { reason: write.reason } : {}),
+  };
 }
 
 function compactOpenDrawing(drawing: OpenDrawing): Record<string, unknown> {

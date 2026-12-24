@@ -21,6 +21,7 @@ internal enum OperationStage
   WaitingForCommandContextCompletion,
   SettlingSave,
   SwitchingDrawing,
+  UndoingWrite,
   ReturningResult,
 }
 

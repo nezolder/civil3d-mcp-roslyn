@@ -7,14 +7,16 @@ namespace Civil3DMcpPlugin;
 /// Identity of the drawing that was active when it was last looked at, with
 /// its modified mark (DBMOD) and the command that held the command line then.
 /// Dbmod is null when it could not be read; ActiveCommand is null when no
-/// command was active.
+/// command was active. CommandPrompt is what that command last wrote to the
+/// command line, normally the question it waits with.
 /// </summary>
 internal sealed record ActiveDrawingSnapshot(
   string DatabaseFilename,
   string FingerprintGuid,
   DateTimeOffset ObservedAtUtc,
   int? Dbmod = null,
-  string? ActiveCommand = null);
+  string? ActiveCommand = null,
+  string? CommandPrompt = null);
 
 /// <summary>A drawing open in this Civil 3D, as seen in the same look.</summary>
 internal sealed record OpenDrawingSnapshot(
@@ -68,6 +70,16 @@ internal static class ActiveDrawingTracker
   /// <summary>Null until the application has been looked at once.</summary>
   internal static ActiveDrawingObservation? Current => Volatile.Read(ref _observation);
 
+  /// <summary>How long ago the main thread last came here, normally from an idle moment; null before the first time.</summary>
+  internal static TimeSpan? SinceLastLook
+  {
+    get
+    {
+      var last = Volatile.Read(ref _lastRefreshTimestamp);
+      return last == 0 ? null : Stopwatch.GetElapsedTime(last);
+    }
+  }
+
   /// <summary>
   /// Whether the file was open in this Civil 3D at the last look; null when
   /// that is not known.
@@ -90,6 +102,7 @@ internal static class ActiveDrawingTracker
   internal static void Refresh()
   {
     Volatile.Write(ref _lastRefreshTimestamp, Stopwatch.GetTimestamp());
+    RememberMainWindow();
     try
     {
       var manager = App.DocumentManager;
@@ -104,13 +117,15 @@ internal static class ActiveDrawingTracker
         var fingerprint = database.FingerprintGuid?.ToString() ?? string.Empty;
         var dbmod = ReadDbmod();
         var activeCommand = ReadActiveCommand();
+        var commandPrompt = activeCommand == null ? null : ReadCommandPrompt();
         drawing = previous?.Drawing != null
           && string.Equals(previous.Drawing.DatabaseFilename, filename, StringComparison.Ordinal)
           && string.Equals(previous.Drawing.FingerprintGuid, fingerprint, StringComparison.Ordinal)
           && previous.Drawing.Dbmod == dbmod
           && string.Equals(previous.Drawing.ActiveCommand, activeCommand, StringComparison.Ordinal)
+          && string.Equals(previous.Drawing.CommandPrompt, commandPrompt, StringComparison.Ordinal)
             ? previous.Drawing
-            : new ActiveDrawingSnapshot(filename, fingerprint, DateTimeOffset.UtcNow, dbmod, activeCommand);
+            : new ActiveDrawingSnapshot(filename, fingerprint, DateTimeOffset.UtcNow, dbmod, activeCommand, commandPrompt);
       }
       // Keep the object when nothing changed: Idle fires very often.
       if (previous != null
@@ -193,6 +208,35 @@ internal static class ActiveDrawingTracker
     catch (Exception)
     {
       return null;
+    }
+  }
+
+  /// <summary>
+  /// The last line a command wrote to the command line (LASTPROMPT), for
+  /// example "Specify first point:". Main thread only; null when unreadable.
+  /// </summary>
+  internal static string? ReadCommandPrompt()
+  {
+    try
+    {
+      return ExecutionRecord.ToSingleLine(App.GetSystemVariable("LASTPROMPT") as string, 160);
+    }
+    catch (Exception)
+    {
+      return null;
+    }
+  }
+
+  private static void RememberMainWindow()
+  {
+    if (HostWindows.KnowsMainWindow) return;
+    try
+    {
+      HostWindows.RememberMainWindow(App.MainWindow.Handle);
+    }
+    catch (Exception)
+    {
+      // Not there yet while Civil 3D is starting; the next look asks again.
     }
   }
 

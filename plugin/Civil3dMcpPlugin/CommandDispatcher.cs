@@ -27,6 +27,8 @@ public static class CommandDispatcher
     return method switch
     {
       "executeCode" => await ExecuteCodeAsync(parameters, benchmarkMeasurement, progress, record, cancellationToken),
+      "undoWrite" => await WriteUndo.RunAsync(
+        parameters, progress, record ?? ExecutionRecord.FromRequest(parameters), cancellationToken),
       "getCivil3DHealth" => await GetHealthAsync(parameters),
       "getActiveDrawingIdentity" => await GetActiveDrawingIdentityAsync(progress, cancellationToken),
       "apiLookup" => ApiLookup.Lookup(parameters),
@@ -34,7 +36,7 @@ public static class CommandDispatcher
 
       _ => throw new JsonRpcDispatchException(
         "CIVIL3D.INVALID_INPUT",
-        $"Unknown method '{method}'. Available: executeCode, getCivil3DHealth, getActiveDrawingIdentity, apiLookup, readResultPage"
+        $"Unknown method '{method}'. Available: executeCode, undoWrite, getCivil3DHealth, getActiveDrawingIdentity, apiLookup, readResultPage"
       ),
     };
   }
@@ -286,6 +288,8 @@ public static class CommandDispatcher
     var status = PluginRuntime.GetStatus();
     var observation = ActiveDrawingTracker.Current;
     var drawing = observation?.Drawing;
+    var host = HostWindows.Look(ActiveDrawingTracker.SinceLastLook);
+    var lastWrite = drawing == null ? null : UndoWatch.LastWriteOf(drawing.DatabaseFilename, drawing.FingerprintGuid);
     return Task.FromResult<object?>(new
     {
       connected = true,
@@ -323,6 +327,30 @@ public static class CommandDispatcher
           // and the command that held the command line, null when none.
           dbmod = drawing.Dbmod,
           activeCommand = drawing.ActiveCommand,
+          commandPrompt = drawing.CommandPrompt,
+        },
+      // The dialog that keeps Civil 3D from taking a command, as of now and
+      // not as of the last look. Null when none was found.
+      blockingWindow = host.Window == null
+        ? null
+        : new
+        {
+          title = host.Window.Title,
+          text = host.Window.Text,
+          buttons = host.Window.Buttons,
+          certain = host.Window.Certain,
+        },
+      notResponding = host.NotResponding,
+      // The plugin's newest write in the active drawing and whether undoWrite can take it back.
+      lastWrite = lastWrite == null
+        ? null
+        : new
+        {
+          writeId = lastWrite.WriteId,
+          description = lastWrite.Description,
+          finishedAtUtc = lastWrite.FinishedAtUtc,
+          undoable = lastWrite.Undoable,
+          reason = lastWrite.Reason,
         },
       // Every drawing open in this Civil 3D as of the same look; empty until
       // the first look. openDrawingsTruncated: more were open than listed.
@@ -385,6 +413,7 @@ public static class CommandDispatcher
     "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
     "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus", "resultPages",
     "queryParameters", "sectionComparison", "compactTables", "corridorCodes",
+    "blockingWindow", "undoWrite",
   };
 
   /// <summary>

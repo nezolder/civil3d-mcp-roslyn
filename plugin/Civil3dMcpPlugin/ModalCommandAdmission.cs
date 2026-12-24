@@ -61,7 +61,11 @@ internal static class ModalCommandAdmission
       if (!request.CanQueue) continue;
       var doc = App.DocumentManager.MdiActiveDocument;
       if (doc == null) { request.Abandon(new JsonRpcDispatchException("CIVIL3D.NO_DRAWING", "No active drawing.")); continue; }
-      if (!doc.Editor.IsQuiescent) { request.NoteBusyHost(ReadActiveCommandNames()); continue; }
+      if (!doc.Editor.IsQuiescent)
+      {
+        request.NoteBusyHost(ReadActiveCommandNames(), ActiveDrawingTracker.ReadCommandPrompt());
+        continue;
+      }
       try { request.Queue(doc); }
       catch (Exception ex) { request.Abandon(ex); }
     }
@@ -139,6 +143,7 @@ internal static class ModalCommandAdmission
     private Exception? _error;
     private bool _hostWasBusy;
     private string? _busyCommandNames;
+    private string? _busyPrompt;
     internal string Token { get; } = Guid.NewGuid().ToString("N");
     internal string CommandName { get; }
     internal TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -149,17 +154,36 @@ internal static class ModalCommandAdmission
       CommandName = commandName;
     }
     internal bool CanQueue { get { lock (_sync) return !_queued && !_abandoned; } }
-    internal void NoteBusyHost(string? commandNames)
+    internal void NoteBusyHost(string? commandNames, string? prompt)
     {
       lock (_sync)
       {
         _hostWasBusy = true;
         if (commandNames != null) _busyCommandNames = commandNames;
+        if (prompt != null) _busyPrompt = prompt;
       }
     }
 
-    /// <summary>Why the command has not started yet, as far as this side can tell.</summary>
+    /// <summary>
+    /// Why the command has not started yet, as far as this side can tell. An
+    /// open dialog comes first: behind it nothing else can go on. Called on a
+    /// timer thread, so a stuck main thread does not hold it up.
+    /// </summary>
     internal string DescribeWait()
+    {
+      var host = HostWindows.Look(ActiveDrawingTracker.SinceLastLook);
+      if (host.Window is { Certain: true } window)
+      {
+        return $"Civil 3D shows {window.Describe()} and takes no command until it is closed: " +
+          "it has to be answered in Civil 3D, then try again.";
+      }
+      var reason = DescribeCommandLine();
+      if (host.Window is { } open) reason += $" Also open there: {open.Describe()}; it may be waiting for an answer.";
+      if (host.NotResponding) reason += " Its main window has not reacted for some seconds, so it is computing or hung.";
+      return reason;
+    }
+
+    private string DescribeCommandLine()
     {
       lock (_sync)
       {
@@ -171,7 +195,7 @@ internal static class ModalCommandAdmission
         if (_hostWasBusy)
         {
           return "A command or prompt was waiting for input in Civil 3D" +
-            (_busyCommandNames == null ? string.Empty : $" (active command: {_busyCommandNames})") +
+            DescribeBusyCommand() +
             ": finish it there, then try again.";
         }
         // No idle moment at all. A running command gives none either (seen
@@ -179,6 +203,14 @@ internal static class ModalCommandAdmission
         return "Civil 3D did not become idle in that time. If a command is running there, let it finish; " +
           "if nothing is running, click once into its window. Then try again.";
       }
+    }
+
+    private string DescribeBusyCommand()
+    {
+      var parts = new List<string>();
+      if (_busyCommandNames != null) parts.Add($"active command: {_busyCommandNames}");
+      if (_busyPrompt != null) parts.Add($"it asks: {_busyPrompt}");
+      return parts.Count == 0 ? string.Empty : $" ({string.Join("; ", parts)})";
     }
 
     internal void Queue(Document doc)
@@ -214,6 +246,7 @@ internal static class ModalCommandAdmission
           "The script ran, but Civil 3D never reported the end of its command, and the operation was released by hand " +
             "with C3DMCPRESET. Inspect the drawing before any retry.", operationCommitted: _committed());
         if (!Completion.TrySetException(error)) return OperatorRelease.Nothing;
+        UndoWatch.OwnCommandEnded(write: CommandName == ModalCommandAdmission.CommandName);
       }
       Detach();
       return OperatorRelease.Finished;
@@ -234,6 +267,7 @@ internal static class ModalCommandAdmission
         body = _body;
         _body = null;
       }
+      UndoWatch.OwnCommandStarted();
       try { body!(); }
       catch (Exception ex) { _error = ex; }
       finally { lock (_sync) _bodyExited = true; }
@@ -260,6 +294,7 @@ internal static class ModalCommandAdmission
         if (!ReferenceEquals(sender, _document) ||
             !string.Equals(args.GlobalCommandName, CommandName, StringComparison.OrdinalIgnoreCase) ||
             !_started || !_bodyExited) return;
+        UndoWatch.OwnCommandEnded(write: CommandName == ModalCommandAdmission.CommandName);
         if (_error != null) Completion.TrySetException(_error);
         else if (failed) Completion.TrySetException(new JsonRpcDispatchException("CIVIL3D.COMMAND_FAILED",
           "The host cancelled or failed the command after the script ran. Inspect the drawing before any retry.", operationCommitted: _committed()));

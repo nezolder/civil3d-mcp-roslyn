@@ -34,6 +34,7 @@ public sealed class PluginEntry : IExtensionApplication
   {
     PluginRuntime.StopServer();
     DrawingSwitch.Terminate();
+    UndoWatch.Terminate();
     ActiveDrawingTracker.Terminate();
     ModalCommandAdmission.Terminate();
   }
