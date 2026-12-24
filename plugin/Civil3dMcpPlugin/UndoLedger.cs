@@ -43,12 +43,9 @@ internal sealed record WriteFootprint(
   /// Holds other objects, and reports a change whenever something is put into
   /// it or taken out. The content raises its own event, so a changed container
   /// says something only when nothing else changed: a renamed block, say.
-  /// AcDbAssocNetwork is AutoCAD's list of associative parts (dimensions,
-  /// hatches): it was seen to change by itself, seconds after a rebuild.
   /// </summary>
   internal static bool IsContainer(string className) => className is
-    "AcDbDictionary" or "AcDbSortentsTable" or "AcDbBlockTable" or "AcDbBlockTableRecord" or "AcDbLayerTable"
-    or "AcDbAssocNetwork";
+    "AcDbDictionary" or "AcDbSortentsTable" or "AcDbBlockTable" or "AcDbBlockTableRecord" or "AcDbLayerTable";
 
   /// <param name="touched">The objects that were in the drawing before the write and that it changed or erased.</param>
   internal static WriteFootprint Of(

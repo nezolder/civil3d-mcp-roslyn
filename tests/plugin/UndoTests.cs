@@ -397,12 +397,6 @@ internal static partial class PluginCoreTests
     UndoWatch.ExpectFollowUp();
     CurrentDatabase.RaiseModified(Entity(3));
     Assert((await UndoAsync(kept))["result"]!["undone"]!.GetValue<bool>(), "a cancelled command and a follow-up do not count");
-
-    // AutoCAD goes over its associative parts by itself, long after the write.
-    var associative = StartUndoTest();
-    var rebuilt = (await WriteStepAsync(() => associative.Step(modify: [4])))["writeId"]!.GetValue<string>();
-    CurrentDatabase.RaiseModified(Entity(9, "AcDbAssocNetwork"));
-    Assert((await UndoAsync(rebuilt))["result"]!["undone"]!.GetValue<bool>(), "a change of the associative network is not somebody's work");
   }
 
   /// <summary>Civil 3D can end when a change of a surface is undone, so that write stays, and so does all work below it.</summary>

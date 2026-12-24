@@ -20,8 +20,8 @@
 //      edit and targets with spirals on an axis with spirals
 //   U  undo: a target change, a new frequency, a profile edit and a new corridor of some 500 sections,
 //      each with its rebuild, compared by every built point in the drawing and in the saved file
-//   H  afterundo: one change of a region after another, each rebuilt, undone and rebuilt again. The last
-//      rebuild must give the corridor of before: an undone value that only looks like the old one shows here
+//   H  afterundo: one change of a region after another, each previewed, then made, undone and rebuilt
+//      again. Each rebuild after must give the corridor of before: a value that only looks like the old one shows here
 // A data reference cannot be made here: DataShortcuts.CreateReference needs an active data shortcut
 // project, which is a setting of the computer and not of the drawing.
 import { doubles, ID, near, parseArguments, pause, round3, runCheck, same, STAMP, StopRun, STYLES } from "./harness.mjs";
@@ -209,7 +209,6 @@ var ways = new Dictionary<string, Action>
     ["tangents"] = () => setting.FrequencyAlongTangents = 2,
     ["curves"] = () => setting.FrequencyAlongCurves = 2,
     ["profileCurves"] = () => setting.FrequencyAlongProfileCurves = 2,
-    ["midOrdinate"] = () => { setting.CorridorAlongCurvesOption = CorridorAlongCurveOption.CurveBoth; setting.MODAlongCurves = 0.01; },
     ["geometryPoints"] = () => setting.AppliedAdjacentToOffsetTargetStartEnd = !setting.AppliedAdjacentToOffsetTargetStartEnd,
     ["horizontalPoints"] = () => setting.AppliedAtHorizontalGeometryPoints = !setting.AppliedAtHorizontalGeometryPoints,
     ["end"] = () => region.EndStation -= 20,
@@ -223,6 +222,14 @@ var ways = new Dictionary<string, Action>
     },
 };
 ways["$way"]();
+corridor.Rebuild();
+return region.SortedStations().Length;`],
+
+  // The curve rule, which a preview may not change.
+  changeCurveRule: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
+var region = corridor.Baselines[0].BaselineRegions[0];
+region.AppliedAssemblySetting.CorridorAlongCurvesOption = CorridorAlongCurveOption.CurveBoth;
+region.AppliedAssemblySetting.MODAlongCurves = 0.01;
 corridor.Rebuild();
 return region.SortedStations().Length;`],
 
@@ -847,7 +854,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
   // --- H: the rebuild after an undo --------------------------------------------------
   if (wants("afterundo")) {
     const edge = await offsetAlignment("AfterEdge", axis.alignment, 5);
-    const ways = ["nothing", "tangents", "curves", "profileCurves", "midOrdinate", "horizontalPoints", "end", "station", "target"];
+    const ways = ["nothing", "tangents", "curves", "profileCurves", "curveRule", "horizontalPoints", "end", "station", "target"];
     for (const [i, way] of ways.entries()) await step(`H${i + 1} ${way}`, async () => {
       const road = await write({ code: live.code("corridor", { ...axis, name: `After${i}`, y: 3500 + 60 * i, spacing: "10.0" }) }, `corridor for ${way}`);
       const look = { corridor: road.corridor, profile: "" };
@@ -857,13 +864,16 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       const before = await points();
       const steady = await again();
       const whole = await read("state", look);
-      const written = await live.commit({ code: live.code("change", { corridor: road.corridor, way, other: edge }), saveDrawing: false }, `change ${way}`);
+      const edit = { code: way === "curveRule" ? live.code("changeCurveRule", { corridor: road.corridor }) : live.code("change", { corridor: road.corridor, way, other: edge }) };
+      if (way !== "curveRule") live.payload(await live.execute({ ...edit, preview: true }, `preview of ${way}`));
+      const afterPreview = await again();
+      const written = await live.commit({ ...edit, saveDrawing: false }, `change ${way}`);
       const between = await points();
       const undo = await live.undo(written.receipt.writeId);
       const after = await read("state", look);
       const next = await again();
       const sound = next.hash === before.hash;
-      const detail = { undo, points: { before: before.points, steady: steady.points, between: between.points, after: after.built.points, next: next.points }, readsAsBefore: same(whole.regions, after.regions), builtAsBefore: after.built.hash === before.hash, sound };
+      const detail = { undo, previewSound: afterPreview.hash === before.hash, points: { before: before.points, afterPreview: afterPreview.points, steady: steady.points, between: between.points, after: after.built.points, next: next.points }, readsAsBefore: same(whole.regions, after.regions), builtAsBefore: after.built.hash === before.hash, sound };
       // Which way of setting the shown spacing again makes Civil 3D use it.
       if (!sound) {
         detail.repairs = {};
@@ -876,7 +886,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
           if (now.hash === before.hash) break;
         }
       }
-      return [undo.ok && before.hash === steady.hash && (way === "nothing" || between.hash !== before.hash) && after.built.hash === before.hash && sound, detail];
+      return [undo.ok && before.hash === steady.hash && (way === "nothing" || between.hash !== before.hash) && after.built.hash === before.hash && sound && detail.previewSound, detail];
     });
   }
 

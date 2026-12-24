@@ -6,15 +6,15 @@
 //
 //   npm run build
 //   node scripts/live-checks/real-model-checks.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>]
-//        [--only overview,points,targets,profiles,superelevation,sections,impact,landxml,template,survey,undo]
+//        [--only overview,points,targets,profiles,superelevation,sections,impact,landxml,template,survey,preview,undo]
 //        [--ground <surface name>] [--templates <file;file>] [--survey <dwg>] [--corridors <pattern of names>]
 //        [--sample <how many of a kind>] [--undo-corridor <name>] [--undo-by command]
 //   node scripts/live-checks/real-model-checks.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // The drawing must be a LOCAL COPY of the model, renamed to mcp_smoke*.dwg, whose xrefs and data
 // references lead to local copies too. Civil 3D puts lock files beside every drawing that a reference
-// leads to, so a copy that still points at the originals touches them. Only the group `undo` writes; it
-// does not save, and takes back each write.
+// leads to, so a copy that still points at the originals touches them. Only the groups `preview` and `undo`
+// write; they do not save, and `undo` takes back each write.
 //
 //   V  overview: counts of the lists against the drawing, findings, times
 //   P  points: corridor_points_by_code against the corridor's own feature lines
@@ -26,6 +26,8 @@
 //   L  landxml: every alignment and surface in one file
 //   C  template: layers against a second comparison; the drawing against its own file, which must match
 //   B  survey: as_built_check against statistics worked out here
+//   W  preview: closer sections in one region of each corridor, only previewed; the next rebuild must still
+//      give the corridor of before
 //   U  undo: targets, spacing and a profile of a real corridor, previewed, written, rebuilt and taken
 //      back; the state of ALL corridors must be as before. With --undo-by command Civil 3D's own U takes it
 //      back, as Ctrl+Z would: that shows what Civil 3D does where the plugin refuses. Also the time a write
@@ -251,7 +253,7 @@ var space = (BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlo
 return new { corridors, profiles = Hash(levels), surfaces = Hash(surfaces), objects = space.Cast<ObjectId>().Count() };`],
 };
 
-const GROUPS = ["overview", "points", "targets", "profiles", "superelevation", "sections", "impact", "landxml", "template", "survey", "undo"];
+const GROUPS = ["overview", "points", "targets", "profiles", "superelevation", "sections", "impact", "landxml", "template", "survey", "preview", "undo"];
 const options = parseArguments({ name: NAME, groups: GROUPS, own: { ground: "", templates: "", survey: "", corridors: ".", sample: "12", "undo-corridor": "", "undo-by": "plugin" }, bodies: BODIES, sample: {
   prefix: "X", corridor: "1F", each: "4", guid: "g", stations: "1.0, 2.0", parts: '("a", "b")', profile: "1F", surface: "1F", file: "C:\\x.dwg", limit: "0.5" } });
 const SAMPLE = Number(options.sample);
@@ -484,14 +486,30 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
     return [faults.length === 0 && good, { counts: data?.counts, height: data?.height, status: data?.status, groups: data?.groups?.slice(0, 12), survey: data && { ...data.survey, drawing: undefined }, warnings: data?.warnings, rows: data?.rows?.slice(0, 5), raw, faults: newFaults() }];
   });
 
+  /** What differs between two states, by corridor and kind. */
+  const change = (before, after) => [...before.corridors.flatMap((item, i) => Object.keys(item).filter((key) => item[key] !== after.corridors[i]?.[key]).map((key) => `${item.name}: ${key} ${item[key]} -> ${after.corridors[i]?.[key]}`)),
+    ...["profiles", "surfaces", "objects"].filter((key) => before[key] !== after[key]).map((key) => `${key} ${before[key]} -> ${after[key]}`)];
+  const closer = async (road) => {
+    const region = (await run("corridor_region_inventory", { corridorHandle: road.handle, limit: 5, stationListLimit: 0 }))?.regions?.[0];
+    return region && { skill: "set_corridor_region_frequency", params: { corridorHandle: road.handle, regionGuids: [region.regionGuid], alongTangents: 1.5, alongCurves: 1.5, rebuild: true } };
+  };
+  if (wants("preview")) for (const road of corridors.filter((item) => !item.reference)) await step(`W1 a preview in ${road.name}`, async () => {
+    const rebuild = () => live.commit({ skill: "rebuild_corridors", params: { corridorHandles: [road.handle], onlyOutOfDate: false }, saveDrawing: false, timeoutSeconds: 1200 }, "rebuild");
+    await rebuild();
+    const before = await read("state");
+    const reply = await live.execute({ ...(await closer(road)), preview: true, timeoutSeconds: 1200 }, "preview of closer sections");
+    const after = await read("state");
+    await rebuild();
+    const next = await read("state");
+    const result = live.payload(reply);
+    return [result.success !== false && same(before, after) && same(before, next), { preview: { ...reply.receipt, changes: undefined }, afterPreview: change(before, after), afterRebuild: change(before, next) }];
+  });
+
   if (wants("undo")) {
     const road = corridors.find((item) => item.name === options["undo-corridor"]) ?? [...corridors].filter((item) => !item.reference && item.regions > 1).sort((a, b) => a.stations - b.stations)[0];
     if (!road) throw new StopRun("no corridor to write in; give one with --undo-corridor");
     const write = async (args, description, extra = {}) => live.commit({ saveDrawing: false, timeoutSeconds: 1200, ...args, ...extra }, description);
     const quiet = (state) => JSON.stringify(state);
-    /** What differs between two states, by corridor and kind. */
-    const change = (before, after) => [...before.corridors.flatMap((item, i) => Object.keys(item).filter((key) => item[key] !== after.corridors[i]?.[key]).map((key) => `${item.name}: ${key} ${item[key]} -> ${after.corridors[i]?.[key]}`)),
-      ...["profiles", "surfaces", "objects"].filter((key) => before[key] !== after[key]).map((key) => `${key} ${before[key]} -> ${after[key]}`)];
 
     await note("U0 a write that names a corridor", async () => {
       const result = {};
@@ -535,8 +553,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
       return [undo.ok && (expected ? changed.some((line) => expected.test(line)) : changed.length === 0) && quiet(before) === quiet(after), { objects: written.receipt?.changes?.modified, writeMs, script: written.receipt?.durationMs, undo, warnings: written.receipt?.warnings, changed: changed.slice(0, 12), left: change(before, after) }];
     });
     if (clear) await undone("U3 the target emptied, with its rebuild", { skill: clear.skill, params: { ...clear.params, rebuild: true } }, "empty a target", new RegExp("targets|built"));
-    const region = (await run("corridor_region_inventory", { corridorHandle: road.handle, limit: 5, stationListLimit: 0 }))?.regions?.[0];
-    if (region) await undone("U4 closer sections in one region, with its rebuild", { skill: "set_corridor_region_frequency", params: { corridorHandle: road.handle, regionGuids: [region.regionGuid], alongTangents: 1.5, alongCurves: 1.5, rebuild: true } }, "closer sections", /settings/);
+    await undone("U4 closer sections in one region, with its rebuild", await closer(road), "closer sections", /settings/);
     const profile = [];
     for (const item of model.designProfiles) if (item.pvis > 1 && profile.length === 0 && (await read("profileUsers", { profile: item.handle })).includes(road.handle)) profile.push(item);
     if (profile.length) await undone("U5 a raised profile", { skill: "edit_design_profile_pvis", params: { profileHandle: profile[0].handle, expectedAlignmentHandle: profile[0].alignment, raiseBy: 0.05 } }, "raise a profile", /profiles/);
