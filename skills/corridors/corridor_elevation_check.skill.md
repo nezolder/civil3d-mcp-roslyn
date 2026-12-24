@@ -174,6 +174,12 @@ foreach (ObjectId id in info.TargetIds)
         {
             if (feature.CurvesCount > 0) throw new NotSupportedException("Feature line with arcs.");
             foreach (Point3d p in feature.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints)) line.Add(p);
+            // A closed feature line may not repeat its first point: its own plan length tells.
+            double PlanLength() => line.Skip(1).Select((p, i) => Math.Sqrt((p.X - line[i].X) * (p.X - line[i].X) + (p.Y - line[i].Y) * (p.Y - line[i].Y))).Sum();
+            var full = feature.Length2D;
+            var eps = Math.Max(1e-6, full * 1e-10);
+            if (line.Count > 2 && PlanLength() + eps < full) line.Add(line[0]);
+            if (!double.IsFinite(full) || Math.Abs(PlanLength() - full) > eps) throw new NotSupportedException("Feature line geometry could not be reproduced.");
         }
         else throw new NotSupportedException("Unsupported elevation target type.");
         if (line.Count < 2) throw new InvalidOperationException("Empty target line.");

@@ -269,23 +269,29 @@ if (changes.Count > 0)
         region.SetTargets(infos);
     }
     // Every slot of the changed regions must read back as planned, also the ones that were not meant to change.
-    foreach (var group in changes.GroupBy(p => (p.baseline, p.region)))
+    void CheckTargets(string when)
     {
-        var slot = 0;
-        foreach (SubassemblyTargetInfo info in RegionOf(group.Key.baseline, group.Key.region).GetTargets())
+        foreach (var group in changes.GroupBy(p => (p.baseline, p.region)))
         {
-            var planned = group.Where(p => p.slot == slot).Select(p => p.after).FirstOrDefault() ?? state[group.Key.region][slot];
-            var actual = info.TargetIds.Cast<ObjectId>().ToList();
-            if (actual.Count != planned.Count || actual.Any(id => !planned.Contains(id)))
-                throw new InvalidOperationException($"Target slot {slot} of region {group.Key.region} reads back {actual.Count} objects, expected {planned.Count}.");
-            slot++;
+            var slot = 0;
+            foreach (SubassemblyTargetInfo info in RegionOf(group.Key.baseline, group.Key.region).GetTargets())
+            {
+                if (slot >= state[group.Key.region].Count) throw new InvalidOperationException($"The number of target slots changed {when}; nothing was changed.");
+                var planned = group.Where(p => p.slot == slot).Select(p => p.after).FirstOrDefault() ?? state[group.Key.region][slot];
+                var actual = info.TargetIds.Cast<ObjectId>().ToList();
+                if (actual.Count != planned.Count || actual.Any(id => !planned.Contains(id)))
+                    throw new InvalidOperationException($"Target slot {slot} of region {group.Key.region} holds {actual.Count} objects {when}, expected {planned.Count}; nothing was changed.");
+                slot++;
+            }
+            if (slot != state[group.Key.region].Count) throw new InvalidOperationException($"The number of target slots changed {when}; nothing was changed.");
         }
-        if (slot != state[group.Key.region].Count) throw new InvalidOperationException("The number of target slots changed.");
     }
+    CheckTargets("after the edit");
     KeepFrequency("targets");
     if (rebuild)
     {
         writable.Rebuild();
+        CheckTargets("after the rebuild");
         KeepFrequency("rebuild");
     }
 }
@@ -314,7 +320,7 @@ return new
 - One call changes one logical name. On a mirrored assembly the left and right lane usually have the same logical name; narrow with `subassemblyName` or `assemblyGroupName` when only one side is meant.
 - Accepted objects: Offset takes alignments, feature lines, survey figures and 2D or 3D polylines; Elevation takes profiles, feature lines, survey figures and 3D polylines; Surface takes one TIN or grid surface. Pipe targets are not supported. A surface of the same corridor is refused, because the corridor would depend on its own result.
 - With several targets in a slot Civil 3D chooses at each station. `targetToOption` and `useSameSideTarget` set the rule; the API allows them only with at least two targets.
-- The recipe reads all slots of a changed region back and fails, keeping nothing, when any other slot lost its objects. In field use target mappings came back empty after other corridor changes, so compare `corridor_target_audit` again after the rebuild.
+- The recipe reads all slots of a changed region back and fails, keeping nothing, when any other slot lost its objects. With `rebuild: true` it reads them once more after the rebuild. In field use target mappings came back empty after other corridor changes, so compare `corridor_target_audit` again when the rebuild is a call of its own.
 - The assembly frequency of a changed region is compared before and after. `frequencyRestored` lists regions where Civil 3D had changed it on its own and it was set back (order: tangents, curves, spirals, profile curves, target curves, curve rule, mid-ordinate, target curve rule, target mid-ordinate); normally the list is empty.
 - The corridor stays out of date until it is rebuilt. Leave `rebuild` false for a large corridor and run `rebuild_corridors` in the next call. Then check the built edge with `corridor_offset_check`, or heights with `corridor_elevation_check`.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`.

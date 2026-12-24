@@ -52,6 +52,15 @@ internal static partial class Cases
     profile.AlignmentId = axis;
     (profile.StartingStation, profile.EndingStation, profile.Elevations) = (0, 100, s => 90 + s / 100);
     Check((string?)model.Read()["status"] == "agrees", "a profile on the baseline's own alignment");
+    var ownProfile = mapping.TargetIds[0];
+    // A closed feature line that does not repeat its first point: only its closing side runs beside the road.
+    var closed = new FeatureLine { Points = { new(100, 5, 91), new(100, 60, 91), new(0, 60, 90), new(0, 5, 90) }, Length2D = 310 };
+    mapping.TargetIds[0] = db.Add(0x43, closed);
+    data = model.Read();
+    Check((string?)data["status"] == "agrees" && (int?)data["counts"]!["agrees"] == 5, "the closing side of a closed feature line: " + data.ToJsonString());
+    closed.Length2D = 400;
+    Check((int?)model.Read()["unreadable"] == 1, "a feature line whose length does not fit its points is not used");
+    mapping.TargetIds[0] = ownProfile;
     mapping.TargetIds.Add(db.Add(0x42, new FeatureLine { CurvesCount = 1 }));
     profile.Elevations = _ => 95;
     data = model.Read();
@@ -151,7 +160,15 @@ internal static partial class Cases
     input["rebuild"] = false;
     a.OnSetTargets = targets => targets[1].TargetIds!.Clear();
     try { model.Read(); Check(false, "a lost neighbour mapping passed"); }
-    catch (InvalidOperationException ex) { Check(ex.Message.Contains("slot 1"), "a mapping that Civil 3D dropped is found: " + ex.Message); }
+    catch (InvalidOperationException ex) { Check(ex.Message.Contains("slot 1") && ex.Message.Contains("after the edit"), "a mapping that Civil 3D dropped is found: " + ex.Message); }
+    // The same loss during the rebuild.
+    a.OnSetTargets = null;
+    a.Targets![1].TargetIds!.Add(edge);
+    if (a.Targets[3].TargetIds!.Count == 0) a.Targets[3].TargetIds!.Add(ground);
+    input["rebuild"] = true;
+    corridor.OnRebuild = () => a.Targets[1].TargetIds!.Clear();
+    try { model.Read(); Check(false, "a mapping lost in the rebuild passed"); }
+    catch (InvalidOperationException ex) { Check(ex.Message.Contains("slot 1") && ex.Message.Contains("after the rebuild"), "a mapping that the rebuild dropped is found: " + ex.Message); }
     Console.WriteLine("PASS region targets: selection, types, modes, kept mappings, restored frequency, lost mappings");
   }
 
