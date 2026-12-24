@@ -43,6 +43,25 @@ LandXML elements follow the published schema documentation; the file was not val
 official schema file. Not run in Civil 3D yet: raw units of superelevation slopes, reading a real
 template, spiral radii as the API gives them, and the import of the file are **unverified**.
 
+## 2026-12-24 · Write guard: settings that Civil 3D keeps after a preview
+
+- **Refused in a preview.** A new value of `MODAlongCurves` or `MODAlongTargetCurves` of a corridor
+  region, `LockToStation` of a sample line, and `CurveGroupIndex` or `CurveGroupSubEntityIndex` of an
+  alignment's entities stays in the open drawing after the preview is taken back, also when the object
+  was open for write. The receipt said it was rolled back, and the next save would have written it.
+  A preview that sets one of them is now refused before it runs, with the setting's name and line.
+- A script that also makes Civil 3D objects may be setting the value of a new one, which the rollback
+  removes: it runs, with the new note `preview-kept-setting`.
+- A write may set them as before. One that fails afterwards leaves the new value in the open drawing.
+- `set_corridor_region_frequency` already refused a preview when run by name; its code sent as a
+  script is now refused in a preview as well. The offline check judges a recipe with `no_preview` as a write.
+
+**Evidence boundaries.** That the settings stay is proven live on Civil 3D 2025.2.6
+([record](docs/validation/preview-leftovers-55a73fb-2026-12-24.md)), for lines and arcs of an alignment;
+spirals and sub-entities are included because they have the same settings. The refusal is
+proven live on `1da4411` for `MODAlongCurves` ([record](docs/validation/write-guard-1da4411-2026-12-24.md)),
+and that another setting of the same region is taken back; for the other four it is offline only. Offline: 227 script shapes (220 before) on Roslyn 4.12 and 4.0.1, and every recipe.
+
 ## 2026-12-24 · Live checks: a loading Civil 3D, what previews and file reads leave behind
 
 - **Smoke test.** With `--start-civil` the run stopped at its first read when Civil 3D had registered the plugin but
@@ -61,7 +80,7 @@ template, spiral radii as the API gives them, and the import of the file are **u
 ([record](docs/validation/preview-leftovers-55a73fb-2026-12-24.md)): five properties stay in the open
 drawing after a preview, also when their owner was open for write: `MODAlongCurves` and
 `MODAlongTargetCurves` of a corridor region, `LockToStation` of a sample line, `CurveGroupIndex` and
-`CurveGroupSubEntityIndex` of an alignment's entities. Nothing refuses them yet. Eight other
+`CurveGroupSubEntityIndex` of an alignment's entities. Nothing refused them at that time. Eight other
 kinds kept nothing. The subassembly could not be scanned: reading its properties one after
 another through reflection ended Civil 3D twice, and which one does it is not known. The recipes that read
 subassemblies are not affected as far as their live tests go. The file reads left nothing behind. The

@@ -166,7 +166,7 @@ internal static class SingleCodeCheck
         var parts = file.Name.Split('.');
         var compilation = CompileBody(File.ReadAllText(file.FullName), file.Name, references);
         var report = Civil3DMcpPlugin.CivilWriteGuard.Inspect(compilation, Enum.Parse<Civil3DMcpPlugin.ScriptCallKind>(parts[0], ignoreCase: true));
-        var verdict = report.Failure ?? (report.Refused is not null ? "refused" : report.UnknownOwners.Count > 0 ? "note" : "passes");
+        var verdict = report.Failure ?? (report.Refused is not null ? "refused" : report.Unsure.Count > 0 ? "note" : "passes");
         if (verdict != parts[2]) throw new InvalidOperationException($"The write guard misjudged a script of {script}, {file.Name}: {verdict}");
       }
       Console.WriteLine($"The {files.Length} scripts of {script} are judged as the live check expects.");
@@ -267,10 +267,12 @@ internal static class SingleCodeCheck
             message = $"{path}: the write guard broke off: {failure}";
             return 1;
           }
-          if (report.UnknownOwners.Count > 0)
+          if (report.Unsure.Count > 0)
           {
-            var first = report.UnknownOwners[0];
-            message = $"{path}({first.Line}): the write guard cannot tell how the owner of '{first.Name}' was opened.";
+            var first = report.Unsure[0];
+            message = first.Rule == Civil3DMcpPlugin.CivilWriteGuard.Rule.KeptSetting
+              ? $"{path}({first.Line}): Civil 3D may keep '{first.Name}' after a preview."
+              : $"{path}({first.Line}): the write guard cannot tell how the owner of '{first.Name}' was opened.";
             return 1;
           }
         }
