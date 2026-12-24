@@ -580,7 +580,16 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
               { corridorHandle: road.handle, regionGuid: slot.regionGuid, regionSlot: slot.regionSlot, ...(slot.targetType === "Offset" ? {} : { edgeCode: "ETW" }), limit: 2 },
               (data, entry) => { (entry.found ??= []).push({ road: road.name, slot: slot.parameterDisplayName, part: slot.subassemblyName, status: data.status, counts: data.counts, targets: data.targets?.filter((t) => t.error) }); });
           }
-          const surfaces = ((await run("list_surfaces", {}))?.surfaces ?? []).filter((item) => /tin/i.test(item.type ?? "") && !/volume/i.test(item.type ?? ""));
+          const terrains = ((await run("list_surfaces", {}))?.surfaces ?? []).filter((item) => /tin/i.test(item.type ?? "") && !/volume/i.test(item.type ?? ""));
+          const surfaces = terrains.filter((item) => item.numberOfPoints > 0);
+          // A surface without points has nothing to write; the recipe has to say so.
+          const empty = terrains.find((item) => !(item.numberOfPoints > 0));
+          if (empty) {
+            const reply = await live.call("civil3d_query", { drawingFile, skill: "export_landxml", params: { outputPath: path.join(options.out, "empty.xml"), surfaceHandles: [empty.handle] }, timeoutSeconds: 300 });
+            const data = reply.isError ? null : live.payload(reply);
+            seen.empty = { surface: empty.name, answer: reply.error?.message ?? data?.error ?? data };
+            if (data?.success !== false) seen.errors.push({ skill: "export_landxml", params: { surfaceHandles: [empty.handle] }, error: "an empty surface was not refused in words" });
+          }
           if (axes.length + surfaces.length > 0) await run("export_landxml", { outputPath: path.join(options.out, `${file.replace(/\.dwg$/i, "")}.xml`), alignmentHandles: axes.slice(0, 60).map((a) => a.handle), profiles: "all", surfaceHandles: surfaces.slice(0, 5).map((s) => s.handle), maxFaces: 400000 },
             (data, entry) => { entry.found = { alignments: data.alignments?.length, surfaces: data.surfaces?.length, worst: Math.max(0, ...(data.alignments ?? []).map((a) => a.largestDifference)), worstProfile: Math.max(0, ...(data.alignments ?? []).flatMap((a) => a.profiles.map((p) => p.largestDifference))), verticalSteps: (data.alignments ?? []).flatMap((a) => a.profiles.filter((p) => p.verticalSteps).map((p) => ({ profile: p.name, steps: p.verticalSteps, highest: p.highestVerticalStep }))), warnings: data.warnings }; });
           return [seen.errors.length === 0, seen];
