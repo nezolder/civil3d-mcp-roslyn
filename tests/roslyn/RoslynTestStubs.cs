@@ -119,8 +119,25 @@ namespace Autodesk.Civil.DatabaseServices
   public class Surface : Entity
   {
     public double GetBoundedVolumes(object polygon) => 1.5;
+    public object GetGeneralProperties() => new();
   }
-  public class TinVolumeSurface : Surface { }
+  public class TinVolumeSurface : Surface
+  {
+    public TinSurfaceTriangleCollection GetTriangles(bool includeInvisible) => new();
+  }
+  public class TinSurface : Surface
+  {
+    public TinSurfaceTriangleCollection Triangles => new();
+    public TinSurfaceTriangleCollection GetTriangles(bool includeInvisible) => new();
+  }
+  public class TinSurfaceVertex { public TinSurfaceTriangleCollection Triangles => new(); }
+  public class TinSurfaceTriangle { }
+  // Without triangles the real one ends Civil 3D when it is walked over.
+  public class TinSurfaceTriangleCollection : System.Collections.IEnumerable
+  {
+    public int Count => 0;
+    public System.Collections.IEnumerator GetEnumerator() => Array.Empty<TinSurfaceTriangle>().GetEnumerator();
+  }
   public class AppliedSubassembly
   {
     public object[] Parameters => new object[] { 1, 2 };

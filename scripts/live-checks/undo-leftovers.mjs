@@ -172,6 +172,9 @@ const OPEN_ONE = (type, handle) => `var x = (${type})Transaction.GetObject(Id("$
 const OTHER = (styles) => `${styles}.Cast<ObjectId>().First(id => id != x.StyleId)`;
 const CORRIDOR = `${OPEN_ONE("Corridor", "corridor")}var line = x.Baselines[0];
 `;
+// How the surfaces of "dependents" are now: made from a feature line, from that and the corridor, and between the two.
+const DEPENDENTS_READ = `string.Join(";", new[] { Id("$ground"), Id("$joined") }.Select(id => (TinSurface)Transaction.GetObject(id, OpenMode.ForRead)).Select(item => item.Name + ":" + item.IsOutOfDate + ":" + item.GetGeneralProperties().NumberOfPoints + ":" + Math.Round(item.GetGeneralProperties().MeanElevation, 6)))
+    + ";" + ((TinVolumeSurface)Transaction.GetObject(Id("$volume"), OpenMode.ForRead)).IsOutOfDate + ":" + Math.Round(((TinVolumeSurface)Transaction.GetObject(Id("$volume"), OpenMode.ForRead)).GetVolumeProperties().UnadjustedNetVolume, 4)`;
 const OTHERS = {
   designSpeed: [OPEN_ONE("Alignment", "alignment"), "x.DesignSpeeds.Add(x.StartingStation + 20, 60);",
     `string.Join(";", x.DesignSpeeds.Cast<DesignSpeed>().Select(item => item.Station + "=" + item.Value))`],
@@ -246,7 +249,32 @@ x.Rebuild();`, "x.BreaklinesDefinition.Count + \"|\" + x.GetGeneralProperties().
 x.Rebuild();`, "x.BoundariesDefinition.Count + \"|\" + x.GetTerrainProperties().SurfaceArea2D"],
   breakline: [OPEN_ONE("TinSurface", "surface"), `x.BreaklinesDefinition.AddStandardBreaklines(new Point3dCollection(new[] { new Point3d(1100, 1990, 109), new Point3d(1200, 1995, 110) }), 1, 0, 0, 0);
 x.Rebuild();`, "x.BreaklinesDefinition.Count + \"|\" + x.GetGeneralProperties().NumberOfPoints + \"|\" + x.FindElevationAtXY(1150, 1992.5)"],
+  // The same surface, not open for write any more when the script ends.
+  raisedAndDowngraded: [OPEN_ONE("TinSurface", "surface"), "x.RaiseSurface(0.5); x.DowngradeOpen();", "x.GetGeneralProperties().MaximumElevation"],
+  raisedOnItsOwn: [OPEN_ONE("Alignment", "alignment"), `using (var own = Database.TransactionManager.StartOpenCloseTransaction())
+{
+    ((TinSurface)own.GetObject(Id("$surface"), OpenMode.ForWrite)).RaiseSurface(0.5);
+    own.Commit();
+}`, `((TinSurface)Transaction.GetObject(Id("$surface"), OpenMode.ForRead)).GetGeneralProperties().MaximumElevation`],
+  // Writes that only use a surface: do they count as a change of it?
+  usedByProfile: [OPEN_ONE("Alignment", "smokeAlignment"), `var profile = (Profile)Transaction.GetObject(Id("$smokeProfile"), OpenMode.ForRead);
+Profile.CreateFromSurface("$prefix_Used", x.ObjectId, Id("$surface"), profile.LayerId, profile.StyleId, CivilDoc.Styles.LabelSetStyles.ProfileLabelSetStyles[0]);`, "x.GetProfileIds().Count"],
+  usedBySections: [OPEN_ONE("SampleLine", "sampleLine"), `var group = (SampleLineGroup)Transaction.GetObject(x.GroupId, OpenMode.ForWrite);
+foreach (SectionSource source in group.GetSectionSources())
+    if (source.SourceId == Id("$surface")) source.IsSampled = !source.IsSampled;`, "x.GetSectionIds().Count"],
+  usedByVolume: [OPEN_ONE("Alignment", "alignment"), `var other = (TinSurface)Transaction.GetObject(TinSurface.Create("$prefix_Other", CivilDoc.Styles.SurfaceStyles[0]), OpenMode.ForWrite);
+other.PasteSurface(Id("$surface"));
+other.RaiseSurface(1);
+TinVolumeSurface.Create("$prefix_Between", Id("$surface"), other.ObjectId);`, "CivilDoc.GetSurfaceIds().Count"],
+  // Surfaces that Civil 3D updates because what they are made from has changed.
+  belowCorridor: [CORRIDOR, `var lane = (Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(Id("$laneHandle"), OpenMode.ForWrite);
+lane.ParamsDouble["Width"].Value = lane.ParamsDouble["Width"].Value + 0.5;
+x.Rebuild();`, DEPENDENTS_READ],
+  belowFeatureLine: [OPEN_ONE("FeatureLine", "featureLine"), "x.SetPointElevation(1, x.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints)[1].Z + 1);", DEPENDENTS_READ],
+  erasedSurface: [OPEN_ONE("TinSurface", "joined"), "x.Erase();", "x.Name + \"|\" + x.GetGeneralProperties().NumberOfPoints"],
 };
+/** Cases that need the surfaces of the step "dependents"; those would be updated in the other cases as well. */
+const WITH_DEPENDENTS = ["belowCorridor", "belowFeatureLine", "erasedSurface"];
 for (const [name, [open, change, read]] of Object.entries(OTHERS)) {
   const text = (mode) => ID + open.replaceAll("OpenMode.MODE", `OpenMode.${mode}`);
   BODIES[`read-${name}`] = ["query", `${text("ForRead")}return (${read}).ToString();`];
@@ -276,6 +304,23 @@ return new
     laneHandle = CivilDoc.SubassemblyCollection.Cast<ObjectId>().First(id => ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForRead)).Name == "$lane").Handle.ToString()
 };`];
 
+BODIES.dependents = ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
+var datum = corridor.CorridorSurfaces["$prefix_Datum"].SurfaceId;
+TinSurface Open(ObjectId id) => (TinSurface)Transaction.GetObject(id, OpenMode.ForWrite);
+var ground = Open(TinSurface.Create("$prefix_Ground", CivilDoc.Styles.SurfaceStyles[0]));
+ground.AddVertices(new Point3dCollection(new[] { new Point3d(1000, 2700, 98), new Point3d(1650, 2700, 98), new Point3d(1650, 2900, 99), new Point3d(1000, 2900, 99) }));
+ground.BreaklinesDefinition.AddStandardBreaklines(new ObjectIdCollection(new[] { Id("$featureLine") }), 1, 0, 0, 0);
+ground.AutoRebuild = true;
+ground.Rebuild();
+var joined = Open(TinSurface.Create("$prefix_Joined", CivilDoc.Styles.SurfaceStyles[0]));
+joined.PasteSurface(ground.ObjectId);
+joined.PasteSurface(datum);
+joined.AutoRebuild = true;
+joined.Rebuild();
+var volume = (TinVolumeSurface)Transaction.GetObject(TinVolumeSurface.Create("$prefix_Volume", ground.ObjectId, datum), OpenMode.ForWrite);
+volume.AutoRebuild = true;
+return new { ground = ground.Handle.ToString(), joined = joined.Handle.ToString(), volume = volume.Handle.ToString() };`];
+
 const options = { reopen: "yes" };
 for (let index = 2; index < process.argv.length; index += 2) {
   const [key, value] = [process.argv[index], process.argv[index + 1]];
@@ -285,7 +330,7 @@ for (let index = 2; index < process.argv.length; index += 2) {
 }
 if (options.bodies) {
   fs.mkdirSync(options.bodies, { recursive: true });
-  const sample = { corridor: "1F", alignment: "1F", profile: "1F", line: "1F", lane: "X", laneHandle: "1F", prefix: "X", surface: "1F", assembly: "1F", profileView: "1F", sampleLine: "1F", smokeAlignment: "1F", smokeProfile: "1F", featureLine: "1F", point: "1F", near: "1F", name: "X", text: "X", region: "X", end: "100.0",
+  const sample = { corridor: "1F", alignment: "1F", profile: "1F", line: "1F", lane: "X", laneHandle: "1F", prefix: "X", surface: "1F", assembly: "1F", profileView: "1F", sampleLine: "1F", smokeAlignment: "1F", smokeProfile: "1F", featureLine: "1F", ground: "1F", joined: "1F", volume: "1F", point: "1F", near: "1F", name: "X", text: "X", region: "X", end: "100.0",
     tangents: "25", rule: "CurveAtIncrement", highLow: "false", midOrdinate: "0.1", midOrdinateTargets: "0.1" };
   for (const [name, [kind, text]] of Object.entries(BODIES)) fs.writeFileSync(path.join(options.bodies, `${kind}.${name}.${name === "change-drawingScale" ? "note" : "passes"}.cs`), fill(text, sample));
   process.exit(0);
@@ -407,6 +452,13 @@ fs.writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`, "utf8");
 console.log(`Report: ${reportFile}`);
 process.exitCode = report.stopped ? 1 : 0;
 
+/** The surfaces in a receipt's change list, by group and type; null when there are none. */
+function surfacesIn(changes) {
+  const found = ["added", "modified", "erased"].flatMap((group) => Object.entries(changes?.[group]?.byType ?? {})
+    .filter(([type]) => /Surface/.test(type)).map(([type, count]) => [`${group} ${type}`, count]));
+  return found.length > 0 ? Object.fromEntries(found) : null;
+}
+
 /** One change after another, each undone before the next. A refused one is named and passed over. */
 async function otherCases() {
   Object.assign(made, (await write("extras")).data);
@@ -416,6 +468,7 @@ async function otherCases() {
     return result.isError ? `${result.error.code}: ${result.error.message}`.slice(0, 200) : result.data;
   };
   for (const name of options.cases?.split(",") ?? Object.keys(OTHERS)) {
+    if (WITH_DEPENDENTS.includes(name) && !made.volume) Object.assign(made, (await write("dependents")).data);
     // Each step is named before it is sent: when Civil 3D ends, the last line says where. .NET cleans up
     // after every step, because Civil 3D ended here while an object was cleaned up that was already gone.
     const step = async (text, action) => {
@@ -431,6 +484,9 @@ async function otherCases() {
       print(id, { refused: `${written.error.code}: ${written.error.message}`.slice(0, 300), same: before === await look(name) });
       continue;
     }
+    // Whether Civil 3D reports a change of a surface, the script's own or one that followed it.
+    const surfaces = surfacesIn(written.receipt?.changes);
+    if (surfaces) console.log(`    surfaces in the receipt: ${JSON.stringify(surfaces)}`);
     const between = await step("read after the write", () => look(name));
     const reply = await step("undo", async () => {
       if (options["undo-by"] !== "command") return call("civil3d_execute", { undoWriteId: written.receipt.writeId, description: "Undo leftovers: undo" });
@@ -440,8 +496,10 @@ async function otherCases() {
     });
     const after = await step("read after the undo", () => look(name));
     const undo = reply.isError ? `${reply.error.code}: ${reply.error.message}` : reply.receipt?.undo;
-    print(id, before === between ? { changedNothing: before, undo } : before === after ? { back: true, undo } : { back: false, before, between, after, undo });
-    if (reply.isError && before !== between && reply.error.code !== "CIVIL3D.UNDO_FAILED") throw new StopRun(`${name}: the write could not be undone and is still in the drawing.`);
+    print(id, { ...(before === between ? { changedNothing: before } : before === after ? { back: true } : { back: false, before, between, after }), undo, ...(surfaces && { surfaces }) });
+    // The plugin does not undo a change of a surface; it stays in this throwaway drawing.
+    const surface = reply.error?.code === "CIVIL3D.UNDO_REFUSED" && written.receipt.undoWarning;
+    if (reply.isError && before !== between && !surface && reply.error.code !== "CIVIL3D.UNDO_FAILED") throw new StopRun(`${name}: the write could not be undone and is still in the drawing.`);
   }
 }
 

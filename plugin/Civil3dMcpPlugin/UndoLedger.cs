@@ -15,6 +15,20 @@ internal sealed record WriteFootprint(
   IReadOnlyList<long> Modified,
   bool Truncated = false)
 {
+  /// <summary>Name of an existing surface that the script itself changed; null when it changed none.</summary>
+  internal string? ChangedSurface { get; init; }
+
+  /// <summary>
+  /// Why this write is not undone; null for a normal one. Seen on 2025.2.6:
+  /// after a change of a TIN surface (a breakline, its height, its style)
+  /// Civil 3D's Undo ended Civil 3D in one drawing, also without this plugin;
+  /// in another it ran without a word and left the change, but not every time.
+  /// </summary>
+  internal string? NeverUndo => ChangedSurface is { } surface
+    ? $"it changed the surface \"{surface}\", and Civil 3D 2025 cannot be trusted to undo that: it has ended, and it has " +
+      "left the change in place without a word. Do not press Undo for it in Civil 3D either. Change the surface back with a new write."
+    : null;
+
   internal bool ChangedNothing => Added == 0 && Erased.Count == 0 && Modified.Count == 0;
 
   /// <summary>
@@ -61,6 +75,9 @@ internal sealed record UndoableWrite(
 {
   /// <summary>Values that Civil 3D's Undo leaves as the write set them, as they were before it.</summary>
   internal KeptValues? KeptBefore { get; init; }
+
+  /// <inheritdoc cref="WriteFootprint.NeverUndo"/>
+  internal string? NeverUndo => Footprint.NeverUndo;
 
   /// <summary>Undo steps on top of this one that changed nothing: previews, refused writes, a zoom.</summary>
   internal int EmptyStepsAbove { get; set; }
@@ -109,6 +126,12 @@ internal sealed class UndoLedger
 
   private readonly object _sync = new();
   private readonly List<UndoableWrite> _writes = new();
+  /// <summary>
+  /// Why a write is never undone, by its id. Kept while the drawing is open:
+  /// other work after such a write closes the ledger, but a user who presses
+  /// Undo often enough still reaches it.
+  /// </summary>
+  private readonly Dictionary<string, string> _neverUndo = new(StringComparer.OrdinalIgnoreCase);
   private string? _closedBecause;
   private string? _pendingCommand;
   private LastWriteInfo? _lastWrite;
@@ -118,6 +141,9 @@ internal sealed class UndoLedger
 
   /// <summary>Nothing to watch: no write is left that could be undone.</summary>
   internal bool IsClosed { get { lock (_sync) return _writes.Count == 0; } }
+
+  /// <summary>Somewhere on Civil 3D's Undo list is a write that must not be undone.</summary>
+  internal bool HasNeverUndo { get { lock (_sync) return _neverUndo.Count > 0; } }
 
   /// <summary>A committed write. One that changed no object is only an empty step on the write before it.</summary>
   internal void Add(UndoableWrite write)
@@ -132,8 +158,9 @@ internal sealed class UndoLedger
       _closedBecause = null;
       _pendingCommand = null;
       _writes.Add(write);
+      if (write.NeverUndo is { } never) _neverUndo[write.WriteId] = never;
       if (_writes.Count > Capacity) _writes.RemoveAt(0);
-      Publish(write, null);
+      Publish(write, write.NeverUndo);
     }
   }
 
@@ -156,7 +183,7 @@ internal sealed class UndoLedger
       _writes.Clear();
       _pendingCommand = null;
       _closedBecause = reason;
-      Publish(newest, reason);
+      Publish(newest, newest.NeverUndo ?? reason);
     }
   }
 
@@ -217,22 +244,30 @@ internal sealed class UndoLedger
   {
     lock (_sync)
     {
+      if (_neverUndo.TryGetValue(writeId, out var never)) throw Refuse(never);
       if (_writes.Count == 0)
       {
         if (_closedBecause == null || LastWrite is not { } last || !Same(last.WriteId, writeId)) throw Unknown(writeId);
-        throw Refuse($"{_closedBecause}, so Civil 3D's Undo would take that back first.");
+        throw Refuse($"{_closedBecause}, so Civil 3D's Undo would take that back first.{Caution}");
       }
-      if (_pendingCommand != null) throw Refuse($"the command {_pendingCommand} is running in Civil 3D.");
+      if (_pendingCommand != null) throw Refuse($"the command {_pendingCommand} is running in Civil 3D.{Caution}");
       var newest = _writes[^1];
-      if (!Same(newest.WriteId, writeId))
+      if (Same(newest.WriteId, writeId)) return newest;
+      var place = _writes.FindIndex(write => Same(write.WriteId, writeId));
+      if (place < 0) throw Unknown(writeId);
+      if (_writes.Skip(place).LastOrDefault(write => write.NeverUndo != null) is { } fixedWrite)
       {
-        if (!_writes.Any(write => Same(write.WriteId, writeId))) throw Unknown(writeId);
-        throw Refuse($"a later write ({newest.WriteId}{(newest.Description == null ? "" : $", \"{newest.Description}\"")}) " +
-          "came after it. Undo that one first.");
+        throw Refuse($"a later write ({fixedWrite.WriteId}) would have to be undone first, but {fixedWrite.NeverUndo}");
       }
-      return newest;
+      throw Refuse($"a later write ({newest.WriteId}{(newest.Description == null ? "" : $", \"{newest.Description}\"")}) " +
+        "came after it. Undo that one first.");
     }
   }
+
+  /// <summary>For an answer after which somebody could go on with Undo by hand; empty when nothing speaks against that.</summary>
+  internal string Caution => !HasNeverUndo ? ""
+    : " Do not press Undo in Civil 3D for it either: a write of this session changed a surface in this drawing, and " +
+      "undoing that can end Civil 3D. Change the drawing back with a new write.";
 
   /// <summary>The write is undone; the one before it is the newest again.</summary>
   internal void Remove(UndoableWrite write)
@@ -240,7 +275,7 @@ internal sealed class UndoLedger
     lock (_sync)
     {
       _writes.Remove(write);
-      if (_writes.Count > 0) Publish(_writes[^1], null);
+      if (_writes.Count > 0) Publish(_writes[^1], _writes[^1].NeverUndo);
       else Volatile.Write(ref _lastWrite, null);
     }
   }
@@ -248,9 +283,9 @@ internal sealed class UndoLedger
   internal static JsonRpcDispatchException Refuse(string reason)
     => new("CIVIL3D.UNDO_REFUSED", $"The write was not undone and nothing was changed: {reason}");
 
-  private static JsonRpcDispatchException Unknown(string writeId)
+  private JsonRpcDispatchException Unknown(string writeId)
     => Refuse($"no write {writeId} is known for the active drawing in this Civil 3D session. " +
-      "Only a write that changed an object, made since the drawing was opened, can be undone.");
+      $"Only a write that changed an object, made since the drawing was opened, can be undone.{Caution}");
 
   private static string AfterCommand(string name) => $"the command {name} ran in the drawing after it";
 

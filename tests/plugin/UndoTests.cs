@@ -399,6 +399,60 @@ internal static partial class PluginCoreTests
     Assert((await UndoAsync(kept))["result"]!["undone"]!.GetValue<bool>(), "a cancelled command and a follow-up do not count");
   }
 
+  /// <summary>Civil 3D can end when a change of a surface is undone, so that write stays, and so does all work below it.</summary>
+  private static async Task UndoSurfaceChangeAsync()
+  {
+    var drawing = StartUndoTest();
+    var below = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
+    var receipt = await WriteStepAsync(() => drawing.Step(modify: [4]) with { ChangedSurface = "Terrain" });
+    var surface = receipt["writeId"]!.GetValue<string>();
+    Assert(receipt["undoWarning"]!.GetValue<string>().StartsWith("Do not undo this write: it changed the surface \"Terrain\"", StringComparison.Ordinal),
+      $"the receipt warns, got {receipt.ToJsonString()}");
+    async Task RefusedForGoodAsync()
+    {
+      AssertRefused(await UndoAsync(surface), "it changed the surface \"Terrain\"");
+      AssertRefused(await UndoAsync(below), $"a later write ({surface}) would have to be undone first, but it changed the surface");
+      var last = await LastWriteAsync();
+      Assert(last!["writeId"]!.GetValue<string>() == surface && !last["undoable"]!.GetValue<bool>()
+        && last["reason"]!.GetValue<string>().Contains("Do not press Undo"), "health says so too");
+    }
+    await RefusedForGoodAsync();
+    Assert(drawing.UndoCount == 0, "nothing was sent");
+
+    // A write above it can go, and nothing below it is opened by that.
+    var above = await WriteStepAsync(() => drawing.Step(add: 1));
+    Assert(above["undoWarning"] == null, "a normal write has no warning");
+    AssertRefused(await UndoAsync(surface), "it changed the surface \"Terrain\"");
+    AssertRefused(await UndoAsync(below), "would have to be undone first");
+    Assert((await UndoAsync(above["writeId"]!.GetValue<string>()))["result"]!["undone"]!.GetValue<bool>(), "the write above it can be undone");
+    await RefusedForGoodAsync();
+    Assert(drawing.UndoCount == 1, "one Undo was sent, for the write above");
+
+    // Other work ends the list, but the change is still on Civil 3D's own: no refusal may send the user to Undo.
+    const string caution = "Do not press Undo in Civil 3D for it either";
+    CurrentDocument.StartCommand("LINE");
+    AssertRefused(await UndoAsync(surface), "it changed the surface \"Terrain\"");
+    CurrentDocument.EndCommand("LINE");
+    AssertRefused(await UndoAsync(surface), "it changed the surface \"Terrain\"");
+    AssertRefused(await UndoAsync(below), caution);
+    Assert((await LastWriteAsync())!["reason"]!.GetValue<string>().Contains("Do not press Undo"), "health still says so");
+    var next = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
+    AssertRefused(await UndoAsync(surface), "it changed the surface \"Terrain\"");
+    CurrentDocument.StartCommand("LINE");
+    CurrentDocument.EndCommand("LINE");
+    AssertRefused(await UndoAsync(next), caution);
+    Assert(drawing.UndoCount == 1, "nothing more was sent");
+
+    // Steps that nobody announced: the search for the write stops early, before it could reach the surface.
+    drawing = StartUndoTest();
+    await WriteStepAsync(() => drawing.Step(modify: [4]) with { ChangedSurface = "Terrain" });
+    next = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
+    for (var i = 0; i < 2; i++) drawing.EmptyStep();
+    var answer = await UndoAsync(next);
+    Assert(answer["error"]!["code"]!.GetValue<string>() == "CIVIL3D.UNDO_FAILED" && drawing.UndoCount == 1 && drawing.Present.Count == 6
+      && answer["error"]!["message"]!.GetValue<string>().Contains(caution), $"one step only, got {answer.ToJsonString()}");
+  }
+
   private static async Task UndoNotFoundAsync()
   {
     // A step nobody announced lies above the write: it is put back at once.

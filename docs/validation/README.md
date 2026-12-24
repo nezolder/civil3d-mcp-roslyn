@@ -29,6 +29,7 @@ date, and a newer record replaces its conclusions where the code changed.
 
 | Date | Record | Tested commit |
 | --- | --- | --- |
+| 2026-12-24 | [Undo of a changed surface, and reads of an empty one: live checks](surface-undo-4ae0818-2026-12-24.md) | `4ae0818`, `e32b9b8`, `b38846e`, `4997043` |
 | 2026-12-24 | [Corridor targets and design checks on the cases left out: live checks](corridor-and-design-cases-866794e-2026-12-24.md) | `a968053` to `866794e` |
 | 2026-12-24 | [What Civil 3D keeps after an Undo, a preview and a failed script: live checks](kept-values-2e6cdaf-2026-12-24.md) | `2e6cdaf`, `b7ec8d8` |
 | 2026-12-24 | [Reads that end Civil 3D are refused: live checks](script-guard-671b3ec-2026-12-24.md) | `671b3ec`, `8b13b4d` |
