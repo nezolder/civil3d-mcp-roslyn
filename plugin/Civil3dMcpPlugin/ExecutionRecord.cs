@@ -68,6 +68,11 @@ internal sealed class ExecutionRecord
   /// <summary>What the Undo did; null when none ran.</summary>
   internal UndoReport? Undo { get; set; }
 
+  /// <summary>What Civil 3D would not take back of this call, as it was before it; null when the script changes none of it.</summary>
+  internal KeptValues? KeptBefore { get; set; }
+  /// <summary>What became of it after a preview or a failed script; null when it was not looked at.</summary>
+  internal KeptOutcome? KeptAfterRollback { get; set; }
+
   /// <summary>Notes on API members the script uses; sent next to the result, never journaled.</summary>
   internal List<ApiNote> Notes { get; } = new();
 
@@ -159,6 +164,11 @@ internal sealed class ExecutionRecord
     if (BackupThinning is { RemovedCount: > 0 }) receipt["backupThinning"] = BackupThinning.ToJson();
     if (SaveSettle != null) receipt["saveSettle"] = SaveSettle.ToJson();
     if (Changes != null) receipt["changes"] = Changes.ToJson();
+    if (KeptAfterRollback != null)
+    {
+      KeptAfterRollback.AddTo(receipt);
+      if (!KeptAfterRollback.Clean && receipt["changes"] is JsonObject rolledBack) rolledBack["rolledBack"] = false;
+    }
     if (CommitUncertain)
     {
       receipt["commitUncertain"] = true;

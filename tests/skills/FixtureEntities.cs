@@ -161,7 +161,8 @@ public class TinSurface : Surface
   public List<TinSurfaceTriangle> Triangles { get; } = new();
   public List<TinSurfaceTriangle> GetTriangles(bool includeInvisible) =>
     includeInvisible ? throw new InvalidOperationException() : Triangles;
-  public (double MinimumElevation, double MaximumElevation, int NumberOfPoints) GetGeneralProperties() => (10, 20, Vertices.Count);
+  public (double MinimumElevation, double MaximumElevation, int NumberOfPoints) GetGeneralProperties()
+    => Vertices.Count > 0 ? (10, 20, Vertices.Count) : throw new InvalidOperationException("The surface has no point or triangle.");
   // Only the square XY lookup is used by the name-selection tests.
   public IEnumerable<TinSurfaceVertex> GetVerticesInsideBorder(Point3dCollection border) => Vertices.Where(v =>
     v.Location.X >= border.Min(p => p.X) && v.Location.X <= border.Max(p => p.X)

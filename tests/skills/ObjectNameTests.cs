@@ -78,6 +78,13 @@ internal static partial class Cases
     volume.Inputs["surfaceName"] = "vol";
     Check((int?)volume.Read()["matches"] == 2, "ambiguous TIN volume surface");
 
+    // One surface that nothing was added to yet must not end the whole answer (seen in ten tutorial drawings).
+    var inventory = recipes.Create("surfaces/list_surfaces");
+    Terrain(inventory).Item1.Vertices.Clear();
+    var surfaces = inventory.Read()["surfaces"]!;
+    Check((string?)surfaces[0]!["statistics"] == "The surface has no point or triangle." && surfaces[0]!["numberOfPoints"] == null
+      && (int?)surfaces[1]!["numberOfPoints"] == 1 && surfaces[1]!["statistics"] == null, "an empty surface is listed with the others");
+
     var remove = recipes.Create("surfaces/delete_tin_surface_points");
     var (first, last) = Terrain(remove);
     remove.Inputs["points"] = new[] { (3d, 5d) };

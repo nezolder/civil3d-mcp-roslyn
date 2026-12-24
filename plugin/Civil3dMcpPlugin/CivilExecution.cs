@@ -162,21 +162,27 @@ public static class CivilExecution
                 {
                   writeRecord!.Changes = changeTracker.Finish(operationCommitted, preview);
                   footprint = changeTracker.Footprint;
-                  RestoreCleanMark(writeRecord, database, operationCommitted);
+                }
+                if (writeRecord != null)
+                {
+                  if (!operationCommitted) SetBackKept(writeRecord, database, civilDoc);
+                  if (changeTracker != null) RestoreCleanMark(writeRecord, database, operationCommitted);
                 }
                 return actionResult;
               }
-              catch (Exception) when (changeTracker != null && !operationCommitted)
+              catch (Exception) when (writeRecord != null && !operationCommitted)
               {
                 // The script or the commit failed and the transaction is gone.
                 // Say whether anything was left behind; the failure itself is
                 // reported by the caller of this method.
-                if (writeRecord!.Changes == null)
+                var first = changeTracker != null && writeRecord.Changes == null;
+                if (first) writeRecord.Changes = changeTracker!.FinishFailed();
+                // After a commit that broke off half way nobody can say what
+                // the drawing holds, so nothing is set back and the mark stays.
+                if (!commitStarted)
                 {
-                  writeRecord.Changes = changeTracker.FinishFailed();
-                  // After a commit that broke off half way nobody can say
-                  // what the drawing holds, so the mark stays.
-                  if (!commitStarted) RestoreCleanMark(writeRecord, database, operationCommitted);
+                  if (writeRecord.KeptAfterRollback == null) SetBackKept(writeRecord, database, civilDoc);
+                  if (first) RestoreCleanMark(writeRecord, database, operationCommitted);
                 }
                 throw;
               }
@@ -298,6 +304,9 @@ public static class CivilExecution
       UndoWatch.RecordStep(document, unknown == null && record.Committed
         ? new UndoableWrite(
           record.WriteId!, ExecutionRecord.ToSingleLine(record.Description, 120), DateTimeOffset.UtcNow, footprint!)
+        {
+          KeptBefore = record.KeptBefore,
+        }
         : null, unknown);
       UndoWatch.Publish();
     }
@@ -305,6 +314,15 @@ public static class CivilExecution
     {
       // Only a later Undo needs this; the write itself is done.
     }
+  }
+
+  /// <summary>
+  /// The transaction is abandoned, but Civil 3D does not take everything back
+  /// with it: a corridor target can stay, and the next save would keep it.
+  /// </summary>
+  private static void SetBackKept(ExecutionRecord record, Database database, CivilDocument civilDocument)
+  {
+    if (record.KeptBefore is { } before) record.KeptAfterRollback = KeptValueReader.SetBack(database, civilDocument, before);
   }
 
   /// <summary>Refuses a drawing whose file this call could not save, before anything runs.</summary>
@@ -514,7 +532,8 @@ public static class CivilExecution
   /// </summary>
   private static void RestoreCleanMark(ExecutionRecord record, Database database, bool committed)
   {
-    if (committed || record.DbmodBefore != 0 || record.Changes is not { NothingLeft: true }) return;
+    if (committed || record.DbmodBefore != 0 || record.Changes is not { NothingLeft: true }
+      || record.KeptAfterRollback is { Clean: false }) return;
     if (TryReadDbmod() is not int now || now == 0) return;
     DrawingModifiedFlag.TryClear(database);
   }

@@ -59,6 +59,9 @@ internal sealed record WriteFootprint(
 internal sealed record UndoableWrite(
   string WriteId, string? Description, DateTimeOffset FinishedAtUtc, WriteFootprint Footprint)
 {
+  /// <summary>Values that Civil 3D's Undo leaves as the write set them, as they were before it.</summary>
+  internal KeptValues? KeptBefore { get; init; }
+
   /// <summary>Undo steps on top of this one that changed nothing: previews, refused writes, a zoom.</summary>
   internal int EmptyStepsAbove { get; set; }
 
