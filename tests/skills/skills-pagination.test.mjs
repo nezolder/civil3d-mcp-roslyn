@@ -256,7 +256,7 @@ test("the optional write filter partitions the catalogue before search, cards an
       await callSkillsError(client, { action: "list", cursor: first.nextCursor }, /filters/);
       const query = { action: "search", category: "surfaces", query: "elevation", requiresWrite, limit: 1, view: "card" };
       const top = await callSkills(client, query);
-      assert.equal(top.total, 2);
+      assert.equal(top.total, requiresWrite ? 2 : 3);
       assert.equal(top.results[0].requires_write, requiresWrite);
       assert.ok(top.results[0].parameters.length > 0);
       const last = await callSkills(client, { ...query, cursor: top.nextCursor, view: "full" });
@@ -336,10 +336,10 @@ test("category and search filters are applied before pagination", async () => {
       category: "surfaces",
       query: "elevation",
     });
-    assert.equal(intersection.total, 4);
+    assert.equal(intersection.total, 5);
     assert.equal(intersection.results[0].name, "surface_elevation", "the direct measurement beats indirect mentions");
     assert.deepEqual(intersection.results.map(result => result.name).sort(), [
-      "compare_surface_elevations", "create_breaklines_from_survey_strings", "delete_tin_surface_points", "surface_elevation",
+      "as_built_check", "compare_surface_elevations", "create_breaklines_from_survey_strings", "delete_tin_surface_points", "surface_elevation",
     ]);
 
     const emptyIntersection = await callSkills(client, {

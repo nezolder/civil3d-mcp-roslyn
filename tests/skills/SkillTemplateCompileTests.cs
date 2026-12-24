@@ -263,7 +263,7 @@ try
   SingleCodeCheck.SelfTest(references);
   CivilWriteGuardTests.Run(references);
   SingleCodeCheck.CheckLiveSmokeScripts(repositoryRoot, references);
-  SingleCodeCheck.CheckLiveGuardScripts(repositoryRoot, references);
+  SingleCodeCheck.CheckLiveScripts(repositoryRoot, references);
 }
 catch (Exception error)
 {

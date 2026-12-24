@@ -16,7 +16,9 @@ internal sealed class Recipes(string root, IReadOnlyList<MetadataReference> plat
 {
   private readonly Dictionary<(string Recipe, Func<string, string>? Extract), Type> _compiled = new();
 
-  internal Model Create(string recipe, Func<string, string>? extractGuard = null)
+  /// <param name="shorten">Leaves out repeated cases (long lists of Civil types) that the
+  /// metadata compilation checks. The parameters are still substituted.</param>
+  internal Model Create(string recipe, Func<string, string>? extractGuard = null, Func<string, string>? shorten = null)
   {
     var key = (recipe, extractGuard);
     if (!_compiled.TryGetValue(key, out var type))
@@ -25,6 +27,7 @@ internal sealed class Recipes(string root, IReadOnlyList<MetadataReference> plat
       var text = File.ReadAllText(file);
       var body = Regex.Match(text, @"```csharp\r?\n([\s\S]*?)\r?\n```").Groups[1].Value;
       if (body.Length == 0) throw new InvalidOperationException("Missing recipe body " + recipe);
+      if (shorten != null) body = shorten(body);
       // Substitute just the defaults of declared parameters. Keep all validation,
       // object selection and calculations as shipped.
       if (extractGuard != null)
@@ -221,5 +224,9 @@ internal static partial class Cases
     ProfileEdits(recipes);
     GroundComparison(recipes);
     RoadSamples(recipes);
+    Superelevation(recipes);
+    TemplateComparison(recipes);
+    AsBuilt(recipes);
+    LandXml(recipes);
   }
 }

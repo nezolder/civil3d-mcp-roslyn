@@ -23,6 +23,7 @@ Folder `skills/drawing/`.
 
 | Recipe | Access | What it does |
 | --- | --- | --- |
+| `compare_with_template` | read | Compare the drawing's layers, text, dimension and line styles, Civil 3D styles, label styles, object layers and units with a template or reference DWG read from disk, and list what differs, what the template does not know and what is missing from the drawing |
 | `drawing_info` | read | Get comprehensive information about the active Civil 3D drawing, or about a saved DWG read with drawingFile |
 | `loaded_addins` | read | List the add-ins loaded into this Civil 3D session (.NET assemblies and ObjectARX modules outside the installation and runtime folders) and flag those whose name or path matches given terms, before a large corridor write |
 | `plot_layouts_to_pdf` | read | Checks the page setup of sheets (device, paper size, plot style table, scale) and plots each one to its own PDF file with exactly that setup, reporting the files written |
@@ -37,6 +38,7 @@ Folder `skills/surfaces/`.
 
 | Recipe | Access | What it does |
 | --- | --- | --- |
+| `as_built_check` | read | Compare as-built survey points (AutoCAD points, survey blocks, also inside xrefs or in a separate DWG, and COGO points) with a design surface, list the height deviations against tolerances with statistics by code, layer or station range, and optionally check the offset of an edge from its alignment |
 | `bounded_volumes` | read | Read cut, fill and net volumes of an existing TIN volume surface inside labelled closed polyline boundaries, such as one per structure |
 | `compare_surface_elevations` | read | Compare two existing TIN surfaces at explicit bounded XY control points with coverage and signed elevation statistics |
 | `create_breaklines_from_survey_strings` | write | Join surveyed points that run along the road (kerb, edge, ditch lines) into 3D polylines, grouped by layer or by a point code, skipping ties that are too long or jump sideways, and optionally add them to a TIN surface as one separate breakline group |
@@ -63,6 +65,7 @@ Folder `skills/alignments/`.
 | `station_offset` | read | Convert between station+offset and X,Y coordinates along an alignment |
 | `stakeout_points` | read | List setting-out points along an alignment, or along a corridor feature line of its baseline - points at set intervals per tangent, curve, spiral and vertical curve, plus horizontal, vertical and superelevation key points, with number, station, key point name, X, Y and elevation |
 | `road_samples` | read | Sample a batch of alignment stations, offsets or XY points together with profile heights and TIN surfaces, resolving repeated station numbers and reporting per-source coverage |
+| `superelevation_audit` | read | Read an alignment's superelevation - curves, critical stations and the cross slope of every lane and shoulder - and check transitions against given limits - largest cross slope, flat zones, pavement edge slope relative to the axis, and the resultant slope with a profile |
 
 ## Profiles
 
@@ -162,12 +165,13 @@ Folder `skills/geometry/`.
 Folder `skills/gis/`. The Civil 3D side of the exchange with a separate GIS tool, through files:
 the axis goes out as a JSON file; images with world files and GeoJSON files in the drawing's
 coordinate system come back in. Downloading, clipping and coordinate transformation are not part of
-this repository.
+this repository. The LandXML file is for machine control, survey and other design software.
 
 | Recipe | Access | What it does |
 | --- | --- | --- |
 | `draw_geojson_features` | write | Draws the features of a GeoJSON file in the drawing's coordinate system as polylines and points on layers named from a template, with every feature's attributes in a property set, the source's attribution on the layers, and a guard against drawing the same file twice |
 | `export_alignment_axis` | read | Writes an alignment's centreline as a JSON axis file (raw station, x, y samples, station equations, the drawing's coordinate system) for a separate GIS tool to buffer, clip and report along; changes nothing in the drawing |
+| `export_landxml` | read | Write chosen alignments with their profiles, TIN surfaces and COGO point groups to a LandXML 1.2 file for machine control, survey or other design software, and check the written geometry against the drawing; changes nothing in the drawing |
 | `insert_georeferenced_images` | write | Attaches images that have world files (.pgw, .jgw, .tfw, .wld) to model space at their real coordinates, on a given layer, with the source's attribution in the layer description and optionally as text; skips images already attached |
 
 ## Reports across several objects
