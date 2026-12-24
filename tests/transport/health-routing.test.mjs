@@ -353,6 +353,14 @@ test("the instance list passes on the blocking window and the last write, checke
       assert.equal(listed.notResponding, false);
     }
   );
+  // The plugin found no title, but Civil 3D's main window is locked: that must not get lost.
+  await withInstances(
+    [{ ...instance, health: { blockingWindow: { title: null, text: null, buttons: [], certain: true } } }],
+    async () => {
+      const [listed] = await listInstances();
+      assert.deepEqual(listed.blockingWindow, { title: "", text: null, buttons: [], certain: true });
+    }
+  );
 });
 
 test("a call that gets no answer in time says which window Civil 3D shows, and its outcome stays unknown", async () => {
@@ -361,6 +369,7 @@ test("a call that gets no answer in time says which window Civil 3D shows, and i
   };
   const wait = (client) => client.sendCommand("executeCode", { code: "return 1;" }, undefined, 60);
   for (const [health, expected] of [
+    [{ blockingWindow: { title: null, text: null, buttons: [], certain: true } }, /is stopped by a window without a title\. Tell the user/],
     [{ blockingWindow: DIALOG }, /is stopped by "Security - Unsigned Executable File" \(text: .*; buttons: Load Once, Do Not Load\)\. Tell the user/],
     [{ notResponding: true }, /has not reacted for some seconds/],
     [{}, /^Command timed out after 60ms: executeCode$/],

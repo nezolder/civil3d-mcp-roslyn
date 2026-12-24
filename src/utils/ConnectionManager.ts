@@ -270,7 +270,7 @@ export function describeBlockingWindow(window: BlockingWindow): string {
   ];
   return (
     (window.certain ? "is stopped by" : "has an open window that may be waiting for an answer,") +
-    ` "${window.title || "a window without a title"}"` +
+    (window.title ? ` "${window.title}"` : " a window without a title") +
     (details.length > 0 ? ` (${details.join("; ")})` : "")
   );
 }
@@ -800,7 +800,8 @@ function readText(value: unknown, limit = 500): string | null {
 function readBlockingWindow(value: unknown): BlockingWindow | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const { title, text, buttons, certain } = value as Record<string, unknown>;
-  if (typeof title !== "string") return null;
+  // Null is an answer too: the main window is locked, but by a window that has no title or was not found.
+  if (title !== null && typeof title !== "string") return null;
   return {
     title: readText(title, 200) ?? "",
     text: readText(text),
