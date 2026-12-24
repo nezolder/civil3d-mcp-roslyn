@@ -165,6 +165,38 @@ bool Wanted(List<string> codes)
     return codeFilter.Length == 0 || codes.Any(c => codeFilter.Any(f => codeComparer.Equals(f, c)));
 }
 
+// Civil 3D gives the XYZ of a point of an offset assembly in that assembly's own system: X is the
+// station and Z the height above its baseline. Its station, offset and height count from the main
+// baseline, or from the offset baseline when that one follows its own alignment or feature line.
+var offsetParts = new SortedDictionary<string, object>(StringComparer.Ordinal);
+Func<CalculatedPoint, Point3d> Placer(AppliedAssembly applied, AppliedSubassembly sub, double at)
+{
+    List<BaseBaseline> sources = null;
+    return point =>
+    {
+        var soe = point.StationOffsetElevationToBaseline;
+        var xyz = point.XYZ;
+        if (Math.Abs(xyz.X - soe.X) > 1e-6) return xyz;
+        if (sources == null)
+        {
+            string assemblyOffset = null;
+            if (!sub.SubassemblyId.IsNull && Transaction.GetObject(sub.SubassemblyId, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.AttachedToOffsetAssembly)
+                assemblyOffset = part.OffsetAssemblyName;
+            var own = assemblyOffset == null ? new List<OffsetBaseline>() : baseline.BaselineRegions.Cast<BaselineRegion>()
+                .Where(r => r.AssemblyId == applied.AssemblyId && at >= r.StartStation - 1e-6 && at <= r.EndStation + 1e-6)
+                .SelectMany(r => r.OffsetBaselines.Cast<OffsetBaseline>())
+                .Where(o => o.Name == assemblyOffset && o.BaselineType == CorridorBaselineType.OffsetBaseline).ToList();
+            sources = own.Count > 0 ? own.Cast<BaseBaseline>().ToList() : new List<BaseBaseline> { baseline };
+            if (assemblyOffset != null)
+                offsetParts[sub.SubassemblyId.Handle.ToString()] = new { subassemblyHandle = sub.SubassemblyId.Handle.ToString(), offsetAssembly = assemblyOffset,
+                    measuredFrom = own.Count > 0 ? "offsetBaseline" : "mainBaseline" };
+        }
+        var places = sources.Select(b => b.StationOffsetElevationToXYZ(soe)).ToList();
+        // Two regions that meet here can carry different offset baselines; without one answer there is none.
+        return places.All(p => p.DistanceTo(places[0]) < 0.001) ? places[0] : new Point3d(double.NaN, double.NaN, double.NaN);
+    };
+}
+
 var matchedItems = 0;
 var incompleteLinks = 0;
 var invalidPoints = 0;
@@ -189,6 +221,7 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
     try { subName = (Transaction.GetObject(sub.SubassemblyId, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Subassembly)?.Name; }
     catch (System.Exception ex) when (ex is not OperationCanceledException) { subName = null; }
 
+    var place = Placer(applied, sub, nearest);
     var points = new List<object>();
     if (kind == "all" || kind == "point")
     foreach (CalculatedPoint point in sub.Points)
@@ -197,7 +230,7 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
         Count(codes, 0);
         if (!Wanted(codes) || !Room()) continue;
         var soe = point.StationOffsetElevationToBaseline;
-        var xyz = point.XYZ;
+        var xyz = place(point);
         if (!double.IsFinite(soe.Y) || !double.IsFinite(soe.Z)
             || !double.IsFinite(xyz.Z) || !double.IsFinite(xyz.X) || !double.IsFinite(xyz.Y)) { invalidPoints++; continue; }
         points.Add(new
@@ -220,7 +253,7 @@ foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
         if (!Wanted(codes)) continue;
         var pts = new List<Point3d>();
         var absolute = new List<double>();
-        foreach (CalculatedPoint p in link.CalculatedPoints) { pts.Add(p.StationOffsetElevationToBaseline); absolute.Add(p.XYZ.Z); }
+        foreach (CalculatedPoint p in link.CalculatedPoints) { pts.Add(p.StationOffsetElevationToBaseline); absolute.Add(place(p).Z); }
         if (pts.Count < 2 || pts.Any(p => !double.IsFinite(p.Y) || !double.IsFinite(p.Z)) || absolute.Any(z => !double.IsFinite(z)))
         { incompleteLinks++; continue; }
         if (!Room()) continue;
@@ -306,6 +339,7 @@ return new
     codesAtStation = orderedCodes.ToDictionary(p => p.Key, p => p.Value.Sum()),
     sharedCodes = orderedCodes.Where(p => p.Value.Count(n => n > 0) > 1)
         .Select(p => new { code = p.Key, points = p.Value[0], links = p.Value[1], shapes = p.Value[2] }).ToArray(),
+    offsetAssemblyParts = offsetParts.Count > 0 ? offsetParts.Values.ToList() : null,
     subassemblies
 };
 ```
@@ -316,7 +350,8 @@ return new
 - Use `baselineGuid` to resolve same-name baselines. At shared boundaries, `regions` lists all closed intervals and `region` is null. The assembly comes from the actual applied assembly and can be unknown. A link crossing the baseline has no unique outward direction.
 - The raw `stationKey` preserves precision. Equal-distance candidates remain unresolved. When `itemLimitReached` is true the geometry is withheld as a unit. Check for transport `truncated` as well. Limit by code and repeat if present.
 - The section is read at a built corridor station. A station within `stationSnapTolerance` of one is read there (`snapped: true`); otherwise the reply names the built stations before and after. `add_sample_line_stations_to_corridor` adds a station to the regions.
-- `offset` is measured from the baseline: negative is left. `elevation`, `startElevation` and `endElevation` are drawing elevations (from the point's XYZ); `elevationToBaseline` and `originElevationToBaseline` are relative to the baseline's profile point at that station. `x` and `y` of a point are drawing coordinates. A link's `slopeOutwardPercent` runs from its end nearer the baseline to the end farther out, so a negative value falls away from the baseline; a vertical link has none.
+- `offset` is measured from the baseline: negative is left. `elevation`, `startElevation` and `endElevation` are drawing elevations; `elevationToBaseline` and `originElevationToBaseline` are relative to the baseline's profile point at that station. `x` and `y` of a point are drawing coordinates. A link's `slopeOutwardPercent` runs from its end nearer the baseline to the end farther out, so a negative value falls away from the baseline; a vertical link has none.
+- `offsetAssemblyParts` names the subassemblies of an offset assembly. With `measuredFrom: "mainBaseline"` (the constant offset of the assembly) their offsets count from this baseline like the others. With `"offsetBaseline"` the offset assembly follows its own alignment and profile or feature line, and offsets, `elevationToBaseline` and the outward direction of a slope count from that one. Elevations, `x` and `y` are in the drawing in both cases.
 - `adjustedElevation` is `null` where Civil 3D cannot give it ("Cannot get adjusted elevation", seen live on a plain corridor along a design profile).
 - `mergedCodes` lists labels that differ only in upper and lower case and were treated as one code because `exactCodes` is false. If they are different edges or layers, repeat with `exactCodes: true`.
 - `codesAtStation` is a legacy total across the requested kinds, including codes omitted by `codeFilter`. `sharedCodes` splits names that occur on multiple kinds into physical item counts. Use `kind` to isolate point, link or shape and `exactCodes: true` for verbatim labels. Use `corridor_code_inventory` for separate namespaces, co-occurring codes and their geometry across stations. Uncoded items are omitted unless `includeUncoded` is true.

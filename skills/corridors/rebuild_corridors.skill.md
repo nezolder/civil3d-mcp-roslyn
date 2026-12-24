@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["elavult nyomtervek újraépítése", "rebuild out of date corridors", "korridor újraépítés és elavult felületek frissítése", "rebuild corridor and surfaces"]
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025: up-to-date corridor left alone, non-corridor handle refused, out-of-date corridor rebuilt and saved with backup, forced rebuild in preview kept nothing; with rereadTargets it followed a moved 3D polyline (310517e). Surface rebuild untested."
+validation_summary: "Live 2025: up-to-date corridor left alone, out-of-date one rebuilt and saved, forced rebuild in preview kept nothing; rereadTargets followed a moved 3D polyline with unchanged sections and settings; feature line, offset alignment and profile followed by a plain rebuild."
 verify_after: "Check `road_context` for corridor freshness, rebuild exclusions and changed targets. Compare `road_section` at affected and neighbouring stations."
 parameters:
   - name: corridorHandles

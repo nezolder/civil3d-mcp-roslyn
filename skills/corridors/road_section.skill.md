@@ -206,12 +206,45 @@ bool Has(CorridorCodeCollection codes, string code)
         if (string.Equals(codes[i], code, comparison)) { found = true; labels.Add(codes[i]); }
     return found;
 }
-Civil3DMcpPlugin.SectionGeometry Observe(AppliedAssembly applied)
+// Civil 3D gives the XYZ of a point of an offset assembly in that assembly's own system: X is the
+// station and Z the height above its baseline. Its station, offset and height count from the main
+// baseline, or from the offset baseline when that one follows its own alignment or feature line.
+var offsetParts = new SortedDictionary<string, object>(StringComparer.Ordinal);
+Func<CalculatedPoint, Point3d> Placer(AppliedAssembly applied, AppliedSubassembly sub, double at)
+{
+    List<BaseBaseline> sources = null;
+    return point =>
+    {
+        var soe = point.StationOffsetElevationToBaseline;
+        var xyz = point.XYZ;
+        if (Math.Abs(xyz.X - soe.X) > 1e-6) return xyz;
+        if (sources == null)
+        {
+            string assemblyOffset = null;
+            if (!sub.SubassemblyId.IsNull && Transaction.GetObject(sub.SubassemblyId, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.AttachedToOffsetAssembly)
+                assemblyOffset = part.OffsetAssemblyName;
+            var own = assemblyOffset == null ? new List<OffsetBaseline>() : baseline.BaselineRegions.Cast<BaselineRegion>()
+                .Where(r => r.AssemblyId == applied.AssemblyId && at >= r.StartStation - 1e-6 && at <= r.EndStation + 1e-6)
+                .SelectMany(r => r.OffsetBaselines.Cast<OffsetBaseline>())
+                .Where(o => o.Name == assemblyOffset && o.BaselineType == CorridorBaselineType.OffsetBaseline).ToList();
+            sources = own.Count > 0 ? own.Cast<BaseBaseline>().ToList() : new List<BaseBaseline> { baseline };
+            if (assemblyOffset != null)
+                offsetParts[sub.SubassemblyId.Handle.ToString()] = new { subassemblyHandle = sub.SubassemblyId.Handle.ToString(), offsetAssembly = assemblyOffset,
+                    measuredFrom = own.Count > 0 ? "offsetBaseline" : "mainBaseline" };
+        }
+        var places = sources.Select(b => b.StationOffsetElevationToXYZ(soe)).ToList();
+        // Two regions that meet here can carry different offset baselines; without one answer there is none.
+        return places.All(p => p.DistanceTo(places[0]) < 0.001) ? places[0] : new Point3d(double.NaN, double.NaN, double.NaN);
+    };
+}
+
+Civil3DMcpPlugin.SectionGeometry Observe(AppliedAssembly applied, double at)
 {
     var geometry = Road.Section();
+    Func<CalculatedPoint, Point3d> place = null;
     Civil3DMcpPlugin.SectionGeometry.Point Position(CalculatedPoint point)
     {
-        var xyz = point.XYZ;
+        var xyz = place(point);
         return new Civil3DMcpPlugin.SectionGeometry.Point(point.StationOffsetElevationToBaseline.Y, xyz.Z, xyz.X, xyz.Y);
     }
     foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
@@ -219,6 +252,7 @@ Civil3DMcpPlugin.SectionGeometry Observe(AppliedAssembly applied)
         var handle = sub.SubassemblyId.IsNull ? null : sub.SubassemblyId.Handle.ToString();
         if (subKey != 0 && !string.Equals(handle, subKey.ToString("X", culture), StringComparison.OrdinalIgnoreCase)) continue;
         var part = geometry.AddPart(handle);
+        place = Placer(applied, sub, at);
         if (!linkOnly)
         foreach (CalculatedPoint point in sub.Points)
         {
@@ -451,7 +485,7 @@ for (var pos = stations.Length > 0 ? 0 : start; pos < end; pos++)
         }
         var id = applied.AssemblyId;
         if (!id.IsNull) assemblyHandle = id.Handle.ToString();
-        geometry = Observe(applied);
+        geometry = Observe(applied, raw);
     }
     catch (System.Exception ex) when (ex is not OperationCanceledException)
     {
@@ -549,6 +583,7 @@ return new
     expectedMeasurements = expected, measured = measured.Count,
     nextStationOffset = end < requests.Length ? end : (int?)null,
     statistics = selectedSides.Select(Summary).ToList(),
+    offsetAssemblyParts = offsetParts.Count > 0 ? offsetParts.Values.ToList() : null,
     designErrors, issueCount, issueCounts = counts, issuesComplete = issueCount == issues.Count,
     runCount = runs.Count, runsComplete = runs.Count <= limit,
     archive = archive ? SaveTable("road-section", records, compact: true) : null,
@@ -572,6 +607,7 @@ return new
 - `view: "archive"` adds a table of both successful and unavailable observations, one per ordered request and selected side within the `maxStations` page. Duplicate requests are marked and never counted as new measurements. `limit` only shortens the inline issues and runs. Check `archive.complete`, then use `civil3d_skills` action `result` with `archive.resultRef`. Filter on `side`, `stationKey`, `status` (for example `outside`) or `subassembly`. Only measured rows have a slope.
 - Select point codes with `corridor_points_by_code` or `corridor_applied_section`. Confirm that they represent the intended strip. Each measurement uses two points from a single applied subassembly occurrence. Negative offsets are left. A point on the axis can be the inner point on either side.
 - The default needs one unique outward pair joined by a direct segment. A specified link code filters eligible segments. Coincident copies of the same point in one occurrence are counted once. Endpoint matching uses 1e-8 drawing units. Width must exceed 1e-9. With `allowChord`, the result can describe an average across breaks. Review `direct` and the chord count.
+- `offsetAssemblyParts` names the measured subassemblies of an offset assembly; select one with `subassemblyHandle`, because the main assembly usually has the same codes on that side. With `measuredFrom: "offsetBaseline"` the offset assembly follows its own alignment and profile or feature line, and side, offset and outward direction count from that one. Elevations and XY are in the drawing in both cases.
 - `mergedCodes` lists labels that differ only in upper and lower case and were treated as one code because `exactCodes` is false. If they are different edges or layers, repeat with `exactCodes: true`.
 - Slope is 100 times outer minus inner drawing elevation divided by the positive horizontal offset difference. Negative means falling outwards. Delta in percentage points is measured minus target. A comparison uses a 1e-10 point numeric allowance. A deviation is evidence to inspect.
 - Supply an independent reference using side constants or `slopeSpans`, for example `[["right",560,590,-2.5,-0.8,"Linear"]]`. Evaluate at the built raw station. Spans take precedence over a side constant. Shared endpoints must agree, and spans on one side cannot overlap. Put a flat span between transitions to hold its grade. Uncovered measurements without a constant stay unclassified. Read `statistics[].schedule.coverage` separately from geometry coverage. `outside` is null without any comparison. The table adds a target column when spans are present.

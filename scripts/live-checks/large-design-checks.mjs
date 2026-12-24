@@ -7,7 +7,7 @@
 //
 //   npm run build
 //   node scripts/live-checks/large-design-checks.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>]
-//        [--only divided,wizard,template,asbuilt,landxml,samples,samplestyles] [--samples <folder with .dwg files>] [--wizard-command <name>] [--wizard-roads Undivided,Divided] [--wizard-spiral <length, 0 for none>] [--action-wait <minutes>]
+//        [--only divided,wizard,template,asbuilt,landxml,samples,samplestyles,sampleprofiles] [--samples <folder with .dwg files>] [--files <pattern of file names>] [--wizard-command <name>] [--wizard-roads Undivided,Divided] [--wizard-spiral <length, 0 for none>] [--action-wait <minutes>]
 //   node scripts/live-checks/large-design-checks.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It makes its own objects, all named MCP_Large_<time>, and saves them in the throwaway drawing.
@@ -24,6 +24,7 @@
 //   M  samples: Civil 3D's installed tutorial drawings, read from disk: superelevation that its wizard
 //      made, corridors with their targets, surfaces; each recipe must give an answer without an error
 //   N  samplestyles: the styles of the same drawings against this one
+//   P  sampleprofiles: PVIs of the same drawings where the profile has another height at that station
 import fs from "node:fs";
 import path from "node:path";
 import { groundElevation } from "../live-smoke/lib.mjs";
@@ -89,6 +90,26 @@ return new { road = options.CorridorType.Value.ToString(), speeds = axis.DesignS
   startWizard: ["query", `${ID}Editor.SetImpliedSelection(new[] { Id("$alignment") });
 Document.SendStringToExecute("$command ", true, false, false);
 return true;`],
+
+  // Where a profile's height at the station of a PVI is not the height of that PVI, with the neighbours.
+  profileSteps: ["query", `var rows = new List<object>();
+foreach (ObjectId axisId in CivilDoc.GetAlignmentIds())
+{
+    var axis = (Alignment)Transaction.GetObject(axisId, OpenMode.ForRead);
+    foreach (ObjectId id in axis.GetProfileIds())
+    {
+        var profile = (Profile)Transaction.GetObject(id, OpenMode.ForRead);
+        object At(double station) { try { return profile.ElevationAt(station); } catch (System.Exception ex) when (ex is not OperationCanceledException) { return ex.GetType().Name; } }
+        var pvis = profile.PVIs.Cast<ProfilePVI>().Select(p => (raw: p.RawStation, station: p.Station, z: p.Elevation)).ToList();
+        var bad = Enumerable.Range(0, pvis.Count).Where(i => At(pvis[i].raw) is not double z || Math.Abs(z - pvis[i].z) > 0.005).ToList();
+        if (bad.Count == 0) continue;
+        rows.Add(new { axis = axis.Name, profile = profile.Name, type = profile.ProfileType.ToString(), update = profile.UpdateMode.ToString(), from = profile.StartingStation, to = profile.EndingStation, pvis = pvis.Count,
+            equations = axis.StationEquations.Count, descending = Enumerable.Range(1, Math.Max(0, pvis.Count - 1)).Count(i => pvis[i].raw < pvis[i - 1].raw), equal = Enumerable.Range(1, Math.Max(0, pvis.Count - 1)).Count(i => Math.Abs(pvis[i].raw - pvis[i - 1].raw) < 1e-6),
+            bad = bad.Count, list = bad.Take(4).Select(i => new { i, before = At(pvis[i].raw - 0.001), at = At(pvis[i].raw), after = At(pvis[i].raw + 0.001),
+                around = Enumerable.Range(Math.Max(0, i - 2), Math.Min(pvis.Count, i + 3) - Math.Max(0, i - 2)).Select(k => new[] { pvis[k].raw, pvis[k].station, pvis[k].z }).ToList() }).ToList() });
+    }
+}
+return rows;`],
 
   manyStyles: ["write", `${COLLECTIONS}var layers = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForWrite);
 for (var i = 0; i < $layers; i++)
@@ -271,8 +292,8 @@ group.Update();
 return group.GetPointNumbers().Length;`],
 };
 
-const GROUPS = ["divided", "wizard", "template", "asbuilt", "landxml", "samples", "samplestyles"];
-const options = parseArguments({ name: NAME, groups: GROUPS, own: { samples: undefined, "wizard-command": undefined, "wizard-roads": "Undivided,Divided", "wizard-spiral": "40", "action-wait": "15" }, bodies: BODIES, sample: {
+const GROUPS = ["divided", "wizard", "template", "asbuilt", "landxml", "samples", "samplestyles", "sampleprofiles"];
+const options = parseArguments({ name: NAME, groups: GROUPS, own: { samples: undefined, files: ".", "wizard-command": undefined, "wizard-roads": "Undivided,Divided", "wizard-spiral": "40", "action-wait": "15" }, bodies: BODIES, sample: {
   prefix: "X", surface: "1F", alignment: "1F", profile: "1F", file: "C:\\x.csv", road: "Divided", command: "_.REGEN", layers: "1500", each: "50", layerNumbers: "1, 2, 3, 4, 5", textNumbers: "1, 2", styleNumbers: "1, 2, 3, 4",
   rows: "(1.0, SuperelevationCriticalStationType.Manual, SuperelevationAttainmentRegionType.BeginingAttainmentRegion, new[] { 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1 })", points: '(1.0, 2.0, 0.1, 0, "A"), (1.0, 2.0, 0.1, 1, "B")' } });
 
@@ -519,11 +540,11 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
   });
 
   // --- M: Civil 3D's own drawings ------------------------------------------------------------
-  if (wants("samples") || wants("samplestyles")) {
+  if (["samples", "samplestyles", "sampleprofiles"].some(wants)) {
     const { samples } = installed();
     if (!samples) print("M1 tutorial drawings", "skip", { reason: "no folder with tutorial drawings found; give one with --samples" });
     else {
-      const files = fs.readdirSync(samples).filter((name) => /\.dwg$/i.test(name) && fs.statSync(path.join(samples, name)).size < 80e6);
+      const files = fs.readdirSync(samples).filter((name) => /\.dwg$/i.test(name) && new RegExp(options.files, "i").test(name) && fs.statSync(path.join(samples, name)).size < 80e6);
       print("M0 tutorial drawings", "info", { files });
       for (const file of files) {
         const drawingFile = path.join(samples, file);
@@ -564,6 +585,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
             (data, entry) => { entry.found = { alignments: data.alignments?.length, surfaces: data.surfaces?.length, worst: Math.max(0, ...(data.alignments ?? []).map((a) => a.largestDifference)), worstProfile: Math.max(0, ...(data.alignments ?? []).flatMap((a) => a.profiles.map((p) => p.largestDifference))), warnings: data.warnings }; });
           return [seen.errors.length === 0, seen];
         });
+        if (wants("sampleprofiles")) await note(`P1 ${file}`, async () => live.payload(await live.call("civil3d_query", { drawingFile, code: live.code("profileSteps"), timeoutSeconds: 300 })));
         if (wants("samplestyles")) await step(`N1 ${file}`, async () => {
           const data = await run("compare_with_template", { templatePath: options.drawing, limit: 1, countObjects: false });
           return [data?.success === true && !Object.keys(data.unreadable ?? {}).length, { totals: data?.totals, unreadable: data?.unreadable, errors: seen.errors.filter((e) => e.skill === "compare_with_template") }];

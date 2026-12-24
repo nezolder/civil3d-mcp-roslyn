@@ -207,7 +207,7 @@ public sealed class Subassembly : Entity
   public ObjectId SubassemblyHookTo => ObjectId.Null;
   public int PointIndexHookTo => 0;
   public Point2d OffsetToAssembly => new(0, 0);
-  public bool AttachedToOffsetAssembly => false;
-  public string? OffsetAssemblyName => null;
+  public bool AttachedToOffsetAssembly => OffsetAssemblyName != null;
+  public string? OffsetAssemblyName { get; set; }
   public string Status => "Ready";
 }

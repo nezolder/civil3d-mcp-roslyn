@@ -80,8 +80,15 @@ public sealed record CorridorSurface(string Name, ObjectId SurfaceId)
   public string[] LinkCodes() => LinkLabels;
   public string[] FeatureLineCodes() => FeatureLabels;
 }
-public sealed partial class Baseline
+public enum CorridorBaselineType { None, MainBaseline, OffsetBaseline, HardcodedOffsetBaseline }
+public interface BaseBaseline
 {
+  Point3d StationOffsetElevationToXYZ(Point3d soe);
+}
+public sealed partial class Baseline : BaseBaseline
+{
+  /// <summary>The same drawing position as a CalculatedPoint of the main assembly has.</summary>
+  public Point3d StationOffsetElevationToXYZ(Point3d soe) => new(100, 200 + soe.Y, 90 + soe.Z);
   public string Name { get; init; } = "Main";
   public bool NeedsProcessing { get; set; } = true;
   public Guid BaselineGuid { get; init; } = Guid.NewGuid();
@@ -133,8 +140,12 @@ public sealed partial class BaselineRegion
     OnSetTargets?.Invoke(targets);
   }
 }
-public sealed record OffsetBaseline(string Name, bool FeatureBased, ObjectId Axis)
+public sealed record OffsetBaseline(string Name, bool FeatureBased, ObjectId Axis) : BaseBaseline
 {
+  public CorridorBaselineType BaselineType { get; init; } = CorridorBaselineType.OffsetBaseline;
+  public double Height { get; init; } = 95;
+  public Point3d StationOffsetElevationToXYZ(Point3d soe) => BaselineType == CorridorBaselineType.OffsetBaseline
+    ? new(100, 220 + soe.Y, Height + soe.Z) : throw new InvalidOperationException("eNullObjectId");
   public Guid OffsetGUID { get; } = Guid.NewGuid();
   public ObjectId FeatureLineId => FeatureBased ? Axis : throw new InvalidOperationException("No offset line");
   public ObjectId FeatureLineIdVertical => FeatureLineId;

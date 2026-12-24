@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["korridorrégió célpontjainak beállítása", "szélességcél vagy magasságcél hozzárendelése régióhoz", "nyomterv célfelület cseréje", "set corridor region targets", "assign width or elevation target to corridor regions", "replace target surface of corridor regions", "clear corridor target mapping"]
 workflow_tags: ["modeling", "target_mapping"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 310517e: 3D polylines set, added, removed and cleared on width and elevation slots, options, rebuild, refusals; other slots unchanged; a preview left nothing. Feature lines, surfaces, alignments and profiles as targets unverified live."
+validation_summary: "Live 2025.2.6: 3D, 2D and old-style polylines, feature lines, alignments, profiles and surfaces as targets, the built edge or slope at the target; wrong kinds refused; an offset assembly's lane; other slots unchanged; one preview left nothing. Pipe targets unverified."
 verify_after: "Read `corridor_target_audit`; after the rebuild check the built edge with `corridor_offset_check` or `corridor_elevation_check`."
 parameters:
   - name: corridorHandle

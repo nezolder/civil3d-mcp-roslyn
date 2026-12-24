@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["magasságcél ellenőrzése a felépült nyomtervben", "burkolatszél magassága a célvonalhoz képest", "elavult célmagasság a korridorban", "corridor elevation target check", "built edge height against target profile", "corridor still holds old 3D polyline heights", "elevation target coverage along region"]
 workflow_tags: ["geometry_query", "audit", "target_mapping"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 310517e: a lane edge against a 3D polyline agreed; a moved line showed as -0.25 until a rebuild with rereadTargets. Offline: profiles of other alignments, ambiguous codes. Feature lines, surfaces and profiles unverified live."
+validation_summary: "Live 2025.2.6: a lane edge against 3D polylines, feature lines without arcs and profiles agreed; a moved line showed as -0.25 until the rebuild. Targets with spirals and feature lines with arcs are answered as incompleteTargets. Surfaces unverified live."
 parameters:
   - name: corridorHandle
     type: string

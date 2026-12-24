@@ -151,3 +151,4 @@ return new {
 - A failed baseline read leaves a marked row. An unreadable count is null. Check `readErrors`.
 - With `drawingFile` a null `targetGroupCount` is no read error: Civil 3D answers empty target lists for a corridor read from a file. Read targets in the open drawing.
 - Target count is an inventory value, not proof that every target assignment is valid
+- Offset baselines (an assembly with an offset assembly) are not listed here; `corridor_region_inventory` names them per region.
