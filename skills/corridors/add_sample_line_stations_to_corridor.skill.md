@@ -61,6 +61,10 @@ parameters:
     type: int
     required: false
     description: Refuse when more than this many stations would be added, 1 to 2000 (default 500)
+  - name: allowMissingSubassemblyFiles
+    type: bool
+    required: false
+    description: Go on although Civil 3D cannot find the file of a subassembly (default false); such a subassembly loses its points, links and shapes at the next build
 ---
 
 ## Code Template
@@ -79,6 +83,7 @@ var expectedPlanKey = "";
 var planOffset = 0;
 var planLimit = 50;
 var maxStations = 500;
+var allowMissingSubassemblyFiles = false;
 
 if (planOffset < 0 || planLimit < 1 || planLimit > 200)
     return RejectWrite("planOffset must be non-negative and planLimit must be between 1 and 200.");
@@ -109,6 +114,21 @@ var corridorId = Resolve(corridorHandle);
 var corridor = corridorId.IsNull ? null : Transaction.GetObject(corridorId, OpenMode.ForRead) as Corridor;
 if (corridor == null) return RejectWrite("corridorHandle does not resolve to a corridor in this drawing.");
 if (corridor.IsReferenceObject) return RejectWrite("The corridor is a data reference; change it in its source drawing.");
+// Civil 3D builds a subassembly without any point when it cannot find its file, and gives no error and no out-of-date mark for it.
+List<string> MissingFiles(Corridor c)
+{
+    var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (c.IsReferenceObject) return files.ToList();
+    foreach (var assemblyId in c.Baselines.Cast<Baseline>().SelectMany(b => b.BaselineRegions.Cast<BaselineRegion>()).Select(r => r.AssemblyId).Where(id => !id.IsNull).Distinct().ToList())
+        foreach (AssemblyGroup group in ((Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead)).Groups)
+            foreach (ObjectId id in group.GetSubassemblyIds())
+                if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
+                    files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    return files.ToList();
+}
+var missingSubassemblyFiles = MissingFiles(corridor);
+if (missingSubassemblyFiles.Count > 0 && !planOnly && !allowMissingSubassemblyFiles)
+    return RejectWrite("Civil 3D cannot find the files of subassemblies in this corridor and would build them without any point. Make the files reachable (network drive, VPN, country kit) and open the drawing again.", new { missingSubassemblyFiles });
 // The plan polyline of every sample line, from this drawing or from a saved drawing read in a side database.
 var lines = new List<(string name, string handle, List<Point2d> points)>();
 var unreadableLines = 0;
@@ -352,6 +372,7 @@ return new
     sampleLineHandlesByRow = page.Select(kv => kv.Value.OrderBy(h => h, StringComparer.Ordinal).ToList()).ToList(),
     failedProjections, unreadableLines,
     corridor = corridor.Name,
+    missingSubassemblyFiles,
     sampleLineGroup = groupName,
     sampleLineDrawing = sideDrawing ?? "this drawing",
     sampleLines = lines.Count,
@@ -379,5 +400,6 @@ return new
 - The verification plan lists each distinct in-region crossing once per baseline, including already present stations. The rows use raw station strings. `sampleLineHandlesByRow` identifies the contributing lines in the source drawing. Request later pages with `planOnly` and `planOffset = nextPlanOffset` on unchanged inputs. Check `truncated` before advancing a page. An empty plan means no discovered crossings, so skip the section check with that plan.
 - Crossings come from offset sign changes on straight segments between sample vertices. Same-side double crossings, tangency, ambiguous projections and points outside the alignment can be missed. Inspect `failedProjections` and `unreadableLines`. Confirm that drawing units and coordinate systems agree.
 - A crossing within `stationTolerance` of a built station (`SortedStations`) or of an additional station of the region counts as already present. Added stations appear in the region's `AdditionalStations` at once, but in `SortedStations` (and as sections) only after the corridor is rebuilt; the recipe checks the former. Seen live: sample line stations 0.1 to 15 mm from corridor stations that had been added earlier with rounded values.
+- A corridor with a subassembly whose file Civil 3D cannot find (`missingSubassemblyFiles`) is refused: its next build would leave that subassembly without points, see `rebuild_corridors`. `planOnly` still answers.
 - Feature line based baselines and data reference corridors are skipped or refused. The recipe changes nothing when every crossing is already present.
 - In field use (Civil 3D 2025) sections between corridor stations did not match the sample lines until these stations were added to all affected baselines by hand or by ad hoc scripts.

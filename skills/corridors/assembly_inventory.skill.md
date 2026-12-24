@@ -103,6 +103,7 @@ int ParameterCount(Autodesk.Civil.DatabaseServices.Subassembly sub)
     => sub.ParamsDouble.Count + sub.ParamsLong.Count + sub.ParamsBool.Count + sub.ParamsString.Count;
 
 var assemblies = new List<object>();
+var missingFiles = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 var total = 0;
 foreach (ObjectId assemblyId in CivilDoc.AssemblyCollection)
 {
@@ -123,11 +124,16 @@ foreach (ObjectId assemblyId in CivilDoc.AssemblyCollection)
         foreach (ObjectId subId in group.GetSubassemblyIds())
         {
             subassemblyTotal++;
-            if (listedSubassemblies >= subassemblyLimit) continue;
             var sub = Transaction.GetObject(subId, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Subassembly;
             if (sub == null) continue;
-            listedSubassemblies++;
             var generator = sub.GeometryGenerator;
+            if (sub.Status == SubassemblyStatus.FileNotFound)
+            {
+                var file = generator?.ProjectOrAssemblyName ?? sub.Name;
+                missingFiles[file] = missingFiles.TryGetValue(file, out var known) ? known + 1 : 1;
+            }
+            if (listedSubassemblies >= subassemblyLimit) continue;
+            listedSubassemblies++;
             subs.Add(new
             {
                 group = group.Name,
@@ -181,6 +187,7 @@ return new
     truncated = total > assemblies.Count,
     assemblyNameFilter = string.IsNullOrWhiteSpace(assemblyName) ? null : assemblyName.Trim(),
     corridorRegionsInDrawing = regionCount,
+    missingSubassemblyFiles = missingFiles.Select(m => new { file = m.Key, subassemblies = m.Value }).ToList(),
     assemblies
 };
 ```
@@ -191,6 +198,7 @@ return new
 - Subassemblies are listed in one list per assembly, each with its `group`. `parameters` are the subassembly's own input values (`key`, `displayName`, `type`, `value`), sorted as the Properties dialog shows them; `parameterTotal` counts all of them. They are the assembly's defaults, not the values a corridor applies at a station: targets and station overrides can change those. Find a parameter by `key`; `displayName` follows the language of the installation.
 - The values applied at a station (`AppliedSubassembly.Parameters`) are deliberately not read here: reading them where a parameter is overridden for a station range has crashed Civil 3D in field use. Use `corridor_applied_section` for the built geometry at a station instead.
 - `macroOrClassName` names the stock subassembly class (for example `Subassembly.BasicLane`) or, with `fromSubassemblyComposer: true`, the Subassembly Composer package. `hookedTo` and `hookPointIndex` say where a subassembly is attached; `null` means it hangs on the assembly's baseline point.
+- `status` is Civil 3D's own: `FileNotFound` means that it cannot find the file in `projectOrAssemblyName`. `missingSubassemblyFiles` counts these per file over the assemblies up to `limit`, also for subassemblies beyond `subassemblyLimit`. A corridor on such an assembly loses these parts when it is built again after a change, see `rebuild_corridors`.
 - `side` is `null` for a subassembly without a side setting. `offsetToAssembly` is its origin relative to the assembly's baseline point (offset, elevation).
 - `usedByRegions` counts all uses in scanned corridor regions. `usedBy` lists the first 100 and
   `usedByTruncated` flags a sample. Assemblies in other drawings are outside the scan.

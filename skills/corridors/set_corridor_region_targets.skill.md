@@ -65,6 +65,10 @@ parameters:
     type: bool
     required: false
     description: Rebuild the corridor in the same call. Leave false for a large corridor and use rebuild_corridors in the next call (default false)
+  - name: allowMissingSubassemblyFiles
+    type: bool
+    required: false
+    description: Go on although Civil 3D cannot find the file of a subassembly (default false); such a subassembly loses its points, links and shapes at the next build
 ---
 
 ## Code Template
@@ -84,6 +88,7 @@ var targetToOption = "";
 var useSameSideTarget = "";
 var expectedMappings = 0;
 var rebuild = false;
+var allowMissingSubassemblyFiles = false;
 
 var names = StringComparer.OrdinalIgnoreCase;
 mode = (mode ?? "").Trim().ToLowerInvariant();
@@ -128,6 +133,21 @@ var corridorId = Resolve(corridorHandle);
 var corridor = corridorId.IsNull ? null : Transaction.GetObject(corridorId, OpenMode.ForRead) as Corridor;
 if (corridor == null) return RejectWrite("corridorHandle does not resolve to a corridor in this drawing.");
 if (corridor.IsReferenceObject) return RejectWrite("The corridor is a data reference; change it in its source drawing.");
+// Civil 3D builds a subassembly without any point when it cannot find its file, and gives no error and no out-of-date mark for it.
+List<string> MissingFiles(Corridor c)
+{
+    var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (c.IsReferenceObject) return files.ToList();
+    foreach (var assemblyId in c.Baselines.Cast<Baseline>().SelectMany(b => b.BaselineRegions.Cast<BaselineRegion>()).Select(r => r.AssemblyId).Where(id => !id.IsNull).Distinct().ToList())
+        foreach (AssemblyGroup group in ((Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead)).Groups)
+            foreach (ObjectId id in group.GetSubassemblyIds())
+                if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
+                    files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    return files.ToList();
+}
+var missingSubassemblyFiles = MissingFiles(corridor);
+if (missingSubassemblyFiles.Count > 0 && !allowMissingSubassemblyFiles)
+    return RejectWrite("Civil 3D cannot find the files of subassemblies in this corridor and would build them without any point. Make the files reachable (network drive, VPN, country kit) and open the drawing again.", new { missingSubassemblyFiles });
 var ownSurfaces = new HashSet<ObjectId>();
 foreach (CorridorSurface own in corridor.CorridorSurfaces) if (!own.SurfaceId.IsNull) ownSurfaces.Add(own.SurfaceId);
 
@@ -277,7 +297,7 @@ return new
     regionsMatched, mappingsMatched = plan.Count, mappingsChanged = changes.Count,
     otherMappingsKept = state.Values.Sum(v => v.Count) - plan.Count,
     targets = given.Select(g => new { handle = Hex(g.id), g.type }).ToList(),
-    rebuilt = build, corridorOutOfDate = result.IsOutOfDate,
+    rebuilt = build, corridorOutOfDate = result.IsOutOfDate, missingSubassemblyFiles,
     mappingsListed = Math.Min(plan.Count, 100),
     mappings = plan.Take(100).Select(p => new
     {
@@ -297,4 +317,5 @@ return new
 - The recipe reads all slots of a changed region back and fails, keeping nothing, when any other slot lost its objects. With `rebuild: true` it reads them once more after the rebuild. In field use target mappings came back empty after other corridor changes, so compare `corridor_target_audit` again when the rebuild is a call of its own.
 - The corridor stays out of date until it is rebuilt. `rebuild: true` builds it also when this call changed nothing but an earlier one left it out of date. Leave `rebuild` false for a large corridor and run `rebuild_corridors` in the next call. Then check the built edge with `corridor_offset_check`, or heights with `corridor_elevation_check`.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`.
+- A corridor with a subassembly whose file Civil 3D cannot find (`missingSubassemblyFiles`) is refused: its next build would leave that subassembly without points, see `rebuild_corridors`.
 - Targets belong to a region. Splitting a region, adding one or exchanging its assembly needs a new check of its targets.

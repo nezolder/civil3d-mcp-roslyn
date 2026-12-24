@@ -33,6 +33,10 @@ parameters:
     type: int
     required: false
     description: Refuse when more corridors than this would be rebuilt, 1 to 200 (default 20)
+  - name: allowMissingSubassemblyFiles
+    type: bool
+    required: false
+    description: Go on although Civil 3D cannot find the file of a subassembly (default false); such a subassembly loses its points, links and shapes at the next build
 ---
 
 ## Code Template
@@ -44,6 +48,7 @@ var onlyOutOfDate = true;
 var rereadTargets = false;
 var rebuildOutOfDateSurfaces = false;
 var maxCorridors = 20;
+var allowMissingSubassemblyFiles = false;
 
 corridorHandles ??= new string[] { };
 nameContains = (nameContains ?? "").Trim();
@@ -80,6 +85,24 @@ if (plan.Count > maxCorridors)
     return RejectWrite(
         "More corridors would be rebuilt than maxCorridors allows; narrow the selection or raise maxCorridors.",
         new { wouldRebuild = plan.Select(c => c.Name).ToList() });
+
+// Civil 3D builds a subassembly without any point when it cannot find its file, and gives no error and no out-of-date mark for it.
+List<string> MissingFiles(Corridor c)
+{
+    var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (c.IsReferenceObject) return files.ToList();
+    foreach (var assemblyId in c.Baselines.Cast<Baseline>().SelectMany(b => b.BaselineRegions.Cast<BaselineRegion>()).Select(r => r.AssemblyId).Where(id => !id.IsNull).Distinct().ToList())
+        foreach (AssemblyGroup group in ((Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead)).Groups)
+            foreach (ObjectId id in group.GetSubassemblyIds())
+                if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
+                    files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    return files.ToList();
+}
+var missing = plan.Select(c => new { corridor = c.Name, corridorHandle = c.Handle.ToString(), files = MissingFiles(c) }).Where(m => m.files.Count > 0).ToList();
+if (missing.Count > 0 && !allowMissingSubassemblyFiles)
+    return RejectWrite(
+        "Civil 3D cannot find the files of subassemblies in these corridors and would build them without any point. Make the files reachable (network drive, VPN, country kit) and open the drawing again, or leave these corridors out.",
+        new { missingSubassemblyFiles = missing });
 
 (int? total, int errors) BuiltStations(Corridor corridor)
 {
@@ -188,6 +211,7 @@ return new
     success = true,
     rebuiltCount = corridors.Count,
     corridors,
+    missingSubassemblyFiles = missing,
     skippedUpToDate,
     surfaces,
     corridorsStillOutOfDate = stillOutOfDate
@@ -200,6 +224,7 @@ return new
 - A rebuild builds only what Civil 3D takes as changed. After a script had moved the vertices of a 3D polyline that a region targets, the corridor stayed marked up to date and a rebuild kept the old heights, also with `onlyOutOfDate: false`. `rereadTargets: true` (together with `onlyOutOfDate: false`) builds those regions anew; it moves the end station of each a hundredth back and forth for that, which leaves sections, frequency and targets as they are. A moved feature line, offset alignment or target profile was followed by a rebuild with `onlyOutOfDate: false` alone, although the corridor was not marked out of date either. `corridor_elevation_check` and `corridor_offset_check` tell whether the built edge is at its target.
 - Corridors are rebuilt in the order given, or in drawing order. For shared dependencies, inspect `change_impact` first. Review incomplete links, cycles and manual inputs before choosing an order. Read back `corridorsStillOutOfDate` and the dependent objects after a stage. Rebuilding a producer can invalidate a previously rebuilt consumer.
 - A rebuild can take long on a big corridor; give the call a `timeoutSeconds` that fits, and after a timeout find out what happened before sending anything again.
+- **Missing subassembly files.** A subassembly from Subassembly Composer or a country kit refers to a file on this computer or a network drive. When Civil 3D cannot find it, a rebuild after any change leaves the subassembly without points, links and shapes along the whole baseline; the call succeeds, no dialog opens and the corridor is marked up to date. The recipe therefore refuses such corridors and lists the files. `allowMissingSubassemblyFiles: true` builds them all the same.
 - A failed rebuild throws before commit. `builtStationsBefore` and `builtStationsAfter` count
   built stations across baselines. When any baseline cannot be read, the total is null and
   `stationReadErrorsBefore` or `stationReadErrorsAfter` records how many reads failed.

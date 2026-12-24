@@ -185,6 +185,14 @@ using (var other = new Database(false, true))
 var good = deltas.Where(d => Math.Abs(d) <= $limit).ToList();
 return new { flat, outside, again, compared = good.Count, outliers = deltas.Count - good.Count, mean = good.Count == 0 ? 0 : good.Average(), low = good.Count == 0 ? 0 : good.Min(), high = good.Count == 0 ? 0 : good.Max(), withinCentimetre = good.Count(d => Math.Abs(d) <= 0.01) };`],
 
+  // Closer sections in the first region, without the recipe: that one refuses a preview and missing subassembly files.
+  closer: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
+var setting = corridor.Baselines[0].BaselineRegions[0].AppliedAssemblySetting;
+setting.FrequencyAlongTangents = 1.5;
+setting.FrequencyAlongCurves = 1.5;
+corridor.Rebuild();
+return true;`],
+
   // Which surfaces a rebuild changes, seen by Civil 3D's notifications and in the open transaction, and whose they are.
   rebuildTrace: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
 var owners = new Dictionary<ObjectId, string>();
@@ -489,15 +497,12 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
   /** What differs between two states, by corridor and kind. */
   const change = (before, after) => [...before.corridors.flatMap((item, i) => Object.keys(item).filter((key) => item[key] !== after.corridors[i]?.[key]).map((key) => `${item.name}: ${key} ${item[key]} -> ${after.corridors[i]?.[key]}`)),
     ...["profiles", "surfaces", "objects"].filter((key) => before[key] !== after[key]).map((key) => `${key} ${before[key]} -> ${after[key]}`)];
-  const closer = async (road) => {
-    const region = (await run("corridor_region_inventory", { corridorHandle: road.handle, limit: 5, stationListLimit: 0 }))?.regions?.[0];
-    return region && { skill: "set_corridor_region_frequency", params: { corridorHandle: road.handle, regionGuids: [region.regionGuid], alongTangents: 1.5, alongCurves: 1.5, rebuild: true } };
-  };
+  const closer = (road) => ({ code: live.code("closer", { corridor: road.handle }) });
   if (wants("preview")) for (const road of corridors.filter((item) => !item.reference)) await step(`W1 a preview in ${road.name}`, async () => {
-    const rebuild = () => live.commit({ skill: "rebuild_corridors", params: { corridorHandles: [road.handle], onlyOutOfDate: false }, saveDrawing: false, timeoutSeconds: 1200 }, "rebuild");
+    const rebuild = () => live.commit({ skill: "rebuild_corridors", params: { corridorHandles: [road.handle], onlyOutOfDate: false, allowMissingSubassemblyFiles: true }, saveDrawing: false, timeoutSeconds: 1200 }, "rebuild");
     await rebuild();
     const before = await read("state");
-    const reply = await live.execute({ ...(await closer(road)), preview: true, timeoutSeconds: 1200 }, "preview of closer sections");
+    const reply = await live.execute({ ...closer(road), preview: true, timeoutSeconds: 1200 }, "preview of closer sections");
     const after = await read("state");
     await rebuild();
     const next = await read("state");
@@ -553,7 +558,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
       return [undo.ok && (expected ? changed.some((line) => expected.test(line)) : changed.length === 0) && quiet(before) === quiet(after), { objects: written.receipt?.changes?.modified, writeMs, script: written.receipt?.durationMs, undo, warnings: written.receipt?.warnings, changed: changed.slice(0, 12), left: change(before, after) }];
     });
     if (clear) await undone("U3 the target emptied, with its rebuild", { skill: clear.skill, params: { ...clear.params, rebuild: true } }, "empty a target", new RegExp("targets|built"));
-    await undone("U4 closer sections in one region, with its rebuild", await closer(road), "closer sections", /settings/);
+    await undone("U4 closer sections in one region, with its rebuild", closer(road), "closer sections", /settings/);
     const profile = [];
     for (const item of model.designProfiles) if (item.pvis > 1 && profile.length === 0 && (await read("profileUsers", { profile: item.handle })).includes(road.handle)) profile.push(item);
     if (profile.length) await undone("U5 a raised profile", { skill: "edit_design_profile_pvis", params: { profileHandle: profile[0].handle, expectedAlignmentHandle: profile[0].alignment, raiseBy: 0.05 } }, "raise a profile", /profiles/);

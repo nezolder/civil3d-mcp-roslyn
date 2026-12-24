@@ -226,6 +226,7 @@ if (minLinkLength > 0)
     foreach (var code in shortLinkCodes) rules.Add(("length", code));
 }
 var evaluated = new int[rules.Count];
+var builtBySubassembly = new Dictionary<ObjectId, (int built, int empty)>();
 
 void Inspect(AppliedAssembly applied, string name, Guid guid, double station)
 {
@@ -233,8 +234,10 @@ void Inspect(AppliedAssembly applied, string name, Guid guid, double station)
     var shapeCodes = new HashSet<string>(codeComparer);
     var linkCodes = new HashSet<string>(codeComparer);
     var links = new List<(string sub, ObjectId subId, List<string> codes, double minOffset, double maxOffset, double length, double midOffset, Point2d first, Point2d last)>();
+    var parts = new List<(ObjectId id, bool empty)>();
     foreach (AppliedSubassembly sub in applied.GetAppliedSubassemblies())
     {
+        parts.Add((sub.SubassemblyId, sub.Links.Count == 0 && sub.Points.Count == 0 && sub.Shapes.Count == 0));
         foreach (CalculatedLink link in sub.Links)
         {
             var pts = new List<Point3d>();
@@ -259,6 +262,11 @@ void Inspect(AppliedAssembly applied, string name, Guid guid, double station)
             labels.UnionWith(codes);
         }
 
+    foreach (var (id, empty) in parts)
+    {
+        builtBySubassembly.TryGetValue(id, out var n);
+        builtBySubassembly[id] = empty ? (n.built, n.empty + 1) : (n.built + 1, n.empty);
+    }
     foreach (var c in shapeCodes) shapesSeen[c] = shapesSeen.TryGetValue(c, out var count) ? count + 1 : 1;
     foreach (var l in links)
     {
@@ -439,6 +447,13 @@ foreach (Baseline baseline in corridor.Baselines)
     baselineRows.Add(new { baseline = name, baselineGuid = guid, from = Math.Round(from, 4), to = Math.Round(to, 4),
         stationsEligible = stations.Count, stationsAttempted = attempted - attemptedBefore, stationsChecked = checkedStations - checkedBefore });
 }
+bool? FileFound(ObjectId id)
+{
+    try { return id.IsNull ? null : ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForRead)).Status != SubassemblyStatus.FileNotFound; }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { return null; }
+}
+var withoutGeometry = builtBySubassembly.Where(p => p.Value.empty > 0).OrderByDescending(p => p.Value.empty)
+    .Select(p => new { subassembly = SubassemblyName(p.Key), handle = p.Key.IsNull ? null : p.Key.Handle.ToString(), timesEmpty = p.Value.empty, timesBuilt = p.Value.built, fileFound = FileFound(p.Key) }).ToList();
 var unmatchedPlan = plan.Keys.Where(guid => !matchedPlan.Contains(guid)).ToList();
 var skippedBefore = Math.Min(stationOffset, eligible);
 var skippedByLimit = eligible - skippedBefore - attempted;
@@ -469,6 +484,8 @@ return new
     skippedBefore, skippedByLimit,
     stationLimitReached = skippedByLimit > 0,
     nextStationOffset = skippedByLimit > 0 ? skippedBefore + attempted : (int?)null,
+    subassembliesWithoutGeometryCount = withoutGeometry.Count,
+    subassembliesWithoutGeometry = withoutGeometry.Take(40).ToList(),
     findingCount, findingCounts,
     findingsListed = findings.Count,
     findingsComplete = findings.Count == findingCount,
@@ -501,6 +518,7 @@ return new
 - `stationsEligible` counts requests in the selected ranges on readable baselines. `stationsAttempted` counts this page, including duplicates and failures. `stationsChecked` counts distinct sections fully read. Only a section with a complete read contributes any findings. Resume with `nextStationOffset` on unchanged inputs. A duplicate on a later page is not checked twice.
 - `coverage` describes the selected checks. A partial page, inaccessible input or link code missing from any checked section prevents complete coverage. Shape absence is a finding. With no evaluated sections or no active checks, coverage is unknown. A complete scan can contain findings or reflect an out-of-date corridor. `ruleCoverage` counts evaluated sections per rule. Use `nextFindingOffset` with the same station page to see more findings.
 - Checks, each switched on by its input: `uniqueLinkCodes` (links with a code, such as a curb's, that form two or more separate runs on the same side; links sharing an end point are one run: `REPEATED_CODE_ON_ONE_SIDE`), `overlapLinkCodes` (links with the code covering the same offsets, also inside one subassembly; `sameSubassembly` in the detail tells which: `OVERLAPPING_LINKS`), `requiredShapeCodes` (`MISSING_SHAPE_CODE` at a station without such a shape), `shortLinkCodes`, `minLinkLength` or both (`SHORT_LINK`; a short link often gives an unreadable label).
+- `subassembliesWithoutGeometry` is always there and counts no finding: subassemblies that gave neither a point nor a link nor a shape in some of the checked sections (`timesEmpty`, against `timesBuilt`). A conditional subassembly can do so by design. With `timesBuilt: 0`, above all with `fileFound: false`, the corridor was probably built while Civil 3D could not find the subassembly's file (a package on a network drive, a country kit). Civil 3D shows no error for it and marks the corridor up to date. Make the file reachable, open the drawing again and rebuild; compare with an earlier copy.
 - `GetAppliedAssemblyAtStation` receives the exact built station. Listed requests within `stationSnapTolerance` can snap to a unique nearest match inside the range. Equal candidates are ambiguous. Missing stations include neighbouring keys. A listed built station can still lack an applied assembly. Data references use the regions' applied station lists.
 - Side is by offset sign: negative is left. A link is placed by the middle of its offset range; length is measured along its points in the section plane (offset and elevation).
 - Parts of an offset assembly whose offset baseline follows its own alignment or feature line count their offsets from that baseline (seen live). Such links can seem to overlap or repeat those of the main assembly; check them in the drawing before calling it a fault. `corridor_applied_section` names these parts.

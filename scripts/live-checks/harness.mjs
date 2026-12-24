@@ -1,8 +1,8 @@
 // What the live checks of this folder have in common: arguments, the C# bodies as files, calls
 // through this checkout's built server, steps with a result, and the report. A step that fails is
 // recorded and the next one runs. A call with an unknown outcome stops the run; nothing is sent
-// again. Used by corridor-target-kinds.mjs, large-design-checks.mjs, real-model-checks.mjs and
-// style-components.mjs; the older checks carry their own copy.
+// again. Used by corridor-target-kinds.mjs, large-design-checks.mjs, missing-subassembly-files.mjs,
+// real-model-checks.mjs and style-components.mjs; the older checks carry their own copy.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

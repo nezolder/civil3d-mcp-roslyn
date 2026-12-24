@@ -144,6 +144,7 @@ internal static class SingleCodeCheck
       "corridor-target-kinds.mjs",
       "large-design-checks.mjs",
       "real-model-checks.mjs",
+      "missing-subassembly-files.mjs",
       "style-components.mjs",
     })
     {

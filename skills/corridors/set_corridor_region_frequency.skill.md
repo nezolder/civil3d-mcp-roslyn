@@ -74,6 +74,10 @@ parameters:
     type: bool
     required: false
     description: Rebuild the corridor in the same call. Leave false for a large corridor and use rebuild_corridors in the next call (default false)
+  - name: allowMissingSubassemblyFiles
+    type: bool
+    required: false
+    description: Go on although Civil 3D cannot find the file of a subassembly (default false); such a subassembly loses its points, links and shapes at the next build
 ---
 
 ## Code Template
@@ -95,6 +99,7 @@ var targetMidOrdinate = double.NaN;
 var atPoints = new (string point, bool on)[] { };
 var checkOnly = false;
 var rebuild = false;
+var allowMissingSubassemblyFiles = false;
 
 var names = StringComparer.OrdinalIgnoreCase;
 regionGuids ??= new string[] { };
@@ -166,6 +171,21 @@ if (!long.TryParse((corridorHandle ?? "").Trim(), System.Globalization.NumberSty
     || !(Transaction.GetObject(corridorId, OpenMode.ForRead) is Corridor corridor))
     return RejectWrite("corridorHandle does not resolve to a corridor in this drawing.");
 if (corridor.IsReferenceObject) return RejectWrite("The corridor is a data reference; change it in its source drawing.");
+// Civil 3D builds a subassembly without any point when it cannot find its file, and gives no error and no out-of-date mark for it.
+List<string> MissingFiles(Corridor c)
+{
+    var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (c.IsReferenceObject) return files.ToList();
+    foreach (var assemblyId in c.Baselines.Cast<Baseline>().SelectMany(b => b.BaselineRegions.Cast<BaselineRegion>()).Select(r => r.AssemblyId).Where(id => !id.IsNull).Distinct().ToList())
+        foreach (AssemblyGroup group in ((Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead)).Groups)
+            foreach (ObjectId id in group.GetSubassemblyIds())
+                if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
+                    files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    return files.ToList();
+}
+var missingSubassemblyFiles = MissingFiles(corridor);
+if (missingSubassemblyFiles.Count > 0 && !checkOnly && !allowMissingSubassemblyFiles)
+    return RejectWrite("Civil 3D cannot find the files of subassemblies in this corridor and would build them without any point. Make the files reachable (network drive, VPN, country kit) and open the drawing again.", new { missingSubassemblyFiles });
 bool NameFits(string name) => regionNamePattern.Length > 0
     && System.Text.RegularExpressions.Regex.IsMatch(name ?? "",
         "^" + System.Text.RegularExpressions.Regex.Escape(regionNamePattern).Replace("\\*", ".*") + "$",
@@ -263,7 +283,7 @@ return new
 {
     success = true, checkOnly, corridor = result.Name, corridorHandle = result.Handle.ToString(),
     regionsMatched = plan.Count, regionsChanged = changes.Count, regionsWritten = checkOnly ? 0 : writes.Count,
-    rebuilt = build, corridorOutOfDate = result.IsOutOfDate,
+    rebuilt = build, corridorOutOfDate = result.IsOutOfDate, missingSubassemblyFiles,
     regions = plan.Take(100).Select(p => new
     {
         baseline = p.baseline, region = p.region, regionGuid = p.guid,
@@ -282,4 +302,5 @@ return new
 - Check first with `checkOnly: true`, not with `preview`: in a live test the mid-ordinate distance of a preview stayed in the open drawing after it was taken back, and the next save could have written it. A run by name refuses `preview`; do not preview an adapted copy either.
 - A corridor made in this session can show another curve rule and mid-ordinate distance than the file holds, and falls back to the file's values when it is opened again or an edit is taken back. After making a corridor, give `curveRule` and `midOrdinate` explicitly: they are written even when they already read so (`regionsWritten`). Give them for every region: in a live test a region outside the call got the new distance in the file and kept its old rule. `corridor_region_inventory` with `drawingFile` shows what was saved.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`.
+- A corridor with a subassembly whose file Civil 3D cannot find (`missingSubassemblyFiles`) is refused: its next build would leave that subassembly without points, see `rebuild_corridors`. `checkOnly` still answers.
 - A spacing that could give more than 20000 sections in the chosen regions is refused. Denser sections make every rebuild, surface and section view slower; use the smallest range of regions that needs them.
