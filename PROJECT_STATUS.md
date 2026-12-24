@@ -8,7 +8,7 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
 
-The [checks on `b84a46a`](docs/validation/missing-subassembly-files-b84a46a-2026-12-24.md) ran the read recipes on a
+The [checks on `b84a46a` and `9431a05`](docs/validation/missing-subassembly-files-b84a46a-2026-12-24.md) ran the read recipes on a
 copy of a designed street model with ten corridors and passed the smoke test (59 cases, two known warnings) on
 Civil 3D 2025.2.6. They showed that Civil 3D builds a subassembly without any geometry, and without an error, when
 it cannot find its file. The recipes that lead to such a build now refuse, the reads name the files, and

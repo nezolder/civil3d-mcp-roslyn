@@ -21,7 +21,7 @@ reached. Server side only.
   `rebuild_corridors`, `set_corridor_region_frequency`, `add_sample_line_stations_to_corridor` and, for a
   corridor that is rebuilt automatically, `edit_design_profile_pvis` now refuse before anything changes and name
   the files; `allowMissingSubassemblyFiles` goes on anyway. `set_corridor_region_targets` always refuses, because
-  Civil 3D does not even list the targets of such a subassembly.
+  Civil 3D does not even list the targets of such a subassembly. Parts of offset assemblies count as well.
 - **The reads name the files:** `missingSubassemblyFiles` in `corridor_summary`, `corridor_region_inventory`,
   `corridor_target_audit` (also as a status, because "no targets" would be wrong), `road_context` and
   `assembly_inventory`.

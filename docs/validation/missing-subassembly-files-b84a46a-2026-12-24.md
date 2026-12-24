@@ -18,8 +18,9 @@ The scripts are `real-model-checks.mjs`, `missing-subassembly-files.mjs` and the
 | `corridor-target-kinds` (`afterundo`) | `986b7de` | generated | see "The rebuild after an Undo" |
 | `missing-subassembly-files` | `75638bd` | generated | the finding below, and the four gaps that `b84a46a` closed |
 | | `b84a46a` | generated | 13 cases and 5 preparing steps, all passed |
+| | `9431a05` | generated | the same and two cases with an offset assembly, 19 passed, none failed |
 | `real-model-checks` (`overview`, `targets`, `sections`) | `b84a46a` | model copy | 24 of 24 passed in 26 seconds |
-| Whole smoke test | `b84a46a` | generated | 59 passed, 2 known warnings (S1b, server and plugin from different builds on purpose; X4) |
+| Whole smoke test | `b84a46a`, `9431a05` | generated | each time 59 passed, 2 known warnings (S1b, server and plugin from different builds on purpose; X4) |
 
 ## What a missing file does
 
@@ -52,6 +53,11 @@ On `b84a46a`, in a drawing opened without the file:
 - In the emptied, saved and reopened drawing a plain `rebuild_corridors` leaves the subassembly empty, and
   `buildAnew: true` gives exactly the points and target slots of the original.
 
+Until `9431a05` the recipes looked only at the main groups of an assembly. With the package only on an offset
+assembly, a spacing change by own code emptied it at all 61 sections in the same silent way, and the Undo brought
+it back. On `9431a05` `corridor_summary` and `assembly_inventory` name the file there too, and `rebuild_corridors`,
+`set_corridor_region_frequency` and `set_corridor_region_targets` refuse with nothing changed.
+
 On the model copy the check found no emptied subassembly, and the target audit named missing files in exactly
 the corridors that have parts from packages.
 
@@ -81,10 +87,10 @@ The LandXML files are valid against the official 1.2 schema.
 
 ## Not proven
 
-- Packages missing for some subassemblies of an assembly and present for others, beyond the one lane beside the
-  package in the generated drawing; country kits; assemblies of .NET subassemblies whose DLL is missing.
+- Several packages of which only some are missing; country kits; assemblies of .NET subassemblies whose DLL is missing.
 - Whether `U` also ends Civil 3D on that model when the packages are there.
 - `rebuild_corridors` with `buildAnew` on a designed model and in a region whose targets are assigned: the target
   slots in the generated drawing were there but empty.
 - The refusal of `add_sample_line_stations_to_corridor` live; it is tested offline and shares the check.
+- With an offset assembly: the refusal of the profile edit, the repair with `buildAnew`, and the other reads.
 - A network drive that really drops out; the tests moved the file away.
