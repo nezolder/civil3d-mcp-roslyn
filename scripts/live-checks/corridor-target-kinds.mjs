@@ -794,6 +794,8 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
 
   // --- U: undo of corridor writes -----------------------------------------------------
   const settled = (state) => ({ ...state, built: state.built && { points: state.built.points, hash: state.built.hash } });
+  // A file read has no targets, and a new corridor shows another mid-ordinate distance than its file.
+  const inFile = (state) => ({ ...settled(state), regions: state.regions?.map(({ targets, spacing, ...rest }) => ({ ...rest, spacing: spacing.slice(0, 4) })) });
   /** A write and its undo; the drawing before and after must hold the same objects and the same built points. */
   const undone = async (id, args, description, look, changed, saved = false) => step(id, async () => {
     const before = await read("state", look);
@@ -803,7 +805,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
     const after = await read("state", look);
     const file = saved && undo.ok ? await live.readFile("state", look) : null;
     const equal = same(settled(before), settled(after));
-    const fileEqual = !file || same(settled(before), settled(file));
+    const fileEqual = !file || same(inFile(before), inFile(file));
     return [undo.ok && changed.test(before, between) && equal && fileEqual, { undo, writeMs: written.receipt?.durationMs, changes: written.receipt?.changes?.modified, before, between, after: equal ? "as before" : after, file: file ? (fileEqual ? "as before" : file) : null, outOfDate: [before.built?.isOutOfDate, after.built?.isOutOfDate] }];
   });
   if (wants("undo")) {
