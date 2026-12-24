@@ -260,6 +260,7 @@ try
   SingleCodeCheck.SelfTest(references);
   CivilWriteGuardTests.Run(references);
   SingleCodeCheck.CheckLiveSmokeScripts(repositoryRoot, references);
+  SingleCodeCheck.CheckLiveGuardScripts(repositoryRoot, references);
 }
 catch (Exception error)
 {
