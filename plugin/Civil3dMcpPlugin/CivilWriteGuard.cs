@@ -20,10 +20,13 @@ internal enum ScriptCallKind { Query, Preview, Write }
 ///   where the idea of this check comes from.
 /// - An open/close transaction the script starts itself, a commit of the call's
 ///   own transaction, or a save keeps what the call would have taken back.
+/// - A few settings stay in the open drawing after the rollback however their
+///   object was opened (<see cref="KeptSettings"/>).
 ///
 /// A query is refused every change of Civil 3D data. A preview and a write are
 /// refused only what is certain: a change through an object the script opened
-/// ForRead and had not opened for write by then. Where an object comes from is
+/// ForRead and had not opened for write by then, and in a preview one of those
+/// settings. Where an object comes from is
 /// followed through variables, casts, patterns, LINQ and the script's own
 /// functions; when it cannot be told, a preview gets a note and runs. A change
 /// inside a function is judged once for each way it is called, as if the
@@ -38,16 +41,16 @@ internal enum ScriptCallKind { Query, Preview, Write }
 /// </summary>
 internal static class CivilWriteGuard
 {
-  internal enum Rule { QueryChange, OpenedForRead, OwnTransaction, Commit, Save }
+  internal enum Rule { QueryChange, OpenedForRead, KeptSetting, OwnTransaction, Commit, Save }
 
   internal sealed record Finding(Rule Rule, string Name, int Line);
 
   /// <summary>
   /// What the guard found in one script; <see cref="Refused"/> is the first
-  /// refusal. <see cref="Failure"/> says that a part of the check broke, so the
-  /// rest is not to be relied on.
+  /// refusal, <see cref="Unsure"/> is what may stay, for a note. <see cref="Failure"/>
+  /// says that a part of the check broke, so the rest is not to be relied on.
   /// </summary>
-  internal sealed record Report(Finding? Refused, IReadOnlyList<Finding> UnknownOwners, string? Failure = null);
+  internal sealed record Report(Finding? Refused, IReadOnlyList<Finding> Unsure, string? Failure = null);
 
   /// <summary>Where the object a script changes comes from.</summary>
   private enum Origin { Unknown, Read, Write, Fresh }
@@ -107,6 +110,24 @@ internal static class CivilWriteGuard
     "ExportAsPolyline3dCollection", "ExportAsProfile", "ExportFeatureLinesAsCogoPoints", "ExportSolids", "ExportTo",
     "SaveAsBandSetStyle",
   };
+
+  /// <summary>
+  /// Settings that kept a new value in the open drawing after a preview, set
+  /// through an object open for write (Civil 3D 2025.2.6, found by
+  /// scripts/live-checks/preview-survivors.mjs). Lines and curves were tried;
+  /// spirals and sub-entities have the same two names.
+  /// </summary>
+  private static readonly HashSet<string> KeptSettings = new(StringComparer.Ordinal)
+  {
+    "AppliedAssemblySetting.MODAlongCurves", "AppliedAssemblySetting.MODAlongTargetCurves", "SampleLine.LockToStation",
+    "AlignmentLine.CurveGroupIndex", "AlignmentLine.CurveGroupSubEntityIndex",
+    "AlignmentArc.CurveGroupIndex", "AlignmentArc.CurveGroupSubEntityIndex",
+    "AlignmentSpiral.CurveGroupIndex", "AlignmentSpiral.CurveGroupSubEntityIndex",
+    "AlignmentSubEntity.CurveGroupIndex", "AlignmentSubEntity.CurveGroupSubEntityIndex",
+  };
+
+  /// <summary>First words of the methods that make something new, which a rollback takes away with its settings.</summary>
+  private static readonly HashSet<string> MakingWords = new(StringComparer.Ordinal) { "Add", "Copy", "Create", "Import", "Insert", "Paste", "Split" };
 
   /// <summary>Methods of a sequence that hand on every item as it is; OfType leaves some out, Select makes others.</summary>
   private static readonly HashSet<string> KeepsItems = new(StringComparer.Ordinal)
@@ -176,6 +197,9 @@ internal static class CivilWriteGuard
         $"Script blocked: {place} changes an object the script opened with OpenMode.ForRead. Civil 3D can apply " +
         "that outside the transaction, where a preview or a failed write cannot take it back. Open the object " +
         "with OpenMode.ForWrite, or call UpgradeOpen() on it first.",
+      Rule.KeptSetting =>
+        $"Script blocked in a preview: Civil 3D keeps a new value of {place} in the open drawing after the preview is " +
+        "taken back. Leave it out of the preview and return the planned value instead; the real call may set it.",
       Rule.OwnTransaction =>
         $"Script blocked in a {(kind == ScriptCallKind.Query ? "query" : "preview")}: {place} opens an object for " +
         "write outside the call's transaction, so the change would stay. Use the script's own Transaction in civil3d_execute.",
@@ -190,19 +214,29 @@ internal static class CivilWriteGuard
 
   /// <summary>
   /// Notes for a preview that changes a part of a Civil object whose owner's
-  /// open mode the check could not tell.
+  /// open mode the check could not tell, or a setting that stays unless the
+  /// object is new; one of each.
   /// </summary>
   internal static IEnumerable<ApiNote> PreviewNotes(Compilation compilation)
-    => Inspect(compilation, ScriptCallKind.Preview).UnknownOwners
-      .Take(1)
-      .Select(found => new ApiNote(
-        "preview-open-mode",
-        found.Name,
-        found.Line,
-        "field",
-        "The check could not tell that what is changed here is open for write. If its owner was opened ForRead, " +
-          "Civil 3D can keep the change although this was a preview. Read the value back before the real call.",
-        "writing"));
+    => Inspect(compilation, ScriptCallKind.Preview).Unsure
+      .DistinctBy(found => found.Rule)
+      .Select(found => found.Rule == Rule.KeptSetting
+        ? new ApiNote(
+          "preview-kept-setting",
+          found.Name,
+          found.Line,
+          "field",
+          "Civil 3D keeps a new value of this setting in the open drawing after a preview, unless the preview also made " +
+            "the object. Read the value back before the real call.",
+          "writing")
+        : new ApiNote(
+          "preview-open-mode",
+          found.Name,
+          found.Line,
+          "field",
+          "The check could not tell that what is changed here is open for write. If its owner was opened ForRead, " +
+            "Civil 3D can keep the change although this was a preview. Read the value back before the real call.",
+          "writing"));
 
   /// <summary>A note for any call whose check broke; without it a hole in the guard would look like a pass.</summary>
   internal static IEnumerable<ApiNote> FailureNotes(Compilation compilation, ScriptCallKind kind)
@@ -241,6 +275,7 @@ internal static class CivilWriteGuard
     /// <summary>The members of classes that run where their name does not stand.</summary>
     private readonly HashSet<SyntaxNode> _unseen = new();
     private bool? _unseenSets;
+    private bool? _makesObjects;
     /// <summary>For each name the script declares, all names that statements connect it with.</summary>
     private Dictionary<ISymbol, HashSet<ISymbol>>? _together;
     private readonly Dictionary<ExpressionSyntax, IReadOnlyList<HashSet<ISymbol>?>> _groups = new();
@@ -313,6 +348,7 @@ internal static class CivilWriteGuard
       _unseen.Clear();
       _unseen.UnionWith(_root.DescendantNodes().Where(IsUnseen));
       _unseenSets = null;
+      _makesObjects = null;
       CollectSameLists();
       _recursive.Clear();
       var found = new List<(SyntaxNode Call, ExpressionSyntax Held, bool ById, bool Down)>();
@@ -713,6 +749,13 @@ internal static class CivilWriteGuard
 
         if (_kind == ScriptCallKind.Query) return Found(Rule.QueryChange, member, at);
         if (origin == Origin.Read) return Found(Rule.OpenedForRead, member, at);
+        if (_kind == ScriptCallKind.Preview && KeptSettings.Contains(member.ContainingType.Name + "." + member.Name))
+        {
+          var kept = Found(Rule.KeptSetting, member, at);
+          if (!MakesObjects()) return kept;
+          unknown.Add(kept);
+          return null;
+        }
         // A whole object that is not open for write refuses most changes itself,
         // and a collection of the document (CivilDoc.CogoPoints) was not opened
         // by the script; a part of an object is worth a note.
@@ -728,6 +771,15 @@ internal static class CivilWriteGuard
         _at = null;
       }
     }
+
+    /// <summary>
+    /// Whether the script makes Civil 3D objects or parts, or copies any: a
+    /// setting that is changed may then belong to one that the rollback removes.
+    /// </summary>
+    private bool MakesObjects() => _makesObjects ??= _root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+      .Any(call => _model.GetSymbolInfo(call).Symbol is IMethodSymbol method
+        && (method.Name.Contains("Clone", StringComparison.Ordinal)
+          || MakingWords.Contains(FirstWord(method.Name)) && IsCivil(method.ContainingType)));
 
     /// <summary>
     /// Where the changed object comes from, over every way the change is
@@ -2406,11 +2458,15 @@ internal static class CivilWriteGuard
     }
 
     private static bool IsChangingName(string name)
+      => ChangingWords.Contains(FirstWord(name)) || ChangingNames.Contains(name);
+
+    /// <summary>"Add" of AddPVI; empty for a name that does not start with a capital letter.</summary>
+    private static string FirstWord(string name)
     {
-      if (name.Length == 0 || !char.IsAsciiLetterUpper(name[0])) return false;
+      if (name.Length == 0 || !char.IsAsciiLetterUpper(name[0])) return string.Empty;
       var end = 1;
       while (end < name.Length && !char.IsUpper(name[end])) end++;
-      return ChangingWords.Contains(name[..end]) || ChangingNames.Contains(name);
+      return name[..end];
     }
 
     private static Finding Found(Rule rule, ISymbol member, SyntaxNode at)

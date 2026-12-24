@@ -668,6 +668,28 @@ internal static class CivilWriteGuardTests
     ("the call's transaction committed",
       "var tr = Transaction;\ntr.Commit();\nreturn 1;",
       "Commit:2", "Commit:2", "Commit:2"),
+    // Settings that Civil 3D keeps after a rollback, however the object was opened.
+    ("a kept setting of a region",
+      "var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection[0], OpenMode.ForWrite);\nforeach (var region in corridor.Baselines[0].BaselineRegions)\n  region.AppliedAssemblySetting.MODAlongCurves = 0.05;\nreturn 1;",
+      "QueryChange:3", "KeptSetting:3", ""),
+    ("a kept setting through a variable, an upgrade and a function",
+      "var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection[0], OpenMode.ForRead);\ncorridor.UpgradeOpen();\nvoid Set(AppliedAssemblySetting setting) { setting.MODAlongTargetCurves = 0.05; }\nSet(corridor.Baselines[0].BaselineRegions[0].AppliedAssemblySetting);\nreturn 1;",
+      "QueryChange:3", "KeptSetting:3", ""),
+    ("another setting of the same region",
+      "var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection[0], OpenMode.ForWrite);\ncorridor.Baselines[0].BaselineRegions[0].AppliedAssemblySetting.FrequencyAlongCurves = 5;\nreturn 1;",
+      "QueryChange:2", "", ""),
+    ("a kept setting only read",
+      "var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection[0], OpenMode.ForRead);\nreturn corridor.Baselines[0].BaselineRegions[0].AppliedAssemblySetting.MODAlongCurves;",
+      "", "", ""),
+    ("a sample line unlocked from its station",
+      "var line = (SampleLine)Transaction.GetObject(Database.GetObjectId(false, new Handle(1), 0), OpenMode.ForWrite);\nline.LockToStation = false;\nreturn 1;",
+      "QueryChange:2", "KeptSetting:2", ""),
+    ("a new sample line unlocked from its station",
+      "var group = CivilDoc.GetAlignmentIds()[0];\nvar id = SampleLine.Create(\"new\", group, new Point2dCollection());\nvar line = (SampleLine)Transaction.GetObject(id, OpenMode.ForWrite);\nline.LockToStation = false;\nreturn 1;",
+      "QueryChange:2", "note", ""),
+    ("the curve group of an alignment's arc",
+      "var alignment = (Alignment)Transaction.GetObject(CivilDoc.GetAlignmentIds()[0], OpenMode.ForWrite);\nforeach (var entity in alignment.Entities)\n  if (entity is AlignmentArc arc) arc.CurveGroupIndex = \"1\";\nreturn 1;",
+      "QueryChange:3", "KeptSetting:3", ""),
     ("the drawing saved from the script",
       "Database.SaveAs(Database.Filename, DwgVersion.Current);\nreturn 1;",
       "Save:1", "Save:1", ""),
@@ -693,7 +715,7 @@ internal static class CivilWriteGuardTests
         if (report.Failure is { } failure) failures.Add($"{item.Name} as {kind}: the check broke off: {failure}");
         var actual = report.Refused is { } refused
           ? $"{refused.Rule}:{refused.Line}"
-          : kind == ScriptCallKind.Preview && report.UnknownOwners.Count > 0 ? "note" : "";
+          : kind == ScriptCallKind.Preview && report.Unsure.Count > 0 ? "note" : "";
         if (actual != expected) failures.Add($"{item.Name} as {kind}: expected '{expected}', got '{actual}'");
       }
     }

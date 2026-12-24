@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Live check of what a query and a preview may leave behind in Civil 3D, of optimized scripts
 // with long loops, and of a many-sheet PDF plot, through this checkout's built server, in a
-// throwaway drawing that the live smoke test made (it needs the smoke test's alignment).
+// throwaway drawing that the live smoke test made (it needs the smoke test's alignment and corridor).
 //
 //   npm run build
 //   node scripts/live-checks/write-guard-and-plot.mjs --port <port> --drawing <mcp_smoke*.dwg>
@@ -9,13 +9,15 @@
 //   node scripts/live-checks/write-guard-and-plot.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It runs against a plugin with the write guard and against one without it, and tells them apart
-// by the runtime field of status. With the guard, G1-G3, G5 and G6 must be refused before
+// by the runtime field of status. With the guard, G1-G3, G5, G6 and G8 must be refused before
 // anything runs (G2c is G2 through a list and a function, G2d a function called before and after
 // the upgrade, G2e a function with "yield return"; a plugin before 2026-12-23 lets G2d through, one before
-// 2026-12-24 G2e). Without it they run, and the check
+// 2026-12-24 G2e, and G8, a corridor setting that Civil 3D keeps however it is opened, somewhat
+// longer). Without it they run, and the check
 // records whether the change stayed in the drawing: that is the question the guard answers, so run
 // it once with the plugin that is installed before the update. G4, G4c, G4d and G4e (a preview through an
-// owner opened for write, upgraded, upgraded by a function, or handed out by one) must run and must leave nothing in both. G7 is a real write
+// owner opened for write, upgraded, upgraded by a function, or handed out by one) and G8w (another
+// setting of the same region) must run and must leave nothing in both. G7 is a real write
 // with a readback: the guard must not be in its way.
 // L1 runs long loops, a check for the .NET version of the host. P1-P4 (alone: --only plot) make sheets with a viewport
 // on the model, check their page setup, plot them all in one call, `rounds` times, and look at the
@@ -124,6 +126,17 @@ return true;`],
   commit: ["preview", (handle = "1F") => `${openProfile(handle, "ForWrite")}profile.Description = "committed by the script";
 Transaction.Commit();
 return true;`],
+  keptSettings: ["query", () => `var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection.Cast<ObjectId>().First(), OpenMode.ForRead);
+var setting = corridor.Baselines[0].BaselineRegions[0].AppliedAssemblySetting;
+return new { curves = setting.MODAlongCurves, targetCurves = setting.MODAlongTargetCurves, tangents = setting.FrequencyAlongTangents };`],
+  setKept: ["preview", () => `var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection.Cast<ObjectId>().First(), OpenMode.ForWrite);
+var setting = corridor.Baselines[0].BaselineRegions[0].AppliedAssemblySetting;
+setting.MODAlongCurves += 0.5;
+return setting.MODAlongCurves;`],
+  setTakenBack: ["preview", () => `var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection.Cast<ObjectId>().First(), OpenMode.ForWrite);
+var setting = corridor.Baselines[0].BaselineRegions[0].AppliedAssemblySetting;
+setting.FrequencyAlongTangents += 0.5;
+return setting.FrequencyAlongTangents;`],
   removeAdded: ["write", (handle = "1F", station = 50) => `${openProfile(handle, "ForWrite")}for (var i = profile.PVIs.Count - 1; i >= 0; i--)
     if (System.Math.Abs(profile.PVIs[i].Station - ${station}) < 0.001) profile.PVIs.RemoveAt(i);
 return profile.PVIs.Count;`],
@@ -191,7 +204,7 @@ return new { on, views };`],
 };
 const body = (name, ...args) => BODIES[name][1](...args);
 // What the write guard refuses; it passes the others without a note. tests/skills checks both.
-const REFUSED = new Set(["heightThroughRead", "addThroughRead", "addThroughList", "addBeforeAndAfter", "addToHandedOut", "ownTransaction", "commit"]);
+const REFUSED = new Set(["heightThroughRead", "addThroughRead", "addThroughList", "addBeforeAndAfter", "addToHandedOut", "ownTransaction", "commit", "setKept"]);
 
 const options = parseArguments(process.argv.slice(2));
 if (options.bodies) {
@@ -298,14 +311,14 @@ try {
     const state = async () => JSON.stringify((await query({ code: body("state", handle) })).data);
 
     /** Sends a change that must not stay: refused by the guard, or recorded with what it left behind. */
-    async function probe(id, tool, args, { mustRun = false } = {}) {
-      const before = await state();
+    async function probe(id, tool, args, { mustRun = false, read = state } = {}) {
+      const before = await read();
       const result = await attempt(tool, { expectedDrawing, description: `Guard live check: ${id}`, ...args });
-      const after = await state();
+      const after = await read();
       const detail = { ran: !result.isError, error: result.error?.code, message: result.error?.message?.slice(0, 300), result: result.data,
         notes: result.notes, kept: before !== after, rolledBack: result.receipt?.changes?.rolledBack, leftTypes: result.receipt?.changes?.leftTypes,
         before: before === after ? undefined : JSON.parse(before), after: before === after ? undefined : JSON.parse(after), dbmod: await readDbmod() };
-      if (mustRun) record(id, !result.isError && before === after && !result.notes?.includes("preview-open-mode"), detail);
+      if (mustRun) record(id, !result.isError && before === after && !result.notes?.some((note) => note.startsWith("preview-")), detail);
       else if (guarded) record(id, result.error?.code === "CIVIL3D.SANDBOX_VIOLATION" && before === after, detail);
       else print(id, "info", detail);
       await settle(`${id.split(" ")[0]}b clean after`);
@@ -323,6 +336,10 @@ try {
     await probe("G5 query, transaction of its own", "civil3d_query", { code: body("ownTransaction", handle), description: undefined });
     // Without the guard this commits the call's own transaction under the plugin, so it is not tried there.
     if (guarded) await probe("G6 preview, commit by the script", "civil3d_execute", { code: body("commit", handle), preview: true });
+    // G8: two settings of a corridor region, opened for write. Civil 3D takes the frequency back and keeps the mid-ordinate.
+    const settings = async () => JSON.stringify((await query({ code: body("keptSettings") })).data);
+    await probe("G8 preview, a setting that Civil 3D keeps", "civil3d_execute", { code: body("setKept"), preview: true }, { read: settings });
+    await probe("G8w preview, a setting that it takes back", "civil3d_execute", { code: body("setTakenBack"), preview: true }, { mustRun: true, read: settings });
 
     // G7: the same change as a real write, read back, and taken out again.
     const count = async () => JSON.parse(await state()).pvis.length;

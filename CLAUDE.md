@@ -106,7 +106,8 @@ existing recipe of the same category. Easy to miss:
 - Scripts are synchronous (`await` is refused) and may not return `DBObject`s.
 - Open what a recipe changes with `OpenMode.ForWrite`. `CivilWriteGuard` refuses a change through a
   Civil object opened `ForRead`, and every change of Civil 3D data in a query; `npm run test:skills`
-  checks each recipe that way (a write recipe as a preview, the stricter case).
+  checks each recipe that way (a write recipe as a preview, the stricter case, unless its
+  `no_preview` says it has none).
 - A read-only recipe must not create anything, not even temporarily: a rolled-back query can still
   leave the drawing marked modified. `SampleLineGroup.GetSectionSources()` needs write access and
   is refused in queries.
