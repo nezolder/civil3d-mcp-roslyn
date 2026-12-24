@@ -398,14 +398,27 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
     foreach (var surface in surfaces)
     {
         if (surface.IsOutOfDate) warnings.Add("Surface '" + surface.Name + "' is out of date; its last built triangles were written.");
-        var ids = new Dictionary<Point3d, int>();
-        var corners = new List<Point3d>();
+        // Points closer together than the written digits become one point, and a triangle that has no
+        // area left between the written points is left out: it would be an invalid face. Decimals are exact here.
+        var places = new Dictionary<Point3d, int>();
+        var texts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var corners = new List<(decimal x, decimal y, double z, string text)>();
         var faces = new List<(int a, int b, int c)>();
+        var collapsed = 0;
         double area = 0;
         int Corner(Point3d at)
         {
-            if (!ids.TryGetValue(at, out var id)) { corners.Add(at); ids.Add(at, id = corners.Count); }
-            return id;
+            if (places.TryGetValue(at, out var index)) return index;
+            var (x, y, z) = (Coarse(at.X), Coarse(at.Y), Coarse(at.Z));
+            var text = y + " " + x + " " + z;
+            if (!texts.TryGetValue(text, out index))
+            {
+                index = corners.Count;
+                corners.Add((decimal.Parse(x, invariant), decimal.Parse(y, invariant), double.Parse(z, invariant), text));
+                texts.Add(text, index);
+            }
+            places.Add(at, index);
+            return index;
         }
         foreach (TinSurfaceTriangle triangle in surface.GetTriangles(false))
         {
@@ -415,22 +428,33 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
             var c = triangle.Vertex3.Location;
             var twice = (b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y);
             area += Math.Abs(twice) / 2;
-            faces.Add(twice >= 0 ? (Corner(a), Corner(b), Corner(c)) : (Corner(a), Corner(c), Corner(b)));
+            var face = twice >= 0 ? (a: Corner(a), b: Corner(b), c: Corner(c)) : (a: Corner(a), b: Corner(c), c: Corner(b));
+            var (p, q, r) = (corners[face.a], corners[face.b], corners[face.c]);
+            if ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y) > 0) faces.Add(face);
+            else collapsed++;
         }
-        if (faces.Count == 0) return new { success = false, error = "The surface has no visible triangles. Nothing was written.", surface = surface.Name };
+        if (faces.Count == 0) return new { success = false, error = collapsed == 0 ? "The surface has no visible triangles. Nothing was written."
+            : "No triangle of the surface keeps an area at this precision. Nothing was written; raise surfaceDecimals.", surface = surface.Name };
+        if (collapsed > 0) warnings.Add("Surface '" + surface.Name + "': " + collapsed.ToString(invariant) + " triangles have no area left at "
+            + surfaceDecimals.ToString(invariant) + " decimals and were left out; raise surfaceDecimals to keep them.");
+        var numbers = new int[corners.Count];
+        var kept = new List<int>();
+        foreach (var f in faces)
+            foreach (var index in new[] { f.a, f.b, f.c })
+                if (numbers[index] == 0) { kept.Add(index); numbers[index] = kept.Count; }
+        var (lowest, highest) = (kept.Min(i => corners[i].z), kept.Max(i => corners[i].z));
         Open("Surface", ("name", Clean(surface.Name)), ("desc", Clean(surface.Description)));
-        Open("Definition", ("surfType", "TIN"), ("area2DSurf", Fixed(area, 3)), ("elevMax", Coarse(corners.Max(p => p.Z))), ("elevMin", Coarse(corners.Min(p => p.Z))));
+        Open("Definition", ("surfType", "TIN"), ("area2DSurf", Fixed(area, 3)), ("elevMax", Coarse(highest)), ("elevMin", Coarse(lowest)));
         Open("Pnts");
-        for (var i = 0; i < corners.Count; i++)
-            Text("P", Coarse(corners[i].Y) + " " + Coarse(corners[i].X) + " " + Coarse(corners[i].Z), ("id", (i + 1).ToString(invariant)));
+        foreach (var index in kept) Text("P", corners[index].text, ("id", numbers[index].ToString(invariant)));
         Close();
         Open("Faces");
-        foreach (var f in faces) Text("F", f.a.ToString(invariant) + " " + f.b.ToString(invariant) + " " + f.c.ToString(invariant));
+        foreach (var f in faces) Text("F", numbers[f.a].ToString(invariant) + " " + numbers[f.b].ToString(invariant) + " " + numbers[f.c].ToString(invariant));
         Close();
         Close();
         Close();
-        surfaceReports.Add(new { name = surface.Name, handle = surface.Handle.ToString(), points = corners.Count, triangles = faces.Count, area2D = Math.Round(area, 3),
-            minElevation = Math.Round(corners.Min(p => p.Z), 4), maxElevation = Math.Round(corners.Max(p => p.Z), 4) });
+        surfaceReports.Add(new { name = surface.Name, handle = surface.Handle.ToString(), points = kept.Count, triangles = faces.Count, collapsedTriangles = collapsed,
+            area2D = Math.Round(area, 3), minElevation = lowest, maxElevation = highest });
     }
     if (surfaces.Count > 0) Close();
     xml.WriteEndDocument();
@@ -461,6 +485,6 @@ return new
 - `largestDifference` compares the written points of an alignment with the position that Civil 3D gives for the same station (ends of the elements and the middle of the arcs), and the written profile with the profile height at the PVIs, vertical curves included. More than 1 mm or 5 mm gives a warning.
 - An offset alignment of a spiral has no LandXML spiral type. Such a spiral is written as short lines within about 1 mm (`spiralLinesBeside`), with a warning. Inside an offset spiral Civil 3D does not count the stations along the curve but in proportion to the parent spiral, so a receiver that counts them from the file gets other stations there, by `spiralStationShift` at most (15 cm in the middle of a 40 m spiral to radius 120 at an offset of 3.5 m). The position of the curve and the stations at the ends of the spiral agree.
 - `profiles: "design"` writes layout, offset and curb return profiles with their PVIs and vertical curves. `"all"` adds surface, superimposed and corridor feature profiles as station and elevation lists.
-- Surfaces are written with their visible triangles. Breaklines, boundaries and contours are not written, only the triangles that they led to. Invisible triangles are left out, so a hidden area stays a hole.
+- Surfaces are written with their visible triangles. Breaklines, boundaries and contours are not written, only the triangles that they led to. Invisible triangles are left out, so a hidden area stays a hole. Corners that are the same at `surfaceDecimals` become one point; triangles that keep no area there are left out, counted in `collapsedTriangles` and named in a warning.
 - Not in the file: superelevation, corridors, cross sections, parcels and pipe networks. The .NET API has no LandXML export; for these use the LandXML export command of Civil 3D.
 - Without `epsg` only the drawing's own coordinate system code is written. Give the receiver the coordinate system and the height datum in words too.

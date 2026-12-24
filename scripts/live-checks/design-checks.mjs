@@ -463,12 +463,18 @@ try {
   if (raised) {
     await step("E3 audit gives the same slopes in percent", async () => {
       const data = await recipe("superelevation_audit", { alignmentHandle: handles.alignment, profileHandle: handles.profile, maxCrossSlopePercent: 4, flatCrossSlopePercent: 0.5, rotatedWidth: 3.5, limit: 100 });
-      const column = (name) => data.segmentColumns.indexOf(name);
-      const [left, right] = [data.segmentColumns.findIndex((n) => /left.*lane/i.test(n)), data.segmentColumns.findIndex((n) => /right.*lane/i.test(n))];
+      const [left, right] = ["leftOutsideLane", "rightOutsideLane"].map((name) => data.segmentColumns.indexOf(name));
       const bad = slopes.filter(([station, , , l, r]) => !data.criticalStations.some((c) => near(Number(c.stationKey), station, 0.001) && near(c.slopes[left], l * 100, 1e-4) && near(c.slopes[right], r * 100, 1e-4)));
-      const steep = data.findings.filter((f) => f.kind === "crossSlope" || f.finding === "crossSlope");
-      return [data.success === true && bad.length === 0 && (data.findingCounts?.crossSlope ?? 0) >= 4 && (data.findingCounts?.flatZone ?? 0) >= 1,
-        { status: data.status, columns: data.segmentColumns, first: column(data.segmentColumns[0]), bad, counts: data.findingCounts, issues: data.issues, steep: steep.slice(0, 2), transitions: data.transitions?.slice(0, 4), midpoints: data.midpointsChecked }];
+      // The two ends of the alignment keep slope 0. So the left lane is flat at both ends and around each
+      // of its two level stations, the right lane at both ends. The lanes never set are named, not checked.
+      const flat = data.findings.filter((f) => f.kind === "flatZone");
+      const level = data.transitions.filter((t) => t.zeroKey !== null).map((t) => [t.segment, Number(t.zeroKey)]);
+      const levels = [["leftOutsideLane", 0], ["leftOutsideLane", 55], ["leftOutsideLane", 55], ["leftOutsideLane", 270], ["leftOutsideLane", end], ["rightOutsideLane", 0], ["rightOutsideLane", end]];
+      return [data.success === true && data.status === "findings" && data.issueCount === 0 && bad.length === 0 && data.segmentColumns.length === 2
+        && data.zeroSegments.includes("leftInsideLane") && data.zeroSegments.includes("rightInsideLane")
+        && data.findingCounts.crossSlope === 4 && data.findingCounts.flatZone === 6 && data.transitionTotal === 10
+        && level.length === levels.length && levels.every(([segment, station], i) => level[i][0] === segment && near(level[i][1], station, 0.001)),
+        { status: data.status, columns: data.segmentColumns, zeroSegments: data.zeroSegments, bad, counts: data.findingCounts, issues: data.issues, flat, level, transitions: data.transitions, midpoints: data.midpointsChecked }];
     });
   }
 

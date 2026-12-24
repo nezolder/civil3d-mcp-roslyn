@@ -105,6 +105,8 @@ namespace RecipeFixtures
         && Math.Abs((double)plain["largestLaneSlopes"]!["leftOutsideLane"]!["percent"]! - 5) < 1e-9,
         "seven changing stretches, every midpoint compared with Civil");
       Check((string?)plain["transitions"]![4]!["zeroKey"] == "360", "zero crossing inside one long transition");
+      Check((string?)plain["transitions"]![0]!["zeroKey"] == "130" && (string?)plain["transitions"]![1]!["zeroKey"] == "130"
+        && plain["transitions"]![2]!["zeroKey"] == null, "a level station between two transitions is named in both");
 
       model.Inputs["flatCrossSlopePercent"] = 0.5;
       model.Inputs["rotatedWidth"] = 3.5;
@@ -122,6 +124,15 @@ namespace RecipeFixtures
       Check(Findings(checkedOnce, "edgeSlopeLow").Length == 7 && Findings(checkedOnce, "edgeSlopeHigh").Length == 0
         && Math.Abs((double)checkedOnce["transitions"]![0]!["edgeSlopePercent"]! - 2.5 * 3.5 / 30) < 1e-9, "relative slope of the edge");
       Check((int?)checkedOnce["findingCounts"]!["crossSlope"] == 4, "both lanes at both ends of full superelevation");
+      // Lanes that the road does not have read as 0 at every station (Civil 3D 2025).
+      const SuperelevationCrossSegmentType Inside = SuperelevationCrossSegmentType.LeftInLaneCrossSlope;
+      foreach (var item in axis.SuperelevationCriticalStations) item.Slopes[Inside] = 0;
+      var withInside = model.Read();
+      Check(withInside["zeroSegments"]!.ToJsonString() == "[\"leftInsideLane\"]"
+        && withInside["segmentColumns"]!.ToJsonString() == plain["segmentColumns"]!.ToJsonString()
+        && withInside["findingCounts"]!.ToJsonString() == checkedOnce["findingCounts"]!.ToJsonString()
+        && checkedOnce["zeroSegments"]!.AsArray().Count == 0, "a lane at 0 everywhere is named and not called flat");
+      foreach (var item in axis.SuperelevationCriticalStations) item.Slopes.Remove(Inside);
       model.Inputs["minEdgeSlopePercent"] = 0.2;
       model.Inputs["maxCrossSlopePercent"] = 5.0;
       model.Inputs["flatCrossSlopePercent"] = double.NaN;

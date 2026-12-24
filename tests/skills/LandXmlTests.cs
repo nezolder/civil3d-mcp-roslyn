@@ -160,6 +160,28 @@ namespace RecipeFixtures
         Check((double?)unevenAxis["spiralStationShift"] == 0.15 && (double?)unevenAxis["spiralLinesBeside"] == 0.0004 && (double?)unevenAxis["largestDifference"] == 0
           && uneven["warnings"]!.AsArray().Any(w => ((string?)w)!.Contains("by up to 0.15.")), "station shift inside an offset spiral: " + unevenAxis.ToJsonString());
         Check(!uneven["warnings"]!.AsArray().Any(w => ((string?)w)!.Contains("superelevation")), "the listed ends alone are no superelevation");
+        // Corners closer together than the written digits: two triangles collapse, a thin one would turn over.
+        var fine = new TinSurface { Name = "Fine" };
+        var (near1, near2) = (Vertex(0.004, 0, 10), Vertex(0, 0.004, 10));
+        fine.Triangles.Add(new(Vertex(0, 0, 10), near1, near2));
+        fine.Triangles.Add(new(near1, Vertex(10, 0, 11), near2));
+        fine.Triangles.Add(new(near2, Vertex(10, 0, 11), Vertex(0, 10, 12)));
+        fine.Triangles.Add(new(Vertex(0, 20, 1), Vertex(10, 20.006, 1), Vertex(5, 20.004, 1)));
+        model.CivilDoc.Surfaces.Add(model.Database.Add(0x25, fine));
+        input["surfaceHandles"] = new[] { "25" };
+        input.Remove("alignmentHandles");
+        input.Remove("pointGroupNames");
+        var exact = model.Read();
+        Check((int?)exact["surfaces"]![0]!["triangles"] == 4 && (int?)exact["surfaces"]![0]!["collapsedTriangles"] == 0 && exact["warnings"]!.AsArray().Count == 0, "all triangles keep an area at four decimals");
+        input["surfaceDecimals"] = 2;
+        var coarse = model.Read();
+        var written = XDocument.Load(path).Root!.Element(ns + "Surfaces")!;
+        Check((bool)coarse["success"]! && (int?)coarse["surfaces"]![0]!["triangles"] == 1 && (int?)coarse["surfaces"]![0]!["collapsedTriangles"] == 3
+          && ((string?)coarse["warnings"]!.AsArray().Single())!.Contains("3 triangles")
+          && string.Join("|", written.Descendants(ns + "P").Select(e => e.Value)) == "0 0 10|0 10 11|10 0 12" && written.Descendants(ns + "F").Single().Value == "1 2 3",
+          "triangles without an area at the written precision are left out and reported");
+        fine.Triangles.RemoveAt(2);
+        Check(((string?)model.Read()["error"])!.Contains("surfaceDecimals"), "a surface that collapses completely is refused");
         File.WriteAllText(path, "<Other/>");
         Check(((string?)model.Read()["error"])!.Contains("not a LandXML") && File.ReadAllText(path) == "<Other/>", "another file is never replaced");
         Check(model.Transaction.WriteOpens == 0, "nothing opened for write");

@@ -188,8 +188,8 @@ try
 }
 catch (System.Exception ex) when (ex is not OperationCanceledException) { Issue("curveRead", ex.GetType().Name); }
 
-// Critical stations with the slopes set at each. Civil throws InvalidOperationException for a
-// segment that does not exist at a station or whose slope is not set there.
+// Critical stations with the slopes at each. For a segment without a slope Civil throws
+// InvalidOperationException, or returns 0 at every station (seen on 2025 for lanes never set).
 var critical = new List<(double station, string type, string region, string curve, double?[] slopes, List<string> breaks)>();
 try
 {
@@ -221,7 +221,8 @@ try
 }
 catch (System.Exception ex) when (ex is not OperationCanceledException) { Issue("criticalStationRead", ex.GetType().Name + ": " + ex.Message); }
 critical = critical.OrderBy(c => c.station).ToList();
-var used = Enumerable.Range(0, segments.Length).Where(i => critical.Any(c => c.slopes[i].HasValue)).ToArray();
+var read = Enumerable.Range(0, segments.Length).Where(i => critical.Any(c => c.slopes[i].HasValue)).ToArray();
+var used = read.Where(i => critical.Any(c => Math.Abs(c.slopes[i] ?? 0) > SameSlope)).ToArray();
 // Every alignment has a superelevation curve for its bends and the two entries of its ends, with zero slopes, before anything is calculated.
 var configured = critical.Any(c => c.slopes.Any(q => Math.Abs(q ?? 0) > SameSlope)
     || (c.type != nameof(SuperelevationCriticalStationType.BeginAlignment) && c.type != nameof(SuperelevationCriticalStationType.EndAlignment)));
@@ -304,7 +305,7 @@ foreach (var i in lanes)
         if (!native.HasValue || Math.Abs(native.Value - expected) > 0.001)
             Issue("notLinear", new { segment = name, stationKey = Road.StationKey(middle), linearPercent = expected, civilPercent = native });
 
-        double? zero = a.q * b.q < 0 ? a.s + length * a.q / (a.q - b.q) : (double?)null;
+        double? zero = Math.Abs(change) > SameSlope && a.q * b.q <= 0 ? a.s + length * a.q / (a.q - b.q) : (double?)null;
         if (Math.Abs(change) > SameSlope)
         {
             double? edge = double.IsNaN(rotatedWidth) ? (double?)null : Math.Abs(change) * rotatedWidth / length;
@@ -429,6 +430,7 @@ return new
     slopeDefinition = "percent, measured outward from the axis; negative falls away from the axis",
     curveCount = curves.Count, curves = curves.Take(limit).ToList(),
     segmentColumns = used.Select(i => segments[i].name).ToArray(),
+    zeroSegments = read.Except(used).Select(i => segments[i].name).ToArray(),
     criticalTotal = critical.Count,
     criticalStations = critical.Skip(detailOffset).Take(limit).Select(c => new { stationKey = Road.StationKey(c.station), display = Display(c.station),
         c.type, c.region, c.curve, slopes = used.Select(i => c.slopes[i]).ToArray(), gradeBreaks = c.breaks.Count > 0 ? c.breaks : null }).ToList(),
@@ -442,9 +444,11 @@ return new
 
 - Take the handles from `list_alignments` and `list_profiles`. Without limits the recipe only reads (`status: "inspection"`); it has no built-in design values, so take the limits from the project's own standard. `withinLimits` covers only the checks listed in `checks`.
 - Slopes are percentages measured outward from the axis: a crowned road is negative on both sides, and in a superelevated curve the outer lane becomes positive. `slopes` follows the order of `segmentColumns`. A `null` slope means that Civil 3D has no value set for that lane or shoulder at that critical station.
-- `transitions` lists every stretch where a lane's cross slope changes. With `rotatedWidth`, `edgeSlopePercent` is the change of cross slope times that width over the length: the slope of the pavement edge relative to the rotation axis. Give the width that really turns; lane widening inside the transition is not considered.
+- Civil 3D returns 0 at every critical station for a lane or shoulder whose slope was never set, for example the inside lanes of an undivided road. Such segments are named in `zeroSegments` only: they have no column and no check covers them. If the road does have that lane, its superelevation is missing.
+- An entry at the start or end of the alignment that was not filled in keeps slope 0, and Civil 3D interpolates from it to the next critical station. A `flatZone` at the very start or end usually comes from that.
+- `transitions` lists every stretch where a lane's cross slope changes; `zeroKey` is the station where the lane is level in it. With `rotatedWidth`, `edgeSlopePercent` is the change of cross slope times that width over the length: the slope of the pavement edge relative to the rotation axis. Give the width that really turns; lane widening inside the transition is not considered.
 - A `flatZone` is a stretch where the lane's cross slope is between plus and minus the limit, usually around the point where the outer lane passes zero. Water may stand there when the longitudinal grade is small too: give `profileHandle` and `minResultantSlopePercent` to check both together. The resultant is sampled at `sampleStep` and at the critical stations, so a low point between two samples can be missed; use a smaller step in a sag.
 - With `startStation` and `endStation`, the largest cross slope is also checked at the two ends of that part, not only at the critical stations inside it.
 - The checks cover lanes, not shoulders. Between two set slopes the cross slope is taken as linear, without smoothing curves, and compared with Civil 3D's own value at the midpoint; a difference is reported as the issue `notLinear`. `status: "partial"` means that something could not be read or did not agree: read `issues` before using the findings.
 - This is the superelevation stored on the alignment. A corridor follows it only where its subassemblies use it. Measure the built pavement with `road_section`, and rebuild the corridor after a change of superelevation.
-- `noSuperelevation` (`superelevationConfigured: false`) means that no superelevation was calculated or entered for the alignment, so nothing was checked. Civil 3D lists a curve and the two ends with zero slopes even then. `noLaneSlopes` means that critical stations exist, but none has a slope for a lane. Rail alignments with cant are refused.
+- `noSuperelevation` (`superelevationConfigured: false`) means that no superelevation was calculated or entered for the alignment, so nothing was checked. Civil 3D lists a curve and the two ends with zero slopes even then. `noLaneSlopes` means that critical stations exist, but none has a lane slope other than 0. Rail alignments with cant are refused.
