@@ -18,6 +18,8 @@ internal static class ScriptDiagnostics
 {
   internal const int MaximumHints = 10;
   private const int MaximumSimilarMembers = 5;
+  private const int MaximumListedMembers = 30;
+  private const int MaximumDerivedTypes = 4;
   private const int MaximumNamespaces = 3;
 
   // Missing-type hints only look where Civil 3D scripts find their types.
@@ -105,11 +107,84 @@ internal static class ScriptDiagnostics
       .ThenBy(name => name, StringComparer.Ordinal)
       .Take(MaximumSimilarMembers)
       .ToList();
-    if (similar.Count == 0) return null;
-
     var typeName = type.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
-    return $"{typeName} has no member '{missing}'. Similar members, including inherited: {string.Join(", ", similar)}.";
+    if (similar.Count > 0)
+      return $"{typeName} has no member '{missing}'. Similar members, including inherited: {string.Join(", ", similar)}.";
+    if (!IsHostType(type)) return null;
+
+    // The name was a guess, and nothing is close to it. The types derived from this one may have
+    // it (an alignment entity is a line or a curve); otherwise the names there are save a lookup.
+    var derived = DerivedTypesWith((INamedTypeSymbol)type, missing);
+    if (derived.Count > 0)
+      return $"{typeName} has no member '{missing}', but these derived types do: {string.Join(", ", derived)}. Cast to the one it is.";
+    var own = OwnMemberNames(type);
+    if (own.Count == 0) return null;
+    var rest = own.Count - MaximumListedMembers;
+    return $"{typeName} has no member '{missing}' or one like it. Its members: {string.Join(", ", own.Take(MaximumListedMembers))}" +
+      (rest > 0 ? $" and {rest} more (civil3d_skills api_lookup)." : ".") +
+      (ItemTypeName(type) is { } item ? $" It is a list of {item}." : "");
   }
+
+  /// <summary>What a foreach over the type gives, when it is a typed list.</summary>
+  private static string? ItemTypeName(ITypeSymbol type)
+  {
+    for (var current = type; current is not null; current = current.BaseType)
+      if (current.GetMembers("GetEnumerator").OfType<IMethodSymbol>().FirstOrDefault(method => method.Parameters.Length == 0)
+          is { ReturnType: INamedTypeSymbol { TypeArguments: { Length: 1 } items } }) return items[0].Name;
+    return null;
+  }
+
+  private static bool IsHostType(ITypeSymbol type) =>
+    type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } && type.ContainingNamespace is { } ns
+    && ns.ToDisplayString().StartsWith("Autodesk.", StringComparison.Ordinal);
+
+  /// <summary>Names of the types in the same namespace that derive from this one and declare the member.</summary>
+  private static IReadOnlyList<string> DerivedTypesWith(INamedTypeSymbol type, string member)
+  {
+    if (type.IsSealed || type.TypeKind != TypeKind.Class) return Array.Empty<string>();
+    return type.ContainingNamespace.GetTypeMembers()
+      .Where(candidate => candidate.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public
+        && candidate.MemberNames.Contains(member) && DerivesFrom(candidate, type)
+        && candidate.GetMembers(member).Any(found => found.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public))
+      .Select(candidate => candidate.Name)
+      .OrderBy(name => name, StringComparer.Ordinal)
+      .Take(MaximumDerivedTypes)
+      .ToList();
+  }
+
+  private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol ancestor)
+  {
+    for (var current = type.BaseType; current is not null; current = current.BaseType)
+      if (SymbolEqualityComparer.Default.Equals(current, ancestor)) return true;
+    return false;
+  }
+
+  /// <summary>
+  /// The public names a type and its near ancestors declare, the type's own first. Stops at the
+  /// classes every drawing object shares, whose long lists would hide what is particular to this one.
+  /// </summary>
+  private static IReadOnlyList<string> OwnMemberNames(ITypeSymbol type)
+  {
+    var names = new List<string>();
+    for (var current = type; current is not null && !SharedBaseTypes.Contains(current.Name) && IsHostType(current); current = current.BaseType)
+    {
+      names.AddRange(current.GetMembers().Where(IsNamedPublicMember).Select(member => member.Name)
+        .Where(name => !PlumbingMembers.Contains(name) && !names.Contains(name)
+          && !name.StartsWith("get_", StringComparison.Ordinal) && !name.StartsWith("set_", StringComparison.Ordinal))
+        .Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal).ToList());
+    }
+    return names;
+  }
+
+  private static readonly HashSet<string> PlumbingMembers = new(StringComparer.Ordinal)
+  {
+    "Dispose", "Equals", "GetEnumerator", "GetHashCode", "GetObjectEnumerator", "ToString",
+  };
+
+  private static readonly HashSet<string> SharedBaseTypes = new(StringComparer.Ordinal)
+  {
+    "Entity", "DBObject", "Drawable", "RXObject", "DisposableWrapper", "CivilWrapper",
+  };
 
   private static string? DescribeMissingType(Diagnostic diagnostic)
   {
@@ -195,12 +270,15 @@ internal static class ScriptDiagnostics
 
     return types
       .SelectMany(t => t.GetMembers())
-      .Where(member => member.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public && member.CanBeReferencedByName)
-      .Where(member => member is IPropertySymbol or IFieldSymbol or IEventSymbol
-        || member is IMethodSymbol { MethodKind: MethodKind.Ordinary })
+      .Where(IsNamedPublicMember)
       .Select(member => member.Name)
       .Distinct(StringComparer.Ordinal);
   }
+
+  private static bool IsNamedPublicMember(ISymbol member) =>
+    member.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public && member.CanBeReferencedByName
+    && (member is IPropertySymbol or IFieldSymbol or IEventSymbol
+      || member is IMethodSymbol { MethodKind: MethodKind.Ordinary });
 
   private static bool IsSimilar(string candidate, string missing)
   {

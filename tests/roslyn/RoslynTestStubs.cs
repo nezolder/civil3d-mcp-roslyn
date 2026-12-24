@@ -23,6 +23,8 @@ namespace Autodesk.AutoCAD.Geometry
   public readonly record struct Point3d(double X, double Y, double Z);
   public readonly record struct Vector2d(double X, double Y);
   public readonly record struct Vector3d(double X, double Y, double Z);
+  public readonly record struct Scale2d(double X, double Y);
+  public readonly record struct Scale3d(double X, double Y, double Z);
 }
 namespace Autodesk.AutoCAD.Runtime
 {
@@ -90,6 +92,20 @@ namespace Autodesk.Civil.DatabaseServices
 
   public class DBObject { }
   public class Entity : Autodesk.AutoCAD.DatabaseServices.Entity { }
+
+  // Shapes behind the hints for a member that does not exist: a base type whose
+  // derived types have it, and a typed list with a few members of its own.
+  public class AlignmentPart { public int PartId => 1; }
+  public class AlignmentLinePart : AlignmentPart { public double StartStation => 0; }
+  public class AlignmentArcPart : AlignmentPart { public double StartStation => 0; public double Radius => 5; }
+  public class BoundaryPart { }
+  public class BoundaryList
+  {
+    public string Title => "";
+    public int Count => 0;
+    public BoundaryPart this[int index] => new();
+    public System.Collections.Generic.IEnumerator<BoundaryPart> GetEnumerator() { yield break; }
+  }
 
   // Stands in for the real profile, whose grade points take a change also when
   // the profile is only open for read.

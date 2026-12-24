@@ -247,6 +247,17 @@ test("known Civil 3D situations add a hint to the plugin message", () => {
   });
   assert.doesNotMatch(otherArgument.message, /Hint:/);
 
+  for (const [text, expected] of [
+    ["System.InvalidOperationException at script line 4: The count of TargetIds should be greater or equal to 2.", /TargetToOption or UseSameSideTarget.*TargetIds\.Count first/],
+    ["System.InvalidOperationException at script line 3: For corridor extents boundary, use ExtentsBoundariesPoints() instead.", /GetExtentsBoundaries\(\)/],
+    ["Autodesk.Civil.CivilException at script line 36: Retrieve attribute failed.", /own try\/catch or return the handle/],
+    ["System.InvalidOperationException at script line 25: Cound not remove the first or the last PVI.", /edit_design_profile_pvis/],
+  ]) {
+    const known = civil3dErrorFromPlugin({ code: "CIVIL3D.TRANSACTION_FAILED", message: `Script threw ${text}` });
+    assert.match(known.message, expected);
+    assert.equal(known.outcome, "reported_error");
+  }
+
   const subassemblyName = civil3dErrorFromPlugin({
     code: "CIVIL3D.COMPILATION_ERROR",
     message: "C# compilation failed:\n(85,66): error CS0118: 'Subassembly' is a namespace but is used like a type",

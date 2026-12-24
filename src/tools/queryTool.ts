@@ -37,6 +37,7 @@ import {
 } from "../utils/operationAudit.js";
 import { imageContentBlocks, readResultImages, type ResultImage } from "./resultImages.js";
 import { apiNotesContentBlocks, readApiNotes, type ApiNote } from "./apiNotes.js";
+import { createRecipeHints, recipeHintContentBlocks } from "./recipeHints.js";
 import {
   RESULT_FILES_FEATURE,
   RESULT_FILES_RULE,
@@ -70,6 +71,23 @@ function drawingFileBlocks(file: Record<string, unknown> | undefined): Array<{ t
 }
 
 /**
+ * expectedDrawing guards the active drawing also when a file is read, although the read does not
+ * look at it. Someone who changed drawings in Civil 3D meanwhile is told how to go on.
+ */
+function withDrawingFileAdvice(error: Civil3dMcpError, drawingFile: string | undefined): Civil3dMcpError {
+  if (drawingFile === undefined || error.code !== "CIVIL3D.DRAWING_MISMATCH") return error;
+  return new Civil3dMcpError(
+    error.code,
+    `${error.message} Hint: nothing was read. Another drawing is active in Civil 3D than the one named in ` +
+      "expectedDrawing. drawingFile is read from disk whichever drawing is active, so send the read again without " +
+      "expectedDrawing (use instanceId when several Civil 3D run). Before a write take the identity anew from status.",
+    error.category,
+    error.source,
+    error.outcome
+  );
+}
+
+/**
  * Guidance for the synchronous Civil command context and bounded result
  * serializer. Stated once here; civil3d_execute refers back to it.
  */
@@ -86,6 +104,7 @@ export function scriptRules(resultFiles = resultFilesEnabled()): string {
 /** The transaction rolls back. Script effects outside it can persist. */
 export function registerQueryTool(server: McpServer, options: ScriptSourceOptions = {}) {
   const resultFiles = resultFilesEnabled();
+  const recipeHintFor = createRecipeHints(options.skillsDirectory);
   server.registerTool(
     "civil3d_query",
     {
@@ -197,6 +216,7 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
             },
             ...drawingFileBlocks(drawingFile),
             ...apiNotesContentBlocks(apiNotes),
+            ...recipeHintContentBlocks(args.skill ? undefined : recipeHintFor(code, "civil3d_query")),
             ...imageContentBlocks(images),
           ],
         };
@@ -206,23 +226,28 @@ export function registerQueryTool(server: McpServer, options: ScriptSourceOption
           finalizeReturnedPayloadMeasurement(benchmarkEvent, normalResult)
         );
       } catch (error) {
-        const normalizedError = normalizeCivil3dError(error);
+        const normalizedError = withDrawingFileAdvice(normalizeCivil3dError(error), args.drawingFile);
         logOperationFailure(log, audit, performance.now(), normalizedError);
-        const errorResult = createStructuredToolErrorResult(error, "Query failed: ");
+        const errorResult = createStructuredToolErrorResult(normalizedError, "Query failed: ");
+        // Only a script that was looked at, not a call that never reached Civil 3D.
+        const recipeHint =
+          args.skill || normalizedError.outcome !== "reported_error" ? undefined : recipeHintFor(code, "civil3d_query");
         // A script that failed on a saved file still says which file it read.
         const normalResult =
-          apiNotes.length > 0 || drawingFile
+          apiNotes.length > 0 || drawingFile || recipeHint
             ? {
                 ...errorResult,
                 content: [
                   ...errorResult.content,
                   ...drawingFileBlocks(drawingFile),
                   ...apiNotesContentBlocks(apiNotes),
+                  ...recipeHintContentBlocks(recipeHint),
                 ],
                 structuredContent: {
                   ...errorResult.structuredContent,
                   ...(drawingFile ? { drawingFile } : {}),
                   ...(apiNotes.length > 0 ? { apiNotes } : {}),
+                  ...(recipeHint ? { recipeHint } : {}),
                 },
               }
             : errorResult;

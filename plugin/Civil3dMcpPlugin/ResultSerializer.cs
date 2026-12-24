@@ -355,6 +355,8 @@ internal static class ResultSerializer
         Point3d point => ConvertXyz(point.X, point.Y, point.Z, path),
         Vector2d vector => ConvertXy(vector.X, vector.Y, path),
         Vector3d vector => ConvertXyz(vector.X, vector.Y, vector.Z, path),
+        Scale2d scale => ConvertXy(scale.X, scale.Y, path),
+        Scale3d scale => ConvertXyz(scale.X, scale.Y, scale.Z, path),
         Extents2d extents => new JsonObject
         {
           ["min"] = ConvertXy(extents.MinPoint.X, extents.MinPoint.Y, PropertyPath(path, "min")),

@@ -120,6 +120,36 @@ function classifyPluginCode(code: string): {
 }
 
 /**
+ * What Civil 3D says when a script fails, where its own words lead the wrong
+ * way or name no way out. Each came up several times in daily work.
+ */
+const KNOWN_CIVIL_MESSAGES: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    /count of TargetIds should be greater or equal to 2/i,
+    "Hint: this comes from TargetToOption or UseSameSideTarget, which a corridor target only has when two or more " +
+      "objects are assigned to it (UseSameSideTarget only for an offset target). Look at TargetIds.Count first, " +
+      "also when reading. Recipes: corridor_target_audit reads the targets, set_corridor_region_targets sets them.",
+  ],
+  [
+    /use ExtentsBoundariesPoints\(\) instead/i,
+    "Hint: the API has no ExtentsBoundariesPoints. When the boundary's IsCorridorExtents is true, call " +
+      "GetExtentsBoundaries(), which gives one Point3d[] for each closed outline; otherwise PolygonPoints().",
+  ],
+  [
+    /Retrieve attribute failed/i,
+    "Hint: Civil 3D could not give one property of an object. Seen with the names of parts, parts lists, labels and " +
+      "references, most often in a drawing read with drawingFile, and with alignment entities or PVIs that the same " +
+      "script had just changed. Read such a property in its own try/catch or return the handle instead of the name; " +
+      "read changed geometry in the next call.",
+  ],
+  [
+    /not remove the first or the last PVI/i,
+    "Hint: Civil 3D keeps the first and the last PVI of a profile; change their station or elevation instead of " +
+      "removing them. The recipe edit_design_profile_pvis edits PVIs and checks the result.",
+  ],
+];
+
+/**
  * Advice added to a plugin message when it points to a known Civil 3D
  * situation. Kept on the server, so it also reaches older plugins.
  */
@@ -175,6 +205,10 @@ export function pluginErrorHint(code: string, message: string): string | undefin
       "or clamp what lies outside; StationOffset also throws for a point that cannot be projected onto the " +
       "alignment (before its start or beyond its end), so catch the exception for such points."
     );
+  }
+  if (code === "CIVIL3D.TRANSACTION_FAILED") {
+    const known = KNOWN_CIVIL_MESSAGES.find(([pattern]) => pattern.test(message));
+    if (known) return known[1];
   }
   if (/eAtMaxReaders/.test(message)) {
     return (

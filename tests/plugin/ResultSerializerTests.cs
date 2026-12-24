@@ -428,6 +428,10 @@ internal static class ResultSerializerTests
       "{\"x\":-4,\"y\":5}");
     AssertJson(ResultSerializer.Serialize(new Vector3d(6, -7, 8)),
       "{\"x\":6,\"y\":-7,\"z\":8}");
+    // Scales, as BlockReference.ScaleFactors returns them.
+    AssertJson(ResultSerializer.Serialize(new { scale = new Scale3d(1, -1, 0.5) }),
+      "{\"scale\":{\"x\":1,\"y\":-1,\"z\":0.5}}");
+    AssertJson(ResultSerializer.Serialize(new Scale2d(2, 3)), "{\"x\":2,\"y\":3}");
     // Extents, as GeometricExtents and Bounds return them.
     AssertJson(ResultSerializer.Serialize(new Extents2d(new Point2d(1, 2), new Point2d(3.5, 4))),
       "{\"min\":{\"x\":1,\"y\":2},\"max\":{\"x\":3.5,\"y\":4}}");

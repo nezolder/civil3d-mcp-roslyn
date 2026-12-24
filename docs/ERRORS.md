@@ -14,6 +14,22 @@ reply or file. A fresh query can establish current drawing state. Never replay a
 write to recreate its output. For `CIVIL3D.INVALID_INPUT` on an oversized row,
 request fewer columns using `slice.select`.
 
+## Hints
+
+An error text can end with a hint. There are two kinds:
+
+- **Compile errors** (plugin). A member that does not exist is answered with similar names, with the
+  derived types that do have it, or with the members the type has; a type without its namespace with the
+  `using` line it needs.
+- **Known Civil 3D messages** (server, so older plugins profit too). Where Civil 3D's own words lead the wrong
+  way or name no way out, the hint says what they mean: for example `The count of TargetIds should be greater
+  or equal to 2`, `use ExtentsBoundariesPoints() instead` (there is no such method) or `Retrieve attribute
+  failed`.
+
+Next to a result or an error, `{"recipeHint": ...}` names the reviewed recipes for what a script of the
+assistant's own just did. It refuses nothing, names a recipe at most once in two hours, and never comes with a
+recipe run by name. The server finds them by a few API members in the script text (`src/tools/recipeHints.ts`).
+
 ## Time limit and cancelling
 
 A script may run for 120 seconds. `timeoutSeconds` (1–1800) on `civil3d_query` and `civil3d_execute` changes the limit for that one call; use it for a known long operation such as a large rebuild. At the limit the script is stopped at its next loop iteration and the transaction is rolled back. A script that reaches no loop cannot be stopped midway, but when it returns after the limit its result is discarded and nothing is committed either. In both cases the reply is `CIVIL3D.TIMEOUT` with `outcome: "reported_error"`: the drawing is unchanged, and the same write can be sent again with a larger `timeoutSeconds`.
