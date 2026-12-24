@@ -190,7 +190,8 @@ foreach (ObjectId id in info.TargetIds)
 var unreadable = sources.Count(s => s.error != null);
 
 // Section line: from the axis point (x, y) along the unit normal (dx, dy), positive offset to the right.
-List<(int source, double? offset, double height)> Heights(double raw, double x, double y, double dx, double dy)
+// "along" collects the height ranges of target sides that run on the section line itself: any height between their ends can be the target there.
+List<(int source, double? offset, double height)> Heights(double raw, double x, double y, double dx, double dy, List<(double low, double high)> along)
 {
     var list = new List<(int, double?, double)>();
     for (var s = 0; s < sources.Count; s++)
@@ -220,6 +221,12 @@ List<(int source, double? offset, double height)> Heights(double raw, double x, 
             // Signed distances of the two ends from the section line; a crossing has opposite signs.
             var da = (a.X - x) * dy - (a.Y - y) * dx;
             var db = (b.X - x) * dy - (b.Y - y) * dx;
+            if (Math.Abs(da) <= 1e-6 && Math.Abs(db) <= 1e-6)
+            {
+                foreach (var p in new[] { a, b }) list.Add((s, (p.X - x) * dx + (p.Y - y) * dy, p.Z));
+                along.Add((Math.Min(a.Z, b.Z), Math.Max(a.Z, b.Z)));
+                continue;
+            }
             if (da == db || (da > 0 && db > 0) || (da < 0 && db < 0) || (da == 0 && i > 1)) continue;
             var t = da / (da - db);
             list.Add((s, (a.X + t * (b.X - a.X) - x) * dx + (a.Y + t * (b.Y - a.Y) - y) * dy, a.Z + t * (b.Z - a.Z)));
@@ -295,12 +302,14 @@ for (var i = first; i < last; i++)
         axis.PointLocation(raw, 1, ref rx, ref ry);
         var length = Math.Sqrt((rx - x) * (rx - x) + (ry - y) * (ry - y));
         if (!double.IsFinite(length) || Math.Abs(length - 1) > 1e-5) throw new InvalidOperationException("Cannot construct the unit section normal.");
-        var heights = Heights(raw, x, y, rx - x, ry - y);
+        var along = new List<(double low, double high)>();
+        var heights = Heights(raw, x, y, rx - x, ry - y, along);
         if (heights.Any(h => !double.IsFinite(h.height))) throw new InvalidOperationException("Non-finite target height.");
         if (heights.Count == 0) { Report(i, unreadable > 0 ? "incompleteTargets" : "noTarget", offset, height, null, null, 0); continue; }
         var nearest = heights.OrderBy(h => Math.Abs(h.height - height)).First();
         var agrees = Math.Abs(nearest.height - height) <= tolerance;
-        Report(i, agrees ? "agrees" : unreadable > 0 ? "incompleteTargets" : "differs", offset, height, nearest.height, nearest.source, heights.Count);
+        var between = along.Any(range => height > range.low && height < range.high);
+        Report(i, agrees ? "agrees" : unreadable > 0 ? "incompleteTargets" : between ? "targetAlongSection" : "differs", offset, height, nearest.height, nearest.source, heights.Count);
     }
     catch (System.Exception ex) when (ex is not OperationCanceledException) { Report(i, "readError", null, null, null, null, 0, ex.Message); }
 }
@@ -332,5 +341,5 @@ return new
 - `differs` means that the edge was built at another height than the target has now. Typical reasons: the target line was changed after the last rebuild without the corridor being marked out of date, the subassembly holds a slope or width instead of the target, or another subassembly drives this code. Rebuild with `rebuild_corridors`, then run the check again.
 - Heights come from: a profile on the baseline's own alignment at the same station; a profile on another alignment where the cross-section line meets that alignment (lines and arcs); straight 3D polylines and feature lines where they cross the section line. Feature lines with arcs, spirals and stale references are listed with an `error` and never lead to `differs`.
 - With several targets a station agrees when any of them has the built height. The check does not know which one Civil 3D chose.
-- `noTarget`: no target reaches this station, so the subassembly used its own default there. `sharedStation` is a region boundary where the applied assembly belongs to either region.
+- `noTarget`: no target reaches this station, so the subassembly used its own default there. `sharedStation` is a region boundary where the applied assembly belongs to either region. `targetAlongSection`: the target runs along the cross-section line there and the built height lies between its two ends, so no single target height can be named.
 - The recipe only reads. `status` is `partial` when a station could not be judged or the page ended before the window did; continue with `nextStationOffset`.

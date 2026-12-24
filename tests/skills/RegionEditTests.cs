@@ -58,7 +58,20 @@ internal static partial class Cases
     mapping.TargetIds[0] = db.Add(0x43, closed);
     data = model.Read();
     Check((string?)data["status"] == "agrees" && (int?)data["counts"]!["agrees"] == 5, "the closing side of a closed feature line: " + data.ToJsonString());
+    var closedId = mapping.TargetIds[0];
+    // At station 20 the line runs along the section line, from 90 up to 91; the next side starts there.
+    var jog = new Polyline3d { Closed = false };
+    PolylineVertex3d[] corners = [new() { Position = new(0, 3, 90) }, new() { Position = new(20, 3, 90) }, new() { Position = new(20, 5, 91) }, new() { Position = new(100, 5, 91) }];
+    jog.Vertices.AddRange(corners.Select((corner, i) => db.Add(0x50 + i, corner)));
+    mapping.TargetIds[0] = db.Add(0x4f, jog);
+    data = model.Read();
+    Check((int?)data["counts"]!["targetAlongSection"] == 1 && (int?)data["counts"]!["differs"] == 4 && (int?)data["unknown"] == 1 && (string?)data["status"] == "partial",
+      "a side along the section line leaves the target height open: " + data.ToJsonString());
+    corners[1].Position = new(20, 3, 90.5);
+    data = model.Read();
+    Check(data["counts"]!["targetAlongSection"] == null && (int?)data["counts"]!["differs"] == 5, "a built height outside the range of that side differs: " + data.ToJsonString());
     closed.Length2D = 400;
+    mapping.TargetIds[0] = closedId;
     Check((int?)model.Read()["unreadable"] == 1, "a feature line whose length does not fit its points is not used");
     mapping.TargetIds[0] = ownProfile;
     mapping.TargetIds.Add(db.Add(0x42, new FeatureLine { CurvesCount = 1 }));
