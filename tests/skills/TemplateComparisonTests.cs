@@ -181,7 +181,9 @@ namespace RecipeFixtures
     public bool IsFromExternalReference { get; init; }
     public bool IsFromOverlayReference => false;
     public bool IsResolved { get; init; } = true;
+    public XrefStatus XrefStatus { get; set; } = XrefStatus.Resolved;
   }
+  public enum XrefStatus { NotAnXref, Resolved, Unloaded, Unreferenced, FileNotFound, Unresolved }
   public sealed partial class Database
   {
     private ObjectId Table(string name) => Objects.First(o => o.Value is SymbolTable && o.Value.Name == name).Key;

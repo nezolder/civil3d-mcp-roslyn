@@ -241,6 +241,22 @@ namespace RecipeFixtures
       Check(pairs[70] == "7/EDGE" && pairs[80] == "/" && (int?)paired["survey"]!["duplicates"] == 2 &&
         paired["groups"]!.AsArray().Count(g => (string?)g!["group"] == "EDGE") == 1 && ((string?)paired["warnings"]![0])!.StartsWith("1 spots"),
         "name and code of the second object, unless its height is another: " + paired.ToJsonString());
+      input.Remove("groupBy");
+      xref.XrefStatus = XrefStatus.Unloaded;
+      var unloaded = model.Read();
+      Check((string?)unloaded["status"] == "partial" && ((string?)unloaded["warnings"]![0])!.Contains("not read: Survey"), "an unloaded xref makes the reading partial");
+      xref.XrefStatus = XrefStatus.Resolved;
+      // The fifth level is not read, and the result says so.
+      var parent = xref;
+      foreach (var level in new[] { "L2", "L3", "L4", "L5" })
+      {
+        var child = new BlockTableRecord { Name = level, IsFromExternalReference = true };
+        model.Database.Add(serial++, child);
+        Put(model.Database, parent.Records, new BlockReference { BlockTableRecord = child.ObjectId });
+        if (level == "L4") Check((string?)model.Read()["status"] != "partial", "four levels are read");
+        parent = child;
+      }
+      Check(((string?)model.Read()["warnings"]![0])!.Contains("not read: L5"), "an xref below the fourth level is reported");
       design.IsOutOfDate = true;
       Check(((string?)model.Read()["warnings"]![0])!.Contains("out of date"), "outdated design surface");
       Check(model.Transaction.WriteOpens == 0, "nothing opened for write");

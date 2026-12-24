@@ -17,6 +17,7 @@
 //      (exactly those), and against the template that Civil 3D ships (counts and time only)
 //   B  as_built_check: points, blocks and COGO points with known deviations from the ground plane,
 //      in this drawing and from a saved copy of it, on an alignment and with tolerances
+//   X  as_built_check on that copy attached as an xref, then unloaded; it stays unloaded in the drawing
 //   L  export_landxml: the file is worked out again here and compared with PointLocation and
 //      ElevationAt, its surface is read back by Civil 3D's own LandXML import in a preview
 //
@@ -205,6 +206,20 @@ foreach (var (station, offset, lift) in new (double, double, double)[] { $marks 
 }
 return places;`],
 
+  // A saved copy of this drawing, moved along the ground plane: 10 m in X and 0.15 m up.
+  attach: ["write", `var id = Database.AttachXref(@"$file", "$prefix_Xref");
+var space = (BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(Database), OpenMode.ForWrite);
+var block = new BlockReference(new Point3d(10, 0, 0.15), id);
+space.AppendEntity(block);
+Transaction.AddNewlyCreatedDBObject(block, true);
+var record = (BlockTableRecord)Transaction.GetObject(id, OpenMode.ForRead);
+return new { record.Name, handle = record.Handle.ToString(), status = record.XrefStatus.ToString(), record.IsResolved };`],
+
+  unload: ["write", `${ID}var id = Id("$xref");
+Database.UnloadXrefs(new ObjectIdCollection { id });
+var record = (BlockTableRecord)Transaction.GetObject(id, OpenMode.ForRead);
+return new { status = record.XrefStatus.ToString(), record.IsResolved, record.IsUnloaded };`],
+
   group: ["write", `var id = CivilDoc.PointGroups.Add("$prefix_Group");
 var group = (PointGroup)Transaction.GetObject(id, OpenMode.ForWrite);
 group.SetQuery(new StandardPointGroupQuery { IncludeRawDescriptions = "$prefix_Code" });
@@ -239,7 +254,7 @@ return new { name = tin.Name, triangles = tin.GetTriangles(false).Count, vertice
 const options = parseArguments(process.argv.slice(2));
 if (options.bodies) {
   fs.mkdirSync(options.bodies, { recursive: true });
-  const sample = { alignment: "1F", profile: "1F", surface: "1F", surfaceName: "X", prefix: "X", count: "10", file: "C:\\x.xml",
+  const sample = { xref: "1F", alignment: "1F", profile: "1F", surface: "1F", surfaceName: "X", prefix: "X", count: "10", file: "C:\\x.xml",
     rows: "(1.0, SuperelevationCriticalStationType.Manual, 0.1, 0.1)", points: "(1.0, 2.0, 0.1)", marks: "(1.0, 2.0, 0.1)", places: "(1.0, 2.0)" };
   for (const [name, [kind, text]] of Object.entries(BODIES)) fs.writeFileSync(path.join(options.bodies, `${kind}.${name}.passes.cs`), fill(text, sample));
   console.log(`${Object.keys(BODIES).length} bodies written to ${options.bodies}`);
@@ -506,8 +521,8 @@ try {
       const bad = marks.filter(([station, offset, lift], i) => { const r = data.rows[i]; return !near(r?.rawStation, station, 0.002) || !near(r?.offset, offset, 0.002) || !near(r?.deviation, lift, 0.0002); });
       return [bad.length === 0 && data.counts.above === 1 && data.counts.offsetOutOfTolerance === 1 && data.groupCount === 3, { counts: data.counts, groups: data.groups, rows: data.rows, bad }];
     });
+    const copy = path.join(options.out, `mcp_smoke_survey_${STAMP}.dwg`);
     await step("B4 the same from a saved copy that is not open", async () => {
-      const copy = path.join(options.out, `mcp_smoke_survey_${STAMP}.dwg`);
       fs.copyFileSync(options.drawing, copy);
       const data = await recipe("as_built_check", { ...check, includeBlocks: false, surveyDrawingPath: copy, view: "all" });
       const bad = points.filter(([, , lift], i) => !near(data.rows.find((r) => r.source === places[i].handle)?.deviation, lift, 0.0002));
@@ -568,6 +583,23 @@ try {
     for (const [station, x, y] of real.rows) { const p = positionAt(elements, station - real.start); plan = Math.max(plan, Math.hypot(p[0] - x, p[1] - y)); }
     return [data.success === true && plan < 0.005, { plan, report: data.alignments, warnings: data.warnings, parts: raw.parts, kinds: elements.length }];
   });
+  // Last, because the attached copy stays in the throwaway drawing (unloaded).
+  if (surveyed) {
+    const inXref = { ...check, includePoints: false, blockNames: `${PREFIX}_Mark`, elevationAttributeTag: "HEIGHT", view: "all" };
+    let xref;
+    await step("X1 written heights inside an attached drawing move with it", async () => {
+      xref = await write({ code: code("attach", { file: path.join(options.out, `mcp_smoke_survey_${STAMP}.dwg`) }) }, "attach a copy as an xref");
+      const data = await recipe("as_built_check", inXref);
+      const found = data.rows.filter((r) => r.source.startsWith(`${PREFIX}_Xref:`)).map((r) => r.deviation).sort((a, b) => a - b);
+      const lifts = marks.map(([, , lift]) => lift).sort((a, b) => a - b);
+      return [data.counts.compared === 2 * marks.length && found.length === lifts.length && found.every((v, i) => near(v, lifts[i], 0.0002)), { xref, status: data.status, counts: data.counts, warnings: data.warnings, rows: data.rows }];
+    });
+    if (xref) await step("X2 an unloaded xref makes the result partial", async () => {
+      const state = await write({ code: code("unload", { xref: xref.handle }) }, "unload the xref");
+      const data = await recipe("as_built_check", inXref);
+      return [data.status === "partial" && data.counts.compared === marks.length && data.warnings.some((w) => w.includes(`${PREFIX}_Xref`)), { state, status: data.status, counts: data.counts, warnings: data.warnings }];
+    });
+  }
   print("Z1 DBMOD at the end", "info", { dbmod: await dbmod() });
 } catch (error) {
   stopped = true;

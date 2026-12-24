@@ -296,8 +296,10 @@ void Walk(Transaction tr, ObjectId ownerId, Matrix3d transform, int depth, strin
             var record = (BlockTableRecord)tr.GetObject(block.BlockTableRecord, OpenMode.ForRead);
             if (record.IsFromExternalReference || record.IsFromOverlayReference)
             {
-                if (!includeXrefs || depth >= 4) continue;
-                if (surveyPath.Length > 0 || !record.IsResolved) { xrefsMissing.Add(record.Name); continue; }
+                if (!includeXrefs) continue;
+                if (surveyPath.Length > 0 || depth >= 4 || !record.IsResolved || record.XrefStatus == XrefStatus.Unloaded
+                    || record.XrefStatus == XrefStatus.FileNotFound || record.XrefStatus == XrefStatus.Unresolved)
+                { xrefsMissing.Add(record.Name); continue; }
                 xrefsRead.Add(record.Name);
                 var inner = transform * block.BlockTransform;
                 var rise = new Point3d(0, 0, 1).TransformBy(inner).Z - new Point3d(0, 0, 0).TransformBy(inner).Z;
@@ -525,6 +527,6 @@ return new
 - `surveyDrawingPath` reads a DWG from disk without opening it; a plain AutoCAD drawing is fine. Both drawings must use the same coordinate and height system; nothing is transformed. If every point falls outside the design surface, check this first.
 - Points without a height and points drawn at exactly 0.000 are counted in `withoutHeight`. A survey drawn flat needs `elevationAttributeTag`. A height written in a block of an xref moves with the xref, like the Z of a point. When a point and a block lie on the same spot (1 mm), they count once, with the name and code that either of them has; with two different heights the first is used alone, and a warning says so.
 - To check the plan position of an edge, give the alignment of that edge with `expectedOffset: 0` and `offsetTolerance`, and only the points of that edge. The offset is measured square to the alignment, left negative. Points before the start or after the end are counted in `outsideRange`.
-- `partial` means that something was not read (`scanLimit`, unloaded xrefs, unreadable points). `nothingCompared` is not a good result: look at `counts`.
+- `partial` means that something was not read (`scanLimit`, xrefs that are unloaded or attached more than four levels deep, unreadable points). `nothingCompared` is not a good result: look at `counts`.
 - `saveRows: true` saves every compared point for a report. To compare two surfaces without survey points use `road_samples` with several sources, or `create_tin_volume_surface` for quantities.
 - The interpolated design height is the height of the triangle, so across a sharp edge between two breaklines the comparison is only as good as the triangulation.
