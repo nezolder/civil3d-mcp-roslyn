@@ -31,10 +31,18 @@ foreach (ObjectId id in CivilDoc.GetSurfaceIds())
 
     if (surface is TinSurface tin)
     {
-        var props = tin.GetGeneralProperties();
-        info["minElevation"] = props.MinimumElevation;
-        info["maxElevation"] = props.MaximumElevation;
-        info["numberOfPoints"] = props.NumberOfPoints;
+        try
+        {
+            var props = tin.GetGeneralProperties();
+            info["minElevation"] = props.MinimumElevation;
+            info["maxElevation"] = props.MaximumElevation;
+            info["numberOfPoints"] = props.NumberOfPoints;
+        }
+        catch (InvalidOperationException error)
+        {
+            // Civil 3D has no statistics for a surface that nothing was added to yet.
+            info["statistics"] = error.Message;
+        }
     }
 
     surfaces.Add(info);
@@ -46,4 +54,5 @@ return new { count = surfaces.Count, surfaces };
 ## Usage Notes
 - Returns all surfaces in the drawing (TIN, Grid, TINVolume)
 - TIN surfaces include elevation statistics; Grid and TIN volume surfaces are listed without them
+- A TIN surface without points or triangles has Civil 3D's message in `statistics` instead of the numbers
 - Use the `name` field to reference surfaces in other operations

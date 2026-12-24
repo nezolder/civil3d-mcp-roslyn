@@ -61,12 +61,22 @@ if (points.Length > 0)
     surface.AddVertices(vertices);
 }
 
+int? pointCount = null;
+string statistics = null;
+try { pointCount = surface.GetGeneralProperties().NumberOfPoints; }
+catch (InvalidOperationException error)
+{
+    // Civil 3D has no statistics for a surface without points or triangles; the surface itself is fine.
+    statistics = error.Message;
+}
+
 return new {
     success = true,
     name = surface.Name,
     handle = surface.Handle.ToString(),
     style = surface.StyleName,
-    pointCount = surface.GetGeneralProperties().NumberOfPoints
+    pointCount,
+    statistics
 };
 ```
 

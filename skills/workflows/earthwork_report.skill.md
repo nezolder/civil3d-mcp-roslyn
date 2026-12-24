@@ -68,13 +68,21 @@ foreach (ObjectId alignId in CivilDoc.GetAlignmentIds())
     });
 }
 
+object surfaceStats;
+try
+{
+    var general = egSurface.GetGeneralProperties();
+    surfaceStats = new { minElevation = general.MinimumElevation, maxElevation = general.MaximumElevation, pointCount = general.NumberOfPoints };
+}
+catch (InvalidOperationException error)
+{
+    // Civil 3D has no statistics for a surface without points or triangles.
+    surfaceStats = new { statistics = error.Message };
+}
+
 return new {
     surfaceName = egSurface.Name, surfaceHandle = egSurface.Handle.ToString(),
-    surfaceStats = new {
-        minElevation = egSurface.GetGeneralProperties().MinimumElevation,
-        maxElevation = egSurface.GetGeneralProperties().MaximumElevation,
-        pointCount = egSurface.GetGeneralProperties().NumberOfPoints
-    },
+    surfaceStats,
     alignmentCount = report.Count,
     alignments = report
 };
