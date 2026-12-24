@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["szélességcél lefedettség hibás oldal", "eltolási cél hol nem metszi a szelvényt", "nyomterv szélesítés célvonal burkolatszél", "missing width target intersections", "wrong side of attachment point", "offset target coverage along region", "which offset targets meet the built edge"]
 workflow_tags: ["geometry_query", "audit", "target_mapping"]
 tested_civil_version: "2025"
-validation_summary: "Offline only. Compiled with Civil 3D 2025 metadata. Synthetic station normals, lines, arcs, gaps, nonzero attachment offsets and multiple candidates. Native target geometry and selection unverified."
+validation_summary: "Live 2025 on 310517e: a lane edge agreed with a 3D polyline at every section but the one on a shared boundary. Offline: normals, lines, arcs, gaps, attachment offsets, multiple candidates. Other target types and project corridors unverified."
 parameters:
   - name: corridorHandle
     type: string

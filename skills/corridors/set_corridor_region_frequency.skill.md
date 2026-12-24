@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["mintakeresztszelvény gyakoriság beállítása", "korridorrégió szelvénysűrűsége", "nyomterv szelvénykiosztás sűrítése", "set corridor region frequency", "assembly insertion frequency", "denser corridor sections along curves", "apply assembly at profile high low points"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Offline only: compiled against Civil 3D 2025 metadata; selection, kept settings, readback and refusals checked on test doubles. Live behaviour unverified."
+validation_summary: "Live 2025 on 310517e: spacing, curve rule, mid-ordinate distance and geometry points read back alike from drawing and file, with a rebuild; checkOnly changed nothing. Spirals, superelevation points and target curves unverified live."
 no_preview: "Civil 3D keeps a new mid-ordinate distance in the open drawing after the preview is taken back. Use checkOnly: true instead."
 verify_after: "Rebuild the corridor, then read `corridor_region_inventory`: frequency, builtStationCount and largestStationSpacing."
 parameters:
@@ -278,6 +278,6 @@ return new
 - The curve spacing applies when the rule on curves is `increment` or `both`, the mid-ordinate distance when it is `curvature` or `both`. The recipe sets what is given and does not switch the rule by itself.
 - Sections at single stations (driveways, structures) are added with `add_sample_line_stations_to_corridor` or in Civil 3D; this recipe does not touch added stations.
 - Check first with `checkOnly: true`, not with `preview`: in a live test the mid-ordinate distance of a preview stayed in the open drawing after it was taken back, and the next save could have written it. A run by name refuses `preview`; do not preview an adapted copy either.
-- A corridor made in this session can show another curve rule and mid-ordinate distance than the file holds, and falls back to the file's values when it is opened again or an edit is taken back. After making a corridor, give `curveRule` and `midOrdinate` explicitly: they are written even when they already read so (`regionsWritten`). `corridor_region_inventory` with `drawingFile` shows what was saved.
+- A corridor made in this session can show another curve rule and mid-ordinate distance than the file holds, and falls back to the file's values when it is opened again or an edit is taken back. After making a corridor, give `curveRule` and `midOrdinate` explicitly: they are written even when they already read so (`regionsWritten`). Give them for every region: in a live test a region outside the call got the new distance in the file and kept its old rule. `corridor_region_inventory` with `drawingFile` shows what was saved.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`.
 - A spacing that could give more than 20000 sections in the chosen regions is refused. Denser sections make every rebuild, surface and section view slower; use the smallest range of regions that needs them.

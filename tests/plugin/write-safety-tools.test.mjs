@@ -361,3 +361,58 @@ test("without expectedDrawing the receipt names the drawing it wrote", async () 
   assert.equal(Object.hasOwn(compact({ ...receipt, drawing: unsaved }, unsaved), "drawing"), false);
   assert.deepEqual(compact({ ...receipt, drawing: unsaved }, expectedDrawing).drawing, unsaved);
 });
+
+test("undoWriteId sends no script, only the write to take back and the write inputs", async () => {
+  const writeId = "abcdef0123456789abcdef0123456789";
+  const undo = { writeId, complete: true, removed: 3, restored: 0, reverted: 1, steps: 1 };
+  const mock = await startMockPlugin({
+    features: ["writeSafety", "undoWrite"],
+    reply: () => ({ result: { undone: true, writeId }, receipt: { drawing: expectedDrawing, committed: true, saved: true, dbmodAfter: 0, undo } }),
+  });
+  await withTools(mock, async (client) => {
+    const call = (args) => client.callTool({ name: "civil3d_execute", arguments: { undoWriteId: writeId, expectedDrawing, ...args } });
+    const result = await call({ saveDrawing: true, requireClean: true, description: "Take it back" });
+    assert.notEqual(result.isError, true, result.content[0].text);
+    assert.deepEqual(JSON.parse(result.content[1].text).receipt, { committed: true, saved: true, dbmodAfter: 0, undo });
+    assert.equal(mock.scripts().length, 0, "no script is sent");
+    const sent = mock.requests.filter((request) => request.method === "undoWrite");
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].params, {
+      writeId, description: "Take it back", expectedDrawing, saveDrawing: true, requireClean: true,
+    });
+
+    for (const [args, named] of [
+      [{ code: "return 1;" }, /leave out code/],
+      [{ skill: "rebuild_corridors", params: {} }, /leave out skill, params/],
+      [{ preview: false }, /leave out preview/],
+      [{ idempotencyKey: "again", timeoutSeconds: 5, changeItems: 0 }, /leave out changeItems, idempotencyKey, timeoutSeconds/],
+      [{ expectedDrawing: undefined }, /expectedDrawing/],
+    ]) {
+      const refused = await call(args);
+      assert.equal(refused.isError, true);
+      assert.match(refused.content[0].text, named);
+    }
+    assert.equal(mock.requests.filter((request) => request.method === "undoWrite").length, 1);
+  });
+});
+
+test("an older plugin is never asked to undo, and a refusal says that nothing was undone", async () => {
+  const args = { undoWriteId: "abcdef0123456789abcdef0123456789", expectedDrawing };
+  const older = await startMockPlugin({ features: ["writeSafety"], reply: () => ({ result: null }) });
+  await withTools(older, async (client) => {
+    const result = await client.callTool({ name: "civil3d_execute", arguments: args });
+    assert.equal(result.structuredContent.error.code, "CIVIL3D.PLUGIN_UPDATE_REQUIRED");
+    assert.ok(older.requests.every((request) => request.method === "getCivil3DHealth"));
+  });
+  for (const [code, outcome] of [["CIVIL3D.UNDO_REFUSED", "not_started"], ["CIVIL3D.UNDO_FAILED", "reported_error"], ["CIVIL3D.COMMIT_UNCERTAIN", "unknown"]]) {
+    const plugin = await startMockPlugin({
+      features: ["undoWrite"], reply: () => ({ error: { code, message: "the command LINE ran in the drawing after it" } }),
+    });
+    await withTools(plugin, async (client) => {
+      const { error } = (await client.callTool({ name: "civil3d_execute", arguments: args })).structuredContent;
+      assert.equal(error.code, code);
+      assert.equal(error.outcome, outcome);
+      assert.equal(/Hint: nothing was undone/.test(error.message), code === "CIVIL3D.UNDO_REFUSED");
+    });
+  }
+});

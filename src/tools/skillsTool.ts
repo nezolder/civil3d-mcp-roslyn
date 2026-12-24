@@ -6,7 +6,13 @@ import * as fs from "fs";
 import * as path from "path";
 import { createLogger } from "../utils/logger.js";
 import { fileURLToPath } from "url";
-import { InstanceStatus, listInstances, withApplicationConnection } from "../utils/ConnectionManager.js";
+import {
+  ANSWER_IN_CIVIL3D,
+  InstanceStatus,
+  describeBlockingWindow,
+  listInstances,
+  withApplicationConnection,
+} from "../utils/ConnectionManager.js";
 import { SERVER_BUILD, SERVER_VERSION, UNKNOWN_COMMIT } from "../buildInfo.js";
 import { Civil3dMcpError, createStructuredToolErrorResult } from "../errors/structuredError.js";
 import { instanceIdSchema } from "./instanceSelection.js";
@@ -408,10 +414,18 @@ function buildStatus(instances: InstanceStatus[], skillsDirectory: string) {
     warnings.push("The MCP server was built from a folder with uncommitted changes.");
   }
   if (instances.length === 0) {
-    warnings.push("No running Civil 3D with the MCP plugin was found.");
+    warnings.push(
+      "No running Civil 3D with the MCP plugin was found. A Civil 3D that is still starting is not listed either: " +
+        "its start can wait for the user to answer whether to load the plugin (Load once)."
+    );
   }
   for (const instance of instances) {
     const label = `Instance ${instance.instanceId} (process ${instance.processId ?? "unknown"})`;
+    if (instance.blockingWindow) {
+      warnings.push(`${label} ${describeBlockingWindow(instance.blockingWindow)}. ${ANSWER_IN_CIVIL3D}`);
+    } else if (instance.notResponding && !instance.operationInProgress) {
+      warnings.push(`${label} has not reacted for some seconds: it is computing or hung.`);
+    }
     if (!instance.pluginBuild) {
       warnings.push(`${label} runs an older plugin that does not report its build; update the plugin.`);
     } else if (instance.buildMatchesServer === false) {

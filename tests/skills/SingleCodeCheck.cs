@@ -124,16 +124,19 @@ internal static class SingleCodeCheck
   }
 
   /// <summary>
-  /// Checks the C# bodies of the live checks that write them with --bodies: each
-  /// is refused, or passes without a note, as its file name says. So a rule or a
-  /// script that a live run would find broken fails here first.
+  /// Checks the C# bodies of the live checks that can write them out: each is
+  /// refused by the write guard, or passes without a note, as its file name
+  /// says. So a rule that a live run would find broken fails here first.
   /// </summary>
   public static void CheckLiveGuardScripts(string repositoryRoot, IReadOnlyList<MetadataReference> references)
   {
-    foreach (var script in new[] { "write-guard-and-plot.mjs", "profile-and-region-edits.mjs" }) CheckLiveScript(script, repositoryRoot, references);
+    foreach (var script in new[] { "write-guard-and-plot.mjs", "blocking-window-and-undo.mjs", "profile-and-region-edits.mjs" })
+    {
+      CheckBodiesOf(script, repositoryRoot, references);
+    }
   }
 
-  private static void CheckLiveScript(string script, string repositoryRoot, IReadOnlyList<MetadataReference> references)
+  private static void CheckBodiesOf(string script, string repositoryRoot, IReadOnlyList<MetadataReference> references)
   {
     var directory = Directory.CreateTempSubdirectory("c3dmcp-guard-bodies-");
     try
@@ -146,19 +149,19 @@ internal static class SingleCodeCheck
       {
         node.StandardOutput.ReadToEnd();
         node.WaitForExit();
-        if (node.ExitCode != 0) throw new InvalidOperationException($"{script} could not write its C# bodies.");
+        if (node.ExitCode != 0) throw new InvalidOperationException($"The live check {script} could not write its scripts.");
       }
       var files = directory.GetFiles("*.cs").OrderBy(file => file.Name, StringComparer.Ordinal).ToArray();
-      if (files.Length == 0) throw new InvalidOperationException($"{script} wrote no C# bodies.");
+      if (files.Length == 0) throw new InvalidOperationException($"The live check {script} wrote no scripts.");
       foreach (var file in files)
       {
         var parts = file.Name.Split('.');
         var compilation = CompileBody(File.ReadAllText(file.FullName), file.Name, references);
         var report = Civil3DMcpPlugin.CivilWriteGuard.Inspect(compilation, Enum.Parse<Civil3DMcpPlugin.ScriptCallKind>(parts[0], ignoreCase: true));
         var verdict = report.Failure ?? (report.Refused is not null ? "refused" : report.UnknownOwners.Count > 0 ? "note" : "passes");
-        if (verdict != parts[2]) throw new InvalidOperationException($"The write guard misjudged a body of {script}, {file.Name}: {verdict}");
+        if (verdict != parts[2]) throw new InvalidOperationException($"The write guard misjudged a script of {script}, {file.Name}: {verdict}");
       }
-      Console.WriteLine($"The {files.Length} C# bodies of {script} are judged as the live check expects.");
+      Console.WriteLine($"The {files.Length} scripts of {script} are judged as the live check expects.");
     }
     finally
     {

@@ -217,8 +217,8 @@ public static class PluginRuntime
       return SerializeError(id, "CIVIL3D.INVALID_INPUT", "JSON-RPC request params must be an object.");
     }
 
-    // Receipt and journal data of an executeCode request; unused for the rest.
-    var record = method == "executeCode" ? ExecutionRecord.FromRequest(parameters) : null;
+    // Receipt and journal data of a script or an undo; unused for the rest.
+    var record = method is "executeCode" or "undoWrite" ? ExecutionRecord.FromRequest(parameters) : null;
     var startedAt = Stopwatch.GetTimestamp();
     string? journalErrorCode = null;
     IdempotencyReservation reservation = IdempotencyReservation.None;
@@ -256,7 +256,9 @@ public static class PluginRuntime
     {
       journalErrorCode = "CIVIL3D.COMMIT_UNCERTAIN";
       return SerializeError(id, journalErrorCode,
-        "Commit did not finish normally. Do not repeat the write. Check the drawing and journal. " + ex.Message,
+        (record.UndoOf == null
+          ? "Commit did not finish normally. Do not repeat the write. Check the drawing and journal. "
+          : "It is not known whether the undo took place. Do not repeat it. ") + ex.Message,
         benchmarkMeasurement, record);
     }
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor régiók szerelvény és gyakoriság listája", "corridor regions with assembly frequency and stations", "régiók közötti hézag és átfedés ellenőrzése", "corridor region gap and overlap check", "régiók lefedettsége és üres részek", "régiók sorrendje és pontatlan határa", "region order and inexact boundary check"]
 workflow_tags: ["source_state", "audit"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025, generated smoke drawing): one region, 21 built stations, frequency, spacing and listPosition read, no gap, order or boundary finding, DBMOD unchanged. Several regions and those findings, targets and offset baselines unverified."
+validation_summary: "Live 2025, generated drawing: one and two regions, frequency in drawing and file, spacing and listPosition; a leftover region and a doubled baseline found on 310517e. Gap, order and boundary findings and offset baselines unverified."
 parameters:
   - name: corridorHandle
     type: string

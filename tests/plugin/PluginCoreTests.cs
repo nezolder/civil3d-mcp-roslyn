@@ -77,6 +77,9 @@ internal static partial class PluginCoreTests
       ("save failure preserves committed idempotency state", SaveFailureCompletesIdempotencyAsync),
       ("idempotency survives a native completion fault after commit and save", PostCommitFailureKeepsKeyAsync),
       ("idempotency blocks replay after an uncertain commit", UncertainCommitKeepsKeyAsync),
+      ("the window that waits for the user is told from palettes and helpers", HostWindowChoiceAsync),
+      ("an open window is asked again for its text, one question at a time", WindowQuestionsAsync),
+      ("health and the start timeout name the window or the question that holds Civil 3D", BlockingWindowInRepliesAsync),
       ("explicit rejection prevents commit, save, switch and key consumption", RejectWriteAsync),
       ("keyed write status outside the Civil queue", KeyedWriteStatusAsync),
       ("failed listener start does not report running", FailedListenerStartDoesNotReportRunningAsync),
@@ -132,11 +135,28 @@ internal static partial class PluginCoreTests
       IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync, ResultPagesAsync, QueryInputsAsync,
     };
 
+    // They need a host that runs AutoCAD's own commands too.
+    var modalTests = new (string Name, Func<Task> Run)[]
+    {
+      ("an undo takes back exactly the last write and reports it", UndoOwnWriteAsync),
+      ("several writes are undone from the last one back, with a save when asked", UndoSeveralAndSaveAsync),
+      ("a failed save after an undo reports both", UndoSaveFailureAsync),
+      ("an undo is refused once anything else happened in the drawing", UndoRefusedAfterOtherWorkAsync),
+      ("an undo that does not find the write changes nothing", UndoNotFoundAsync),
+      ("another add-in's step on the same object is never taken for the write", UndoSharedObjectAsync),
+      ("an undo refused at its start leaves the watch on", UndoRefusedAtStartAsync),
+      ("a renamed block is a step of its own for an undo", UndoContainerStepsAsync),
+      ("an undo does not run over a changed setting", UndoSettingStepAsync),
+      ("an undo without a clear end is reported as unknown", UndoUncertainAsync),
+      ("an undo checks its inputs and the drawing before anything is sent", UndoInputsAsync),
+    };
+
     // Optional: run only the cases whose name contains this text.
     var filter = Environment.GetEnvironmentVariable("CIVIL3D_MCP_TEST_FILTER");
     if (!string.IsNullOrWhiteSpace(filter))
     {
       tests = tests.Where(test => test.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
+      modalTests = modalTests.Where(test => test.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
       Console.WriteLine($"Filter '{filter}': {tests.Length} case(s); the serializer, lookup and cache suites still run.");
     }
 
@@ -148,7 +168,7 @@ internal static partial class PluginCoreTests
         Console.WriteLine($"PASS {name}");
       }
 
-      foreach (var (name, run) in tests.Where(test => sharedTests.Contains(test.Run)))
+      foreach (var (name, run) in tests.Where(test => sharedTests.Contains(test.Run)).Concat(modalTests))
       {
         using var host = new ModalTestHost();
         _modalHost = host;
@@ -3453,7 +3473,8 @@ internal static partial class PluginCoreTests
         && limited["features"]!.AsArray().Any(feature => feature!.GetValue<string>() == "sessionToken"),
         "the short health reply identifies the session and its build");
       Assert(limited["activeDrawingKnown"]?.GetValue<bool>() == false && !limited.ContainsKey("activeDrawing")
-        && !limited.ContainsKey("currentOperation") && !limited.ContainsKey("operationInProgress"),
+        && !limited.ContainsKey("currentOperation") && !limited.ContainsKey("operationInProgress")
+        && !limited.ContainsKey("blockingWindow") && !limited.ContainsKey("lastWrite"),
         "the short health reply tells nothing about the drawing or the running operation");
       Assert(!limited.ToJsonString().Contains(token!, StringComparison.Ordinal), "the token is never sent back");
       var hidden = JsonNode.Parse(await Transport(WriteStatusRequest("write:not-visible")))!["result"]!.AsObject();
@@ -3550,6 +3571,8 @@ internal static partial class PluginCoreTests
         "sectionComparison",
         "compactTables",
         "corridorCodes",
+        "blockingWindow",
+        "undoWrite",
       }) == true,
       "health lists what this plugin build can do");
 
@@ -4138,6 +4161,9 @@ internal static partial class PluginCoreTests
         "activeDrawing",
         "openDrawings",
         "openDrawingsTruncated",
+        "blockingWindow",
+        "notResponding",
+        "lastWrite",
         "build",
         "features",
         "authorized",
@@ -4520,6 +4546,9 @@ internal static partial class PluginCoreTests
     Application.DocumentManager.CommandContextDelay = TimeSpan.Zero;
     Application.DwgTitled = (dwgTitled ?? !string.IsNullOrEmpty(actualPath)) ? 1 : 0;
     Application.DbMod = 0;
+    Application.UndoCtl = 1 | 4;
+    UndoWatch.Terminate();
+    HostWindows.LookOverrideForTests = null;
     ActiveDrawingTracker.ResetForTests();
     CivilApplication.ActiveDocument = new CivilDocument();
     RoslynExecutor.Reset();

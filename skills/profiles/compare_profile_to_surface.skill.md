@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["hossz-szelvény és terep összevetése", "tervezett pályaszint és terep magasságkülönbsége", "töltés és bevágás szakaszai a tengely mentén", "compare design profile with existing ground", "cut and fill ranges along the profile", "where does the design profile meet the terrain", "profile to surface height difference"]
 workflow_tags: ["geometry_query", "quality_control"]
 tested_civil_version: "2025"
-validation_summary: "Offline only: compiled against Civil 3D 2025 metadata; runs, crossings, coverage gaps and extremes checked on synthetic geometry. Live behaviour unverified."
+validation_summary: "Live 2025 on 310517e: rows against a sloped TIN plane agreed with calculated heights within 1 mm, stretches add up to the length, a sampled ground profile within 5 cm. Offline: offsets, crossings, gaps in the ground. Project surfaces unverified."
 parameters:
   - name: profileHandle
     type: string

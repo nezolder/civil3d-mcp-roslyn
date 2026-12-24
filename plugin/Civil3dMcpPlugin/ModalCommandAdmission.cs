@@ -158,8 +158,26 @@ internal static class ModalCommandAdmission
       }
     }
 
-    /// <summary>Why the command has not started yet, as far as this side can tell.</summary>
+    /// <summary>
+    /// Why the command has not started yet, as far as this side can tell. An
+    /// open dialog comes first: behind it nothing else can go on. Called on a
+    /// timer thread, so a stuck main thread does not hold it up.
+    /// </summary>
     internal string DescribeWait()
+    {
+      var host = HostWindows.Look(ActiveDrawingTracker.SinceLastLook);
+      if (host.Window is { Certain: true } window)
+      {
+        return $"Civil 3D shows {window.Describe()} and takes no command until it is closed: " +
+          "it has to be answered in Civil 3D, then try again.";
+      }
+      var reason = DescribeCommandLine();
+      if (host.Window is { } open) reason += $" Also open there: {open.Describe()}; it may be waiting for an answer.";
+      if (host.NotResponding) reason += " Its main window has not reacted for some seconds, so it is computing or hung.";
+      return reason;
+    }
+
+    private string DescribeCommandLine()
     {
       lock (_sync)
       {
@@ -214,6 +232,7 @@ internal static class ModalCommandAdmission
           "The script ran, but Civil 3D never reported the end of its command, and the operation was released by hand " +
             "with C3DMCPRESET. Inspect the drawing before any retry.", operationCommitted: _committed());
         if (!Completion.TrySetException(error)) return OperatorRelease.Nothing;
+        UndoWatch.OwnCommandEnded(write: CommandName == ModalCommandAdmission.CommandName);
       }
       Detach();
       return OperatorRelease.Finished;
@@ -234,6 +253,7 @@ internal static class ModalCommandAdmission
         body = _body;
         _body = null;
       }
+      UndoWatch.OwnCommandStarted();
       try { body!(); }
       catch (Exception ex) { _error = ex; }
       finally { lock (_sync) _bodyExited = true; }
@@ -260,6 +280,7 @@ internal static class ModalCommandAdmission
         if (!ReferenceEquals(sender, _document) ||
             !string.Equals(args.GlobalCommandName, CommandName, StringComparison.OrdinalIgnoreCase) ||
             !_started || !_bodyExited) return;
+        UndoWatch.OwnCommandEnded(write: CommandName == ModalCommandAdmission.CommandName);
         if (_error != null) Completion.TrySetException(_error);
         else if (failed) Completion.TrySetException(new JsonRpcDispatchException("CIVIL3D.COMMAND_FAILED",
           "The host cancelled or failed the command after the script ran. Inspect the drawing before any retry.", operationCommitted: _committed()));
