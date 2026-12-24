@@ -295,7 +295,11 @@ public static class CivilExecution
   {
     try
     {
-      if (record.Committed) record.WriteId ??= Guid.NewGuid().ToString("N");
+      if (record.Committed)
+      {
+        record.WriteId ??= Guid.NewGuid().ToString("N");
+        if (footprint?.NeverUndo is { } never) record.UndoWarning = $"Do not undo this write: {never}";
+      }
       if (UseNativeBackend || App.DocumentManager.MdiActiveDocument is not { } document) return;
       var unknown = record.CommitUncertain ? "a later write broke off while it was committed"
         : record.Committed && footprint == null ? "a later write could not be recorded"

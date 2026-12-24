@@ -61,6 +61,7 @@ internal sealed class DrawingChangeTracker : IDisposable
   private readonly HashSet<ObjectId> _erasedInTransaction = new();
   private readonly Dictionary<ObjectId, ObjectId> _ownerBefore = new();
   private bool _touchedOverflow;
+  private string? _changedSurface;
   private bool _subscribed;
   private ChangeList? _previewList;
   private long _previewScanEnd;
@@ -119,6 +120,12 @@ internal sealed class DrawingChangeTracker : IDisposable
           else if (opened.IsModified)
           {
             Touch(opened);
+            // Only what the script opened itself: a surface that a rebuilt
+            // corridor updates can be undone.
+            if (opened is Autodesk.Civil.DatabaseServices.Surface surface && opened.ObjectId.Handle.Value < _firstNewHandle)
+            {
+              _changedSurface ??= surface.Name;
+            }
           }
         }
         catch (System.Exception)
@@ -328,8 +335,9 @@ internal sealed class DrawingChangeTracker : IDisposable
         // An id that cannot be read is no evidence either way.
       }
     }
-    return WriteFootprint.Of(
+    var footprint = WriteFootprint.Of(
       _firstNewHandle, scanEnd, list.AddedCount, touched, _touchedOverflow || list.AddedScanTruncated, MaxFootprint);
+    return footprint with { ChangedSurface = _changedSurface };
   }
 
   /// <summary>

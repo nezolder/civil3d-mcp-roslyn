@@ -130,9 +130,9 @@ separate calls.
 | `saveDrawing: true` | The call saves the named drawing after the transaction and the document lock are closed. A read-only or unnamed drawing is refused before anything runs. |
 | `preview: true` | The script runs with write access, then its transaction is abandoned: no commit, no save, no backup, and `idempotencyKey` is not used up. Leave the other inputs as the real call will have them; their checks still run. |
 | `changeItems` | How many objects the receipt lists by handle and name in each group, 0 to 100, default 10. |
-| `description` | One line about the change. Shown on the Civil 3D command line and kept in the write journal. |
+| `description` | One line about the change. Shown on the command line and kept in the write journal. |
 | `timeoutSeconds` | Script time limit, 1 to 1800 seconds, default 120. Set it in advance for a known long operation. |
-| `idempotencyKey` | Optional. Use one on a long or timeout-prone write (rebuild, many objects, reference swap), so that `status` can report its outcome. See `errors`. |
+| `idempotencyKey` | For a long or timeout-prone write (rebuild, many objects), so that `status` can report its outcome. See `errors`. |
 | `undoWriteId` | Instead of `code` or `skill`: takes back the last write, see below. |
 
 Rules for the script:
@@ -180,15 +180,14 @@ Fields: `dbmodBefore`, `dbmodAfter`, `preview`, `committed`, `saved`, `fileLastW
   `rolledBack: false` stop and report what `leftTypes` or `notRestored` names; `(moved)` is an
   object left in another block or space (`AssumeOwnershipOf`). Civil 3D can update dependent
   objects after a real commit. Check `dbmodAfter`; keep `requireClean` and `backup` on the real call.
-- Each write and each preview is one Undo step; a query adds none.
-- To undo your last write, send `undoWriteId` with its `writeId` (receipt, or
+- To undo your last write (one Undo step each), send `undoWriteId` with its `writeId` (receipt, or
   `lastWrite` in `status`) and `expectedDrawing`, with `saveDrawing: true` if the write was saved.
-  It is refused (`CIVIL3D.UNDO_REFUSED`) once anything else happened.
+  It is refused (`CIVIL3D.UNDO_REFUSED`) once anything else happened, and always for a changed
+  surface (`undoWarning`): Undo can end Civil 3D there, also by hand. Tell the user.
 - Civil 3D keeps corridor targets after a preview or an Undo; the plugin sets them back
   (`valuesSetBack`). What it could not is in `notRestored`: write `before` back, then rebuild.
 - The receipt and a clean state do not prove that the geometry is right. Read the result back
-  with a targeted query: the requested objects, their values and extents. Else report the check
-  as missing.
+  with a targeted query (objects, values, extents), or report the check as missing.
 - To check the saved file itself rather than the open drawing, run the skill
   `saved_drawing_readback` with the handles from the receipt.
 

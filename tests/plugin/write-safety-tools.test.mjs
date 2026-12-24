@@ -415,4 +415,12 @@ test("an older plugin is never asked to undo, and a refusal says that nothing wa
       assert.equal(/Hint: nothing was undone/.test(error.message), code === "CIVIL3D.UNDO_REFUSED");
     });
   }
+  // After a change of a surface the hint must not send the user to Undo: it can end Civil 3D.
+  const surface = await startMockPlugin({
+    features: ["undoWrite"], reply: () => ({ error: { code: "CIVIL3D.UNDO_REFUSED", message: "Do not press Undo for it in Civil 3D either." } }),
+  });
+  await withTools(surface, async (client) => {
+    const { error } = (await client.callTool({ name: "civil3d_execute", arguments: args })).structuredContent;
+    assert.doesNotMatch(error.message, /who can use Undo/);
+  });
 });

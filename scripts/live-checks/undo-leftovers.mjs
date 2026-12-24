@@ -441,7 +441,9 @@ async function otherCases() {
     const after = await step("read after the undo", () => look(name));
     const undo = reply.isError ? `${reply.error.code}: ${reply.error.message}` : reply.receipt?.undo;
     print(id, before === between ? { changedNothing: before, undo } : before === after ? { back: true, undo } : { back: false, before, between, after, undo });
-    if (reply.isError && before !== between && reply.error.code !== "CIVIL3D.UNDO_FAILED") throw new StopRun(`${name}: the write could not be undone and is still in the drawing.`);
+    // The plugin does not undo a change of a surface; it stays in this throwaway drawing.
+    const surface = reply.error?.code === "CIVIL3D.UNDO_REFUSED" && written.receipt.undoWarning;
+    if (reply.isError && before !== between && !surface && reply.error.code !== "CIVIL3D.UNDO_FAILED") throw new StopRun(`${name}: the write could not be undone and is still in the drawing.`);
   }
 }
 

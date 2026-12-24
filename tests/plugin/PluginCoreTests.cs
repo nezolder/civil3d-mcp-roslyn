@@ -142,6 +142,7 @@ internal static partial class PluginCoreTests
       ("several writes are undone from the last one back, with a save when asked", UndoSeveralAndSaveAsync),
       ("a failed save after an undo reports both", UndoSaveFailureAsync),
       ("an undo is refused once anything else happened in the drawing", UndoRefusedAfterOtherWorkAsync),
+      ("a change of a surface is never undone, and says so", UndoSurfaceChangeAsync),
       ("an undo that does not find the write changes nothing", UndoNotFoundAsync),
       ("an undo sets back the values that Civil 3D does not", UndoKeptValuesAsync),
       ("a preview and a failed script set back what a rollback leaves", KeptValuesAfterRollbackAsync),

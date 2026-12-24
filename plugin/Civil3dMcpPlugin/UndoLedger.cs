@@ -15,6 +15,20 @@ internal sealed record WriteFootprint(
   IReadOnlyList<long> Modified,
   bool Truncated = false)
 {
+  /// <summary>Name of an existing surface that the script itself changed; null when it changed none.</summary>
+  internal string? ChangedSurface { get; init; }
+
+  /// <summary>
+  /// Why this write is not undone; null for a normal one. Seen on 2025.2.6:
+  /// after a change of a TIN surface (a breakline, its height, its style)
+  /// Civil 3D's Undo ended Civil 3D in one drawing, also without this plugin;
+  /// in another it ran without a word and left the change, but not every time.
+  /// </summary>
+  internal string? NeverUndo => ChangedSurface is { } surface
+    ? $"it changed the surface \"{surface}\", and Civil 3D 2025 cannot be trusted to undo that: it has ended, and it has " +
+      "left the change in place without a word. Do not press Undo for it in Civil 3D either. Change the surface back with a new write."
+    : null;
+
   internal bool ChangedNothing => Added == 0 && Erased.Count == 0 && Modified.Count == 0;
 
   /// <summary>
@@ -61,6 +75,9 @@ internal sealed record UndoableWrite(
 {
   /// <summary>Values that Civil 3D's Undo leaves as the write set them, as they were before it.</summary>
   internal KeptValues? KeptBefore { get; init; }
+
+  /// <inheritdoc cref="WriteFootprint.NeverUndo"/>
+  internal string? NeverUndo => Footprint.NeverUndo;
 
   /// <summary>Undo steps on top of this one that changed nothing: previews, refused writes, a zoom.</summary>
   internal int EmptyStepsAbove { get; set; }
@@ -133,7 +150,7 @@ internal sealed class UndoLedger
       _pendingCommand = null;
       _writes.Add(write);
       if (_writes.Count > Capacity) _writes.RemoveAt(0);
-      Publish(write, null);
+      Publish(write, write.NeverUndo);
     }
   }
 
@@ -226,10 +243,17 @@ internal sealed class UndoLedger
       var newest = _writes[^1];
       if (!Same(newest.WriteId, writeId))
       {
-        if (!_writes.Any(write => Same(write.WriteId, writeId))) throw Unknown(writeId);
+        var place = _writes.FindIndex(write => Same(write.WriteId, writeId));
+        if (place < 0) throw Unknown(writeId);
+        if (_writes.Skip(place).LastOrDefault(write => write.NeverUndo != null) is { } fixedWrite)
+        {
+          throw Refuse(Same(fixedWrite.WriteId, writeId) ? fixedWrite.NeverUndo!
+            : $"a later write ({fixedWrite.WriteId}) would have to be undone first, but {fixedWrite.NeverUndo}");
+        }
         throw Refuse($"a later write ({newest.WriteId}{(newest.Description == null ? "" : $", \"{newest.Description}\"")}) " +
           "came after it. Undo that one first.");
       }
+      if (newest.NeverUndo is { } never) throw Refuse(never);
       return newest;
     }
   }
@@ -240,7 +264,7 @@ internal sealed class UndoLedger
     lock (_sync)
     {
       _writes.Remove(write);
-      if (_writes.Count > 0) Publish(_writes[^1], null);
+      if (_writes.Count > 0) Publish(_writes[^1], _writes[^1].NeverUndo);
       else Volatile.Write(ref _lastWrite, null);
     }
   }

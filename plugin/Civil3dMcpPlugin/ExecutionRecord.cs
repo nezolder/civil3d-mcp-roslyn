@@ -63,6 +63,9 @@ internal sealed class ExecutionRecord
   /// <summary>What became of the drawing switch the script asked for; null when it asked for none.</summary>
   internal DrawingSwitchReport? DrawingSwitch { get; set; }
 
+  /// <summary>Why this write must not be undone; null for a normal one.</summary>
+  internal string? UndoWarning { get; set; }
+
   /// <summary>The earlier write this request takes back; null for every other request.</summary>
   internal string? UndoOf { get; set; }
   /// <summary>What the Undo did; null when none ran.</summary>
@@ -160,6 +163,7 @@ internal sealed class ExecutionRecord
       ["backupPath"] = BackupPath,
     };
     if (WriteId != null) receipt["writeId"] = WriteId;
+    if (UndoWarning != null) receipt["undoWarning"] = UndoWarning;
     if (BackupPath != null) receipt["backupReused"] = BackupReused;
     if (BackupThinning is { RemovedCount: > 0 }) receipt["backupThinning"] = BackupThinning.ToJson();
     if (SaveSettle != null) receipt["saveSettle"] = SaveSettle.ToJson();

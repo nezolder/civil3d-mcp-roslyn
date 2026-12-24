@@ -26,7 +26,8 @@
 // change that is not saved.
 //
 // With --undo yes each change is a real write, not saved, and is taken back with undoWriteId, Civil 3D's own
-// Undo: it takes other things back than the end of a preview does. A write that cannot be undone stops the run.
+// Undo: it takes other things back than the end of a preview does. A write that cannot be undone stops the run,
+// except one that changed a surface, which the plugin never undoes: there everything is said to stay.
 //
 // THROWAWAY DRAWING ONLY, the one the live smoke test made: what stays is not put back, and odd values
 // can end Civil 3D or make it open a warning that waits for a click (`status` names it). Nothing is saved.
@@ -266,7 +267,7 @@ async function changeAndUndo(kind, which) {
   if (!written.receipt?.writeId) throw new Error(`no writeId in the receipt: ${JSON.stringify(written.receipt).slice(0, 300)}`);
   const undone = await send({ undoWriteId: written.receipt.writeId, description: `Undo check: undo ${kind}` });
   // A write that changed no object has nothing to undo.
-  if (undone.isError && !(undone.error?.code === "CIVIL3D.UNDO_REFUSED" && (written.receipt.changes?.modified ?? 0) === 0)) {
+  if (undone.isError && !(undone.error?.code === "CIVIL3D.UNDO_REFUSED" && (written.receipt.undoWarning || (written.receipt.changes?.modified ?? 0) === 0))) {
     throw new Error(`the undo of ${kind} ${which} failed, so the change is still there: ${undone.error?.code}: ${undone.error?.message}`);
   }
   // What the plugin set back itself after Civil 3D's Undo, and what it could not.

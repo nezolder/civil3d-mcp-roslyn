@@ -2,9 +2,12 @@
 // Live check: does Civil 3D survive the Undo of a change to a TIN surface?
 //
 // On 2026-12-24 Civil 3D 2025.2.6 ended every time a write that had changed an existing TIN surface was
-// undone: a breakline, a raised surface, even another surface style. It ended with Civil 3D's own U as
-// well, and with the plugin's notifications switched off. This check makes one change after another and
-// takes each back, so that the drawing, the way of the change and the way of the Undo can be varied:
+// undone in the generated drawing: a breakline, a raised surface, even another surface style. This check
+// makes one change after another and takes each back, so that the drawing, the way of the change and the
+// way of the Undo can be varied. Found with it: Civil 3D ends there with its own command and its own U as
+// well, also without the plugin; in a copy of a tutorial drawing U came back without a word and the change
+// stayed, in some runs. Since then the plugin does not undo such a write: with --undo-by plugin every
+// change of the surface must come back as refused, and "new" as undone.
 //
 //   npm run build
 //   node scripts/live-checks/surface-undo.mjs --port <port> --drawing <mcp_smoke*.dwg> [--changes raise,style,layer,breakline,new,command] [--undo-by command|plugin] [--collect yes] [--look both|before|after|none] [--surface <handle>] [--out <folder>]
@@ -108,6 +111,14 @@ async function must(name, args) {
   if (result.isError) throw new StopRun(`${name}: ${result.error?.code} (${result.error?.outcome}): ${result.error?.message}`);
   return result;
 }
+/** Null when the plugin undid the write; its words when it refused to. */
+async function undoByPlugin({ writeId, undoWarning }) {
+  const raw = await client.callTool({ name: "civil3d_execute", arguments: { expectedDrawing, undoWriteId: writeId, description: "Surface undo: undo" } }, { timeout: 600_000, maxTotalTimeout: 600_000 });
+  const reply = readToolResult(raw);
+  if (!reply.isError) return null;
+  if (reply.error?.code !== "CIVIL3D.UNDO_REFUSED") throw new StopRun(`undo: ${reply.error?.code}: ${reply.error?.message}`);
+  return { refused: reply.error.message, undoWarning };
+}
 const run = (name) => must(BODIES[name][0] === "query" ? "civil3d_query" : "civil3d_execute", {
   code: BODIES[name][1].replaceAll("$surface", surface).replaceAll("$stamp", STAMP),
   ...(BODIES[name][0] === "query" ? {} : { description: `Surface undo: ${name}` }),
@@ -139,18 +150,20 @@ try {
     const before = ["both", "before"].includes(options.look) ? (await step("read", () => run("state"))).data : null;
     const made = await step(change === "command" ? "raise it with Civil 3D's own command" : "write", () => run(change));
     if (change === "command") await pause(4000);
+    let refused = null;
     const between = ["both", "after"].includes(options.look) ? (await step("read after the change", () => run("state"))).data : null;
     if (before && JSON.stringify(before) === JSON.stringify(between)) {
       // An Undo would take back something else.
       throw new StopRun(`${change} changed nothing that is read here, so nothing is undone: ${JSON.stringify(before)}`);
     }
     await step(`undo by ${options["undo-by"] === "command" ? "Civil 3D's own U" : "the plugin"}`, async () => {
-      if (options["undo-by"] === "plugin") return must("civil3d_execute", { undoWriteId: made.receipt.writeId, description: "Surface undo: undo" });
+      if (options["undo-by"] === "plugin") return (refused = await undoByPlugin(made.receipt));
       await run("userUndo");
       return pause(4000);
     });
     const after = (await step("read after the undo", () => run("state"))).data;
-    if (!before) print(change, { back: "compare it with the file", between, after });
+    if (refused) print(change, { ...refused, unchanged: !between || JSON.stringify(between) === JSON.stringify(after) });
+    else if (!before) print(change, { back: "compare it with the file", between, after });
     else print(change, JSON.stringify(before) === JSON.stringify(after) ? { back: true, before, between } : { back: false, before, between, after });
   }
 } catch (error) {

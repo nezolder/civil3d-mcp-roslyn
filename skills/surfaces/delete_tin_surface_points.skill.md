@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["TIN felület hibás pontjainak törlése", "delete TIN surface points or vertices", "terepfelület pontok törlése egy definíciós művelettel", "felületi pont eltávolítása kiugró magasság szerint"]
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on a copy (2026-11-24) covered listOnly, boundary with elevation filters (2 of 25), one XY point, refusals (data reference, no match, maxPoints); saved and read back. Undo not tested. API compilation and selection by name and handle tested offline only."
+validation_summary: "Live 2025 on a copy (2026-11-24) covered listOnly, boundary with elevation filters (2 of 25), one XY point, refusals (data reference, no match, maxPoints); saved and read back. API compilation and selection by name and handle tested offline only."
 verify_after: "Compare point counts in `list_surfaces`. Check deleted vertices and retained neighbours directly on the TIN after rebuilding."
 parameters:
   - name: surfaceName
@@ -203,7 +203,7 @@ return new {
 
 ## Usage Notes
 - Pass the exact `surfaceName` and `surfaceHandle` returned as `surface` and `handle` by `listOnly` for the write on the same drawing. If no handle is supplied, exact spelling takes priority, followed by a unique case-insensitive match. Ambiguity stops before vertex selection.
-- Run with `listOnly: true` first and check the listed points; then run again without it. The write is one Undo step and one entry in the surface definition (`SurfaceOperationDeleteMultipleTinVertices`, also for a single point), so it can also be removed or switched off later in the definition.
+- Run with `listOnly: true` first and check the listed points; then run again without it. The write is one entry in the surface definition (`SurfaceOperationDeleteMultipleTinVertices`, also for a single point). To take it back, remove that entry or switch it off in the definition; do not use Undo, which can end Civil 3D 2025 after a change of a surface.
 - `points` mode refuses the whole call when any row matches no point or more than one point within `tolerance`; nothing is deleted then.
 - `boundary` mode without an elevation filter deletes every point inside the boundary; `maxPoints` caps it.
 - A deleted point comes back if the surface is rebuilt with the operation disabled or removed. Points that come from a later definition item (a point group or a file added after this operation) are not affected.
