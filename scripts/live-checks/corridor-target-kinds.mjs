@@ -1,0 +1,741 @@
+#!/usr/bin/env node
+// Live check of the corridor and profile recipes on the cases that profile-and-region-edits.mjs left
+// out, and of undoWriteId on corridor writes, through this checkout's built server, in a throwaway
+// drawing that the live smoke test made (it needs the smoke test's ground surface).
+//
+//   npm run build
+//   node scripts/live-checks/corridor-target-kinds.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only targets,surface,offset,spirals,undo,reference]
+//   node scripts/live-checks/corridor-target-kinds.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
+//
+// It makes its own objects, all named MCP_Gap_<time>, and saves them in the throwaway drawing.
+//
+//   T  targets: offset alignment, own alignment, profile of the axis and of the other alignment, feature
+//      lines without and with arcs, 2D polylines; each built edge is measured without a recipe as well.
+//      Then the targets move, and wrong targets are refused
+//   G  surface: a daylight subassembly on the ground plane, then on another surface
+//   O  offset: an assembly with an offset assembly, its slots, its baseline and what the recipes say of it
+//   R  spirals: spacing on spirals, sections at superelevation stations and on target curves, a profile
+//      edit and targets with spirals on an axis with spirals
+//   U  undo: a target change, a new frequency, a profile edit and a new corridor of some 500 sections,
+//      each with its rebuild, compared by every built point in the drawing and in the saved file
+//   D  reference: a data reference to a copy of this drawing, undone in the drawing and in the file
+import fs from "node:fs";
+import path from "node:path";
+import { doubles, ID, near, parseArguments, pause, round3, runCheck, same, STAMP, STYLES } from "./harness.mjs";
+
+const NAME = "corridor-target-kinds";
+const PREFIX = `MCP_Gap_${STAMP}`;
+const LANE = "Subassembly.LaneSuperelevationAOR";
+
+const LANES = `// A stock lane that takes a width and an elevation target, on both sides.
+void Lanes(Assembly assembly, string name, Point3d place)
+{
+    var laneId = CivilDoc.SubassemblyCollection.ImportStockSubassembly(name + "_Right", "${LANE}", place);
+    var lane = (Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(laneId, OpenMode.ForWrite);
+    lane.Side = SubassemblySideType.Right;
+    assembly.AddSubassembly(laneId);
+    foreach (ObjectId id in assembly.MirrorSubassembly(laneId).GetSubassemblyIds())
+        ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForWrite)).Name = name + "_Left";
+}
+`;
+
+const BODIES = {
+  styles: STYLES,
+
+  // Along the axis, on its right side: a 3D polyline with 5 m chords and a feature line from it, a
+  // polyline with the axis' own arc and a feature line from that, and an old-style 2D polyline.
+  // All run 5 units past both ends of the axis.
+  lines: ["write", `${ID}var axis = (Alignment)Transaction.GetObject(Id("$alignment"), OpenMode.ForRead);
+var design = (Profile)Transaction.GetObject(Id("$profile"), OpenMode.ForRead);
+var space = (BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(Database), OpenMode.ForWrite);
+Point3d At(double station, double offset, double z) { double x = 0, y = 0; axis.PointLocation(station, offset, ref x, ref y); return new Point3d(x, y, z); }
+ObjectId Keep(Entity entity) { var id = space.AppendEntity(entity); Transaction.AddNewlyCreatedDBObject(entity, true); return id; }
+var (start, end) = (axis.StartingStation, axis.EndingStation);
+var chords = new List<Point3d>();
+var n = (int)Math.Ceiling((end - start) / 5);
+for (var i = 0; i <= n; i++)
+{
+    var station = start + (end - start) * i / n;
+    chords.Add(At(station, 4.0 + 1.0 * i / n, design.ElevationAt(Math.Min(Math.Max(station, design.StartingStation), design.EndingStation)) - 0.15));
+}
+chords.Insert(0, chords[0] + (chords[0] - chords[1]).GetNormal() * 5);
+chords.Add(chords[chords.Count - 1] + (chords[chords.Count - 1] - chords[chords.Count - 2]).GetNormal() * 5);
+var spatialId = Keep(new Polyline3d(Poly3dType.SimplePoly, new Point3dCollection(chords.ToArray()), false));
+var straightId = FeatureLine.Create("$prefix_Straight", spatialId);
+
+AlignmentSubEntityArc arc = null;
+for (var i = 0; i < axis.Entities.Count; i++)
+{
+    var entity = axis.Entities.GetEntityByOrder(i);
+    for (var j = 0; j < entity.SubEntityCount; j++) if (entity[j] is AlignmentSubEntityArc found) arc = found;
+}
+var bulge = Math.Tan(Math.Abs(arc.Delta) / 4) * (arc.Clockwise ? -1 : 1);
+Point3d[] Corners(double offset)
+{
+    var (a, b, c, d) = (At(start, offset, 0), At(arc.StartStation, offset, 0), At(arc.EndStation, offset, 0), At(end, offset, 0));
+    return new[] { a + (a - b).GetNormal() * 5, b, c, d + (d - c).GetNormal() * 5 };
+}
+Polyline Plan(double offset)
+{
+    var line = new Polyline();
+    var corners = Corners(offset);
+    for (var i = 0; i < corners.Length; i++) line.AddVertexAt(i, new Point2d(corners[i].X, corners[i].Y), i == 1 ? bulge : 0, 0, 0);
+    return line;
+}
+var planId = Keep(Plan(5.5));
+var arcsId = FeatureLine.Create("$prefix_Arcs", planId);
+var arcs = (FeatureLine)Transaction.GetObject(arcsId, OpenMode.ForWrite);
+var length = arcs.Length2D;
+// One grade along the whole line, so that the height follows from the distance along it alone.
+var points = arcs.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints);
+var radius = arc.Radius + (arc.Clockwise ? -5.5 : 5.5);
+var distances = new[] { 0, 5 + arc.StartStation - start, 5 + arc.StartStation - start + radius * Math.Abs(arc.Delta), length };
+for (var i = 0; i < points.Count; i++) arcs.SetPointElevation(i, 99.4 + 0.01 * distances[i]);
+var oldId = Keep(new Polyline2d(Poly2dType.SimplePoly, new Point3dCollection(Corners(5.0)), 0, false, 0, 0, new DoubleCollection(new[] { 0, bulge, 0, 0 })));
+return new { spatial = spatialId.Handle.ToString(), straight = straightId.Handle.ToString(), plan = planId.Handle.ToString(), arcs = arcsId.Handle.ToString(), old = oldId.Handle.ToString(),
+    arcPoints = points.Count, curves = arcs.CurvesCount, length, expectedLength = distances[2] + end - arc.EndStation + 5, arcStart = arc.StartStation, arcEnd = arc.EndStation, radius = arc.Radius, clockwise = arc.Clockwise };`],
+
+  // Lanes on both sides of an axis, one region, with a corridor surface of the top links when asked.
+  corridor: ["write", `${ID}${LANES}var assemblyId = CivilDoc.AssemblyCollection.Add("$prefix_$name", AssemblyType.UndividedCrownedRoad, new Point3d(900, $y, 0));
+Lanes((Assembly)Transaction.GetObject(assemblyId, OpenMode.ForWrite), "$prefix_$name", new Point3d(900, $y, 0));
+var corridorId = CivilDoc.CorridorCollection.Add("$prefix_$name", "Axis", Id("$alignment"), Id("$profile"), "Whole", assemblyId);
+var corridor = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForWrite);
+var region = corridor.Baselines[0].BaselineRegions[0];
+if ($spacing > 0)
+{
+    var setting = region.AppliedAssemblySetting;
+    setting.CorridorAlongCurvesOption = CorridorAlongCurveOption.CurveAtIncrement;
+    setting.FrequencyAlongTangents = setting.FrequencyAlongCurves = setting.FrequencyAlongSpirals = setting.FrequencyAlongProfileCurves = $spacing;
+    var top = corridor.CorridorSurfaces.Add("$prefix_$name_Top");
+    top.AddLinkCode("Top", true);
+}
+corridor.Rebuild();
+return new { success = true, corridor = corridor.Handle.ToString(), region = region.RegionGUID.ToString(), right = "$prefix_$name_Right", left = "$prefix_$name_Left", stations = region.SortedStations().Length,
+    slots = region.GetTargets().Cast<SubassemblyTargetInfo>().Select(t => new { t.LogicalName, type = t.TargetType.ToString(), t.SubassemblyName, t.AssemblyGroupName }).ToList() };`],
+
+  // The built points with a code on one side: [station, offset, height, then the same point's station,
+  // offset and design height on another alignment, then its distance and height from a line], null where there is none.
+  edges: ["query", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
+var other = "$other" == "" ? null : (Alignment)Transaction.GetObject(Id("$other" == "" ? "0" : "$other"), OpenMode.ForRead);
+var profile = "$levels" == "" ? null : (Profile)Transaction.GetObject(Id("$levels" == "" ? "0" : "$levels"), OpenMode.ForRead);
+var line = "$line" == "" ? null : (Curve)Transaction.GetObject(Id("$line" == "" ? "0" : "$line"), OpenMode.ForRead);
+var baseline = corridor.Baselines[0];
+var rows = new List<double?[]>();
+foreach (var station in baseline.SortedStations().Distinct())
+    foreach (AppliedSubassembly part in baseline.GetAppliedAssemblyAtStation(station).GetAppliedSubassemblies())
+        foreach (CalculatedPoint p in part.Points)
+        {
+            var at = p.StationOffsetElevationToBaseline;
+            if (at.Y * $side <= 0 || !p.CorridorCodes.Cast<string>().Contains("$code")) continue;
+            var row = new double?[8];
+            (row[0], row[1], row[2]) = (station, at.Y, p.XYZ.Z);
+            if (other != null)
+            {
+                double s = 0, o = 0;
+                try
+                {
+                    other.StationOffset(p.XYZ.X, p.XYZ.Y, ref s, ref o);
+                    (row[3], row[4]) = (s, o);
+                    if (profile != null && s >= profile.StartingStation && s <= profile.EndingStation) row[5] = profile.ElevationAt(s);
+                }
+                catch (Autodesk.Civil.PointNotOnEntityException) { }
+            }
+            if (line != null)
+            {
+                var close = line.GetClosestPointTo(new Point3d(p.XYZ.X, p.XYZ.Y, 0), Vector3d.ZAxis, false);
+                (row[6], row[7]) = (Math.Sqrt((close.X - p.XYZ.X) * (close.X - p.XYZ.X) + (close.Y - p.XYZ.Y) * (close.Y - p.XYZ.Y)), close.Z);
+            }
+            rows.Add(row);
+        }
+return new { corridor.IsOutOfDate, rows };`],
+
+  liftFeature: ["write", `${ID}var line = (FeatureLine)Transaction.GetObject(Id("$line"), OpenMode.ForWrite);
+var points = line.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints);
+for (var i = 0; i < points.Count; i++) line.SetPointElevation(i, points[i].Z + $by);
+return new { points = points.Count, corridorOutOfDate = ((Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead)).IsOutOfDate };`],
+
+  widerOffset: ["write", `${ID}var line = (Alignment)Transaction.GetObject(Id("$other"), OpenMode.ForWrite);
+line.OffsetAlignmentInfo.NominalOffset = $by;
+return new { offset = line.OffsetAlignmentInfo.NominalOffset, corridorOutOfDate = ((Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead)).IsOutOfDate };`],
+
+  // Lanes with the first stock side slope that has a surface slot, on both sides.
+  daylight: ["write", `${ID}${LANES}var tried = new List<object>();
+var n = 0;
+foreach (var className in new[] { "DaylightStandard", "DaylightGeneral", "DaylightMaxWidth", "DaylightInsideROW", "BasicSideSlopeCutDitch", "LinkSlopeToSurface", "LinkSlopetoSurface", "DaylightBench" })
+{
+    n++;
+    var place = new Point3d(900, 2700 + 20 * n, 0);
+    ObjectId slopeId;
+    try { slopeId = CivilDoc.SubassemblyCollection.ImportStockSubassembly("$prefix_Slope" + n + "_Right", "Subassembly." + className, place); }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { tried.Add(new { className, error = ex.GetType().Name + ": " + ex.Message }); continue; }
+    var assemblyId = CivilDoc.AssemblyCollection.Add("$prefix_Slope" + n, AssemblyType.UndividedCrownedRoad, place);
+    var assembly = (Assembly)Transaction.GetObject(assemblyId, OpenMode.ForWrite);
+    Lanes(assembly, "$prefix_SlopeLane" + n, place);
+    var parts = assembly.Groups.Cast<AssemblyGroup>().SelectMany(g => g.GetSubassemblyIds().Cast<ObjectId>())
+        .Select(id => (Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForWrite)).ToList();
+    Autodesk.Civil.DatabaseServices.Point Edge(string side)
+    {
+        var lane = parts.First(p => p.Name.EndsWith(side));
+        for (var i = 0; i < lane.Points.Count; i++) if (lane.Points[i].Codes.Cast<string>().Contains("ETW")) return lane.Points[i];
+        return lane.Points[lane.Points.Count - 1];
+    }
+    var slope = (Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(slopeId, OpenMode.ForWrite);
+    slope.Side = SubassemblySideType.Right;
+    assembly.AddSubassembly(slopeId, Edge("_Right"));
+    var leftId = assembly.MirrorSubassembly(slopeId, Edge("_Left"));
+    ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(leftId, OpenMode.ForWrite)).Name = "$prefix_Slope" + n + "_Left";
+    var corridorId = CivilDoc.CorridorCollection.Add("$prefix_Slope" + n, "Axis", Id("$alignment"), Id("$profile"), "Whole", assemblyId);
+    var corridor = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForWrite);
+    var slots = corridor.Baselines[0].BaselineRegions[0].GetTargets().Cast<SubassemblyTargetInfo>()
+        .Select(t => new { t.LogicalName, type = t.TargetType.ToString(), t.SubassemblyName, t.AssemblyGroupName }).ToList();
+    tried.Add(new { className, error = slots.Any(s => s.type == "Surface") ? null : "no surface slot" });
+    if (!slots.Any(s => s.type == "Surface")) continue;
+    var top = corridor.CorridorSurfaces.Add("$prefix_SlopeTop");
+    top.AddLinkCode("Top", true);
+    corridor.Rebuild();
+    return new { success = true, className, corridor = corridor.Handle.ToString(), region = corridor.Baselines[0].BaselineRegions[0].RegionGUID.ToString(), ownSurface = top.SurfaceId.Handle.ToString(), slots, tried };
+}
+return new { success = false, className = (string)null, corridor = (string)null, region = (string)null, ownSurface = (string)null, slots = (object)null, tried };`],
+
+  // The outermost built point of each side at every station: [station, offset, x, y, z].
+  outermost: ["query", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
+var baseline = corridor.Baselines[0];
+var rows = new List<double[]>();
+var codes = new SortedSet<string>(StringComparer.Ordinal);
+foreach (var station in baseline.SortedStations().Distinct())
+{
+    var points = baseline.GetAppliedAssemblyAtStation(station).Points.Cast<CalculatedPoint>().OrderBy(p => p.StationOffsetElevationToBaseline.Y).ToList();
+    if (points.Count == 0) continue;
+    foreach (var p in new[] { points[0], points[points.Count - 1] })
+    {
+        rows.Add(new[] { station, p.StationOffsetElevationToBaseline.Y, p.XYZ.X, p.XYZ.Y, p.XYZ.Z });
+        foreach (var code in p.CorridorCodes.Cast<string>()) codes.Add(code);
+    }
+}
+return new { codes, rows };`],
+
+  // An offset assembly 15 units to the right with a lane of its own. Each step says what happened.
+  offsetCorridor: ["write", `${ID}${LANES}var log = new List<string>();
+void Try(string what, Action action) { try { action(); log.Add(what + ": ok"); } catch (System.Exception ex) when (ex is not OperationCanceledException) { log.Add(what + ": " + ex.GetType().Name + " " + ex.Message); } }
+var place = new Point3d(900, 2950, 0);
+var assemblyId = CivilDoc.AssemblyCollection.Add("$prefix_Side", AssemblyType.UndividedCrownedRoad, place);
+var assembly = (Assembly)Transaction.GetObject(assemblyId, OpenMode.ForWrite);
+Lanes(assembly, "$prefix_Main", place);
+Try("offset assembly", () => assembly.OffsetAssemblies.Add("$prefix_Path", new Vector2d(15, 0)));
+Try("its lane", () =>
+{
+    var laneId = CivilDoc.SubassemblyCollection.ImportStockSubassembly("$prefix_PathLane", "${LANE}", place + new Vector3d(15, 0, 0));
+    ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(laneId, OpenMode.ForWrite)).Side = SubassemblySideType.Right;
+    assembly.OffsetAssemblies[0].AddSubassembly(laneId);
+});
+var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection.Add("$prefix_Side", "Axis", Id("$alignment"), Id("$profile"), "Whole", assemblyId), OpenMode.ForWrite);
+Try("rebuild", () => corridor.Rebuild());
+return new { success = true, corridor = corridor.Handle.ToString(), region = corridor.Baselines[0].BaselineRegions[0].RegionGUID.ToString(), log };`],
+
+  // The slots that are neither surface, width nor elevation, set without a recipe.
+  offsetTargets: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
+var region = corridor.Baselines[0].BaselineRegions[0];
+var infos = region.GetTargets();
+var log = new List<string>();
+foreach (SubassemblyTargetInfo info in infos)
+{
+    var id = info.TargetType == SubassemblyLogicalNameType.Alignment ? Id("$other") : info.TargetType == SubassemblyLogicalNameType.Profile ? Id("$levels") : ObjectId.Null;
+    if (id.IsNull) continue;
+    try { info.TargetIds = new ObjectIdCollection(new[] { id }); log.Add(info.TargetType + " " + info.LogicalName + ": set"); }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { log.Add(info.TargetType + " " + info.LogicalName + ": " + ex.GetType().Name + " " + ex.Message); }
+}
+if (log.Count > 0) region.SetTargets(infos);
+corridor.Rebuild();
+return new { log };`],
+
+  // Slots, offset baselines and what is built on them.
+  offsetState: ["query", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
+var region = corridor.Baselines[0].BaselineRegions[0];
+string Hex(ObjectId id) => id.IsNull ? null : id.Handle.ToString();
+object Read(Func<object> value) { try { return value(); } catch (System.Exception ex) when (ex is not OperationCanceledException) { return ex.GetType().Name + ": " + ex.Message; } }
+var slots = region.GetTargets().Cast<SubassemblyTargetInfo>()
+    .Select(t => new { t.LogicalName, t.DisplayName, type = t.TargetType.ToString(), t.SubassemblyName, t.AssemblyGroupName, targets = t.TargetIds.Cast<ObjectId>().Select(Hex).ToList() }).ToList();
+var offsets = new List<object>();
+foreach (OffsetBaseline o in region.OffsetBaselines)
+    offsets.Add(new { name = Read(() => o.Name), kind = Read(() => o.BaselineType.ToString()), alignment = Read(() => Hex(o.AlignmentId)), profile = Read(() => Hex(o.ProfileId)),
+        start = Read(() => o.StartStation), end = Read(() => o.EndStation), startOnMain = Read(() => o.StartStationOnMainBaseline), endOnMain = Read(() => o.EndStationOnMainBaseline),
+        at100 = Read(() => o.GetOffsetElevationFromMainBaselineStation(100).ToString()) });
+var station = corridor.Baselines[0].SortedStations().OrderBy(s => Math.Abs(s - 100)).First();
+var parts = new List<object>();
+foreach (AppliedSubassembly part in corridor.Baselines[0].GetAppliedAssemblyAtStation(station).GetAppliedSubassemblies())
+{
+    var name = Read(() => ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(part.SubassemblyId, OpenMode.ForRead)).Name);
+    parts.Add(new { name, points = part.Points.Cast<CalculatedPoint>().Select(p => new { codes = string.Join("+", p.CorridorCodes.Cast<string>()), offset = p.StationOffsetElevationToBaseline.Y, z = p.XYZ.Z }).ToList() });
+}
+return new { corridor.IsOutOfDate, slots, offsets, station, parts };`],
+
+  // The parts of an alignment and its critical stations.
+  axisParts: ["query", `${ID}var axis = (Alignment)Transaction.GetObject(Id("$alignment"), OpenMode.ForRead);
+var parts = new List<object>();
+for (var i = 0; i < axis.Entities.Count; i++)
+{
+    var entity = axis.Entities.GetEntityByOrder(i);
+    for (var j = 0; j < entity.SubEntityCount; j++) parts.Add(new { type = entity[j].SubEntityType.ToString(), from = entity[j].StartStation, to = entity[j].EndStation });
+}
+return new { parts, critical = axis.SuperelevationCriticalStations.Cast<SuperelevationCriticalStation>().Select(c => c.Station).ToList() };`],
+
+  critical: ["write", `${ID}var axis = (Alignment)Transaction.GetObject(Id("$alignment"), OpenMode.ForWrite);
+foreach (var station in new double[] { $stations })
+    axis.SuperelevationCriticalStations.Add(station, SuperelevationCriticalStationType.Manual, SuperelevationAttainmentRegionType.BeginingAttainmentRegion);
+return axis.SuperelevationCriticalStations.Count;`],
+
+  built: ["query", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
+return corridor.Baselines[0].BaselineRegions[0].SortedStations();`],
+
+  // A line 6 units right of the axis from station 10 to 100, with an arc from 40 to 70.
+  arcTarget: ["write", `${ID}var axis = (Alignment)Transaction.GetObject(Id("$alignment"), OpenMode.ForRead);
+var space = (BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(Database), OpenMode.ForWrite);
+var line = new Polyline();
+var i = 0;
+foreach (var (station, bulge) in new[] { (10.0, 0.0), (40.0, 0.3), (70.0, 0.0), (100.0, 0.0) })
+{
+    double x = 0, y = 0;
+    axis.PointLocation(station, 6, ref x, ref y);
+    line.AddVertexAt(i++, new Point2d(x, y), bulge, 0, 0);
+}
+space.AppendEntity(line);
+Transaction.AddNewlyCreatedDBObject(line, true);
+return line.Handle.ToString();`],
+
+  // Largest difference between the built centre points and the profile.
+  crown: ["query", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
+var baseline = corridor.Baselines[0];
+var profile = (Profile)Transaction.GetObject(baseline.ProfileId, OpenMode.ForRead);
+var differences = baseline.SortedStations().Distinct().Select(station => (station, tops: baseline.GetAppliedAssemblyAtStation(station).Points.Cast<CalculatedPoint>()
+        .Where(p => Math.Abs(p.StationOffsetElevationToBaseline.Y) < 0.001).Select(p => p.XYZ.Z).ToList()))
+    .Where(t => t.tops.Count > 0).Select(t => Math.Abs(t.tops.Max() - profile.ElevationAt(t.station))).ToList();
+return new { checkedStations = differences.Count, worst = differences.Max(), corridor.IsOutOfDate };`],
+
+  // Everything of one corridor that a write could change: targets, spacing, and a hash of every built point.
+  state: ["query", `${ID}var culture = System.Globalization.CultureInfo.InvariantCulture;
+var regions = new List<object>();
+object built = null;
+if ("$corridor" != "")
+{
+    var corridor = (Corridor)Transaction.GetObject(Id("$corridor" == "" ? "0" : "$corridor"), OpenMode.ForRead);
+    var text = new System.Text.StringBuilder();
+    var points = 0;
+    foreach (Baseline baseline in corridor.Baselines)
+    {
+        foreach (BaselineRegion region in baseline.BaselineRegions)
+        {
+            var s = region.AppliedAssemblySetting;
+            regions.Add(new { region.Name, stations = region.SortedStations().Length, targets = region.GetTargets().Cast<SubassemblyTargetInfo>().Select(t => string.Join("+", t.TargetIds.Cast<ObjectId>().Select(id => id.Handle.ToString()))).ToList(),
+                spacing = new[] { s.FrequencyAlongTangents, s.FrequencyAlongCurves, s.FrequencyAlongSpirals, s.FrequencyAlongProfileCurves, s.MODAlongCurves }, rule = s.CorridorAlongCurvesOption.ToString() });
+        }
+        foreach (var station in baseline.SortedStations().Distinct())
+            foreach (CalculatedPoint p in baseline.GetAppliedAssemblyAtStation(station).Points)
+            {
+                points++;
+                text.Append(string.Format(culture, "{0:F5} {1:F5} {2:F5};", p.XYZ.X, p.XYZ.Y, p.XYZ.Z));
+            }
+    }
+    var hash = System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(text.ToString()))).Substring(0, 16);
+    built = new { points, hash, corridor.IsOutOfDate };
+}
+var levels = "$profile" == "" ? null : ((Profile)Transaction.GetObject(Id("$profile" == "" ? "0" : "$profile"), OpenMode.ForRead)).PVIs.Cast<ProfilePVI>().Select(p => new[] { p.Station, p.Elevation }).ToList();
+var space = (BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(Database), OpenMode.ForRead);
+return new { regions, built, levels, objects = space.Cast<ObjectId>().Count(), alignments = CivilDoc.GetAlignmentIds().Count, surfaces = CivilDoc.GetSurfaceIds().Count,
+    corridors = CivilDoc.CorridorCollection.Count, assemblies = CivilDoc.AssemblyCollection.Count, subassemblies = CivilDoc.SubassemblyCollection.Count };`],
+
+  erase: ["write", `${ID}foreach (var handle in new[] { $handles }) Transaction.GetObject(Id(handle), OpenMode.ForWrite).Erase();
+return true;`],
+
+  // Civil 3D's own call for a data reference to one object of another drawing. It needs no working folder.
+  // The class is looked up by name, because its assembly is not among this repository's references.
+  reference: ["write", `var shortcuts = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "AeccDataShortcutMgd")?.GetType("Autodesk.Civil.DataShortcuts.DataShortcuts")
+    ?? Type.GetType("Autodesk.Civil.DataShortcuts.DataShortcuts, AeccDataShortcutMgd");
+if (shortcuts == null) return RejectWrite("AeccDataShortcutMgd is not loaded.");
+var kinds = shortcuts.Assembly.GetType("Autodesk.Civil.DataShortcuts.DataShortcutEntityType");
+var create = shortcuts.GetMethod("CreateReference", new[] { typeof(Database), typeof(string), typeof(string), kinds });
+var made = new List<object>();
+foreach (var (name, kind) in new[] { $wanted })
+{
+    try
+    {
+        var ids = (ObjectIdCollection)create.Invoke(null, new object[] { Database, @"$source", name, Enum.Parse(kinds, kind) });
+        foreach (ObjectId id in ids) made.Add(new { name, kind, type = id.ObjectClass.Name, handle = id.Handle.ToString() });
+    }
+    catch (System.Reflection.TargetInvocationException ex) { made.Add(new { name, kind, type = "error " + ex.InnerException?.GetType().Name + ": " + ex.InnerException?.Message, handle = (string)null }); }
+}
+return made;`],
+};
+
+const GROUPS = ["targets", "surface", "offset", "spirals", "undo", "reference"];
+const options = parseArguments({ name: NAME, groups: GROUPS, bodies: BODIES, sample: {
+  prefix: "X", surface: "X", alignment: "1F", profile: "1F", corridor: "1F", name: "Main", y: "2650", spacing: "5.0", other: "1F", levels: "1F", line: "1F", side: "1", code: "ETW", by: "0.25",
+  stations: "1.0, 2.0", handles: '"1F"', source: "C:\\x.dwg", wanted: '("a", "Alignment"), ("b", "Surface")' } });
+
+await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (live) => {
+  const { step, need, note, print, recipe, read, write, make, refused, styles } = live;
+  const wants = (group) => options.groups.includes(group);
+  const ground = styles.surface;
+  const alignment = async (name, pis) => write({ skill: "create_alignment_from_pis", params: { alignmentName: `${PREFIX}_${name}`, alignmentStyleName: styles.alignmentStyle, alignmentLabelSetName: styles.alignmentLabelSet, pis } }, `alignment ${name}`);
+  const profile = async (name, alignmentHandle, pviData) => (await write({ skill: "create_design_profile_from_pvis", params: { alignmentHandle, profileName: `${PREFIX}_${name}`, profileStyleName: styles.profileStyle, profileLabelSetName: styles.profileLabelSet, pviData } }, `profile ${name}`)).handle;
+  const offsetAlignment = async (name, parentAlignmentHandle, offset) => (await write({ skill: "create_offset_alignments", params: { parentAlignmentHandle, offsets: [[`${PREFIX}_${name}`, offset]] } }, `offset alignment ${name}`)).created[0].handle;
+  const audit = (corridorHandle, extra = {}) => recipe("corridor_target_audit", { corridorHandle, ...extra });
+  const slotOf = async (road, type, subassemblyName) => (await audit(road.corridor)).targetMappings.find((slot) => slot.targetType === type && slot.subassemblyName === subassemblyName);
+  /** One slot of the whole corridor through the recipe; no handles empty it. */
+  const setTarget = (road, slot, handles, extra = {}) => ({ skill: "set_corridor_region_targets", params: { corridorHandle: road.corridor, logicalName: slot.parameterLogicalName, targetType: slot.targetType,
+    subassemblyName: slot.subassemblyName, regionNamePattern: "*", ...(handles.length ? { targetHandles: handles } : { mode: "clear" }), ...extra } });
+  const rebuild = (corridorHandle, extra = {}) => write({ skill: "rebuild_corridors", params: { corridorHandles: [corridorHandle], onlyOutOfDate: false, ...extra } }, "rebuild");
+  const checkOf = (road, slot) => recipe(slot.targetType === "Offset" ? "corridor_offset_check" : "corridor_elevation_check",
+    { corridorHandle: road.corridor, regionGuid: road.region, regionSlot: slot.regionSlot, expectedLogicalName: slot.parameterLogicalName, edgeCode: "ETW" });
+  const brief = (data) => data && ({ success: data.success, error: data.error, status: data.status, inspected: data.inspected, counts: data.counts, edgeCounts: data.edgeCounts, worst: data.worstDifference, runs: data.runs, targets: data.targets, rows: data.rows?.slice?.(0, 3), note: data.note });
+  const edges = (road, values = {}) => read("edges", { corridor: road.corridor, side: 1, code: "ETW", other: "", levels: "", line: "", ...values });
+
+  // --- S: the road the targets are tried on --------------------------------------
+  const axis = {};
+  await need("S4 axis with an arc, two profiles", async () => {
+    const made = await alignment("Axis", [[1030, 1950, 0, 0, 0], [1200, 2050, 150, 0, 0], [1370, 1950, 0, 0, 0]]);
+    axis.alignment = made.handle;
+    axis.end = made.endStation;
+    axis.profile = await profile("Design", made.handle, [[0, 100, 0], [90, 102, 40], [220, 104, 60], [axis.end, 105, 0]]);
+    return [axis.end > 350 && Boolean(axis.profile), axis];
+  });
+
+  if (wants("targets")) {
+    let road;
+    let lines;
+    const own = {};
+    await need("T1 lines, alignments and a corridor", async () => {
+      lines = await make("lines", axis, "target lines");
+      own.edge = await offsetAlignment("Edge", axis.alignment, 6);
+      own.low = await profile("Low", axis.alignment, [[0, 99.6, 0], [120, 101.9, 50], [axis.end, 104.1, 0]]);
+      const side = await alignment("Side", [[1024.4, 1939.8, 0, 0, 0], [1200, 2041.9, 140, 0, 0], [1374.6, 1938, 0, 0, 0]]);
+      Object.assign(own, { side: side.handle, sideEnd: side.endStation });
+      own.sideLevels = await profile("SideLevels", side.handle, [[0, 99.5, 0], [150, 102.4, 60], [side.endStation, 104.3, 0]]);
+      road = await make("corridor", { ...axis, name: "Main", y: 2650, spacing: 0 }, "corridor");
+      return [near(lines.length, lines.expectedLength, 0.001) && lines.curves === 1 && road.slots.some((s) => s.type === "Offset") && road.slots.some((s) => s.type === "Elevation"), { lines, own, road }];
+    });
+    const width = await slotOf(road, "Offset", road.right);
+    const height = await slotOf(road, "Elevation", road.right);
+    // The distance along the feature line with the arc: the axis' own, and on the arc in proportion to the radius.
+    const [r, inner] = [lines.radius, lines.radius + (lines.clockwise ? -5.5 : 5.5)];
+    const along = (s) => 5 + Math.min(s, lines.arcStart) + (Math.max(0, Math.min(s, lines.arcEnd) - lines.arcStart) * inner) / r + Math.max(0, s - lines.arcEnd);
+    const kinds = [
+      { id: "T2 offset alignment as width", offset: own.edge, values: { other: own.edge }, plan: (row) => row[1] - 6 },
+      { id: "T3 another alignment as width, its profile as height", offset: own.side, elevation: own.sideLevels, values: { other: own.side, levels: own.sideLevels }, plan: (row) => row[4], level: (row) => row[2] - row[5] },
+      { id: "T4 a second profile of the axis as height", offset: own.edge, elevation: own.low, values: { other: axis.alignment, levels: own.low }, plan: (row) => row[1] - 6, level: (row) => row[2] - row[5] },
+      { id: "T5 feature line without arcs", offset: lines.straight, elevation: lines.straight, values: { line: lines.spatial }, plan: (row) => row[6], level: (row) => row[2] - row[7] },
+      { id: "T6 feature line with an arc", offset: lines.arcs, elevation: lines.arcs, plan: (row) => row[1] - 5.5, level: (row) => row[2] - (99.4 + 0.01 * along(row[0])) },
+      { id: "T7 polyline with an arc as width", offset: lines.plan, values: { line: lines.plan }, plan: (row) => row[6] },
+      { id: "T8 old 2D polyline as width", offset: lines.old, plan: (row) => row[1] - 5 },
+    ];
+    for (const kind of kinds) {
+      await step(kind.id, async () => {
+        const set = [await write(setTarget(road, width, [kind.offset]), `${kind.id}: width`), await write(setTarget(road, height, kind.elevation ? [kind.elevation] : [], { rebuild: true }), `${kind.id}: height`)];
+        const now = await audit(road.corridor, { projectTargets: true });
+        const slots = [width, height].map((slot) => now.targetMappings.find((item) => item.mappingIndex === slot.mappingIndex));
+        const { rows } = await edges(road, kind.values);
+        // An offset alignment ends exactly on the first and the last section line; those two are listed, not judged.
+        const off = rows.filter((row) => !near(kind.plan(row), 0, 0.001) || (kind.level && !near(kind.level(row), 0, 0.001)));
+        const inside = off.filter((row) => row[0] > 0.001 && row[0] < axis.end - 0.001);
+        const plan = await checkOf(road, width);
+        const level = kind.elevation ? await checkOf(road, height) : null;
+        const judged = (data) => data.success === true && !data.counts?.differs && !data.edgeCounts?.noAgreement;
+        return [set[0].mappingsMatched === 1 && same(slots.map((slot) => slot.targets.map((t) => t.handle)), [[kind.offset], kind.elevation ? [kind.elevation] : []]) && rows.length > 10 && inside.length === 0
+          && judged(plan) && (!level || judged(level)),
+          { slots: slots.map((slot) => slot.targets), warnings: now.warningCounts, sections: rows.length, off: off.slice(0, 5), inside: inside.length, plan: brief(plan), level: brief(level) }];
+      });
+    }
+    await step("T9 a wrong target is refused", async () => {
+      const before = (await audit(road.corridor)).targetMappings.map((slot) => slot.targets.map((t) => t.handle));
+      const rows = [
+        await refused(setTarget(road, width, [own.low]), /cannot be a target/i, "a profile as width"),
+        await refused(setTarget(road, width, [ground]), /cannot be a target/i, "a surface as width"),
+        await refused(setTarget(road, height, [own.edge]), /cannot be a target/i, "an alignment as height"),
+        await refused(setTarget(road, height, [lines.plan]), /cannot be a target/i, "a 2D polyline as height"),
+      ];
+      return [rows.every((row) => row.ok) && same(before, (await audit(road.corridor)).targetMappings.map((slot) => slot.targets.map((t) => t.handle))), { rows }];
+    });
+
+    // Does the corridor notice that a target has moved? A 3D polyline needed rereadTargets.
+    const moved = async (id, prepare, move, slot, by) => {
+      await step(id, async () => {
+        await prepare();
+        const start = (await edges(road)).rows;
+        const result = await move();
+        const shift = async () => {
+          const now = await edges(road);
+          const k = slot === width ? 1 : 2;
+          const shifts = now.rows.filter((row) => row[0] > 0.001 && row[0] < axis.end - 0.001).map((row) => row[k] - (start.find((old) => old[0] === row[0])?.[k] ?? NaN));
+          return { outOfDate: now.IsOutOfDate, least: Math.min(...shifts), most: Math.max(...shifts) };
+        };
+        const before = { ...(await shift()), check: brief(await checkOf(road, slot)) };
+        await rebuild(road.corridor);
+        const plain = await shift();
+        await rebuild(road.corridor, { rereadTargets: true });
+        const reread = { ...(await shift()), check: brief(await checkOf(road, slot)) };
+        const follows = (item) => near(item.least, by, 0.001) && near(item.most, by, 0.001);
+        return [follows(reread), { result, before, followsPlainRebuild: follows(plain), plain, reread }];
+      });
+    };
+    await moved("T10 a feature line is lifted", async () => {
+      await write(setTarget(road, width, [lines.straight]), "feature line as width");
+      await write(setTarget(road, height, [lines.straight], { rebuild: true }), "feature line as height");
+    }, () => make("liftFeature", { line: lines.straight, corridor: road.corridor, by: 0.25 }, "lift the feature line"), height, 0.25);
+    await moved("T11 an offset alignment gets another offset", async () => {
+      await write(setTarget(road, height, []), "no height target");
+      await write(setTarget(road, width, [own.edge], { rebuild: true }), "offset alignment as width");
+    }, () => make("widerOffset", { other: own.edge, corridor: road.corridor, by: 6.5 }, "offset 6.5"), width, 0.5);
+    await moved("T12 a profile that is a height target is raised", async () => {
+      await write(setTarget(road, height, [own.low], { rebuild: true }), "profile as height");
+    }, async () => {
+      const edited = await write({ skill: "edit_design_profile_pvis", params: { profileHandle: own.low, expectedAlignmentHandle: axis.alignment, raiseBy: 0.1 } }, "raise the target profile");
+      const uses = edited.corridorsToRebuild.find((item) => item.handle === road.corridor)?.uses;
+      if (!uses?.includes("elevation target")) throw new Error(`corridorsToRebuild: ${JSON.stringify(edited.corridorsToRebuild)}`);
+      return edited.corridorsToRebuild;
+    }, height, 0.1);
+  }
+
+  // --- G: surfaces ------------------------------------------------------------------
+  if (wants("surface")) {
+    let road;
+    const have = await step("G1 a side slope with a surface slot", async () => {
+      road = await make("daylight", axis, "corridor with side slopes");
+      return [Boolean(road.corridor), road];
+    });
+    if (have) {
+      const slots = (await audit(road.corridor)).targetMappings.filter((slot) => slot.targetType === "Surface");
+      const name = slots[0].parameterLogicalName;
+      const surfaceTarget = (handle, extra = {}) => ({ skill: "set_corridor_region_targets", params: { corridorHandle: road.corridor, logicalName: name, targetType: "Surface", regionNamePattern: "*", targetHandles: [handle], ...extra } });
+      const plane = (x, y) => 100 + 0.015 * (x - 1000) + 0.02 * (y - 2000);
+      const lands = async (lift) => {
+        const { rows, codes } = await read("outermost", road);
+        const off = rows.filter(([, , x, y, z]) => !near(z, plane(x, y) + lift, 0.001));
+        return { ok: rows.length > 20 && off.length === 0, points: rows.length, off: off.length, first: off.slice(0, 4).map((row) => [...row, plane(row[2], row[3]) + lift]), codes };
+      };
+      await note("G1b without a target", () => lands(0));
+      await step("G2 the side slopes end on the ground", async () => {
+        const set = await write(surfaceTarget(ground, { expectedMappings: slots.length, rebuild: true }), "ground as target");
+        const result = await lands(0);
+        const data = await audit(road.corridor, { projectTargets: true });
+        return [set.mappingsChanged === slots.length && result.ok, { mappings: set.mappings, result, warnings: data.warningCounts, slot: data.targetMappings.find((slot) => slot.targetType === "Surface") }];
+      });
+      await step("G3 another surface, 0.5 higher", async () => {
+        const points = [[980, 1880], [1420, 1880], [1420, 2100], [980, 2100], [1200, 1990]].map(([x, y]) => [x, y, round3(plane(x, y) + 0.5)]);
+        const raised = (await write({ skill: "create_tin_surface", params: { surfaceName: `${PREFIX}_Raised`, points } }, "raised surface")).handle;
+        const set = await write(surfaceTarget(raised, { rebuild: true }), "raised surface as target");
+        const result = await lands(0.5);
+        road.raised = raised;
+        return [set.mappingsChanged === slots.length && result.ok, { raised, result }];
+      });
+      await step("G4 wrong surfaces are refused", async () => {
+        const volume = await write({ skill: "create_tin_volume_surface", params: { baseSurfaceHandle: ground, comparisonSurfaceHandle: road.raised, volumeSurfaceName: `${PREFIX}_Volume` } }, "volume surface");
+        const rows = [
+          await refused(surfaceTarget(road.ownSurface), /same corridor/i, "the corridor's own surface"),
+          await refused(surfaceTarget(volume.handle), /cannot be a target/i, "a volume surface"),
+          await refused(surfaceTarget(axis.alignment), /cannot be a target/i, "an alignment as surface"),
+          await refused(surfaceTarget(ground, { targetHandles: [ground, road.raised] }), /one surface/i, "two surfaces"),
+        ];
+        return [rows.every((row) => row.ok), { volume: volume.handle, rows }];
+      });
+    }
+  }
+
+  // --- O: offset assembly and offset baseline ----------------------------------------
+  if (wants("offset")) {
+    let road;
+    const state = () => read("offsetState", { corridor: road.corridor });
+    const have = await step("O1 a corridor with an offset assembly", async () => {
+      road = await make("offsetCorridor", axis, "corridor with an offset assembly");
+      const now = await state();
+      return [now.slots.some((slot) => slot.SubassemblyName === `${PREFIX}_PathLane`), { log: road.log, now }];
+    });
+    if (have) {
+      const path15 = {};
+      path15.alignment = await offsetAlignment("Path", axis.alignment, 20);
+      const { to: end } = (await read("axisParts", path15)).parts.at(-1);
+      path15.profile = await profile("PathLevels", path15.alignment, [[0, 101, 0], [150, 103, 40], [round3(end - 0.001), 105.2, 0]]);
+      await step("O2 its alignment and profile set by the API", async () => {
+        const set = await make("offsetTargets", { ...road, other: path15.alignment, levels: path15.profile }, "offset alignment and profile");
+        const now = await state();
+        return [now.offsets.some((item) => item.alignment === path15.alignment && item.profile === path15.profile), { set, now }];
+      });
+      await note("O3 the recipes on this corridor", async () => ({
+        inventory: await recipe("corridor_region_inventory", { corridorHandle: road.corridor }),
+        audit: await audit(road.corridor, { projectTargets: true }),
+      }));
+      const slot = (await audit(road.corridor)).targetMappings.find((item) => item.targetType === "Offset" && item.subassemblyName === `${PREFIX}_PathLane`);
+      await step("O4 a width target of the offset assembly's lane", async () => {
+        const edge = await offsetAlignment("PathEdge", axis.alignment, 25);
+        const set = await write(setTarget(road, slot, [edge], { rebuild: true }), "width target on the offset assembly");
+        const now = await state();
+        const lane = now.parts.find((part) => part.name === `${PREFIX}_PathLane`);
+        const check = await recipe("corridor_offset_check", { corridorHandle: road.corridor, regionGuid: road.region, regionSlot: slot.regionSlot, edgeCode: "ETW" });
+        return [set.mappingsChanged === 1 && Boolean(lane?.points.some((p) => near(p.offset, 25, 0.001))) && check.success === true && !check.edgeCounts?.noAgreement, { lane, slots: now.slots, offsets: now.offsets, check: brief(check), note: check.note }];
+      });
+      await step("O5 a profile edit names the offset baseline", async () => {
+        const edited = await write({ skill: "edit_design_profile_pvis", params: { profileHandle: path15.profile, expectedAlignmentHandle: path15.alignment, raiseBy: 0.2 } }, "raise the profile of the offset baseline");
+        const before = await state();
+        await rebuild(road.corridor);
+        const after = await state();
+        return [edited.corridorsToRebuild.some((item) => item.handle === road.corridor), { corridors: edited.corridorsToRebuild, before: before.parts.at(-1), after: after.parts.at(-1), outOfDate: before.IsOutOfDate }];
+      });
+      await note("O6 the section recipes on this corridor", async () => {
+        const params = { corridorHandle: road.corridor };
+        const tried = {};
+        for (const [name, extra] of [["corridor_points_by_code", { ...params, pointCodes: ["ETW"], stations: [100], stationSnapTolerance: 15 }],
+          ["corridor_applied_section", { ...params, station: 100, stationSnapTolerance: 15 }], ["road_section", { ...params, stations: [100], stationSnapTolerance: 15 }], ["corridor_summary", { corridorName: `${PREFIX}_Side` }]])
+          tried[name] = JSON.stringify(await recipe(name, extra).catch((error) => String(error?.message ?? error))).slice(0, 3000);
+        return tried;
+      });
+    }
+  }
+
+  // --- R: an axis with spirals -----------------------------------------------------
+  if (wants("spirals")) {
+    const bend = {};
+    let road;
+    let parts;
+    await need("R1 axis with spirals, superelevation stations and a corridor", async () => {
+      const made = await alignment("Bend", [[1030, 1950, 0, 0, 0], [1200, 2050, 120, 30, 40], [1370, 1950, 0, 0, 0]]);
+      Object.assign(bend, { alignment: made.handle, end: made.endStation });
+      bend.profile = await profile("BendDesign", made.handle, [[0, 100, 0], [90, 102, 40], [220, 104, 60], [bend.end, 105, 0]]);
+      await make("critical", { ...bend, stations: doubles([33.3, 87.7, 266.6]) }, "superelevation stations");
+      road = await make("corridor", { ...bend, name: "Bend", y: 3000, spacing: 0 }, "corridor with spirals");
+      parts = await read("axisParts", bend);
+      return [parts.parts.filter((part) => part.type === "Spiral").length === 2 && [33.3, 87.7, 266.6].every((s) => parts.critical.some((c) => near(c, s, 1e-6))), { bend, road, parts }];
+    });
+    const setFrequency = (params) => ({ skill: "set_corridor_region_frequency", params: { corridorHandle: road.corridor, regionNamePattern: "*", ...params } });
+    const frequency = async (extra) => (await recipe("corridor_region_inventory", { corridorHandle: road.corridor }, extra)).regions[0].frequency;
+    const inFile = async () => live.payload(await live.call("civil3d_query", { drawingFile: options.drawing, skill: "corridor_region_inventory", params: { corridorHandle: road.corridor } })).regions[0].frequency;
+    /** The widest gap between neighbouring sections from one station to another. */
+    const widest = (stations, from, to) => { const inside = stations.filter((s) => s >= from - 1e-6 && s <= to + 1e-6); return inside.length < 2 ? Infinity : Math.max(...inside.slice(1).map((s, i) => s - inside[i])); };
+    const has = (stations, at) => stations.some((s) => near(s, at, 0.001));
+    await step("R2 spacing on spirals and sections at superelevation stations", async () => {
+      const before = await read("built", road);
+      const set = await write(setFrequency({ alongTangents: 20, alongCurves: 8, alongSpirals: 3, curveRule: "increment", midOrdinate: 0.1, atPoints: [["horizontalGeometry", true], ["superelevation", true]], rebuild: true }), "spacing on spirals");
+      const built = await read("built", road);
+      const gaps = parts.parts.map((part) => [part.type, widest(built, part.from, part.to)]);
+      const allowed = { Line: 20, Arc: 8, Spiral: 3 };
+      const [memory, file] = [await frequency(), await inFile()];
+      return [set.regionsChanged === 1 && gaps.every(([type, gap]) => gap <= allowed[type] + 0.001) && gaps.some(([type, gap]) => type === "Line" && gap > 8) && gaps.some(([type, gap]) => type === "Arc" && gap > 3)
+        && parts.parts.every((part) => has(built, part.from) && has(built, part.to)) && parts.critical.every((s) => has(built, s)) && same(memory, file),
+        { sections: [before.length, built.length], gaps, critical: parts.critical, missing: parts.critical.filter((s) => !has(built, s)), memory, file, changes: set.regions }];
+    });
+    await step("R2b without them", async () => {
+      await write(setFrequency({ alongSpirals: 10, atPoints: [["superelevation", false]], rebuild: true }), "superelevation stations off");
+      const built = await read("built", road);
+      return [!has(built, 33.3) && !has(built, 87.7) && parts.parts.filter((part) => part.type === "Spiral").some((part) => widest(built, part.from, part.to) > 3), { built }];
+    });
+    const width = await slotOf(road, "Offset", road.right);
+    const height = await slotOf(road, "Elevation", road.right);
+    await step("R3 sections on the curve of a width target", async () => {
+      const line = await make("arcTarget", bend, "target with an arc");
+      await write(setTarget(road, width, [line], { rebuild: true }), "target with an arc as width");
+      const plain = await read("built", road);
+      const set = await write(setFrequency({ alongTargetCurves: 2, targetCurveRule: "increment", targetMidOrdinate: 0.1, atPoints: [["targetGeometry", true], ["targetStartEnd", true]], rebuild: true }), "spacing on target curves");
+      const built = await read("built", road);
+      const { rows } = await edges(road, { line });
+      const onLine = rows.filter((row) => row[0] > 10.001 && row[0] < 99.999);
+      const [memory, file] = [await frequency(), await inFile()];
+      return [[40, 70].every((s) => has(built, s)) && widest(built, 40, 70) <= 2.6 && widest(plain, 40, 70) > 3 && onLine.length > 10 && onLine.every((row) => near(row[6], 0, 0.001)) && same(memory, file),
+        { set: set.regions, plain: plain.filter((s) => s < 110), built: built.filter((s) => s < 110), off: onLine.filter((row) => !near(row[6], 0, 0.001)), ends: rows.filter((row) => near(row[0], 10, 1) || near(row[0], 100, 1)), memory, file }];
+    });
+    await step("R3b the curvature rule on the target curve", async () => {
+      await write(setFrequency({ targetCurveRule: "curvature", targetMidOrdinate: 0.02, rebuild: true }), "curvature rule on target curves");
+      const built = await read("built", road);
+      const [memory, file] = [await frequency(), await inFile()];
+      return [same(memory, file) && widest(built, 40, 70) < 5, { built: built.filter((s) => s >= 40 && s <= 70), memory, file }];
+    });
+    await step("R4 a profile edit on an axis with spirals", async () => {
+      const edited = await write({ skill: "edit_design_profile_pvis", params: { profileHandle: bend.profile, expectedAlignmentHandle: bend.alignment, movePvis: [[90, 95, 102.3]], setCurves: [[220, 40]] } }, "profile edit");
+      const before = await read("crown", road);
+      await rebuild(road.corridor);
+      const after = await read("crown", road);
+      return [edited.success === true && before.worst > 0.05 && after.checkedStations > 20 && after.worst < 0.001, { before, after, corridors: edited.corridorsToRebuild }];
+    });
+    await step("R5 an offset alignment with spirals and its profile as targets", async () => {
+      const edge = await offsetAlignment("BendEdge", bend.alignment, 6);
+      const end = (await read("axisParts", { alignment: edge })).parts.at(-1).to;
+      const levels = await profile("BendEdgeLevels", edge, [[0, 99.8, 0], [150, 102.6, 40], [round3(end - 0.001), 104.7, 0]]);
+      await write(setTarget(road, width, [edge]), "offset alignment as width");
+      await write(setTarget(road, height, [levels], { rebuild: true }), "its profile as height");
+      const { rows } = await edges(road, { other: edge, levels });
+      const off = rows.filter((row) => row[0] > 0.001 && row[0] < bend.end - 0.001 && (!near(row[1], 6, 0.001) || !near(row[2], row[5], 0.001)));
+      const [plan, level] = [await checkOf(road, width), await checkOf(road, height)];
+      return [rows.length > 20 && off.length === 0 && plan.success === true && level.success === true && !plan.edgeCounts?.noAgreement && !level.counts?.differs, { sections: rows.length, off: off.slice(0, 6), offCount: off.length, plan: brief(plan), level: brief(level) }];
+    });
+  }
+
+  // --- U: undo of corridor writes -----------------------------------------------------
+  const settled = (state) => ({ ...state, built: state.built && { points: state.built.points, hash: state.built.hash } });
+  /** A write and its undo; the drawing before and after must hold the same objects and the same built points. */
+  const undone = async (id, args, description, look, changed, saved = false) => step(id, async () => {
+    const before = await read("state", look);
+    const written = await live.commit({ ...args, saveDrawing: saved }, description);
+    const between = await read("state", { ...look, ...(changed.look?.(written.data) ?? {}) });
+    const undo = await live.undo(written.receipt.writeId, { saveDrawing: saved });
+    const after = await read("state", look);
+    const file = saved && undo.ok ? await live.readFile("state", look) : null;
+    const equal = same(settled(before), settled(after));
+    const fileEqual = !file || same(settled(before), settled(file));
+    return [undo.ok && changed.test(before, between) && equal && fileEqual, { undo, writeMs: written.receipt?.durationMs, changes: written.receipt?.changes?.modified, before, between, after: equal ? "as before" : after, file: file ? (fileEqual ? "as before" : file) : null, outOfDate: [before.built?.IsOutOfDate, after.built?.IsOutOfDate] }];
+  });
+  if (wants("undo")) {
+    const long = {};
+    let road;
+    await need("U1 a long axis and an edge line", async () => {
+      const made = await alignment("Long", [[1000, 3200, 0, 0, 0], [1700, 3500, 400, 60, 60], [2500, 3150, 350, 60, 60], [3400, 3400, 0, 0, 0]]);
+      Object.assign(long, { alignment: made.handle, end: made.endStation });
+      long.profile = await profile("LongDesign", made.handle, [[0, 120, 0], [600, 126, 200], [1300, 119, 250], [2000, 124, 200], [long.end, 121, 0]]);
+      long.edge = await offsetAlignment("LongEdge", made.handle, 6);
+      return [long.end > 2400, long];
+    });
+    const look = { corridor: "", profile: long.profile };
+    const create = { code: live.code("corridor", { ...long, name: "Long", y: 3100, spacing: "5.0" }), timeoutSeconds: 600 };
+    const more = (before, between) => between.corridors === before.corridors + 1 && between.surfaces === before.surfaces + 1 && between.built?.points > 2000;
+    const made = { look: (data) => ({ corridor: data.corridor }), test: more };
+    await undone("U2 a new corridor of some 500 sections", create, "long corridor", look, made);
+    await pause(4000);
+    await undone("U3 the same, saved", create, "long corridor, saved", look, made, true);
+    await need("U4 the corridor for the next steps", async () => {
+      road = await write(create, "long corridor to keep");
+      return [road.stations > 450, { road }];
+    });
+    const whole = { corridor: road.corridor, profile: long.profile };
+    const width = await slotOf(road, "Offset", road.right);
+    const other = { test: (before, between) => before.built.hash !== between.built.hash };
+    await undone("U5 a target with its rebuild", { ...setTarget(road, width, [long.edge], { rebuild: true }), timeoutSeconds: 600 }, "target on the long corridor", whole, other);
+    await pause(4000);
+    await undone("U6 the same, saved", { ...setTarget(road, width, [long.edge], { rebuild: true }), timeoutSeconds: 600 }, "target on the long corridor, saved", whole, other, true);
+    const denser = { skill: "set_corridor_region_frequency", params: { corridorHandle: road.corridor, regionNamePattern: "*", alongTangents: 10, alongCurves: 4, curveRule: "both", midOrdinate: 0.05, rebuild: true }, timeoutSeconds: 600 };
+    await undone("U7 another frequency with its rebuild", denser, "frequency of the long corridor", whole, other);
+    await undone("U8 the same, saved", denser, "frequency of the long corridor, saved", whole, other, true);
+    const raised = { skill: "edit_design_profile_pvis", params: { profileHandle: long.profile, expectedAlignmentHandle: long.alignment, raiseBy: 0.3 } };
+    await undone("U9 a profile edit under the corridor", raised, "raise the long profile", whole, { test: (before, between) => !same(before.levels, between.levels) }, true);
+    await undone("U10 a rebuild after a profile edit", { skill: "rebuild_corridors", params: { corridorHandles: [road.corridor], onlyOutOfDate: false }, timeoutSeconds: 600 }, "rebuild of the long corridor", whole, { test: () => true });
+  }
+
+  // --- D: a data reference ------------------------------------------------------------
+  if (wants("reference")) {
+    const source = path.join(options.out, `mcp_smoke_source_${STAMP}.dwg`);
+    const wanted = [["Shared", "Alignment"], ["SharedGround", "Surface"]];
+    await need("D1 a drawing to refer to", async () => {
+      const shared = await alignment("Shared", [[1100, 1500, 0, 0, 0], [1200, 1550, 80, 20, 20], [1300, 1500, 0, 0, 0]]);
+      const levels = await profile("SharedDesign", shared.handle, [[0, 100, 0], [100, 102, 40], [round3(shared.endStation - 0.001), 101, 0]]);
+      const surface = await write({ skill: "create_tin_surface", params: { surfaceName: `${PREFIX}_SharedGround`, points: [[1100, 1480, 100], [1300, 1480, 101], [1300, 1580, 102], [1100, 1580, 103], [1200, 1530, 104]] } }, "surface to share");
+      fs.copyFileSync(options.drawing, source);
+      await make("erase", { handles: [levels, shared.handle, surface.handle].map((handle) => `"${handle}"`).join(", ") }, "take the shared objects out of this drawing");
+      return [fs.existsSync(source), { source: path.basename(source), shared: shared.handle, surface: surface.handle }];
+    });
+    const reference = { code: live.code("reference", { source, wanted: wanted.map(([name, kind]) => `("${PREFIX}_${name}", "${kind}")`).join(", ") }) };
+    const look = { corridor: "", profile: "" };
+    const added = { test: (before, between) => between.alignments === before.alignments + 1 && between.surfaces === before.surfaces + 1 };
+    await undone("D2 two data references", reference, "data references", look, added);
+    await pause(4000);
+    await undone("D3 the same, saved", reference, "data references, saved", look, added, true);
+    await step("D4 the references as the audit reads them", async () => {
+      const made = await write(reference, "data references to keep");
+      const data = await recipe("data_reference_audit", { onlyReferences: true });
+      return [made.every((item) => item.handle), { made, data }];
+    });
+  }
+});

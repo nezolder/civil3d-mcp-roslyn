@@ -138,6 +138,7 @@ internal static class SingleCodeCheck
       "file-read-leftovers.mjs",
       "preview-survivors.mjs",
       "design-checks.mjs",
+      "corridor-target-kinds.mjs",
     })
     {
       CheckBodiesOf(script, repositoryRoot, references);
