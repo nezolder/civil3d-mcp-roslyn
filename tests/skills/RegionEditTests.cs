@@ -238,7 +238,7 @@ internal static partial class Cases
     road.Baselines.Add(main);
     main.BaselineRegions.Add(region);
     var full = db.Add(0x30, new Polyline(new(-10, 3, 0), new(90, 7, 0)));
-    var away = db.Add(0x31, new FeatureLine { Points = { new(70, 5, 0), new(95, 5, 0) } });
+    var away = db.Add(0x31, new FeatureLine { Points = { new(70, 5, 0), new(95, 5, 0) }, Bulges = { 0 }, Length2D = 25 });
     var profile = db.Add(0x32, new Profile { AlignmentId = main.Alignment, StartingStation = 0, EndingStation = 50 });
     region.Targets!.Add(new() { TargetIds = new([full, away, full]) });
     region.Targets.Add(new() { TargetType = "Elevation", TargetIds = new([profile]) });
@@ -255,6 +255,15 @@ internal static partial class Cases
     var height = data["targetMappings"]![1]!["targets"]![0]!["projection"]!;
     Check((bool?)height["reachesRegion"] == true && (bool?)height["spansRegion"] == false && height["minOffset"] == null
       && data["targetMappings"]![2]!["targets"]![0]!["projection"] == null, "a profile of the baseline ends inside the region, a surface has no projection");
+    // Both ends of the arc stand at 65, after the region; it bows back to 45. The other line is closed by its last side only.
+    var arc = db.Add(0x34, new FeatureLine { Points = { new(65, 0, 0), new(65, 40, 0) }, Bulges = { -1 }, CurvesCount = 1, Length2D = 20 * Math.PI });
+    var ring = new FeatureLine { Points = { new(10, 2, 0), new(10, 30, 0), new(90, 30, 0), new(90, 2, 0) }, Bulges = { 0, 0, 0, 0 }, Length2D = 216 };
+    region.Targets[0].TargetIds = new([arc, db.Add(0x35, ring)]);
+    width = audit.Read()["targetMappings"]![0]!["targets"]!;
+    Check(Near(width[0]!["projection"]!["fromStation"], 45, 0.01) && (bool?)width[0]!["projection"]!["reachesRegion"] == true && Near(width[1]!["projection"]!["minOffset"], 2, 1e-9),
+      "an arc is followed, not its chord, and a closed line to its start: " + width.ToJsonString());
+    ring.Length2D = 230;
+    Check(audit.Read()["targetMappings"]![0]!["targets"]![1]!["projection"]!["error"] != null, "a feature line whose length does not fit its points is not projected");
 
     foreach (var recipe in new[] { "corridor_points_by_code", "corridor_applied_section" })
     {

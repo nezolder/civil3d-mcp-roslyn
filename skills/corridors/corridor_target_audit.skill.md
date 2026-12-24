@@ -222,10 +222,33 @@ var projected = new Dictionary<(ObjectId, ObjectId), (List<(double station, doub
         }
         else if (obj is FeatureLine feature)
         {
-            var vertices = feature.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints).Cast<Point3d>().ToList();
-            var parts = Math.Max(1, 400 / Math.Max(1, vertices.Count - 1));
-            for (var i = 1; i < vertices.Count; i++)
-                for (var j = i == 1 ? 0 : 1; j <= parts; j++) line.Add(vertices[i - 1] + (vertices[i] - vertices[i - 1]) * ((double)j / parts));
+            // Straight and curved sides; the bulge is the tangent of a quarter of the arc's angle, positive to the left.
+            var vertices = feature.GetPoints(Autodesk.Civil.FeatureLinePointType.PIPoint).Cast<Point3d>().ToList();
+            var perSide = Math.Max(1, 400 / Math.Max(1, vertices.Count - 1));
+            double length = 0;
+            void Side(int i)
+            {
+                var (a, b, bulge) = (vertices[i], vertices[(i + 1) % vertices.Count], feature.GetBulge(i));
+                var (dx, dy, angle) = (b.X - a.X, b.Y - a.Y, 4 * Math.Atan(bulge));
+                var chord = Math.Sqrt(dx * dx + dy * dy);
+                var shift = bulge == 0 ? 0 : (1 - bulge * bulge) / (4 * bulge);
+                var (cx, cy) = ((a.X + b.X) / 2 - dy * shift, (a.Y + b.Y) / 2 + dx * shift);
+                length += bulge == 0 ? chord : chord / (2 * Math.Abs(Math.Sin(angle / 2))) * Math.Abs(angle);
+                var parts = bulge == 0 ? perSide : Math.Max(8, perSide);
+                for (var j = 0; j <= parts; j++)
+                {
+                    var t = (double)j / parts;
+                    var (sin, cos) = (Math.Sin(angle * t), Math.Cos(angle * t));
+                    line.Add(bulge == 0 ? new Point3d(a.X + dx * t, a.Y + dy * t, 0)
+                        : new Point3d(cx + (a.X - cx) * cos - (a.Y - cy) * sin, cy + (a.X - cx) * sin + (a.Y - cy) * cos, 0));
+                }
+            }
+            for (var i = 0; i + 1 < vertices.Count; i++) Side(i);
+            var full = feature.Length2D;
+            var eps = Math.Max(1e-6, full * 1e-10);
+            // A closed feature line may not repeat its first point.
+            if (vertices.Count > 1 && length + eps < full) Side(vertices.Count - 1);
+            if (!double.IsFinite(full) || Math.Abs(length - full) > eps) throw new NotSupportedException("Feature line geometry could not be reproduced.");
         }
         else error = "Not a line, alignment or profile.";
         foreach (var p in line)
