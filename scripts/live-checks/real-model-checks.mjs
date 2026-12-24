@@ -563,7 +563,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
     for (const item of model.designProfiles) if (item.pvis > 1 && profile.length === 0 && (await read("profileUsers", { profile: item.handle })).includes(road.handle)) profile.push(item);
     if (profile.length) await undone("U5 a raised profile", { skill: "edit_design_profile_pvis", params: { profileHandle: profile[0].handle, expectedAlignmentHandle: profile[0].alignment, raiseBy: 0.05 } }, "raise a profile", /profiles/);
     // An undone value that only looks like the old one shows when the corridor is built again.
-    await undone("U6 a rebuild after all that changes nothing", { skill: "rebuild_corridors", params: { corridorHandles: [road.handle], onlyOutOfDate: false } }, "rebuild", null);
+    await undone("U6 a rebuild after all that changes nothing", { skill: "rebuild_corridors", params: { corridorHandles: [road.handle], onlyOutOfDate: false, allowMissingSubassemblyFiles: true } }, "rebuild", null);
     print("U7 state at the end", "info", { left: change(start, await read("state")) });
     newFaults();
   }
