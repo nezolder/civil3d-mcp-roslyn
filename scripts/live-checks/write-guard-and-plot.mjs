@@ -9,7 +9,7 @@
 //   node scripts/live-checks/write-guard-and-plot.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It runs against a plugin with the write guard and against one without it, and tells them apart
-// by the runtime field of status. With the guard, G1-G3, G5, G6, G8, G9, G9p and G10 must be refused before
+// by the runtime field of status. With the guard, G1-G3, G5, G6, G8, G9, G9p, G10 and G10i must be refused before
 // anything runs (G2c is G2 through a list and a function, G2d a function called before and after
 // the upgrade, G2e a function with "yield return"; a plugin before 2026-12-23 lets G2d through, one before
 // 2026-12-24 G2e, and G8, a corridor setting that Civil 3D keeps however it is opened, somewhat
@@ -150,6 +150,9 @@ return "ran";`],
   editableProfile: ["query", (handle = "1F") => `${openProfile(handle, "ForRead")}var never = false;
 if (never) return profile.IsEditable;
 return "ran";`],
+  editableById: ["query", (handle = "1F") => `var never = false;
+if (never) return Feature.IsEditableFeature(${objectId(handle)});
+return "ran";`],
   editableAlignment: ["query", () => `var alignment = (Alignment)Transaction.GetObject(CivilDoc.GetAlignmentIds()[0], OpenMode.ForRead);
 return alignment.IsEditable;`],
   removeAdded: ["write", (handle = "1F", station = 50) => `${openProfile(handle, "ForWrite")}for (var i = profile.PVIs.Count - 1; i >= 0; i--)
@@ -219,7 +222,7 @@ return new { on, views };`],
 };
 const body = (name, ...args) => BODIES[name][1](...args);
 // What the write guard refuses; it passes the others without a note. tests/skills checks both.
-const REFUSED = new Set(["heightThroughRead", "addThroughRead", "addThroughList", "addBeforeAndAfter", "addToHandedOut", "ownTransaction", "commit", "setKept", "hiddenPoint", "hiddenPointForRead", "editableProfile"]);
+const REFUSED = new Set(["heightThroughRead", "addThroughRead", "addThroughList", "addBeforeAndAfter", "addToHandedOut", "ownTransaction", "commit", "setKept", "hiddenPoint", "hiddenPointForRead", "editableProfile", "editableById"]);
 
 const options = parseArguments(process.argv.slice(2));
 if (options.bodies) {
@@ -361,6 +364,7 @@ try {
     await probe("G9p preview, hidden point through a read owner", "civil3d_execute", { code: body("hiddenPointForRead"), preview: true });
     await probe("G9w preview, hidden point through a write owner", "civil3d_execute", { code: body("hiddenPointForWrite"), preview: true }, { mustRun: true });
     await probe("G10 query, whether a profile can be edited", "civil3d_query", { code: body("editableProfile", handle), description: undefined });
+    await probe("G10i query, the same by the profile's id", "civil3d_query", { code: body("editableById", handle), description: undefined });
     await probe("G10w query, whether an alignment can be edited", "civil3d_query", { code: body("editableAlignment"), description: undefined }, { mustRun: true });
 
     // G7: the same change as a real write, read back, and taken out again.

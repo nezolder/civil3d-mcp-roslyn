@@ -93,7 +93,11 @@ namespace Autodesk.Civil.DatabaseServices
 
   // Stands in for the real profile, whose grade points take a change also when
   // the profile is only open for read.
-  public class Feature : Entity { public bool IsEditable => true; }
+  public class Feature : Entity
+  {
+    public bool IsEditable => true;
+    public static bool IsEditableFeature(Autodesk.AutoCAD.DatabaseServices.ObjectId id) => true;
+  }
   public class Surveyed : Feature { }
   public class Point { public bool IsHidden => true; }
   public class Profile : Feature

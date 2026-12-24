@@ -398,8 +398,9 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
   list in `civil3d_execute` with the group opened `ForWrite`. Use `preview: true` to abandon the
   transaction. Check `changes.rolledBack` and `dbmodAfter`.
 - `IsHidden` of a point of a subassembly (`Subassembly.Points`) ended Civil 3D the same way and is
-  refused the same way. `IsEditable` of a profile ended it with an access violation and is refused
-  in every call; `IsReferenceObject` tells whether the profile is a data reference. Do not read all
+  refused the same way. `IsEditable` of a profile and `Feature.IsEditableFeature(id)` ended it with an
+  access violation, also with the profile open for write, and are refused in every call;
+  `IsReferenceObject` tells whether the profile is a data reference. Do not read all
   properties of a Civil object in a loop through reflection: the refusals cannot see that.
 
 ### Data shortcuts

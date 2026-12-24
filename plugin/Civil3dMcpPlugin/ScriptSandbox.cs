@@ -75,14 +75,18 @@ public static class ScriptSandbox
   };
 
   /// <summary>
-  /// Properties refused for one kind of object, in every call, because reading
-  /// them has ended Civil 3D; other kinds share the property and may have it read.
+  /// Members refused for one kind of object, in every call, because reading them
+  /// has ended Civil 3D; other kinds share the property and may have it read. A
+  /// static member takes any object by its id, so it is refused for all.
   /// </summary>
   private static readonly Dictionary<(string Type, string Member), (string Kind, string Reason)> KindBlockedMembers = new()
   {
     [("Autodesk.Civil.DatabaseServices.Feature", "IsEditable")] = ("Autodesk.Civil.DatabaseServices.Profile",
       "Reading IsEditable of a profile has ended Civil 3D 2025 with an access violation. IsReferenceObject tells " +
       "whether the profile is a data reference"),
+    [("Autodesk.Civil.DatabaseServices.Feature", "IsEditableFeature")] = ("Autodesk.Civil.DatabaseServices.Profile",
+      "Feature.IsEditableFeature has ended Civil 3D 2025 with an access violation when the id was that of a profile. " +
+      "IsReferenceObject tells whether a profile is a data reference; of an alignment, read IsEditable"),
   };
 
   private const string SectionSourcesReason =
@@ -231,7 +235,8 @@ public static class ScriptSandbox
       for (var owner = type; owner is not null; owner = owner.BaseType)
       {
         if (BlockedMembers.TryGetValue((FullName(owner), symbol.Name), out var memberReason)) return memberReason;
-        if (KindBlockedMembers.TryGetValue((FullName(owner), symbol.Name), out var kind) && MayBe(use.Receiver, kind.Kind, owner)) return kind.Reason;
+        if (KindBlockedMembers.TryGetValue((FullName(owner), symbol.Name), out var kind)
+          && (symbol.IsStatic || MayBe(use.Receiver, kind.Kind, owner))) return kind.Reason;
       }
     }
 

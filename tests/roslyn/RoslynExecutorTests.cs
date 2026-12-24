@@ -749,7 +749,7 @@ static async Task QueryRefusesSectionSourcesAsync()
   Assert(error.Code == "CIVIL3D.COMPILATION_ERROR", $"compile error: unexpected code {error.Code}");
 }
 
-// Two properties that ended Civil 3D when they were read: one in a query, one of a profile in any call.
+// Reads that ended Civil 3D: one in a query, one of a profile in any call, and the same by the object's id.
 static async Task FatalReadsRefusedAsync()
 {
   var context = Context();
@@ -765,6 +765,10 @@ static async Task FatalReadsRefusedAsync()
     "Value = 99;\nProfile profile = new();\nreturn profile?.IsEditable;",
     "Value = 99;\nreturn new Profile() is { IsEditable: true };",
     "Value = 99;\nreturn new[] { new Profile() }.Count(item => item.IsEditable);",
+    // By its id every kind of object looks the same, also under the name of another kind.
+    "Value = 99;\nreturn Feature.IsEditableFeature(new ObjectId());",
+    "Value = 99;\nreturn Surveyed.IsEditableFeature(new ObjectId());",
+    "Value = 99;\nFunc<ObjectId, bool> ask = Feature.IsEditableFeature;\nreturn ask(new ObjectId());",
   })
   {
     error = await FailQueryAsync(code, context);

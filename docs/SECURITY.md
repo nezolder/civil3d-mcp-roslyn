@@ -14,7 +14,7 @@ Before a script runs, the plugin refuses it (`CIVIL3D.SANDBOX_VIOLATION`) when i
 Civil 3D API operations are allowed in `civil3d_execute`. What a call may *change* depends on how it is sent, see the next section. Some reads are refused as well, because they have ended Civil 3D 2025:
 
 - `SampleLineGroup.GetSectionSources()` and `Point.IsHidden` (the points of a subassembly) need their owner opened for write; on one opened for read Civil 3D closes with a fatal `eNotOpenForWrite`. A query refuses them. The same script runs in `civil3d_execute`, where `preview: true` keeps nothing, unless the script opened the owner `ForRead`.
-- `IsEditable` of a profile ends Civil 3D with an access violation; every call refuses it. Other objects have the same property, and there it is allowed.
+- `IsEditable` of a profile ends Civil 3D with an access violation, however the profile is opened; every call refuses it. So does `Feature.IsEditableFeature(id)`, which is refused for every object because an id does not tell its kind. An alignment and a feature line have the same property, and there it is allowed; it was read without trouble from an alignment and has not been tried on a feature line.
 
 Both came up in [live checks](validation/crashing-reads-222cbb4-2026-12-24.md); more such members may exist. A read through reflection is not seen by the check.
 
