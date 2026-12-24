@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Autodesk.Civil.DatabaseServices;
 
 namespace RecipeFixtures;
@@ -24,7 +25,7 @@ internal static partial class Cases
       return (model, corridor, region, part);
     }
 
-    void Refused(string recipe, Model model, Corridor corridor, Subassembly part, string? readOnly)
+    void Refused(string recipe, Model model, Corridor corridor, Subassembly part, string? readOnly, bool canGoOn = true)
     {
       var before = model.Transaction.WriteOpens;
       var answer = model.Read();
@@ -37,18 +38,33 @@ internal static partial class Cases
         Check((bool?)answer["success"] == true && (string?)answer["missingSubassemblyFiles"]?[0] == file, recipe + " still answers with " + readOnly);
         model.Inputs.Remove(readOnly);
       }
-      model.Inputs["allowMissingSubassemblyFiles"] = true;
-      Check((bool?)model.Read()["success"] == true && corridor.Rebuilds == 1, recipe + " goes on when told to");
-      model.Inputs.Remove("allowMissingSubassemblyFiles");
+      if (canGoOn)
+      {
+        model.Inputs["allowMissingSubassemblyFiles"] = true;
+        Check((bool?)model.Read()["success"] == true && corridor.Rebuilds == 1, recipe + " goes on when told to");
+        model.Inputs.Remove("allowMissingSubassemblyFiles");
+      }
       part.Status = SubassemblyStatus.UpToDate;
       corridor.IsOutOfDate = true;
       answer = model.Read();
-      Check((bool?)answer["success"] == true && answer["missingSubassemblyFiles"]!.AsArray().Count == 0, recipe + " works with the file in place: " + answer.ToJsonString());
+      Check((bool?)answer["success"] == true && answer["missingSubassemblyFiles"]?.AsArray().Count is null or 0, recipe + " works with the file in place: " + answer.ToJsonString());
     }
 
     var (rebuild, road, _, kerb) = Road("rebuild_corridors");
     road.IsOutOfDate = true;
     Refused("rebuild_corridors", rebuild, road, kerb, null);
+    kerb.Status = SubassemblyStatus.FileNotFound;
+    road.IsOutOfDate = false;
+    var skipped = rebuild.Read();
+    Check((bool?)skipped["success"] == true && (int?)skipped["rebuiltCount"] == 0 && (string?)skipped["missingSubassemblyFiles"]?[0]?["files"]?[0] == file,
+      "an up-to-date corridor is skipped, its files are named: " + skipped.ToJsonString());
+    kerb.Status = SubassemblyStatus.UpToDate;
+    rebuild.Inputs["buildAnew"] = true;
+    Check(((string?)rebuild.Read()["error"])!.Contains("onlyOutOfDate"), "building anew is for every corridor");
+    rebuild.Inputs["onlyOutOfDate"] = false;
+    foreach (var region in road.Baselines[0].BaselineRegions) region.OnEndSet = end => { road.IsOutOfDate = true; return end; };
+    var (builds, anew) = (road.Rebuilds, rebuild.Read()["corridors"]![0]!);
+    Check((int?)anew["regionsReread"] == 2 && road.Rebuilds == builds + 1 && road.Baselines[0].BaselineRegions.All(r => r.EndStation == 100), "every region is built anew: " + anew.ToJsonString());
 
     var (frequency, frequencyRoad, _, frequencyPart) = Road("set_corridor_region_frequency");
     frequency.Inputs["regionNamePattern"] = "*";
@@ -62,11 +78,21 @@ internal static partial class Cases
     targets.Inputs["regionGuids"] = new[] { targetRegion.RegionGUID.ToString() };
     targets.Inputs["targetHandles"] = new[] { "30" };
     targets.Inputs["rebuild"] = true;
-    Refused("set_corridor_region_targets", targets, targetRoad, targetPart, null);
+    Refused("set_corridor_region_targets", targets, targetRoad, targetPart, null, canGoOn: false);
 
     var (summary, _, _, _) = Road("corridor_summary");
     var row = summary.Read()["corridors"]![0]!;
     Check(row["missingSubassemblyFiles"]!.ToJsonString().Contains("Kerb.pkt"), "the summary names the file: " + row.ToJsonString());
+    var (audit, _, _, _) = Road("corridor_target_audit");
+    row = audit.Read();
+    Check((string?)row["status"] == "missingSubassemblyFiles" && (string?)row["missingSubassemblyFiles"]?[0] == file && (bool?)row["allMatchedTargetsInspected"] == false,
+      "the target audit does not call its list complete: " + row.ToJsonString());
+    foreach (var (recipe, find) in new (string, Func<JsonNode, JsonNode?>)[] { ("corridor_region_inventory", d => d["corridors"]?[0]), ("road_context", d => d["corridor"]) })
+    {
+      var (read, _, _, _) = Road(recipe);
+      var data = read.Read();
+      Check((string?)find(data)?["missingSubassemblyFiles"]?[0] == file, recipe + " names the file: " + data.ToJsonString());
+    }
     var (inventory, _, _, _) = Road("assembly_inventory");
     inventory.Inputs["subassemblyLimit"] = 1;
     var parts = inventory.Read();

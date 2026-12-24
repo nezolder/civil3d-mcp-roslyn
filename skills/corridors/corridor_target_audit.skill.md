@@ -453,8 +453,25 @@ if ((byBaseline || !string.IsNullOrWhiteSpace(baselineNameFilter)) && baselineMa
 else if ((byRegion || !string.IsNullOrWhiteSpace(regionNameFilter)) && regionMatched == 0)
     Warn("REGION_FILTER_NO_MATCH", baselineNameFilter, regionNameFilter);
 
+// Civil 3D builds a subassembly without any point when it cannot find its file, and gives no error and no out-of-date mark for it.
+List<string> MissingFiles(Corridor c)
+{
+    var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (c.IsReferenceObject) return files.ToList();
+    foreach (var assemblyId in c.Baselines.Cast<Baseline>().SelectMany(b => b.BaselineRegions.Cast<BaselineRegion>()).Select(r => r.AssemblyId).Where(id => !id.IsNull).Distinct().ToList())
+        foreach (AssemblyGroup group in ((Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead)).Groups)
+            foreach (ObjectId id in group.GetSubassemblyIds())
+                if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
+                    files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    return files.ToList();
+}
+List<string> missingSubassemblyFiles = null;
+try { missingSubassemblyFiles = MissingFiles(corridor); }
+catch (System.Exception error) when (error is not OperationCanceledException) { Unavailable("SUBASSEMBLY_READ_FAILED", null, null, error); }
+
 var status = regionMatched == 0 ? "noMatch"
     : targetEnumerationErrorCount > 0 || targetObjectOpenErrorCount > 0 || optionReadErrors > 0 || selfSurfaceCheckStatus != "complete" ? "partial"
+    : DrawingFile == null && missingSubassemblyFiles.Count > 0 ? "missingSubassemblyFiles"
     : targetMappingTotal == 0 ? DrawingFile == null ? "noMappings" : "unknownFromFile"
     : targetIdsInspected == 0 ? "unassigned" : "complete";
 
@@ -480,7 +497,9 @@ return new
     targetObjectOpenErrorCount,
     optionReadErrors,
     status,
-    note = status == "unknownFromFile" ? "Civil 3D answers empty target lists for a corridor read from a file, also when it has targets. Open the drawing to read them." : null,
+    note = status == "unknownFromFile" ? "Civil 3D answers empty target lists for a corridor read from a file, also when it has targets. Open the drawing to read them."
+        : status == "missingSubassemblyFiles" ? "Civil 3D cannot find these files and does not list the targets of the subassemblies that need them, also when they have some. Make the files reachable and open the drawing again to read them." : null,
+    missingSubassemblyFiles,
     corridorOutOfDate = corridor.IsOutOfDate,
     unassignedMappings,
     targetIdsInspected,
@@ -527,6 +546,9 @@ return new
 - Read targets in the open drawing. Civil 3D 2025 answers an empty list for every region of a
   corridor read with `drawingFile`, also where the open drawing has targets. The status is then
   `unknownFromFile`: neither proof that targets are missing nor that they were saved.
+- `missingSubassemblyFiles` lists subassembly files of the corridor that Civil 3D cannot find. The
+  targets of those subassemblies are not in the list at all, also when they are set (seen live).
+  The status is then `missingSubassemblyFiles`, the rows are those of the other subassemblies.
 - Read `status` with the counts. `noMatch` means no matching region, `noMappings` a matched
   scope without mappings in the open drawing, `unassigned` no target IDs, `partial` incomplete inspection and
   `complete` all IDs inspected. Completion is independent of warnings and corridor freshness.

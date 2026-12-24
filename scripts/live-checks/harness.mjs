@@ -150,7 +150,7 @@ export async function runCheck({ name, bodies, options, prefix, ground = true },
     async refused(args, pattern, description) {
       const reply = await live.execute(args, description);
       const text = reply.isError ? `${reply.error?.code}: ${reply.error?.message}` : reply.data?.error;
-      return { ok: reply.data?.success !== true && reply.receipt?.committed !== true && pattern.test(text ?? ""), text, committed: reply.receipt?.committed };
+      return { ok: reply.data?.success !== true && reply.receipt?.committed !== true && pattern.test(text ?? ""), text, committed: reply.receipt?.committed, writeId: reply.receipt?.writeId };
     },
     /** Takes back the last write with Civil 3D's Undo. */
     async undo(writeId, inputs = {}) {

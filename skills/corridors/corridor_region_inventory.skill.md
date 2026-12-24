@@ -91,6 +91,18 @@ var findingCount = 0;
 var baselinesMatched = 0;
 var baselinesWithUnknownRanges = 0;
 var regionsWithUnknownTargets = 0;
+// Civil 3D builds a subassembly without any point when it cannot find its file, and gives no error and no out-of-date mark for it.
+List<string> MissingFiles(Corridor c)
+{
+    var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (c.IsReferenceObject) return files.ToList();
+    foreach (var assemblyId in c.Baselines.Cast<Baseline>().SelectMany(b => b.BaselineRegions.Cast<BaselineRegion>()).Select(r => r.AssemblyId).Where(id => !id.IsNull).Distinct().ToList())
+        foreach (AssemblyGroup group in ((Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead)).Groups)
+            foreach (ObjectId id in group.GetSubassemblyIds())
+                if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
+                    files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    return files.ToList();
+}
 var corridorsOut = new List<object>();
 foreach (var corridorId in corridorIds)
 {
@@ -343,11 +355,15 @@ foreach (var corridorId in corridorIds)
             regionCount = baseline.BaselineRegions.Count
         });
     }
+    List<string> missingSubassemblyFiles = null;
+    try { missingSubassemblyFiles = MissingFiles(corridor); }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { readErrors++; }
     corridorsOut.Add(new
     {
         name = corridor.Name,
         handle = corridor.Handle.ToString(),
         isOutOfDate = corridor.IsOutOfDate,
+        missingSubassemblyFiles,
         baselines = baselinesOut
     });
 }
@@ -381,6 +397,7 @@ return new
 - `addedStations` are the stations added by hand or by a recipe such as `add_sample_line_stations_to_corridor`, with their descriptions.
 - `targets` lists each target of the region with the objects it points to (first 30); `targetsWithoutObject` counts targets with no object set, which is often intended (an optional target) and is not reported as an error. `corridor_target_audit` goes deeper.
 - With `drawingFile` Civil 3D 2025 answers empty target lists, also for regions that have targets. `targetCount` is then null and `regionsWithUnknownTargets` counts these regions; read targets in the open drawing.
+- `missingSubassemblyFiles` of a corridor lists subassembly files that Civil 3D cannot find. The targets of those subassemblies are missing from `targets` and `targetCount`, and the corridor must not be rebuilt, see `rebuild_corridors`.
 - `findings` reports neighbouring regions of a baseline that do not meet within `gapTolerance`: `GAP_BETWEEN_REGIONS` (no assembly applied between them) or `OVERLAPPING_REGIONS`. Whether a gap is intended, for example at a junction, is the designer's decision.
 - `REGION_ORDER`: a region is listed before a region that starts earlier on the same baseline
   (`listPosition` is the region's place in the baseline's list). New regions go to the end of the

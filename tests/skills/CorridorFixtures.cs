@@ -48,6 +48,7 @@ public sealed partial class Corridor : Entity
   public List<Baseline> Baselines { get; } = new();
   public CorridorSurfaces CorridorSurfaces { get; } = new();
   public bool IsOutOfDate { get; set; }
+  public bool RebuildAutomatic { get; set; }
   public string CodeSetStyleName => "Codes";
   public string[] PointLabels { get; set; } = [];
   public string[] LinkLabels { get; set; } = [];

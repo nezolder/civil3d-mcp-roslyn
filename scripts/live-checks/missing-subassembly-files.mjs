@@ -16,7 +16,8 @@
 //   A  session: the file goes while the drawing is open. What Civil 3D says of it, what a rebuild
 //      without and with a change builds, whether the recipes refuse, and whether undo and the file bring
 //      everything back
-//   B  opened: a copy of the drawing is opened while the file is away, the usual case; then the file comes back
+//   B  opened: a copy of the drawing is opened while the file is away, the usual case; then the file
+//      comes back, and a corridor that was saved without it is built anew
 import fs from "node:fs";
 import path from "node:path";
 import { ID, parseArguments, runCheck, same, STAMP, STYLES } from "./harness.mjs";
@@ -85,7 +86,7 @@ var files = new SortedDictionary<string, bool>();
 foreach (ObjectId id in CivilDoc.SubassemblyCollection)
 {
     var part = (Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForRead);
-    if (!part.IsFromSubassemblyComposer) continue;
+    if (!part.IsFromSubassemblyComposer || !part.Name.StartsWith("$prefix_", StringComparison.Ordinal)) continue;
     status[part.Name] = part.Status.ToString();
     files[part.GeometryGenerator.ProjectOrAssemblyName] = System.IO.File.Exists(part.GeometryGenerator.ProjectOrAssemblyName);
 }
@@ -122,13 +123,13 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
   const { step, need, note, write, make, styles } = live;
   const wants = (group) => options.groups.includes(group);
 
-  /** Points of the package's subassembly by region, "applied/without points/points/links/shapes". */
+  /** The package's subassembly by region, "applied/without points/points/links/shapes"; at a shared boundary the neighbour has one too. */
   const partOf = (state) => state.built.rows.filter((row) => row.parts.Part).map((row) => row.parts.Part);
   const lost = (state) => partOf(state).some((text) => Number(text.split("/")[1]) > 0);
-  const brief = (state) => ({ rows: state.built.rows, hash: state.built.hash, IsOutOfDate: state.IsOutOfDate, status: Object.values(state.status), files: Object.values(state.files) });
+  const brief = (state) => ({ rows: state.built.rows, hash: state.built.hash, isOutOfDate: state.isOutOfDate, status: Object.values(state.status), files: Object.values(state.files) });
   const known = (state) => Object.values(state.status).includes("FileNotFound");
 
-  /** The recipes that would change or build the corridor: each must refuse and name the file, or lose nothing. */
+  /** The recipes that would change or build the corridor. One that does not refuse is taken back at once. */
   const refusals = async (road, extra) => {
     const calls = {
       rebuild_corridors: { corridorHandles: [road.corridor], onlyOutOfDate: false },
@@ -139,6 +140,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
     for (const [skill, params] of Object.entries(calls)) {
       const reply = await live.refused({ skill, params, ...extra }, /cannot find the files/, `refusal of ${skill}`);
       answers[skill] = [reply.ok, reply.text?.slice(0, 120)];
+      if (reply.committed) answers[skill].push(await live.undo(reply.writeId, extra.expectedDrawing ? { expectedDrawing: extra.expectedDrawing } : {}));
     }
     return answers;
   };
@@ -152,6 +154,9 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
     return [Boolean(axis.alignment && axis.profile), axis];
   });
 
+  /** What corridor_summary says of the saved file, which is read without opening it. */
+  const fromFile = async (drawingFile) => live.payload(await live.call("civil3d_query", { drawingFile, skill: "corridor_summary", params: { corridorName: `${PREFIX}_Main` } })).corridors[0].missingSubassemblyFiles;
+
   const roads = {};
   const fresh = {};
   await need("P2 two corridors that use the package, one of them rebuilt automatically", async () => {
@@ -159,10 +164,15 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       roads[name] = { ...(await make("road", { ...axis, name, y, automatic, file }, `corridor ${name}`)), alignment: axis.alignment };
       fresh[name] = await live.read("state", { corridor: roads[name].corridor });
     }
-    return [Object.values(fresh).every((state) => !lost(state) && partOf(state).length === 2 && !known(state)), { roads, main: brief(fresh.Main), slots: fresh.Main.slots }];
+    return [Object.values(fresh).every((state) => !lost(state) && partOf(state).length >= 2 && !known(state)), { roads, main: brief(fresh.Main), slots: fresh.Main.slots }];
   });
   const state = (name) => live.read("state", { corridor: roads[name].corridor });
   const main = { corridor: roads.Main.corridor };
+
+  await step("P3 no missing file is reported while it is there, also from the saved file", async () => {
+    const lists = [(await live.recipe("corridor_summary", { corridorName: `${PREFIX}_Main` })).corridors[0].missingSubassemblyFiles, await fromFile(options.drawing)];
+    return [lists.every((list) => list?.length === 0), lists];
+  });
 
   if (wants("session")) {
     away();
@@ -190,7 +200,11 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
         const undo = await live.undo(written.receipt.writeId);
         return { lost: lost(now), now: brief(now), undo, after: brief(await state("Auto")) };
       });
-      await note("A5 the recipes", async () => refusals(roads.Main, { saveDrawing: false }));
+      await step("A5 the recipes lose nothing either", async () => {
+        const answers = await refusals(roads.Main, { saveDrawing: false });
+        const now = await state("Main");
+        return [now.built.hash === fresh.Main.built.hash, { answers, now: brief(now) }];
+      });
     } finally {
       back();
     }
@@ -205,7 +219,8 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
   }
 
   if (wants("opened")) {
-    const copy = path.join(path.dirname(options.drawing), `mcp_smoke_${PREFIX}.dwg`);
+    const copyOf = (name) => path.join(path.dirname(options.drawing), `mcp_smoke_${PREFIX}${name}.dwg`);
+    const [copy, second] = [copyOf(""), copyOf("_emptied")];
     const original = await live.query({ code: "return new { databaseFilename = Database.Filename, fingerprintGuid = Database.FingerprintGuid };" });
     const there = { expectedDrawing: { ...original, databaseFilename: copy } };
     const open = async (filePath, from) => {
@@ -231,9 +246,15 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
         const inventory = (await live.recipe("assembly_inventory", { includeParameters: false }, there)).missingSubassemblyFiles;
         const check = await live.recipe("corridor_section_check", { corridorHandle: roads.Main.corridor }, there);
         const plan = await live.execute({ skill: "set_corridor_region_frequency", params: { corridorHandle: roads.Main.corridor, regionGuids: [roads.Main.region], alongTangents: 4, checkOnly: true }, ...there }, "check only");
-        return [summary.length === 1 && inventory.length === 1 && check.subassembliesWithoutGeometryCount === 0 && live.payload(plan).missingSubassemblyFiles?.length === 1,
-          { summary, inventory, without: check.subassembliesWithoutGeometry, plan: live.payload(plan).missingSubassemblyFiles }];
+        const audit = await live.recipe("corridor_target_audit", { corridorHandle: roads.Main.corridor }, there);
+        const regions = (await live.recipe("corridor_region_inventory", { corridorHandle: roads.Main.corridor }, there)).corridors[0].missingSubassemblyFiles;
+        const context = (await live.recipe("road_context", { corridorHandle: roads.Main.corridor }, there)).corridor.missingSubassemblyFiles;
+        const skipped = live.payload(await live.execute({ skill: "rebuild_corridors", params: { corridorHandles: [roads.Main.corridor] }, saveDrawing: false, ...there }, "rebuild what is out of date"));
+        return [[summary, inventory, regions, context, live.payload(plan).missingSubassemblyFiles, skipped.missingSubassemblyFiles].every((list) => list?.length === 1)
+          && check.subassembliesWithoutGeometryCount === 0 && audit.status === "missingSubassemblyFiles" && skipped.rebuiltCount === 0,
+          { summary, inventory, without: check.subassembliesWithoutGeometry, audit: [audit.status, audit.targetMappingTotal], skipped: skipped.missingSubassemblyFiles }];
       });
+      await note("B2b the saved file, read without opening it", async () => ({ missing: await fromFile(copy) }));
       await step("B3 the recipes refuse and change nothing", async () => {
         const before = await look("Main");
         const answers = await refusals(roads.Main, there);
@@ -252,32 +273,54 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
         const check = await live.recipe("corridor_section_check", { corridorHandle: roads.Main.corridor }, there);
         const undo = await live.undo(reply.receipt.writeId, there);
         const after = await look("Main");
-        return [lost(now) && now.IsOutOfDate === false && check.subassembliesWithoutGeometry[0]?.fileFound === false && check.subassembliesWithoutGeometry[0]?.timesEmpty > 0,
+        return [lost(now) && now.isOutOfDate === false && check.subassembliesWithoutGeometry[0]?.fileFound === false && check.subassembliesWithoutGeometry[0]?.timesEmpty > 0,
           { now: brief(now), check: check.subassembliesWithoutGeometry, undo, after: brief(after), undoneAsBefore: after.built.hash === fresh.Main.built.hash }];
       });
-      await note("B6 a profile edit with the corridor that is rebuilt automatically", async () => {
+      await step("B6 a profile edit with the corridor that is rebuilt automatically: the recipe refuses, own code empties it", async () => {
+        const refused = await live.refused({ skill: "edit_design_profile_pvis", params: { profileHandle: axis.profile, raiseBy: 0.1 }, saveDrawing: false, ...there }, /cannot find the files/, "raise the profile by the recipe");
         const written = await live.commit({ code: live.code("raise", axis), saveDrawing: false, ...there }, "raise the profile");
         const now = await look("Auto");
         const undo = await live.undo(written.receipt.writeId, there);
-        return { lost: lost(now), now: brief(now), undo, after: brief(await look("Auto")) };
+        const after = await look("Auto");
+        return [refused.ok && lost(now) && after.built.hash === fresh.Auto.built.hash, { refused, lost: lost(now), now: brief(now), undo, after: brief(after) }];
+      });
+      await need("B7 a copy of the drawing with the emptied corridor", async () => {
+        for (const spacing of ["5.0", String(fresh.Main.built.rows[0].spacing)])
+          await live.commit({ code: live.code("closer", { ...main, spacing }), ...there }, `spacing ${spacing} without the file`);
+        const now = await look("Main");
+        fs.copyFileSync(copy, second);
+        return [lost(now), brief(now)];
       });
     } finally {
       back();
     }
     if (opened) {
-      await note("B7 the file is back, the drawing still open", async () => {
+      await note("B8 the file is back, the drawing still open", async () => {
         const first = await look("Main");
         await live.commit({ code: live.code("closer", { ...main, spacing: "5.0" }), saveDrawing: false, ...there }, "closer sections with the file");
         const closer = await look("Main");
-        await live.commit({ code: live.code("closer", { ...main, spacing: String(fresh.Main.built.rows[0].spacing) }), saveDrawing: false, ...there }, "sections as before");
-        const now = await look("Main");
-        return { known: known(first), lostAfterChange: lost(closer), asBefore: now.built.hash === fresh.Main.built.hash, first: brief(first), closer: brief(closer), now: brief(now) };
+        return { known: known(first), lostAfterChange: lost(closer), first: brief(first), closer: brief(closer) };
       });
-      await need("B8 back to the first drawing", async () => {
-        const moved = await open(options.drawing, there);
+      const later = { expectedDrawing: { ...original, databaseFilename: second } };
+      await step("B9 the emptied corridor in a drawing opened with the file: built anew", async () => {
+        const moved = await open(second, there);
+        const first = await look("Main", later);
+        const check = await live.recipe("corridor_section_check", { corridorHandle: roads.Main.corridor }, later);
+        const build = async (more, description) => {
+          await live.commit({ skill: "rebuild_corridors", params: { corridorHandles: [roads.Main.corridor], onlyOutOfDate: false, ...more }, ...later }, description);
+          return look("Main", later);
+        };
+        const plain = await build({}, "plain rebuild");
+        const anew = await build({ buildAnew: true }, "build anew");
+        const part = check.subassembliesWithoutGeometry[0];
+        return [moved?.done === true && !known(first) && lost(first) && part?.fileFound === true && part.timesBuilt === 0 && anew.built.hash === fresh.Main.built.hash && same(anew.slots, fresh.Main.slots),
+          { moved, first: brief(first), check: part, plainStillEmpty: lost(plain), anew: brief(anew) }];
+      });
+      await need("B10 back to the first drawing", async () => {
+        const moved = await open(options.drawing, later);
         return [moved?.done === true, moved];
       });
-      console.log(`${copy} is still open; close it without saving and delete it.`);
+      console.log(`${copy} and ${second} are still open; close them without saving and delete them.`);
     }
   }
 });

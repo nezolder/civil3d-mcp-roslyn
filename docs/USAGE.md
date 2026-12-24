@@ -473,6 +473,13 @@ by this repository's own tests.
 
 ### Targets and subassemblies
 
+- Before a change after which a corridor is built again, check that Civil 3D finds the files of its
+  subassemblies: `missingSubassemblyFiles` in `corridor_summary`, in own code `Subassembly.Status`
+  (`FileNotFound`). Subassembly Composer packages can lie on a network drive, country kits can be
+  missing. A rebuild after a change then leaves these subassemblies without points along the whole
+  baseline: no error comes, and the corridor is marked up to date. The corridor recipes refuse it.
+  Do not get around that with own code; ask the user to make the files reachable.
+  `corridor_section_check` finds sections built so earlier (`subassembliesWithoutGeometry`).
 - After a profile was swapped and the corridor rebuilt, target mappings have come back empty
   (64 at once), and 3D polylines are not taken as targets by themselves. After such a change
   run `corridor_target_audit` and compare the targets with the state before. Assign them with
@@ -502,6 +509,8 @@ by this repository's own tests.
 - Reported: editing regions, baselines or targets, rebuilding and saving in one call came before
   fatal errors. Splitting stopped them: the edit in one call, the rebuild in the next, one
   corridor at a time, each saved.
+- After undoing a corridor write read `isOutOfDate` in `corridor_summary` and rebuild when it is
+  true: after a changed region end the last sections stayed missing until a rebuild.
 - Set the section spacing with `set_corridor_region_frequency`. Do not preview a script that sets
   a mid-ordinate distance (`MODAlongCurves`): the value stayed in the open drawing afterwards. A
   corridor made in this session can show another curve rule than its file holds; set it once.
