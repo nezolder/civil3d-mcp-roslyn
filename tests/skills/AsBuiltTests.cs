@@ -155,7 +155,7 @@ namespace RecipeFixtures
       Put(survey, other.Records, new DBPoint { Position = new(10, 0, 0), Layer = "S" });
       Block(10, 0, "EDGE", "100,12"); Block(20, 0, "EDGE", "100.205"); Block(30, 0, "K|?", "100.5"); Block(40, 0, "EDGE", "n/a");
       CivilDocument.Saved = new CivilDocument();
-      void Cogo(uint number, double x, double z, string code) => Put(survey, CivilDocument.Saved.CogoPoints,
+      void Cogo(uint number, double x, double z, string code) => Put(survey, CivilDocument.Saved!.CogoPoints,
         new CogoPoint { PointNumber = number, Easting = x, Northing = 5, Elevation = z, RawDescription = code });
       Cogo(1, 50, 100.5, "EDGE"); Cogo(2, 60, 100.65, "EDGE");
       Put(survey, CivilDocument.Saved.PointGroups, new PointGroup { Name = "Layer 1", Numbers = new uint[] { 2 }, IsOutOfDate = true });

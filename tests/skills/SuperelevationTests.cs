@@ -127,6 +127,18 @@ namespace RecipeFixtures
       model.Inputs["startStation"] = 200.0;
       model.Inputs["endStation"] = 290.0;
       Check((string?)model.Read()["status"] == "withinLimits", "checks stay inside the requested range");
+      // No critical station lies between 200 and 290, and the lanes are at 5 % all along.
+      model.Inputs["maxCrossSlopePercent"] = 4.0;
+      var inside = model.Read();
+      Check(Findings(inside, "crossSlope").Length == 4
+        && (string?)Findings(inside, "crossSlope")[0]["startKey"] == "200"
+        && Math.Abs((double)inside["largestLaneSlopes"]!["leftOutsideLane"]!["percent"]! - 5) < 1e-9, "a part without critical stations is checked at its ends");
+      model.Inputs["startStation"] = 145.0;
+      model.Inputs["endStation"] = 181.0;
+      var rising = model.Read();
+      Check(Findings(rising, "crossSlope").Length == 2 && (string?)Findings(rising, "crossSlope")[0]["startKey"] == "181"
+        && Math.Abs((double)Findings(rising, "crossSlope")[0]["detail"]!["percent"]! - 4.25) < 1e-9, "slope at the end of the part, inside a transition");
+      model.Inputs["maxCrossSlopePercent"] = 5.0;
       foreach (var key in new[] { "startStation", "endStation", "sampleStep", "profileHandle", "minResultantSlopePercent" }) model.Inputs.Remove(key);
 
       model.Inputs["stations"] = new[] { 145.0, 600 };

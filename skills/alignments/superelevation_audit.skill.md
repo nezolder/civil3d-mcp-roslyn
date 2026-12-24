@@ -253,6 +253,15 @@ foreach (var i in lanes)
     var name = segments[i].name;
     var points = critical.Where(c => c.slopes[i].HasValue).Select(c => (s: c.station, q: c.slopes[i].Value)).ToList();
     var inRange = points.Where(p => p.s >= from - Same && p.s <= to + Same).ToList();
+    // The ends of a requested part usually lie between set stations: their slope is on the line between those.
+    foreach (var end in new[] { from, to }.Distinct())
+        for (var k = 1; k < points.Count; k++)
+        {
+            var (before, after) = (points[k - 1], points[k]);
+            if (before.s < end - Same && after.s > end + Same)
+                inRange.Add((end, before.q + (after.q - before.q) * (end - before.s) / (after.s - before.s)));
+        }
+    inRange = inRange.OrderBy(p => p.s).ToList();
     if (inRange.Count > 0)
     {
         var top = inRange.OrderByDescending(p => Math.Abs(p.q)).First();
@@ -433,6 +442,7 @@ return new
 - Slopes are percentages measured outward from the axis: a crowned road is negative on both sides, and in a superelevated curve the outer lane becomes positive. `slopes` follows the order of `segmentColumns`. A `null` slope means that Civil 3D has no value set for that lane or shoulder at that critical station.
 - `transitions` lists every stretch where a lane's cross slope changes. With `rotatedWidth`, `edgeSlopePercent` is the change of cross slope times that width over the length: the slope of the pavement edge relative to the rotation axis. Give the width that really turns; lane widening inside the transition is not considered.
 - A `flatZone` is a stretch where the lane's cross slope is between plus and minus the limit, usually around the point where the outer lane passes zero. Water may stand there when the longitudinal grade is small too: give `profileHandle` and `minResultantSlopePercent` to check both together. The resultant is sampled at `sampleStep` and at the critical stations, so a low point between two samples can be missed; use a smaller step in a sag.
+- With `startStation` and `endStation`, the largest cross slope is also checked at the two ends of that part, not only at the critical stations inside it.
 - The checks cover lanes, not shoulders. Between two set slopes the cross slope is taken as linear, without smoothing curves, and compared with Civil 3D's own value at the midpoint; a difference is reported as the issue `notLinear`. `status: "partial"` means that something could not be read or did not agree: read `issues` before using the findings.
 - This is the superelevation stored on the alignment. A corridor follows it only where its subassemblies use it. Measure the built pavement with `road_section`, and rebuild the corridor after a change of superelevation.
 - `noLaneSlopes` with `superelevationConfigured: false` means that no superelevation was calculated or entered for the alignment. Rail alignments with cant are refused.

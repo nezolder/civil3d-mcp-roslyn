@@ -141,6 +141,7 @@ namespace RecipeFixtures
   {
     public (string TypeFace, bool Bold, bool Italic) Font { get; set; } = ("", false, false);
     public string FileName { get; set; } = "txt.shx";
+    public bool IsShapeFile { get; set; }
     public string BigFontFileName => "";
     public double TextSize { get; set; }
     public double XScale { get; set; } = 1;
@@ -150,6 +151,19 @@ namespace RecipeFixtures
   {
     public int NumDashes { get; set; }
     public double PatternLength { get; set; }
+    public bool IsScaledToFit => false;
+    public (double Length, ObjectId Style, int Shape, string Text)[] Pattern { get; set; } = { (1, default, 0, "") };
+    public double DashLengthAt(int index) => Pattern[index].Length;
+    public ObjectId ShapeStyleAt(int index) => Pattern[index].Style;
+    public int ShapeNumberAt(int index) => Embedded(index).Shape;
+    public string TextAt(int index) => Embedded(index).Shape == 0 ? Pattern[index].Text : throw new InvalidOperationException("a shape has no text");
+    public double ShapeScaleAt(int index) => Embedded(index).Shape + 0.5;
+    public double ShapeRotationAt(int index) => 0;
+    public bool ShapeIsUcsOrientedAt(int index) => false;
+    public bool ShapeIsUprightAt(int index) => true;
+    public (double X, double Y) ShapeOffsetAt(int index) => (-0.05, 0);
+    private (double Length, ObjectId Style, int Shape, string Text) Embedded(int index) =>
+      Pattern[index].Style.IsNull ? throw new InvalidOperationException("a plain dash") : Pattern[index];
   }
   public sealed class DimStyleTableRecord : SymbolTableRecord
   {
@@ -201,6 +215,8 @@ namespace RecipeFixtures
       // The other styles repeat the same calls on other types. The metadata compilation checks those.
       var model = recipes.Create("drawing/compare_with_template", shorten: body =>
       {
+        // A Windows checkout has CRLF.
+        body = body.ReplaceLineEndings("\n");
         body = Regex.Replace(body, @"        case Autodesk\.Civil\.DatabaseServices\.Styles\.(?!SurfaceStyle)\w+Style s:[\s\S]*?break;\n", "");
         return Regex.Replace(body, @"\(""(?!(?:surface|codeSet|label\.point)"")[\w.]+"", r => [\w.]+\),?", "")
           .Replace(".CodeSetStyles)\n", ".CodeSetStyles)");
@@ -292,7 +308,7 @@ namespace RecipeFixtures
 
         // Civil styles, a component that a style lacks, and a style missing from one side.
         SurfaceStyle Surface(bool own, string name) => own ? Put(model.Database, model.CivilDoc.SurfaceStyles, new SurfaceStyle { Name = name })
-          : Put(template, CivilDocument.Saved.SurfaceStyles, new SurfaceStyle { Name = name });
+          : Put(template, CivilDocument.Saved!.SurfaceStyles, new SurfaceStyle { Name = name });
         input["parts"] = new[] { "civilStyles" };
         Surface(true, "Terep"); Surface(false, "terep");
         var changed = Surface(true, "Terv"); Surface(false, "Terv");
@@ -344,8 +360,32 @@ namespace RecipeFixtures
         Put(template, tables[(false, "text")].Records, new TextStyleTableRecord { Name = "" });
         Put(model.Database, tables[(true, "dim")].Records, new DimStyleTableRecord { Name = "M500", Dimscale = 0.5 });
         Put(template, tables[(false, "dim")].Records, new DimStyleTableRecord { Name = "M500" });
-        Put(model.Database, tables[(true, "linetypes")].Records, new LinetypeTableRecord { Name = "AXIS", NumDashes = 4, PatternLength = 10 });
-        Put(template, tables[(false, "linetypes")].Records, new LinetypeTableRecord { Name = "AXIS", NumDashes = 4, PatternLength = 10 });
+        Put(model.Database, tables[(true, "linetypes")].Records, new LinetypeTableRecord { Name = "AXIS", NumDashes = 1, PatternLength = 10 });
+        Put(template, tables[(false, "linetypes")].Records, new LinetypeTableRecord { Name = "AXIS", NumDashes = 1, PatternLength = 10 });
+        // The same number of dashes and the same length, with other dashes, another text and another shape.
+        void Linetype(bool own, string name, params (double, ObjectId, int, string)[] pattern) => Put(own ? model.Database : template,
+          tables[(own, "linetypes")].Records, new LinetypeTableRecord { Name = name, NumDashes = pattern.Length, PatternLength = 1, Pattern = pattern });
+        var (ownStyle, otherStyle, ownShapes, otherShapes) = (Style(true, "Gas"), Style(false, "Gas"), Style(true, "", @"C:\fonts\lt.shx"), Style(false, "", "lt.shx"));
+        ObjectId Style(bool own, string name, string? shapes = null) => Put(own ? model.Database : template, tables[(own, "text")].Records,
+          new TextStyleTableRecord { Name = name, FileName = shapes ?? "txt.shx", IsShapeFile = shapes != null }).ObjectId;
+        foreach (var own in new[] { true, false })
+        {
+          Linetype(own, "DASH", (own ? 0.75 : 0.5, default, 0, ""), (own ? -0.25 : -0.5, default, 0, ""));
+          Linetype(own, "GAS", (0.5, default, 0, ""), (-0.5, own ? ownStyle : otherStyle, 0, own ? "GAS" : "G"));
+          Linetype(own, "FENCE", (0.5, default, 0, ""), (-0.5, own ? ownShapes : otherShapes, own ? 132 : 133, ""));
+          Linetype(own, "BUSH", (0.5, default, 0, ""), (-0.5, own ? ownShapes : otherShapes, 132, ""));
+        }
+        input["parts"] = new[] { "linetypes" };
+        var lines = model.Read();
+        Check((int?)lines["unreadable"]?.AsObject().Count is null or 0, "every dash is read: " + lines["unreadable"]?.ToJsonString());
+        Check(string.Join("; ", lines["rows"]!.AsArray().Select(r => (string?)r!["name"] + ": " + string.Join(",", r!["differences"]!.AsArray()
+            .Select(d => (string?)d!["setting"] + " " + (string?)d!["drawing"] + " / " + (string?)d!["template"]))))
+          == "DASH: pattern 0.75, -0.25 / 0.5, -0.5; "
+          + "FENCE: pattern 0.5, -0.5 [shape 132, lt.shx, scale 132.5, rotation 0 upright, offset -0.05 0] / 0.5, -0.5 [shape 133, lt.shx, scale 133.5, rotation 0 upright, offset -0.05 0]; "
+          + "GAS: pattern 0.5, -0.5 [text GAS, Gas, scale 0.5, rotation 0 upright, offset -0.05 0] / 0.5, -0.5 [text G, Gas, scale 0.5, rotation 0 upright, offset -0.05 0]",
+          "linetype patterns: " + lines["rows"]!.ToJsonString());
+        foreach (var name in new[] { "DASH", "GAS", "FENCE" }) foreach (var own in new[] { true, false })
+          tables[(own, "linetypes")].Records.Remove(tables[(own, "linetypes")].Records.First(id => (own ? model.Database : template).Objects[id] is LinetypeTableRecord l && l.Name == name));
         input["parts"] = new[] { "textStyles", "dimensionStyles", "linetypes", "objectLayers", "units" };
         var rest = model.Read();
         var found = rest["rows"]!.AsArray().Select(r => (string?)r!["family"] + ":" + (string?)r!["name"] + ":" +
