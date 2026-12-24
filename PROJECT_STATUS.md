@@ -8,13 +8,13 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
 
-The [checks on `d80325d`](docs/validation/corridor-and-design-cases-d80325d-2026-12-24.md) ran the cases that the
+The [checks on `866794e`](docs/validation/corridor-and-design-cases-866794e-2026-12-24.md) ran the cases that the
 two checks below had left out on Civil 3D 2025.2.6: every kind of corridor target, spirals, an offset
 assembly, a divided road, a template and a survey of thousands of objects, and the official LandXML
 schema. They changed the recipes: `compare_with_template` ended Civil 3D on two old tutorial drawings and
-no longer reads the two properties that did it, points of an offset assembly get their real height,
-targets of a corridor read from a file are called unknown, and `rereadTargets` no longer changes the
-section spacing.
+no longer reads the two properties that did it, `export_landxml` ended it on an empty surface and now
+refuses one, points of an offset assembly get their real height, targets of a corridor read from a file
+are called unknown, and `rereadTargets` no longer changes the section spacing.
 
 The [check on `eec4fd4`](docs/validation/design-checks-eec4fd4-2026-12-24.md) ran the four recipes for
 superelevation, template comparison, as-built check and LandXML export on Civil 3D 2025.2.6 against
@@ -138,7 +138,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | `superelevation_audit` | Live on eec4fd4 and fdd5f71, test alignments with superelevation set by script or imported from a CSV file: slopes, transitions, level and flat stretches, limits, eight lanes and shoulders of a divided road; slopes between the stations as Civil 3D gives them, and equal to the slopes of lanes that a corridor built | Superelevation from the wizard, axis of rotation live |
 | `compare_with_template` | Live on e46663b and 0aaf942: a copy without difference, 173 random changes among 3226 entries, the templates and 161 tutorial drawings that Civil 3D installs | Office templates; style families without display components are compared by name only; two properties that can end Civil 3D are left out |
 | `as_built_check` | Live on eec4fd4 and fdd5f71: planted deviations for points, blocks, COGO points, a closed drawing and a moved xref, within 0.2 mm; 4000 points on a curved surface with all statistics | Real surveys |
-| `export_landxml` | Live on eec4fd4 and fdd5f71: plan within 0.001 mm and profile within 0.0001 mm of the drawing at 121 points, spirals included; Civil 3D's import returned the same surface; 124 files valid against the official LandXML 1.2 schema | Import of the alignments, other software; feet live |
+| `export_landxml` | Live on eec4fd4 and fdd5f71: plan within 0.001 mm and profile within 0.0001 mm of the drawing at 121 points, spirals included; Civil 3D's import returned the same surface; 124 files valid against the official LandXML 1.2 schema; an empty surface refused on 866794e | Import of the alignments, other software; feet live |
 | Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Live 20428f9 and 174834f, 23/23 road controls each. Two extra 29/29 runs with earthwork on 174834f | Cause of X4, intermittent V2 and V3 failures on d67e5bc, other templates |
 | `road_samples` | Live active and saved grid at three stations by two offsets. Offline 300 station equation sequences, interval grids and incomplete coverage | Native equation fields, ambiguous XY projection and grade conventions in project data |
 | Change list, preview, session token | Live: the right objects for plain entities, layers, alignments, profiles and TIN surfaces; a preview that leaves nothing, also after 3D polylines; requests without the token refused | Corridors and sample lines in the list; Undo after a preview; a failed commit; the two switches that turn the token and the notifications off |

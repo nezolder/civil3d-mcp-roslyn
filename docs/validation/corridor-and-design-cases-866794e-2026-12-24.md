@@ -1,10 +1,11 @@
-# Corridor targets and design checks on the cases left out: live checks (d80325d, 2026-12-24)
+# Corridor targets and design checks on the cases left out: live checks (866794e, 2026-12-24)
 
 Several runs in one night on a Windows development PC with Civil 3D 2025.2.6 in Hungarian, plugin
-release `b68d9cb`, in fresh generated drawings of the [live smoke test](../LIVE_SMOKE.md) and, read from
+release `b68d9cb` and at the end the source of `08a0cef`, in fresh generated drawings of the [live smoke test](../LIVE_SMOKE.md) and, read from
 disk only, the tutorial drawings that Civil 3D installs. No work drawing, office template or survey
 was used. The scripts are `corridor-target-kinds.mjs`, `large-design-checks.mjs` and
-`style-components.mjs` in `scripts/live-checks`; they work out the expected values themselves.
+`style-components.mjs` in `scripts/live-checks`; they work out the expected values themselves. The whole smoke test passed on `6bec147` (59 cases, two
+known warnings); after it only `export_landxml`, documents and the live script changed.
 
 | Script | Commit | Result |
 | --- | --- | --- |
@@ -13,13 +14,15 @@ was used. The scripts are `corridor-target-kinds.mjs`, `large-design-checks.mjs`
 | | `e46663b` (targets, offset, spirals) | 26 passed, 3 failed: T8b, O2, O5, see below |
 | | `0aaf942` (targets, offset) | 21 passed |
 | | `1342382` (offset) | 10 passed |
+| | `6bec147` (undo) | 15 passed |
 | `large-design-checks` | `fdd5f71` | 15 passed, 21 failed: T2 the script, 20 times `export_landxml` with `drawingFile` |
 | | `e46663b` (template) | 8 passed |
 | | `0aaf942` (wizard) | Civil 3D ended, see "Superelevation wizard" |
 | | `f16d200`, `0aaf942` (samples) | 151 of 161 drawings passed, see M1 |
 | | `0aaf942` (samplestyles) | 161 drawings compared, see N1 |
 | | `1342382` (sampleprofiles, samplestyles) | read only, explained M1 and N1 |
-| | `d80325d` (samples, samplestyles of three drawings) | @@2 |
+| | `6bec147` (samples of 17 drawings, samplestyles of 27) | all passed; the samples of ten more ended Civil 3D, see "Reads that end Civil 3D" |
+| | `866794e` (emptysurfaces, samples of those ten drawings) | all passed |
 | `style-components` | `a30c250` | found the read that ended Civil 3D |
 
 ## Corridor targets
@@ -77,10 +80,11 @@ A corridor whose assembly has an offset assembly at 15 m, in the last run also 0
 
 Creating a corridor of some 500 sections was undone completely, saved and unsaved. After the undo of
 a target change or of new region settings the sections, stations and spacing came back, but the
-target and the mid-ordinate distances kept the undone values, and the receipt said complete. That is
-a matter of the plugin and not of these recipes: [What Civil 3D keeps after an
-Undo](kept-values-2e6cdaf-2026-12-24.md). The undo of a data reference
-was not tried: `DataShortcuts.CreateReference` needs an active data shortcut project, a setting of the
+target and the mid-ordinate distances kept the undone values, and the receipt said complete. That is a matter of the plugin and not of these recipes:
+[What Civil 3D keeps after an Undo](kept-values-2e6cdaf-2026-12-24.md). On `6bec147`, merged with that
+repair, all ten steps passed: the receipt names three values set back after a target, one after new
+settings and two after a rebuild, and the target is the old one again. The undo of a data reference was
+not tried: `DataShortcuts.CreateReference` needs an active data shortcut project, a setting of the
 computer.
 
 ## Design checks
@@ -94,8 +98,8 @@ computer.
 | T3 | the imperial and the metric template that Civil 3D installs, 0.6 s each |
 | B1 to B5 `as_built_check` | a curved surface (6161 points, 12000 triangles) and 4042 surveyed objects: 3190 points compared in 0.4 s, 10 planted outliers, 30 outside, 12 without height, every number of the statistics as worked out; 800 blocks by code, 742 points by station along an arc, the same from a file that was not open |
 | L1 `export_landxml` | station equations, spirals, curves, symmetric, asymmetric and circular vertical curves, a surface with a hole (11543 of 12282 triangles visible), an offset alignment with spirals; no difference |
-| Schema | 124 files, those of L1 and of the tutorial drawings, valid against the official LandXML 1.2 schema that Autodesk InfraWorks installs, no message (`validate-landxml.ps1`) |
-| M1 161 tutorial drawings, from disk | 293 alignments, 19 of them with superelevation of Civil 3D's own making; 38 corridors; 149 surfaces and 293 alignments exported to LandXML, no difference in plan. The ten failures are one: `list_surfaces` stops at a surface without a point, changed since. For 17 surface profiles of the tutorials the first runs warned of heights 0.02 to 0.49 beside the drawing: these profiles have vertical steps, two PVIs at one station (at most 0.04 mm apart), and `ElevationAt` gives one of the two heights. Both are in the file. @@4 |
+| Schema | 124 files, those of L1 and of the tutorial drawings, and 24 files of the last runs valid against the official LandXML 1.2 schema that Autodesk InfraWorks installs, no message (`validate-landxml.ps1`) |
+| M1 161 tutorial drawings, from disk | 293 alignments, 19 of them with superelevation of Civil 3D's own making; 38 corridors; 149 surfaces and 293 alignments exported to LandXML, no difference in plan. The ten failures were one: `list_surfaces` stopped at a surface without a point. With that changed, and `export_landxml` as well, the ten passed on `866794e`. For 17 surface profiles of the tutorials the first runs warned of heights 0.02 to 0.49 beside the drawing: these profiles have vertical steps, two PVIs at one station (at most 0.04 mm apart), and `ElevationAt` gives one of the two heights. Both are in the file. Since `d80325d` the recipe counts them (twelve in each of ten drawings, up to 0.4947; two in each of seven, 0.0235) and gives no difference. |
 | N1 their styles against the test drawing | 161 comparisons in 88 s, Civil 3D kept running; the object layer settings of assemblies and corridors cannot be read from these drawings, in all three looked at closer. |
 
 ## Reads that end Civil 3D
@@ -108,6 +112,13 @@ computer.
 - `Profile-2A.dwg`: `LabelStyleBlockComponent.Block.BlockName` of a child label style.
 
 Both reads are out of the recipe and named in `notCompared`; the 161 drawings then went through.
+
+`export_landxml` ended it on `Pipe Networks-1B.dwg`, with an access violation as well: `foreach` over
+`GetTriangles(false)` of a surface that nothing was added to. `GetGeneralProperties()` throws "The surface
+has no point or triangle." there, which a script can catch. The recipe asks for it first since `866794e` and
+refuses the surface; three test surfaces (nothing, two points, all triangles hidden) and the ten drawings
+got that answer. The statistics stopped all of them, so the recipe's second check, the count of the
+triangles, was not reached in Civil 3D.
 
 ## Superelevation wizard
 

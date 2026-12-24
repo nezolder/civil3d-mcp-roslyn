@@ -51,7 +51,7 @@ read region targets now need a plugin with `drawingFile` (November 2026 or later
   `npm run test:skills` judges their C# bodies.
 
 **Evidence boundaries.** Live on Civil 3D 2025.2.6 in generated drawings and, read from disk, the
-tutorial drawings that Civil 3D installs: [record](docs/validation/corridor-and-design-cases-d80325d-2026-12-24.md).
+tutorial drawings that Civil 3D installs: [record](docs/validation/corridor-and-design-cases-866794e-2026-12-24.md).
 Not produced: superelevation from the wizard, which ended Civil 3D twice on our test alignment for a reason
 not known; the undo of a data reference, which needs a data shortcut project. Office templates, real
 surveys and project corridors were not used.
