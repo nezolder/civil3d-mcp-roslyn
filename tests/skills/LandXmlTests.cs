@@ -147,6 +147,18 @@ namespace RecipeFixtures
         var again = model.Read();
         Check((bool)again["replaced"]! && again["elements"]!["ProfSurf"] == null && again["warnings"]!.AsArray().Any(w => ((string?)w)!.Contains("heights differ")),
           "a profile that does not match is reported");
+        // Two PVIs at one station: the drawing gives one of the two heights, or one between them.
+        design.Elevations = _ => 100;
+        ground.PVIs.InsertRange(1, [new(80, 99), new(80.00004, 99.5), new(120, 99.5), new(120, 99.004)]);
+        ground.PVIs[^1] = new(200, 99.004);
+        ground.Elevations = s => s switch { <= 80 => 99, < 120 => 99.5, 120 => 99.25, _ => 99.004 };
+        input["profiles"] = "all";
+        System.Text.Json.Nodes.JsonNode Sampled() => model.Read()["alignments"]![0]!["profiles"]!.AsArray().Single(p => (string?)p!["name"] == "Ground")!;
+        var stepped = Sampled();
+        Check((int?)stepped["verticalSteps"] == 2 && (double?)stepped["highestVerticalStep"] == 0.5 && (double?)stepped["largestDifference"] == 0, "vertical steps are no difference: " + stepped.ToJsonString());
+        ground.Elevations = s => s switch { <= 80 => 98.9, < 120 => 99.5, _ => 99.004 };
+        Check((double?)Sampled()["largestDifference"] == 0.1, "a height outside the step still is one");
+        input["profiles"] = "design";
         model.DrawingFile = model.Database.Filename;
         Check((bool)model.Read()["success"]! && (string?)XDocument.Load(path).Root!.Element(ns + "Project")!.Attribute("name") == Path.GetFileNameWithoutExtension(model.Database.Filename),
           "a drawing that is read from disk, without a document");

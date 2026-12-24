@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["stílusok és fóliák összevetése a sablonnal", "rajz ellenőrzése a sablonhoz képest", "eltérő fóliaszín vonalvastagság a sablontól", "sablonban nem szereplő fóliák és stílusok", "compare drawing layers and styles with a template", "layer standards check against a DWT", "find modified Civil 3D styles compared with the template"]
 workflow_tags: ["style_check", "audit", "quality_control"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025.2.6: a copy without difference and 173 planted changes among 3226 entries found exactly, in about 2 s; installed templates and tutorial drawings compared. Office templates unverified live."
+validation_summary: "Live 2025.2.6: a copy without difference and 173 planted changes among 3226 entries found exactly, in about 2 s; installed templates and 161 tutorial drawings compared. Office templates unverified live."
 parameters:
   - name: templatePath
     type: string

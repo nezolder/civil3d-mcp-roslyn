@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor pontkódok eltolása és magassága több szelvényen", "corridor point codes offset elevation along stations", "nyomterv szelvénypontjai kód szerint szelvénytartományban", "corridor feature points by code over a station range", "burkolatszél pontok magassága szelvényenként", "ETW point offsets and elevations"]
 workflow_tags: ["geometry_query", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 174834f confirmed five nonempty stations after rebuild using codes from the drawing. DREF and truncation controls tested offline."
+validation_summary: "Live 2025 on 174834f confirmed five nonempty stations after rebuild using codes from the drawing; on 1342382 the heights of an offset assembly equal the corridor's feature line. DREF and truncation controls tested offline."
 parameters:
   - name: corridorHandle
     type: string

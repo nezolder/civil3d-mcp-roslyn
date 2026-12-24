@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor keresztszelvény pontjai linkjei egy szelvényben", "applied corridor section at a station points links shapes", "beépített szerelvény adott szelvényben", "corridor section geometry by code at station", "megépült keresztszelvény alakzatokkal", "built cross section at one chainage", "épített rétegek területe szelvényben", "section areas by shape code"]
 workflow_tags: ["geometry_query", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 174834f found eight points, eight links and two shapes on two stock lanes at 25 m. Shared boundaries, DREF and incomplete geometry tested offline."
+validation_summary: "Live 2025 on 174834f found eight points, eight links and two shapes on two stock lanes at 25 m; on 1342382 an offset assembly's edge equals the corridor's feature line. Shared boundaries, DREF and incomplete geometry tested offline."
 parameters:
   - name: corridorHandle
     type: string

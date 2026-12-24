@@ -318,7 +318,7 @@ void Lines(string source, BaselineFeatureLines set)
 }
 var errors = new List<string>();
 try { Lines("main", main.MainBaselineFeatureLines); } catch (System.Exception ex) when (ex is not OperationCanceledException) { errors.Add("main: " + ex.Message); }
-try { foreach (BaselineFeatureLines set in main.OffsetBaselineFeatureLinesCol) Lines("offset " + Read(() => set.HardcodedOffsetBaselineName), set); }
+try { foreach (BaselineFeatureLines set in main.OffsetBaselineFeatureLinesCol) Lines("offset " + Read(() => set.OffsetAlignmentId.IsNull ? set.HardcodedOffsetBaselineName : "along " + set.OffsetAlignmentId.Handle), set); }
 catch (System.Exception ex) when (ex is not OperationCanceledException) { errors.Add("offset: " + ex.Message); }
 var converted = corridor.Baselines[0].BaselineRegions[0].OffsetBaselines.Cast<OffsetBaseline>()
     .Select(o => new { o.Name, xyz = Read(() => o.StationOffsetElevationToXYZ(new Point3d(station, 0, 0)).ToString()), offset = Read(() => o.GetOffsetElevationFromMainBaselineStation(station).ToString()) }).ToList();
