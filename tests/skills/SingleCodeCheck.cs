@@ -132,7 +132,12 @@ internal static class SingleCodeCheck
   {
     foreach (var script in new[]
     {
-      "write-guard-and-plot.mjs", "blocking-window-and-undo.mjs", "profile-and-region-edits.mjs", "design-checks.mjs",
+      "write-guard-and-plot.mjs",
+      "blocking-window-and-undo.mjs",
+      "profile-and-region-edits.mjs",
+      "file-read-leftovers.mjs",
+      "preview-survivors.mjs",
+      "design-checks.mjs",
     })
     {
       CheckBodiesOf(script, repositoryRoot, references);
