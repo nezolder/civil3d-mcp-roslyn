@@ -22,6 +22,92 @@ internal static partial class PluginCoreTests
     return JsonNode.Parse(response)!["result"]!["writeStatus"]!.AsObject();
   }
 
+  private static async Task CollectionHoldAsync()
+  {
+    static bool Held() => System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion;
+    static void Release() { if (Held()) GC.EndNoGCRegion(); }
+    static List<string> Opens() => CurrentDatabase.TransactionManager.Opens;
+    static void Corridors(params Autodesk.Civil.DatabaseServices.Corridor?[] corridors)
+    {
+      var collection = Autodesk.Civil.ApplicationServices.CivilApplication.ActiveDocument!.CorridorCollection;
+      foreach (var corridor in corridors)
+      {
+        var id = new Autodesk.AutoCAD.DatabaseServices.ObjectId(new(0x500 + collection.Count));
+        collection.Add(id);
+        if (corridor != null) CurrentDatabase.TransactionManager.Objects[id] = corridor;
+      }
+    }
+    var automatic = new Autodesk.Civil.DatabaseServices.Corridor { RebuildAutomatic = true };
+    var manual = new Autodesk.Civil.DatabaseServices.Corridor();
+    var referenced = new Autodesk.Civil.DatabaseServices.Corridor { RebuildAutomatic = true, IsReferenceObject = true };
+
+    CollectionHold.BytesOverrideForTests = 16 * 1024 * 1024;
+    CollectionHold.AvailableOverrideForTests = 8L * 1024 * 1024 * 1024;
+    try
+    {
+      // How the call goes on after the script makes no difference: the script may have changed something.
+      foreach (var kind in new[] { "write", "preview", "failed" })
+      {
+        ResetEnvironment();
+        ClearSafetyFiles();
+        Corridors(automatic, manual);
+        RoslynExecutor.Handler = (_, _) =>
+        {
+          Assert(Opens().Count == 0, "the corridors are looked at after the script");
+          Release();
+          return kind == "failed" ? throw new InvalidOperationException("the script failed") : Task.FromResult<object?>("ok");
+        };
+        var request = JsonNode.Parse(CreateGuardedWriteRequest("hold", "body"))!;
+        request["params"]!["preview"] = kind == "preview";
+        var answer = JsonNode.Parse(await SendAsync(request.ToJsonString()))!;
+        Assert((answer["error"] != null) == (kind == "failed"), $"{kind}: got {answer.ToJsonString()}");
+        Assert(Opens().SequenceEqual(["ForRead, 1 open, 0 committed"]),
+          $"{kind}: one automatic corridor is enough, seen before the transaction ends, got {string.Join("; ", Opens())}");
+        var receipt = answer["receipt"] ?? answer["error"]!["data"]!["receipt"]!;
+        Assert(!receipt.AsObject().ContainsKey("garbageCollectionHeld"), $"{kind}: a hold that is there needs no word in the receipt");
+        Assert(JsonNode.Parse(ReadJournalLines().Single())!["garbageCollectionHeld"]!.GetValue<bool>(), $"{kind}: the journal notes the hold");
+      }
+
+      // The hold itself, without the host around it: the test host may use up the small amount.
+      Release();
+      Assert(CollectionHold.Begin() && Held(), "the collection is held");
+      Assert(CollectionHold.Begin() && Held(), "a hold that is still there starts anew");
+      Release();
+
+      // Without such a corridor nothing is held; one that cannot be read counts as such. A query does not even look.
+      foreach (var unreadable in new[] { false, true })
+      {
+        ResetEnvironment();
+        ClearSafetyFiles();
+        Corridors(manual, referenced);
+        if (unreadable) Corridors([null]);
+        AssertResult(await SendAsync(CreateGuardedWriteRequest("hold-none", "body")), "ok");
+        var held = JsonNode.Parse(ReadJournalLines().Single())!["garbageCollectionHeld"];
+        Assert(unreadable ? held!.GetValue<bool>() : held == null && !Held(), $"unreadable {unreadable}: got {held?.ToJsonString()}");
+        Release();
+      }
+      ResetEnvironment();
+      Corridors(automatic);
+      AssertResult(await SendAsync(CreateRequest("hold-query", readOnly: true, code: "body")), "ok");
+      Assert(!Held() && Opens().Count == 0, "a query holds nothing");
+
+      // Too little memory: the write is done all the same and the receipt says so. Never tried with an amount
+      // that .NET cannot get: it takes all the memory of the computer before it says no.
+      CollectionHold.AvailableOverrideForTests = 1024L * 1024 * 1024;
+      ResetEnvironment();
+      Corridors(automatic);
+      var tight = JsonNode.Parse(await SendAsync(CreateGuardedWriteRequest("hold-tight", "body")))!["receipt"]!;
+      Assert(!Held() && !tight["garbageCollectionHeld"]!.GetValue<bool>() && tight["committed"]!.GetValue<bool>(),
+        $"a missing hold is named, got {tight.ToJsonString()}");
+    }
+    finally
+    {
+      Release();
+      CollectionHold.BytesOverrideForTests = null;
+      CollectionHold.AvailableOverrideForTests = null;
+    }
+  }
+
   private static async Task KeyedWriteStatusAsync()
   {
     ResetEnvironment();

@@ -124,7 +124,19 @@ public static class CivilExecution
                 {
                   try
                   {
-                    actionResult = action(doc, civilDoc, database, transaction);
+                    try
+                    {
+                      actionResult = action(doc, civilDoc, database, transaction);
+                    }
+                    finally
+                    {
+                      // Also when the script failed or is only previewed: it may
+                      // have changed what a corridor depends on by then.
+                      if (writeRecord != null && AutomaticCorridors.Exist(civilDoc, transaction))
+                      {
+                        writeRecord.CollectionHeld = CollectionHold.Begin();
+                      }
+                    }
                     changeTracker?.BeforeTransactionEnds(transaction, preview);
 
                     // A preview leaves the transaction uncommitted, so that

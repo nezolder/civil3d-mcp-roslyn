@@ -421,7 +421,7 @@ public static class CommandDispatcher
     "activeDrawing", "writeSafety", "images", "changeList", "preview", "sessionToken", "saveSettle", "apiNotes",
     "backupThinning", "drawingFile", "drawingSwitch", "openDrawings", "resultFiles", "rejectWrite", "roadMath", "writeStatus", "resultPages",
     "queryParameters", "sectionComparison", "compactTables", "corridorCodes",
-    "blockingWindow", "undoWrite",
+    "blockingWindow", "undoWrite", "collectionHold",
   };
 
   /// <summary>

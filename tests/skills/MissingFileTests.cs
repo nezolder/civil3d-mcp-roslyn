@@ -84,21 +84,6 @@ internal static partial class Cases
     Check(stopped.Contains("out of valid range") && road.Rebuilds == builds, "a region that takes neither stops the call: " + stopped);
     (stuck.OnStartSet, stuck.OnEndSet, rebuild.Inputs["buildAnew"]) = (null, null, false);
 
-    // Civil 3D rebuilds automatic corridors after the call; a garbage collection in the middle of that crashed it.
-    bool Held() => (bool)rebuild.Read()["garbageCollectionHeld"]!;
-    static bool Quiet() => System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion;
-    var other = new Corridor { Name = "Automatic", RebuildAutomatic = true, IsReferenceObject = true };
-    rebuild.CivilDoc.CorridorCollection.Add(rebuild.Database.Add(0xF0, other));
-    rebuild.Inputs["corridorHandles"] = new[] { "10" };
-    Check(!Held() && !Quiet(), "nothing is held for a referenced corridor");
-    other.IsReferenceObject = false;
-    try
-    {
-      Check(Held() && Quiet() && Held() && Quiet(), "the collection is held for an automatic corridor, and again in the next call");
-    }
-    finally { if (Quiet()) GC.EndNoGCRegion(); }
-    Check(other.Rebuilds == 0 && other.RebuildAutomatic, "the automatic corridor itself is left alone");
-
     var (frequency, frequencyRoad, _, frequencyPart) = Road("set_corridor_region_frequency");
     frequency.Inputs["regionNamePattern"] = "*";
     frequency.Inputs["alongTangents"] = 5.0;

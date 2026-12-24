@@ -19,6 +19,8 @@ namespace Autodesk.AutoCAD.EditorInput
 
 namespace Autodesk.AutoCAD.DatabaseServices
 {
+  public enum OpenMode { ForRead, ForWrite }
+
   public enum DwgVersion
   {
     Current,
@@ -128,6 +130,10 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public int StartedCount => Volatile.Read(ref _startedCount);
     public Exception? CommitException { get; set; }
 
+    public Dictionary<ObjectId, DBObject> Objects { get; } = new();
+    /// <summary>How each object was opened, with the transactions there were at that moment.</summary>
+    public List<string> Opens { get; } = new();
+
     public Transaction StartTransaction()
     {
       Interlocked.Increment(ref _startedCount);
@@ -147,6 +153,13 @@ namespace Autodesk.AutoCAD.DatabaseServices
     internal Transaction(TransactionManager owner)
     {
       _owner = owner;
+    }
+
+    /// <summary>What a test puts into the drawing, by the place in CivilDocument.CorridorCollection.</summary>
+    public DBObject GetObject(ObjectId id, OpenMode mode)
+    {
+      _owner!.Opens.Add($"{mode}, {_owner.ActiveCount} open, {_owner.CommittedCount} committed");
+      return _owner.Objects.TryGetValue(id, out var found) ? found : throw new InvalidOperationException("eWasErased");
     }
 
     public void Commit()
@@ -506,10 +519,22 @@ namespace Autodesk.AutoCAD.Runtime
 
 namespace Autodesk.Civil.ApplicationServices
 {
-  public sealed class CivilDocument { }
+  public sealed class CivilDocument
+  {
+    public List<Autodesk.AutoCAD.DatabaseServices.ObjectId> CorridorCollection { get; } = new();
+  }
 
   public static class CivilApplication
   {
     public static CivilDocument? ActiveDocument { get; set; }
+  }
+}
+
+namespace Autodesk.Civil.DatabaseServices
+{
+  public sealed class Corridor : Autodesk.AutoCAD.DatabaseServices.DBObject
+  {
+    public bool RebuildAutomatic { get; init; }
+    public bool IsReferenceObject { get; init; }
   }
 }

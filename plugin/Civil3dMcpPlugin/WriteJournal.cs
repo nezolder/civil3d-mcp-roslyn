@@ -72,6 +72,7 @@ internal static class WriteJournal
         ["added"] = record.Changes is { IsAvailable: true } added ? added.AddedCount : null,
         ["modified"] = record.Changes is { IsAvailable: true } modified ? modified.ModifiedCount : null,
         ["erased"] = record.Changes is { IsAvailable: true } erased ? erased.ErasedCount : null,
+        ["garbageCollectionHeld"] = record.CollectionHeld,
         ["durationMs"] = Math.Round(durationMs),
       }.ToJsonString(JsonOptions) + "\n";
 

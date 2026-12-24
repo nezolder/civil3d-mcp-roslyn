@@ -460,20 +460,6 @@ var corridors = usesOf.Select(item =>
     var corridor = (Corridor)Transaction.GetObject(item.Key, OpenMode.ForRead);
     return new { name = corridor.Name, handle = corridor.Handle.ToString(), item.Value.uses, isOutOfDate = corridor.IsOutOfDate, rebuildAutomatic = corridor.RebuildAutomatic, missingSubassemblyFiles = item.Value.missing };
 }).ToList();
-// After the call Civil 3D rebuilds the corridors that are set to rebuild automatically. In a large model it crashed or hung
-// there in about one write of four, when .NET collected garbage meanwhile, and in none of 64 with the collection held.
-// So none is collected until 512 MB more have been used.
-bool HoldGarbageCollection()
-{
-    if (!CivilDoc.CorridorCollection.Cast<ObjectId>().Any(id => Transaction.GetObject(id, OpenMode.ForRead) is Corridor { IsReferenceObject: false, RebuildAutomatic: true })) return false;
-    try
-    {
-        if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();
-        return GC.TryStartNoGCRegion(512L * 1024 * 1024);
-    }
-    catch (System.Exception ex) when (ex is InvalidOperationException or ArgumentException) { return false; }
-}
-var garbageCollectionHeld = changes.Count > 0 && HoldGarbageCollection();
 return new
 {
     success = true,
@@ -489,7 +475,7 @@ return new
         largestLowering = lower.value < 0 ? new { lower.station, lower.value } : null
     },
     corridorsToRebuild = corridors,
-    corridorReadErrors = readErrors, garbageCollectionHeld,
+    corridorReadErrors = readErrors,
     pviDataForCheck = simple,
     pviData = layout
 };

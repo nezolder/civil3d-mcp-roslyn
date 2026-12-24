@@ -10,6 +10,24 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-25 · The plugin holds the garbage collection after every write
+
+Follows the entry below. There six recipes held the collection at their end and own code had to do it itself, although
+nine calls in ten carry own code.
+
+- **The plugin does it now** (feature `collectionHold`), after every script that can write, in a drawing with a corridor
+  that rebuilds automatically; also after a preview and a failed script. The six recipes no longer do, and
+  `garbageCollectionHeld` is gone from their results.
+- **It looks at the memory first.** `GC.TryStartNoGCRegion` does not refuse cleanly: asked for more than there was, .NET
+  8.0.34 took all the memory the computer had left, said no and gave it back only later. The recipes had no
+  such check. With less than 2.5 GB left nothing is held and the receipt says `garbageCollectionHeld: false`.
+- The journal notes for every write whether the collection was held.
+- `scripts/live-checks/automatic-corridors.mjs` has a new part `hold` for the plugin.
+
+**Evidence boundaries.** Offline only: the plugin core tests, and the memory behaviour in a small program of its own. The live
+series of the entry below started the hold with the same call as the last step of the script. That the plugin's own hold
+does the same in Civil 3D needs this plugin on the machine.
+
 ## 2026-12-25 · What a month of daily work asked for, and corridors rebuilt after a write
 
 Found by reading the logs of daily work: about nine calls in ten carried their own C#, few sessions searched the

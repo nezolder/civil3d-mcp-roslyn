@@ -55,6 +55,8 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\UndoWatch.cs" Link="UndoWatch.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\WriteUndo.cs" Link="WriteUndo.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\KeptValues.cs" Link="KeptValues.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\CollectionHold.cs" Link="CollectionHold.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\AutomaticCorridors.cs" Link="AutomaticCorridors.cs" />
     <Compile Include="AutodeskStubs.cs" />
     <Compile Include="PluginTestDoubles.cs" />
     <Compile Include="PluginCoreTests.cs" />
