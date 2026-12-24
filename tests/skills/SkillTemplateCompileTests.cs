@@ -122,10 +122,13 @@ foreach (var skillPath in Directory.EnumerateFiles(
 
     // A method wrapper alone misses script-specific name binding and aliases.
     // Also check each submission with the same globals as an individual probe.
-    // The write guard sees a read recipe as a query and a write recipe as its preview.
+    // The write guard sees a read recipe as a query and a write recipe as its preview,
+    // or as the write when the recipe says that it cannot be previewed.
     var sentAs = markdown.Contains("requires_write: false", StringComparison.Ordinal)
       ? Civil3DMcpPlugin.ScriptCallKind.Query
-      : Civil3DMcpPlugin.ScriptCallKind.Preview;
+      : Regex.IsMatch(markdown[..matches[0].Index], "(?m)^no_preview: ")
+        ? Civil3DMcpPlugin.ScriptCallKind.Write
+        : Civil3DMcpPlugin.ScriptCallKind.Preview;
     if (SingleCodeCheck.Check(code, $"{relativePath}#csharp-{index + 1}", references, out var diagnostic, sentAs) != 0)
       scriptFailures.Add(diagnostic);
     if (index == 0 && markdown.Contains("requires_write: false", StringComparison.Ordinal))
