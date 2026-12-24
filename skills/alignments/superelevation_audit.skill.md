@@ -286,8 +286,9 @@ foreach (var i in lanes)
     {
         var a = points[k - 1];
         var b = points[k];
-        if (b.s < from - Same || a.s > to + Same) continue;
         var length = b.s - a.s;
+        // A step at an end of the part belongs to it. A stretch that only touches an end does not.
+        if (length <= Same ? b.s < from - Same || a.s > to + Same : b.s <= from + Same || a.s >= to - Same) continue;
         var change = b.q - a.q;
         if (length <= Same)
         {

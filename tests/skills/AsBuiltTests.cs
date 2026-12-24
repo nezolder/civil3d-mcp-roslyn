@@ -209,6 +209,21 @@ namespace RecipeFixtures
       var inXref = model.Read();
       Check((int?)inXref["counts"]!["compared"] == 1 && (double?)inXref["rows"]![0]!["deviation"] == 0.05 &&
         ((string?)inXref["rows"]![0]!["source"])!.StartsWith("Survey:"), "xref points are moved with the xref");
+      // A bare point with a height comes before the COGO point on the same spot.
+      void Pair(uint number, double x, double height, string code)
+      {
+        Point(x, 0, 100 + 0.01 * x, "FIELD");
+        Put(model.Database, model.CivilDoc.CogoPoints, new CogoPoint { PointNumber = number, Easting = x, Northing = 0, Elevation = height, RawDescription = code, Layer = "FIELD" });
+      }
+      Pair(7, 70, 100.7, "EDGE");
+      Pair(8, 80, 100.9, "TOP");
+      input["groupBy"] = "code";
+      input["view"] = "all";
+      var paired = model.Read();
+      var pairs = paired["rows"]!.AsArray().ToDictionary(r => (double)r!["x"]!, r => (string?)r!["name"] + "/" + (string?)r!["code"]);
+      Check(pairs[70] == "7/EDGE" && pairs[80] == "/" && (int?)paired["survey"]!["duplicates"] == 2 &&
+        paired["groups"]!.AsArray().Count(g => (string?)g!["group"] == "EDGE") == 1 && ((string?)paired["warnings"]![0])!.StartsWith("1 spots"),
+        "name and code of the second object, unless its height is another: " + paired.ToJsonString());
       design.IsOutOfDate = true;
       Check(((string?)model.Read()["warnings"]![0])!.Contains("out of date"), "outdated design surface");
       Check(model.Transaction.WriteOpens == 0, "nothing opened for write");

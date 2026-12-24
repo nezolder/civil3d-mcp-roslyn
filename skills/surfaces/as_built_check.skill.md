@@ -270,8 +270,10 @@ void Collect(Point3d at, double? z, string name, string code, string layer, stri
     }
     duplicates++;
     var kept = points[first];
-    if (kept.z.HasValue && z.HasValue && Math.Abs(kept.z.Value - z.Value) > 1e-3) heightConflicts++;
+    if (kept.z.HasValue && z.HasValue && Math.Abs(kept.z.Value - z.Value) > 1e-3) { heightConflicts++; return; }
+    // The object with the height comes first; the other one can still give the name and the code.
     if (!kept.z.HasValue && z.HasValue) points[first] = (kept.x, kept.y, z, name.Length > 0 ? name : kept.name, code.Length > 0 ? code : kept.code, layer, source);
+    else points[first] = (kept.x, kept.y, kept.z, kept.name.Length > 0 ? kept.name : name, kept.code.Length > 0 ? kept.code : code, kept.layer, kept.source);
 }
 void Walk(Transaction tr, ObjectId ownerId, Matrix3d transform, int depth, string prefix)
 {
@@ -514,7 +516,7 @@ return new
 - Choose the points of the surface to be checked first, by `layerFilter`, `codes` or `pointGroupNames`. Tops of kerbs, manholes and terrain points beside the road would otherwise count as deviations. `outlierLimit` separates what is clearly on something else; the outliers are counted and listed, never dropped silently.
 - For a layer below the finished surface give the surface of that layer, or the top surface with a negative `designShift`. The shift is vertical and does not follow a widening of the lower layers.
 - `surveyDrawingPath` reads a DWG from disk without opening it; a plain AutoCAD drawing is fine. Both drawings must use the same coordinate and height system; nothing is transformed. If every point falls outside the design surface, check this first.
-- Points without a height and points drawn at exactly 0.000 are counted in `withoutHeight`. A survey drawn flat needs `elevationAttributeTag`. When a point and a block lie on the same spot (1 mm), they count once.
+- Points without a height and points drawn at exactly 0.000 are counted in `withoutHeight`. A survey drawn flat needs `elevationAttributeTag`. When a point and a block lie on the same spot (1 mm), they count once, with the name and code that either of them has; with two different heights the first is used alone, and a warning says so.
 - To check the plan position of an edge, give the alignment of that edge with `expectedOffset: 0` and `offsetTolerance`, and only the points of that edge. The offset is measured square to the alignment, left negative. Points before the start or after the end are counted in `outsideRange`.
 - `partial` means that something was not read (`scanLimit`, unloaded xrefs, unreadable points). `nothingCompared` is not a good result: look at `counts`.
 - `saveRows: true` saves every compared point for a report. To compare two surfaces without survey points use `road_samples` with several sources, or `create_tin_volume_surface` for quantities.

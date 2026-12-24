@@ -139,6 +139,14 @@ namespace RecipeFixtures
       Check(Findings(rising, "crossSlope").Length == 2 && (string?)Findings(rising, "crossSlope")[0]["startKey"] == "181"
         && Math.Abs((double)Findings(rising, "crossSlope")[0]["detail"]!["percent"]! - 4.25) < 1e-9, "slope at the end of the part, inside a transition");
       model.Inputs["maxCrossSlopePercent"] = 5.0;
+      model.Inputs["minEdgeSlopePercent"] = 0.3;
+      model.Inputs["startStation"] = 190.0;
+      model.Inputs["endStation"] = 300.0;
+      var full = model.Read();
+      Check((int?)full["transitionTotal"] == 0 && (string?)full["status"] == "withinLimits", "transitions that only touch the part are left out");
+      model.Inputs["endStation"] = 301.0;
+      Check(Findings(model.Read(), "edgeSlopeLow").Length == 2, "a transition that reaches into the part is checked");
+      model.Inputs["minEdgeSlopePercent"] = 0.2;
       foreach (var key in new[] { "startStation", "endStation", "sampleStep", "profileHandle", "minResultantSlopePercent" }) model.Inputs.Remove(key);
 
       model.Inputs["stations"] = new[] { 145.0, 600 };
