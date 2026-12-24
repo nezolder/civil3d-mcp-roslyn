@@ -119,12 +119,16 @@ var unreadable = new SortedDictionary<string, int>(StringComparer.Ordinal);
 void Unread(string family) => unreadable[family] = unreadable.TryGetValue(family, out var seen) ? seen + 1 : 1;
 var familyParts = new Dictionary<string, string>(StringComparer.Ordinal);
 
+// Settings that hold the name of a layer, linetype, text style, block or font: compared without regard to case, as AutoCAD does.
+var nameSettings = new HashSet<string>(StringComparer.Ordinal) { "linetype", "plotStyle", "font", "bigFont", "textStyle", "arrowBlock", "layer", "modifier" };
+
 void Components<T>(SortedDictionary<string, string> values, string view, Func<T, Autodesk.Civil.DatabaseServices.Styles.DisplayStyle> get) where T : struct, Enum
 {
     foreach (var type in Enum.GetValues<T>()) One(values, view + "." + type, () => get(type));
 }
 void One(SortedDictionary<string, string> values, string name, Func<Autodesk.Civil.DatabaseServices.Styles.DisplayStyle> get)
 {
+    nameSettings.Add(name);
     // A component that a style does not have throws in both files, so it is not a difference.
     try { var display = get(); if (display != null) values[name] = DisplayText(display); }
     catch (System.Exception ex) when (ex is not OperationCanceledException) { }
@@ -258,6 +262,7 @@ void LabelSettings(Autodesk.Civil.DatabaseServices.Styles.LabelStyle style, Sort
                     Setting(v, key + ".visible", () => line.General.Visible.Value);
                     break;
                 case Autodesk.Civil.DatabaseServices.Styles.LabelStyleBlockComponent block:
+                    nameSettings.Add(key + ".block");
                     Setting(v, key + ".block", () => block.Block.BlockName.Value);
                     Setting(v, key + ".height", () => block.Block.BlockHeight.Value);
                     Setting(v, key + ".color", () => ColorText(block.Block.Color.Value));
@@ -399,7 +404,7 @@ Dictionary<string, Dictionary<string, SortedDictionary<string, string>>> Read(Da
                 var number = linetype.ShapeNumberAt(i);
                 var offset = linetype.ShapeOffsetAt(i);
                 return dash + " [" + (number == 0 ? "text " + linetype.TextAt(i) : "shape " + number.ToString(culture))
-                    + ", " + (style.IsShapeFile ? style.FileName.Split('\\', '/').Last() : style.Name)
+                    + ", " + (style.IsShapeFile ? style.FileName.Split('\\', '/').Last().ToLowerInvariant() : style.Name.ToUpperInvariant())
                     + ", scale " + Number(linetype.ShapeScaleAt(i)) + ", rotation " + Number(linetype.ShapeRotationAt(i))
                     + (linetype.ShapeIsUcsOrientedAt(i) ? " absolute" : "") + (linetype.ShapeIsUprightAt(i) ? " upright" : "")
                     + ", offset " + Number(offset.X) + " " + Number(offset.Y) + "]";
@@ -511,7 +516,7 @@ foreach (var family in drawing.Keys)
         {
             var a = item.Value.TryGetValue(key, out var inDrawing) ? inDrawing : null;
             var b = expected.TryGetValue(key, out var inTemplate) ? inTemplate : null;
-            if (!string.Equals(a, b, StringComparison.Ordinal)) changes.Add(new { setting = key, drawing = a, template = b });
+            if (!string.Equals(a, b, nameSettings.Contains(key) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) changes.Add(new { setting = key, drawing = a, template = b });
         }
         if (changes.Count == 0) { same++; continue; }
         different++;
@@ -572,6 +577,6 @@ return new
 - `extra` is only in the drawing, `missing` is only in the template. Neither is an error by itself: a drawing may have its own layers, and unused styles may have been purged. For an extra layer `objects` counts what lies on it in model space and on the sheets (not inside block definitions). Layers and styles that come from xrefs are left out.
 - `different` lists the settings with both values, at most 12 per item (`differenceCount` has them all). For a Civil 3D style each display component is one setting, such as `plan.MajorContour`, with its visibility, layer, color, linetype and lineweight. For a label style each component is listed with its contents, text height, color and visibility.
 - Not every setting is covered. Of a dimension style the main sizes, units, text position and colors are compared. Styles outside the families with display components (band sets, code sets, parts lists, quantity criteria and the like) are compared by name only, so an equal name there does not prove equal contents. Use `code_set_style_inventory` for the entries of a code set style.
-- Label and band style names follow the language of the template. Civil 3D style names are compared exactly, layers and other AutoCAD names without regard to case. A child label style is listed as `Parent > Child`.
+- Label and band style names follow the language of the template. Civil 3D style names are compared exactly, layers and other AutoCAD names without regard to case, also where a setting names one. A child label style is listed as `Parent > Child`.
 - `partial` means that some items could not be read; `unreadable` counts them by side and family. A missing name of such a family is then not proven.
 - Nothing is changed: the template is read into a separate database with shared access. To bring a style over, a write of its own is needed.

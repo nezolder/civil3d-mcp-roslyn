@@ -358,6 +358,10 @@ namespace RecipeFixtures
         // Object layers, units and the remaining tables.
         model.CivilDoc.ObjectLayers[SettingsObjectLayerType.Surface] = new("0", "Suffix", "-*");
         CivilDocument.Saved.DrawingScale = 1000;
+        // The same names in another case are no difference.
+        CivilDocument.Saved.ObjectLayers[SettingsObjectLayerType.Corridor] = new("c-corridor");
+        Put(model.Database, tables[(true, "text")].Records, new TextStyleTableRecord { Name = "Small", FileName = "TXT.SHX" });
+        Put(template, tables[(false, "text")].Records, new TextStyleTableRecord { Name = "Small", FileName = "txt.shx" });
         Put(model.Database, tables[(true, "text")].Records, new TextStyleTableRecord { Name = "Felirat", Font = ("Arial", false, true) });
         Put(template, tables[(false, "text")].Records, new TextStyleTableRecord { Name = "Felirat" });
         Put(template, tables[(false, "text")].Records, new TextStyleTableRecord { Name = "" });
@@ -368,7 +372,7 @@ namespace RecipeFixtures
         // The same number of dashes and the same length, with other dashes, another text and another shape.
         void Linetype(bool own, string name, params (double, ObjectId, int, string)[] pattern) => Put(own ? model.Database : template,
           tables[(own, "linetypes")].Records, new LinetypeTableRecord { Name = name, NumDashes = pattern.Length, PatternLength = 1, Pattern = pattern });
-        var (ownStyle, otherStyle, ownShapes, otherShapes) = (Style(true, "Gas"), Style(false, "Gas"), Style(true, "", @"C:\fonts\lt.shx"), Style(false, "", "lt.shx"));
+        var (ownStyle, otherStyle, ownShapes, otherShapes) = (Style(true, "Gas"), Style(false, "GAS"), Style(true, "", @"C:\fonts\lt.shx"), Style(false, "", "LT.SHX"));
         ObjectId Style(bool own, string name, string? shapes = null) => Put(own ? model.Database : template, tables[(own, "text")].Records,
           new TextStyleTableRecord { Name = name, FileName = shapes ?? "txt.shx", IsShapeFile = shapes != null }).ObjectId;
         foreach (var own in new[] { true, false })
@@ -385,7 +389,7 @@ namespace RecipeFixtures
             .Select(d => (string?)d!["setting"] + " " + (string?)d!["drawing"] + " / " + (string?)d!["template"]))))
           == "DASH: pattern 0.75, -0.25 / 0.5, -0.5; "
           + "FENCE: pattern 0.5, -0.5 [shape 132, lt.shx, scale 132.5, rotation 0 upright, offset -0.05 0] / 0.5, -0.5 [shape 133, lt.shx, scale 133.5, rotation 0 upright, offset -0.05 0]; "
-          + "GAS: pattern 0.5, -0.5 [text GAS, Gas, scale 0.5, rotation 0 upright, offset -0.05 0] / 0.5, -0.5 [text G, Gas, scale 0.5, rotation 0 upright, offset -0.05 0]",
+          + "GAS: pattern 0.5, -0.5 [text GAS, GAS, scale 0.5, rotation 0 upright, offset -0.05 0] / 0.5, -0.5 [text G, GAS, scale 0.5, rotation 0 upright, offset -0.05 0]",
           "linetype patterns: " + lines["rows"]!.ToJsonString());
         foreach (var name in new[] { "DASH", "GAS", "FENCE" }) foreach (var own in new[] { true, false })
           tables[(own, "linetypes")].Records.Remove(tables[(own, "linetypes")].Records.First(id => (own ? model.Database : template).Objects[id] is LinetypeTableRecord l && l.Name == name));
