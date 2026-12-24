@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["elavult nyomtervek újraépítése", "rebuild out of date corridors", "korridor újraépítés és elavult felületek frissítése", "rebuild corridor and surfaces"]
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025: up-to-date corridor left alone, non-corridor handle refused, corridor out of date after a PVI edit rebuilt and saved with backup (up to date, same stations), forced rebuild in preview kept nothing. Surface rebuild untested."
+validation_summary: "Live 2025: up-to-date corridor left alone, non-corridor handle refused, out-of-date corridor rebuilt and saved with backup, forced rebuild in preview kept nothing; with rereadTargets it followed a moved 3D polyline (310517e). Surface rebuild untested."
 verify_after: "Check `road_context` for corridor freshness, rebuild exclusions and changed targets. Compare `road_section` at affected and neighbouring stations."
 parameters:
   - name: corridorHandles
@@ -21,6 +21,10 @@ parameters:
     type: bool
     required: false
     description: Rebuild only corridors that Civil 3D marks out of date; false rebuilds every selected corridor (default true)
+  - name: rereadTargets
+    type: bool
+    required: false
+    description: Build every region that has targets anew, for a target line that was edited while Civil 3D kept the corridor up to date; needs onlyOutOfDate false (default false)
   - name: rebuildOutOfDateSurfaces
     type: bool
     required: false
@@ -37,12 +41,14 @@ parameters:
 var corridorHandles = new string[] { };
 var nameContains = "";
 var onlyOutOfDate = true;
+var rereadTargets = false;
 var rebuildOutOfDateSurfaces = false;
 var maxCorridors = 20;
 
 corridorHandles ??= new string[] { };
 nameContains = (nameContains ?? "").Trim();
 if (maxCorridors < 1 || maxCorridors > 200) return RejectWrite("maxCorridors must be between 1 and 200.");
+if (rereadTargets && onlyOutOfDate) return RejectWrite("rereadTargets is for corridors that are not marked out of date. Set onlyOutOfDate to false as well.");
 
 var selected = new List<Corridor>();
 if (corridorHandles.Length > 0)
@@ -93,6 +99,24 @@ if (plan.Count > maxCorridors)
     return (errors == 0 ? count : (int?)null, errors);
 }
 
+// Civil 3D builds only regions that it takes as changed, and a moved target line does not always count. Targets that are set
+// again do not count either; the curve rule of the frequency does, also with the value it has.
+int MarkRegionsWithTargets(Corridor corridor)
+{
+    var regions = 0;
+    foreach (Baseline baseline in corridor.Baselines)
+        foreach (BaselineRegion region in baseline.BaselineRegions)
+        {
+            if (!region.GetTargets().Cast<SubassemblyTargetInfo>().Any(t => t.TargetIds.Count > 0)) continue;
+            var setting = region.AppliedAssemblySetting;
+            var rule = setting.CorridorAlongCurvesOption;
+            setting.CorridorAlongCurvesOption = rule;
+            regions++;
+        }
+    if (regions > 0 && !corridor.IsOutOfDate) throw new InvalidOperationException("Civil 3D kept the corridor up to date, so its targets would not be read again.");
+    return regions;
+}
+
 // A failed rebuild throws, so nothing of this call is kept.
 var corridors = new List<object>();
 foreach (var corridor in plan)
@@ -100,7 +124,12 @@ foreach (var corridor in plan)
     var wasOutOfDate = corridor.IsOutOfDate;
     var stationsBefore = BuiltStations(corridor);
     corridor.UpgradeOpen();
-    try { corridor.Rebuild(); }
+    var regionsReread = 0;
+    try
+    {
+        if (rereadTargets && !corridor.IsReferenceObject) regionsReread = MarkRegionsWithTargets(corridor);
+        corridor.Rebuild();
+    }
     catch (System.Exception ex)
     {
         throw new InvalidOperationException($"Corridor '{corridor.Name}' could not be rebuilt: {ex.Message}", ex);
@@ -111,6 +140,7 @@ foreach (var corridor in plan)
         name = corridor.Name,
         handle = corridor.Handle.ToString(),
         wasOutOfDate,
+        regionsReread,
         outOfDateAfter = corridor.IsOutOfDate,
         builtStationsBefore = stationsBefore.total,
         builtStationsAfter = stationsAfter.total,
@@ -163,6 +193,7 @@ return new
 ## Usage Notes
 
 - Selection: `corridorHandles` when given, otherwise every corridor of the drawing, narrowed by `nameContains`. With `onlyOutOfDate` (the default) a corridor that Civil 3D does not mark out of date is left alone and named in `skippedUpToDate`. Run it with `preview: true` first to see what would be rebuilt. Decide from the out-of-date mark, not from point elevations: a corridor left out of date by a profile change can already show its points at the new profile's elevation.
+- A rebuild builds only what Civil 3D takes as changed. After a script had moved the vertices of a 3D polyline that a region targets, the corridor stayed marked up to date and a rebuild kept the old heights, also with `onlyOutOfDate: false`. `rereadTargets: true` (together with `onlyOutOfDate: false`) builds those regions anew. `corridor_elevation_check` and `corridor_offset_check` tell whether the built edge is at its target.
 - Corridors are rebuilt in the order given, or in drawing order. For shared dependencies, inspect `change_impact` first. Review incomplete links, cycles and manual inputs before choosing an order. Read back `corridorsStillOutOfDate` and the dependent objects after a stage. Rebuilding a producer can invalidate a previously rebuilt consumer.
 - A rebuild can take long on a big corridor; give the call a `timeoutSeconds` that fits, and after a timeout find out what happened before sending anything again.
 - A failed rebuild throws before commit. `builtStationsBefore` and `builtStationsAfter` count

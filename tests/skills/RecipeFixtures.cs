@@ -119,6 +119,8 @@ public readonly record struct ObjectId(Handle Handle)
 public enum OpenMode { ForRead, ForWrite }
 public class DbObject
 {
+  /// <summary>Set by a transaction that opened the object for write. Edits of a simulated object need it.</summary>
+  public bool OpenForWrite { get; set; }
   public string Name { get; set; } = "";
   public Handle Handle { get; set; }
   public ObjectId ObjectId => new(Handle);
@@ -153,6 +155,7 @@ public sealed class Transaction(Database database) : IDisposable
   {
     if (mode == OpenMode.ForWrite) WriteOpens++;
     if (id.IsNull || database.Objects[id].IsErased) throw new InvalidOperationException("Unavailable object");
+    if (mode == OpenMode.ForWrite) database.Objects[id].OpenForWrite = true;
     return database.Objects[id];
   }
 }
@@ -192,6 +195,10 @@ internal static partial class Cases
     Quantities(recipes);
     Targets(recipes);
     CheckOffsetTargets(recipes);
+    CheckElevationTargets(recipes);
+    RegionTargets(recipes);
+    RegionFrequency(recipes);
+    RegionFindings(recipes);
     Inventory(recipes);
     DependencyGuard(recipes);
     SectionChecks(recipes);
@@ -211,6 +218,8 @@ internal static partial class Cases
     Transitions(recipes);
     Dependencies(recipes);
     VerticalChecks(recipes);
+    ProfileEdits(recipes);
+    GroundComparison(recipes);
     RoadSamples(recipes);
   }
 }

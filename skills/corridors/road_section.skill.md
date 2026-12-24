@@ -198,11 +198,13 @@ catch (System.Exception ex) when (ex is not OperationCanceledException)
 }
 if (built.Count == 0) return new { success = false, error = "The baseline has no built stations.", corridorOutOfDate = corridor.IsOutOfDate };
 
+var labels = new HashSet<string>(StringComparer.Ordinal);
 bool Has(CorridorCodeCollection codes, string code)
 {
+    var found = false;
     for (var i = 0; i < codes.Count; i++)
-        if (string.Equals(codes[i], code, comparison)) return true;
-    return false;
+        if (string.Equals(codes[i], code, comparison)) { found = true; labels.Add(codes[i]); }
+    return found;
 }
 Civil3DMcpPlugin.SectionGeometry Observe(AppliedAssembly applied)
 {
@@ -538,7 +540,7 @@ return new
     corridorOutOfDate, referenceStale, referenceUnavailable,
     baseline = baseline.Name, baselineGuid = baseline.BaselineGuid, featureBased,
     units,
-    innerCode, outerCode, linkCode, exactCodes, linkOnly, allowChord,
+    innerCode, outerCode, linkCode, exactCodes, mergedCodes = exactCodes ? null : labels.GroupBy(c => c, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.OrderBy(c => c, StringComparer.Ordinal).ToArray()).ToArray(), linkOnly, allowChord,
     tolerancePoints = double.IsFinite(tolerancePoints) ? tolerancePoints : (double?)null,
     coverage = requests.Length == 0 ? "empty" : expected == 0 || measured.Count == 0 ? "unknown"
         : measured.Count < expected || requests.Length > end - start ? "partial" : "complete",
@@ -570,6 +572,7 @@ return new
 - `view: "archive"` adds a table of both successful and unavailable observations, one per ordered request and selected side within the `maxStations` page. Duplicate requests are marked and never counted as new measurements. `limit` only shortens the inline issues and runs. Check `archive.complete`, then use `civil3d_skills` action `result` with `archive.resultRef`. Filter on `side`, `stationKey`, `status` (for example `outside`) or `subassembly`. Only measured rows have a slope.
 - Select point codes with `corridor_points_by_code` or `corridor_applied_section`. Confirm that they represent the intended strip. Each measurement uses two points from a single applied subassembly occurrence. Negative offsets are left. A point on the axis can be the inner point on either side.
 - The default needs one unique outward pair joined by a direct segment. A specified link code filters eligible segments. Coincident copies of the same point in one occurrence are counted once. Endpoint matching uses 1e-8 drawing units. Width must exceed 1e-9. With `allowChord`, the result can describe an average across breaks. Review `direct` and the chord count.
+- `mergedCodes` lists labels that differ only in upper and lower case and were treated as one code because `exactCodes` is false. If they are different edges or layers, repeat with `exactCodes: true`.
 - Slope is 100 times outer minus inner drawing elevation divided by the positive horizontal offset difference. Negative means falling outwards. Delta in percentage points is measured minus target. A comparison uses a 1e-10 point numeric allowance. A deviation is evidence to inspect.
 - Supply an independent reference using side constants or `slopeSpans`, for example `[["right",560,590,-2.5,-0.8,"Linear"]]`. Evaluate at the built raw station. Spans take precedence over a side constant. Shared endpoints must agree, and spans on one side cannot overlap. Put a flat span between transitions to hold its grade. Uncovered measurements without a constant stay unclassified. Read `statistics[].schedule.coverage` separately from geometry coverage. `outside` is null without any comparison. The table adds a target column when spans are present.
 - Civil transition parameters can use different units, sign conventions, or an entirely different quantity. Confirm the intended outward percentage and the interpolation type. Never infer the required design from an observed transition alone.

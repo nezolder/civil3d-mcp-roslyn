@@ -26,6 +26,7 @@ interface ScriptSourceArgs {
   code?: string;
   skill?: string;
   params?: Record<string, unknown>;
+  preview?: boolean;
 }
 
 export interface ResolvedScript {
@@ -52,6 +53,9 @@ export function resolveScript(
   if (!skill) throw invalidInput(`Skill '${args.skill}' not found. Use civil3d_skills search to find one.`);
   if (tool === "civil3d_query" && skill.metadata.requires_write) {
     throw invalidInput(`Skill '${skill.metadata.name}' writes to the drawing; run it with civil3d_execute.`);
+  }
+  if (args.preview === true && skill.metadata.no_preview) {
+    throw invalidInput(`Skill '${skill.metadata.name}' cannot be previewed. ${skill.metadata.no_preview}`);
   }
 
   try {
