@@ -421,6 +421,6 @@ test("an older plugin is never asked to undo, and a refusal says that nothing wa
   });
   await withTools(surface, async (client) => {
     const { error } = (await client.callTool({ name: "civil3d_execute", arguments: args })).structuredContent;
-    assert.doesNotMatch(error.message, /who can use Undo/);
+    assert.doesNotMatch(error.message, /Hint:/);
   });
 });

@@ -153,11 +153,12 @@ internal static class WriteUndo
           "Civil 3D did not report how its Undo ended. Compare the drawing with the write that was to be undone.");
       default:
         await ReadStateAfterAsync(record, namedPath).ConfigureAwait(false);
+        var caution = UndoWatch.LedgerOf(document)?.Caution ?? "";
         throw new JsonRpcDispatchException("CIVIL3D.UNDO_FAILED", outcome == UndoOutcome.PutBack
           ? $"Civil 3D's last Undo step was not this write: it changed {run.ForeignStep}. It was put back with REDO. The write is still in the drawing. " +
-            "Read the state back; ask the user to undo it by hand if it has to go."
+            (caution == "" ? "Read the state back; ask the user to undo it by hand if it has to go." : $"Read the state back.{caution}")
           : $"Civil 3D's Undo took back {run.Steps.ToString(System.Globalization.CultureInfo.InvariantCulture)} step(s) and no object changed. " +
-            "Read the state back before anything else.");
+            $"Read the state back before anything else.{caution}");
     }
 
     var kept = write.KeptBefore is { } before ? await SetBackKeptAsync(document, before).ConfigureAwait(false) : null;

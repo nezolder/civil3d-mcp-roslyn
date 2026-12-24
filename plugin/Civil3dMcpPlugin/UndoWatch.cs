@@ -394,7 +394,8 @@ internal sealed class UndoRun
   /// <summary>How many of the objects the write modified were changed by the Undo.</summary>
   internal int Reverted => _modified.Count(_touched.Contains);
 
-  private int StepLimit => Math.Min(MaxSteps, 1 + _write.EmptyStepsAbove + SpareSteps);
+  /// <summary>No spare step when a change of a surface lies somewhere below: one U too many would reach it.</summary>
+  private int StepLimit => Math.Min(MaxSteps, 1 + _write.EmptyStepsAbove + (_ledger.HasNeverUndo ? 0 : SpareSteps));
 
   internal void Begin()
   {

@@ -133,8 +133,8 @@ export function pluginErrorHint(code: string, message: string): string | undefin
   // The message itself says what to do instead; the usual advice to use Undo by hand can end Civil 3D.
   if (code === "CIVIL3D.UNDO_REFUSED" && !message.includes("Do not press Undo")) {
     return (
-      "Hint: nothing was undone. Change the drawing back with a new write, or ask the user, who can use Undo " +
-      "or the backup copy in Civil 3D."
+      "Hint: nothing was undone. Change the drawing back with a new write, or ask the user, who can use the backup " +
+      "copy or Undo in Civil 3D (Undo not past a change of a surface: that can end Civil 3D)."
     );
   }
   if (code === "CIVIL3D.COMMAND_CONTEXT_TIMEOUT" && !message.includes("C3DMCPRESET")) {

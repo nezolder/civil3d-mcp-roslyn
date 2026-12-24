@@ -427,6 +427,30 @@ internal static partial class PluginCoreTests
     Assert((await UndoAsync(above["writeId"]!.GetValue<string>()))["result"]!["undone"]!.GetValue<bool>(), "the write above it can be undone");
     await RefusedForGoodAsync();
     Assert(drawing.UndoCount == 1, "one Undo was sent, for the write above");
+
+    // Other work ends the list, but the change is still on Civil 3D's own: no refusal may send the user to Undo.
+    const string caution = "Do not press Undo in Civil 3D for it either";
+    CurrentDocument.StartCommand("LINE");
+    AssertRefused(await UndoAsync(surface), "it changed the surface \"Terrain\"");
+    CurrentDocument.EndCommand("LINE");
+    AssertRefused(await UndoAsync(surface), "it changed the surface \"Terrain\"");
+    AssertRefused(await UndoAsync(below), caution);
+    Assert((await LastWriteAsync())!["reason"]!.GetValue<string>().Contains("Do not press Undo"), "health still says so");
+    var next = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
+    AssertRefused(await UndoAsync(surface), "it changed the surface \"Terrain\"");
+    CurrentDocument.StartCommand("LINE");
+    CurrentDocument.EndCommand("LINE");
+    AssertRefused(await UndoAsync(next), caution);
+    Assert(drawing.UndoCount == 1, "nothing more was sent");
+
+    // Steps that nobody announced: the search for the write stops early, before it could reach the surface.
+    drawing = StartUndoTest();
+    await WriteStepAsync(() => drawing.Step(modify: [4]) with { ChangedSurface = "Terrain" });
+    next = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
+    for (var i = 0; i < 2; i++) drawing.EmptyStep();
+    var answer = await UndoAsync(next);
+    Assert(answer["error"]!["code"]!.GetValue<string>() == "CIVIL3D.UNDO_FAILED" && drawing.UndoCount == 1 && drawing.Present.Count == 6
+      && answer["error"]!["message"]!.GetValue<string>().Contains(caution), $"one step only, got {answer.ToJsonString()}");
   }
 
   private static async Task UndoNotFoundAsync()

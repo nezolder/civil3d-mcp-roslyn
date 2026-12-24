@@ -16,7 +16,8 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
   ended each time such a change was undone in one drawing, also with its own command and `U` and without this
   plugin; in another drawing `U` ran without a message and left some changes that a script had made. The receipt of
   such a write has `undoWarning`, `lastWrite` in `status` says why it is not undoable, and the hint no longer sends
-  the user to Undo there. A new surface, and a corridor's own surface that changes with its corridor, are undone as before.
+  the user to Undo there. This holds until the drawing is closed, also after other work. A new or an erased surface,
+  and one that only follows a change of its corridor or feature line, are undone as before.
   See [Undoing the last write](docs/WRITE_SAFETY.md#undoing-the-last-write).
 - **The script guard refuses a script that takes a surface's triangles and nowhere asks whether there are any.**
   Walking over the triangles of an empty surface ends Civil 3D; reading their `Count` first does not

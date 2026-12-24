@@ -4,6 +4,7 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Runtime;
 using AcDbObject = Autodesk.AutoCAD.DatabaseServices.DBObject;
 using AcEntity = Autodesk.AutoCAD.DatabaseServices.Entity;
+using CivilSurface = Autodesk.Civil.DatabaseServices.Surface;
 
 namespace Civil3DMcpPlugin;
 
@@ -120,12 +121,8 @@ internal sealed class DrawingChangeTracker : IDisposable
           else if (opened.IsModified)
           {
             Touch(opened);
-            // Only what the script opened itself: a surface that a rebuilt
-            // corridor updates can be undone.
-            if (opened is Autodesk.Civil.DatabaseServices.Surface surface && opened.ObjectId.Handle.Value < _firstNewHandle)
-            {
-              _changedSurface ??= surface.Name;
-            }
+            // Any surface the script itself has open, also a corridor's own.
+            if (opened is CivilSurface surface && opened.ObjectId.Handle.Value < _firstNewHandle) _changedSurface ??= surface.Name;
           }
         }
         catch (System.Exception)
@@ -172,6 +169,7 @@ internal sealed class DrawingChangeTracker : IDisposable
 
       using var reader = _database.TransactionManager.StartOpenCloseTransaction();
       var list = Describe(id => reader.GetObject(id, OpenMode.ForRead, true, true), preview: false, out var scanEnd);
+      _changedSurface ??= FindChangedSurface(reader);
       reader.Commit();
       Footprint = ReadFootprint(list, scanEnd);
       return list;
@@ -317,6 +315,31 @@ internal sealed class DrawingChangeTracker : IDisposable
       }
     }
     return list;
+  }
+
+  /// <summary>
+  /// An existing surface that the script changed in a transaction of its own:
+  /// it is closed by now, and only the notifications show it. Seen live: a
+  /// surface that Civil 3D updates because its corridor or its feature line
+  /// was changed raises none, and is undone with that.
+  /// </summary>
+  private string? FindChangedSurface(Transaction reader)
+  {
+    foreach (var id in _touched)
+    {
+      try
+      {
+        if (id.IsNull || id.Database?.UnmanagedObject != _databasePointer || id.Handle.Value >= _firstNewHandle || id.IsErased
+          || !IsKindOf(id.ObjectClass, SurfaceClass)) continue;
+        return TryOpen(open => reader.GetObject(open, OpenMode.ForRead), id) is { } surface && ReadName(surface) is { } name
+          ? name : id.Handle.ToString();
+      }
+      catch (System.Exception)
+      {
+        // An id that cannot be read is left out, as in the list.
+      }
+    }
+    return null;
   }
 
   /// <summary>The numbers an Undo of this write is checked against; no object is opened for them.</summary>
@@ -677,12 +700,14 @@ internal sealed class DrawingChangeTracker : IDisposable
     }
   }
 
+  private static RXClass? SurfaceClass => _surfaceClass ??= TryGetClass(typeof(CivilSurface));
   private static RXClass? SymbolTableClass => _symbolTableClass ??= TryGetClass(typeof(SymbolTable));
   private static RXClass? DictionaryClass => _dictionaryClass ??= TryGetClass(typeof(DBDictionary));
   private static RXClass? BlockTableRecordClass => _blockTableRecordClass ??= TryGetClass(typeof(BlockTableRecord));
   // The draw order list of a block changes with almost every entity put into
   // or taken out of it (seen live), so it is bookkeeping like the block itself.
   private static RXClass? DrawOrderTableClass => _drawOrderTableClass ??= TryGetClass(typeof(DrawOrderTable));
+  private static RXClass? _surfaceClass;
   private static RXClass? _symbolTableClass;
   private static RXClass? _dictionaryClass;
   private static RXClass? _blockTableRecordClass;
