@@ -516,7 +516,8 @@ try {
   const points = [[20, -3, 0.004], [60, 3, -0.004], [100, -3, 0.025], [140, 3, -0.03], [180, 0, 0.0], [220, 3, 1.5]];
   const marks = [[40, 2, 0.012], [120, 2.05, -0.002], [210, 2.4, 0.001]];
   const layerFilter = `${PREFIX}_Survey`;
-  const check = { designSurfaceHandle: handles.surface, layerFilter, includeCogoPoints: false, lowerTolerance: -0.01, upperTolerance: 0.01, outlierLimit: 0.5 };
+  // Without xrefs: one that an earlier run left unloaded in this drawing would make every result partial.
+  const check = { designSurfaceHandle: handles.surface, layerFilter, includeCogoPoints: false, includeXrefs: false, lowerTolerance: -0.01, upperTolerance: 0.01, outlierLimit: 0.5 };
   let places = [];
   const surveyed = await step("B1 survey points", async () => {
     places = await write({ code: code("survey", { ...handles, points: tuples(points), marks: tuples(marks) }) }, "survey points");
@@ -611,7 +612,7 @@ try {
   });
   // Last, because the attached copy stays in the throwaway drawing (unloaded).
   if (surveyed) {
-    const inXref = { ...check, includePoints: false, blockNames: `${PREFIX}_Mark`, elevationAttributeTag: "HEIGHT", view: "all" };
+    const inXref = { ...check, includeXrefs: true, includePoints: false, blockNames: `${PREFIX}_Mark`, elevationAttributeTag: "HEIGHT", view: "all" };
     let xref;
     await step("X1 written heights inside an attached drawing move with it", async () => {
       xref = await write({ code: code("attach", { file: path.join(options.out, `mcp_smoke_survey_${STAMP}.dwg`) }) }, "attach a copy as an xref");
