@@ -106,12 +106,12 @@ A preview has limits that follow from how it works:
 Undo takes back the last step of the drawing, whoever made it. The plugin therefore does it only while it knows that the write is that last step. After a write it follows the drawing's own notifications. The list is closed, and `CIVIL3D.UNDO_REFUSED` says why, as soon as
 
 - a command other than the plugin's own has run (looking around with `ZOOM` or `PAN`, listing, regenerating and saving do not count, nor does a command cancelled with Esc before it changed an object),
-- something was edited from a palette, or an object changed in any other way. What Civil 3D updates by itself within three seconds of a write or a save belongs to the write; an update that comes later closes the list as well,
+- something was edited from a palette, or an object changed in any other way. What Civil 3D updates by itself within three seconds of a write or a save is expected and does not close the list; an update that comes later does. In those three seconds another add-in could have made the change as well, so an object changed then no longer counts as a sign of the write: when that holds for every object of a write that added and erased nothing, the write is refused too,
 - a later call left something behind that could not be described, for example an interrupted commit.
 
 Several writes are undone one by one, the last one first. A query, a preview and a failed script do not stand in the way. The list ends when the drawing is closed. `lastWrite` in `status` shows the newest write, whether it is `undoable`, and otherwise the `reason`.
 
-The Undo is checked afterwards. The plugin compares the drawing with what the write had left, and the receipt says in `undo`:
+The Undo is checked afterwards. The step counts as the write when objects the write had added are gone or erased ones are back; for a write that only changed objects, when it changed one that nobody else had touched since. The receipt says in `undo`:
 
 | Field | Meaning |
 | --- | --- |

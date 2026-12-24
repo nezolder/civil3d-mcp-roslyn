@@ -294,6 +294,73 @@ internal static partial class PluginCoreTests
     Assert(drawing.UndoCount == 0, "nothing was sent");
   }
 
+  /// <summary>
+  /// Another add-in changes something just after the write, while Civil 3D's
+  /// own updates are expected too: its step must never be taken for the write.
+  /// </summary>
+  private static async Task UndoSharedObjectAsync()
+  {
+    async Task<(SimulatedDrawing Drawing, string Id)> WriteThenForeignStepAsync(Func<SimulatedDrawing, WriteFootprint> write, params long[] foreign)
+    {
+      var drawing = StartUndoTest();
+      var id = (await WriteStepAsync(() => write(drawing)))["writeId"]!.GetValue<string>();
+      UndoWatch.FollowUp = TimeSpan.FromSeconds(30);
+      UndoWatch.ExpectFollowUp();
+      drawing.Step(modify: foreign);
+      foreach (var handle in foreign) CurrentDatabase.RaiseModified(Entity(handle));
+      return (drawing, id);
+    }
+
+    // Nothing but shared objects: nobody can tell, so nothing is sent.
+    var (shared, id) = await WriteThenForeignStepAsync(drawing => drawing.Step(modify: [4]), 4);
+    var last = await LastWriteAsync();
+    Assert(last!["undoable"]!.GetValue<bool>() == false && last["reason"]!.GetValue<string>().Contains("changed again right after it"),
+      $"health says that the write cannot be told apart, got {last.ToJsonString()}");
+    AssertRefused(await UndoAsync(id), "changed again right after it");
+    Assert(shared.UndoCount == 0, "a refusal sends no Undo");
+
+    // The write changed more, or added something: the step on the shared object is put back.
+    foreach (var write in new Func<SimulatedDrawing, WriteFootprint>[]
+      { drawing => drawing.Step(modify: [4, 5]), drawing => drawing.Step(add: 1, modify: [4]), drawing => drawing.Step(erase: [2], modify: [4, 5]) })
+    {
+      (shared, id) = await WriteThenForeignStepAsync(write, 4);
+      var present = shared.Present.ToArray();
+      var answer = await UndoAsync(id);
+      Assert(answer["error"]?["code"]?.GetValue<string>() == "CIVIL3D.UNDO_FAILED" && shared.UndoCount == 1 && shared.RedoCount == 1
+        && shared.Present.SetEquals(present), $"the foreign step is put back, got {answer.ToJsonString()}");
+    }
+
+    // What the write added is gone again, and what it changed is shared: refused before anything is sent.
+    (shared, id) = await WriteThenForeignStepAsync(drawing => drawing.Step(add: 1, modify: [4]), 4);
+    shared.Present.Remove(100);
+    AssertRefused(await UndoAsync(id), "nobody can tell which Undo step is the write");
+    Assert(shared.UndoCount == 0, "nothing was sent");
+
+    // Civil 3D's own update of an object of the write makes no step; the other object still proves the write.
+    var updated = StartUndoTest();
+    id = (await WriteStepAsync(() => updated.Step(modify: [4, 5])))["writeId"]!.GetValue<string>();
+    UndoWatch.FollowUp = TimeSpan.FromSeconds(30);
+    UndoWatch.ExpectFollowUp();
+    CurrentDatabase.RaiseModified(Entity(4));
+    var undone = await UndoAsync(id);
+    Assert(undone["result"]?["undone"]?.GetValue<bool>() == true && undone["receipt"]!["undo"]!["reverted"]!.GetValue<int>() == 2,
+      $"an update of one object does not stand in the way, got {undone.ToJsonString()}");
+  }
+
+  /// <summary>An Undo refused at its very start must leave the watch on: later work of others still closes the list.</summary>
+  private static async Task UndoRefusedAtStartAsync()
+  {
+    var drawing = StartUndoTest();
+    var id = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
+    drawing.Present.Remove(100);
+    AssertRefused(await UndoAsync(id), "no longer as it left it");
+    var next = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
+    CurrentDocument.StartCommand("LINE");
+    CurrentDocument.EndCommand("LINE");
+    AssertRefused(await UndoAsync(next), "the command LINE ran");
+    Assert(drawing.UndoCount == 0, "no refusal sends an Undo");
+  }
+
   private static async Task UndoUncertainAsync()
   {
     foreach (var how in new[] { "cancelled", "redo", "closed", "silent" })

@@ -142,6 +142,8 @@ internal static partial class PluginCoreTests
       ("a failed save after an undo reports both", UndoSaveFailureAsync),
       ("an undo is refused once anything else happened in the drawing", UndoRefusedAfterOtherWorkAsync),
       ("an undo that does not find the write changes nothing", UndoNotFoundAsync),
+      ("another add-in's step on the same object is never taken for the write", UndoSharedObjectAsync),
+      ("an undo refused at its start leaves the watch on", UndoRefusedAtStartAsync),
       ("an undo without a clear end is reported as unknown", UndoUncertainAsync),
       ("an undo checks its inputs and the drawing before anything is sent", UndoInputsAsync),
     };

@@ -20,7 +20,8 @@ internal static class UndoWatch
 {
   /// <summary>
   /// Civil 3D goes on updating dependent objects just after a write or a save
-  /// (seen live 40-60 ms after it). Those changes belong to the write.
+  /// (seen live 40-60 ms after it). Those changes do not count as other work,
+  /// but an object changed then no longer shows whose step an Undo took back.
   /// </summary>
   internal static TimeSpan FollowUp { get; set; } = TimeSpan.FromSeconds(3);
 
@@ -126,7 +127,17 @@ internal static class UndoWatch
     var watched = Find(document) ?? throw UndoLedger.Refuse("the drawing is no longer watched.");
     var run = new UndoRun(document, write, watched.Ledger);
     watched.Run = run;
-    run.Begin();
+    try
+    {
+      run.Begin();
+    }
+    catch (Exception)
+    {
+      // A run that never started would go on taking the notifications for its
+      // own, and the ledger would miss what others do from here on.
+      watched.Run = null;
+      throw;
+    }
     return run;
   }
 
@@ -289,9 +300,10 @@ internal static class UndoWatch
         {
           run.ObjectTouched(id.Handle.Value);
         }
-        else if (Stopwatch.GetTimestamp() > _followUpUntil)
+        else
         {
-          Ledger.ObjectChanged($"{className} {id.Handle}");
+          if (Stopwatch.GetTimestamp() > _followUpUntil) Ledger.ObjectChanged($"{className} {id.Handle}");
+          else Ledger.ObjectFollowedUp(id.Handle.Value);
           StopWhenIdle();
         }
       }
@@ -383,12 +395,26 @@ internal sealed class UndoRun
   internal void Begin()
   {
     _before = DrawingChangeTracker.FindTraces(_document.Database, _write.Footprint);
-    if (_before.AddedPresent == 0 && _before.ErasedMissing == 0 && _modified.Count == 0)
+    if (!HasTraces && _write.Proof.Count == 0)
     {
-      throw UndoLedger.Refuse("what it added or erased is no longer as it left it.");
+      throw UndoLedger.Refuse(_modified.Count == 0
+        ? "what it added or erased is no longer as it left it."
+        : $"{UndoLedger.ChangedAgain}, so nobody can tell which Undo step is the write.");
     }
     SendUndo();
   }
+
+  /// <summary>Something the write added or erased can still be seen in the drawing.</summary>
+  private bool HasTraces => _before.AddedPresent > 0 || _before.ErasedMissing > 0;
+
+  /// <summary>
+  /// Whether the step just taken back was the write. A write is one step, so
+  /// what it added or erased must have gone back with it. A changed object
+  /// alone says so only when the write is the last one that changed it.
+  /// </summary>
+  private bool WasTheWrite => HasTraces
+    ? Left.AddedPresent < _before.AddedPresent || Left.ErasedMissing < _before.ErasedMissing
+    : _write.Proof.Overlaps(_touched);
 
   internal void ObjectTouched(long handle) => _touched.Add(handle);
 
@@ -409,7 +435,7 @@ internal sealed class UndoRun
       Finish(UndoOutcome.Uncertain);
       return;
     }
-    if (Left.AddedPresent < _before.AddedPresent || Left.ErasedMissing < _before.ErasedMissing || Reverted > 0)
+    if (WasTheWrite)
     {
       Finish(UndoOutcome.Undone);
       return;

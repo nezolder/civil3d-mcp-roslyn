@@ -24,6 +24,13 @@ internal sealed record UndoableWrite(
 {
   /// <summary>Undo steps on top of this one that changed nothing: previews, refused writes, a zoom.</summary>
   internal int EmptyStepsAbove { get; set; }
+
+  /// <summary>
+  /// The objects it modified that nobody touched since. Only these show that a
+  /// step taken back was this write: on any other object the step may be the
+  /// later change.
+  /// </summary>
+  internal HashSet<long> Proof { get; } = new(Footprint.Modified);
 }
 
 /// <summary>The newest write of a drawing for the health reply; immutable.</summary>
@@ -43,6 +50,9 @@ internal sealed record LastWriteInfo(
 internal sealed class UndoLedger
 {
   internal const int Capacity = 20;
+
+  internal const string ChangedAgain =
+    "the objects it changed were changed again right after it, by Civil 3D itself or by another add-in";
 
   /// <summary>
   /// Commands that look, move the view or save: an Undo step of theirs takes
@@ -144,6 +154,22 @@ internal sealed class UndoLedger
   }
 
   internal void ObjectChanged(string what) => Close($"{what} was changed in the drawing after it");
+
+  /// <summary>
+  /// A change just after a write. It is most likely Civil 3D's own update of
+  /// what depends on the write, so it does not close the ledger; but it can be
+  /// an add-in's step as well, so the object proves nothing any more.
+  /// </summary>
+  internal void ObjectFollowedUp(long handle)
+  {
+    lock (_sync)
+    {
+      if (_writes.Count == 0) return;
+      var newest = _writes[^1];
+      if (!newest.Proof.Remove(handle) || newest.Proof.Count > 0) return;
+      if (newest.Footprint.Added == 0 && newest.Footprint.Erased.Count == 0) Close(ChangedAgain);
+    }
+  }
 
   /// <summary>The write the caller named, when it is the next one to undo; otherwise a refusal that says why not.</summary>
   internal UndoableWrite Find(string writeId)

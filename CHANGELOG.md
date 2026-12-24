@@ -24,7 +24,8 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
   that write with Civil 3D's own Undo. The plugin follows the drawing after each write and refuses
   (`CIVIL3D.UNDO_REFUSED`) as soon as another command, a palette or anything else changed it
   (`UndoLedger.cs`, `UndoWatch.cs`). Afterwards it compares the drawing with what the write had left,
-  and a step that was not the write is put back with `REDO`. Every committed write now has a `writeId`
+  and a step that was not the write is put back with `REDO`; an object that something else changed
+  just after the write does not count as a sign of it. Every committed write now has a `writeId`
   in its receipt and in the journal. Details:
   [docs/WRITE_SAFETY.md](docs/WRITE_SAFETY.md#undoing-the-last-write).
 - New live check `scripts/live-checks/blocking-window-and-undo.mjs`. New plugin features
