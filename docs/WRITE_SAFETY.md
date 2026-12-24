@@ -82,13 +82,13 @@ The rule is set per computer with `CIVIL3D_MCP_BACKUP_THINNING` (`all`, `own`, `
 - For a committed write the list is made after the commit, by reading the drawing again in a separate short transaction, so it shows what is in the drawing and not what the script intended.
 - **`complete`** is false, with a `note`, when the list can miss something: a preview (see below), more than 2,000,000 new handles, more than 200,000 touched objects, or the notifications switched off with `CIVIL3D_MCP_CHANGE_EVENTS=0`.
 - When the list cannot be made, `changes` is `{"available": false, "reason": "…"}`. The write itself is never failed or changed by the list.
-- After a failed script the plugin checks for remaining additions and erasures. With `rolledBack: false`, `leftBehind` counts what stayed and `leftTypes` gives its types. If the commit itself threw, `rolledBack` is omitted. Checking additions cannot establish the state of edited objects.
+- After a failed script the plugin checks for remaining additions and erasures. With `rolledBack: false`, `leftBehind` counts what stayed and `leftTypes` gives its types. If the commit itself threw, `rolledBack` is omitted. Checking additions cannot establish the state of edited objects, except for [the values the plugin sets back itself](#values-civil-3d-does-not-take-back).
 
 The list tells which objects were touched, not whether their geometry is right; reading the result back with a query stays necessary.
 
 ## Preview
 
-With `preview: true` the receipt has `preview: true`, `committed: false`, `saved: false`, and `changes` describes what the script would add, modify and erase. After the transaction is abandoned the plugin checks that no added object is still in the drawing, no erased object is still erased and no object that was there before has another owner than when the script first opened it for write, and reports it as `rolledBack`; with `rolledBack: false`, `leftAfterPreview` counts what stayed behind and `leftTypes` gives its types. An object left in another block or space is listed with ` (moved)` after its type: a move made with `BlockTableRecord.AssumeOwnershipOf` (for example from model space to a layout) was reported to stay in the open drawing after a preview whose other checks found nothing. In a live test a single line moved to paper space in a preview came back and nothing was reported; a move that stays has not been reproduced. The owner check needs the database events (`CIVIL3D_MCP_CHANGE_EVENTS` not set to 0). The same checks run after a script that failed before its commit (`leftBehind`).
+With `preview: true` the receipt has `preview: true`, `committed: false`, `saved: false`, and `changes` describes what the script would add, modify and erase. After the transaction is abandoned the plugin checks that no added object is still in the drawing, no erased object is still erased and no object that was there before has another owner than when the script first opened it for write, and reports it as `rolledBack`; with `rolledBack: false`, `leftAfterPreview` counts what stayed behind and `leftTypes` gives its types. An object left in another block or space is listed with ` (moved)` after its type: a move made with `BlockTableRecord.AssumeOwnershipOf` (for example from model space to a layout) was reported to stay in the open drawing after a preview whose other checks found nothing. In a live test a single line moved to paper space in a preview came back and nothing was reported; a move that stays has not been reproduced. The owner check needs the database events (`CIVIL3D_MCP_CHANGE_EVENTS` not set to 0). The same checks run after a script that failed before its commit (`leftBehind`). `rolledBack` is false as well when a corridor target or another of [these values](#values-civil-3d-does-not-take-back) could not be set back.
 
 A preview has limits that follow from how it works:
 
@@ -116,13 +116,24 @@ The Undo is checked afterwards. The step counts as the write when objects the wr
 | Field | Meaning |
 | --- | --- |
 | `removed`, `restored` | Objects the write had added that are gone, and objects it had erased that are back. |
-| `reverted` | Objects the write had modified that changed during the Undo. That they changed is seen, not that every value is the old one: read it back. One value to look at is a corridor region's mid-ordinate along curves (`MODAlongCurves`): it was seen to keep its new value in the open drawing after a preview was taken back; an Undo has not been tried with it. |
-| `complete` | False when an added object is still there (`stillPresent`, `stillPresentTypes`) or an erased one still missing (`stillErased`). |
+| `reverted` | Objects the write had modified that changed during the Undo. That they changed is seen, not that every value is the old one: read it back. |
+| `valuesSetBack` | How many values Civil 3D's Undo had left as the write set them and the plugin then set back. |
+| `notRestored` | Values that are still as the write had set them, each with `handle`, `name`, `place` (baseline, region, slot), `setting`, `before` and `now`; at most 20, `notRestoredCount` has them all. See [below](#values-civil-3d-does-not-take-back). |
+| `valuesUnread` | True when not all of those values could be read, so they were not all compared. |
+| `complete` | False when an added object is still there (`stillPresent`, `stillPresentTypes`), an erased one is still missing (`stillErased`), or `notRestored` or `valuesUnread` is there. |
 | `steps` | Undo steps used. Steps that change neither an object nor a setting of the drawing, such as a preview's or a zoom's, are passed over, a few unannounced ones included. |
 
 If the step turns out to be another one, `REDO` puts it back at once and the call ends with `CIVIL3D.UNDO_FAILED`: the write is still there. This also happens above a write that changed only a setting of the drawing, such as `LTSCALE`: it is a step, but no object shows whose it is. If Civil 3D does not report how the Undo ended, the outcome is `CIVIL3D.COMMIT_UNCERTAIN` (`unknown`). The file on disk changes only with `saveDrawing: true`, also when the write itself had been saved. What a write did outside the drawing (files, system variables, other drawings) stays. `REDO` in Civil 3D brings an undone write back as long as nothing else was done.
 
 It needs a plugin with the feature `undoWrite` and the notifications (`CIVIL3D_MCP_CHANGE_EVENTS` not set to 0).
+
+## Values Civil 3D does not take back
+
+Some values stay as a script set them when its transaction is abandoned (a preview, a failed script) and also after Civil 3D's Undo (seen on 2025.2.6). The built corridor, its name and its out-of-date mark are the old ones again, but the **targets of a region** are the new ones: the next rebuild uses them and the next save writes them to the file. With several targets in a slot the choice between them stays as well. A region's two mid-ordinate distances (`MODAlongCurves`, `MODAlongTargetCurves`), a sample line's `LockToStation` and the curve group names of alignment entities behave alike.
+
+When the text of a script names a corridor or one of these, the plugin reads the values of the whole drawing before the script. If nothing of the call is kept, it reads them again, sets the changed ones back and compares once more. The receipt has the outcome in `valuesSetBack`, `notRestored` and `valuesUnread`, after an Undo inside `undo`, and without these fields there was nothing to set back. With `notRestored`, set the values in `before` with a write of their own, for a target with `set_corridor_region_targets`, and rebuild the corridor. Setting back adds no Undo step. After the Undo of a changed spacing or extent the corridor can be marked as out of date and its sections can still be the new ones: rebuild it.
+
+A reading that takes more than five seconds is broken off, and `valuesUnread` says so. A script that reaches a corridor without naming its type, for example through a `dynamic` variable, is not noticed.
 
 ## Journal
 

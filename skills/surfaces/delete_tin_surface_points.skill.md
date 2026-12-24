@@ -182,7 +182,9 @@ var operationsAfter = surface.Operations.Count;
 var lastOperation = operationsAfter > 0 ? surface.Operations[operationsAfter - 1] : null;
 if (operationsAfter != operationsBefore + 1)
     throw new InvalidOperationException($"Expected one new surface operation, found {operationsAfter - operationsBefore}. Rolled back.");
-var pointsAfter = surface.GetGeneralProperties().NumberOfPoints;
+int? pointsAfter = null;
+try { pointsAfter = surface.GetGeneralProperties().NumberOfPoints; }
+catch (InvalidOperationException) { } // Civil 3D has no count for a surface without points or triangles left.
 if (pointsAfter >= pointsBefore)
     throw new InvalidOperationException($"The point count did not drop ({pointsBefore} -> {pointsAfter}). Rolled back.");
 

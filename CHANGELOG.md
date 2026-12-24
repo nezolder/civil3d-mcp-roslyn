@@ -12,8 +12,8 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 
 ## 2026-12-24 · Corridor targets and design checks on the cases left out
 
-Live checks of the recipes of the two entries below on what they had left open, and the faults they
-showed. Server side only; no recipe's name, required parameter or default changed. The recipes that
+Live checks of the corridor and profile recipes and of the check recipes of the same day (below) on what
+they had left open, and the faults they showed. Server side only; no recipe's name, required parameter or default changed. The recipes that
 read region targets now need a plugin with `drawingFile` (November 2026 or later).
 
 - **`compare_with_template` could end Civil 3D.** Two reads do it on some old drawings: the grid
@@ -52,6 +52,24 @@ tutorial drawings that Civil 3D installs: [record](docs/validation/corridor-and-
 Not produced: superelevation from the wizard, which ended Civil 3D twice on our test alignment for a reason
 not known; the undo of a data reference, which needs a data shortcut project. Office templates, real
 surveys and project corridors were not used.
+
+## 2026-12-24 · Corridor targets are really taken back
+
+- **Civil 3D keeps some values** when a transaction is abandoned and after its own Undo: the targets of a corridor
+  region, its two mid-ordinate distances, a sample line's `LockToStation` and the curve group names of alignment
+  entities. The corridor looked as before, the next rebuild used the new target, and a save wrote it to the file.
+  Previews and `undoWriteId` said that everything was taken back.
+- **The plugin now sets them back itself** after a preview, a failed script and an Undo. The receipt has
+  `valuesSetBack`; what could not be set back is in `notRestored`, with the value before and now, and
+  `rolledBack` or `complete` is false. See [Values Civil 3D does not take back](docs/WRITE_SAFETY.md#values-civil-3d-does-not-take-back).
+- **Surface recipes and empty surfaces.** `list_surfaces` failed as a whole when one TIN surface had no points
+  yet, as in ten of Civil 3D's 161 tutorial drawings. It, `surface_definition_summary` and `earthwork_report` now
+  say so for that surface. `create_tin_surface` can make an empty surface, and refuses points that make no triangle.
+- `scripts/live-checks/undo-leftovers.mjs` takes one change after another back and says what is left.
+
+**Evidence boundaries.** What Civil 3D keeps and that it is set back is proven live on 2025.2.6 for one region of a
+small corridor ([record](docs/validation/kept-values-2e6cdaf-2026-12-24.md)); the surface recipes live on an empty
+surface and two tutorial drawings. The time this takes in a drawing with many corridors was not measured.
 
 ## 2026-12-24 · Script guard: two reads that end Civil 3D
 

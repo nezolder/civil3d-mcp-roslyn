@@ -78,7 +78,8 @@ A corridor whose assembly has an offset assembly at 15 m, in the last run also 0
 Creating a corridor of some 500 sections was undone completely, saved and unsaved. After the undo of
 a target change or of new region settings the sections, stations and spacing came back, but the
 target and the mid-ordinate distances kept the undone values, and the receipt said complete. That is
-a matter of the plugin and not of these recipes; it is changed separately. The undo of a data reference
+a matter of the plugin and not of these recipes: [What Civil 3D keeps after an
+Undo](kept-values-2e6cdaf-2026-12-24.md). The undo of a data reference
 was not tried: `DataShortcuts.CreateReference` needs an active data shortcut project, a setting of the
 computer.
 
@@ -94,7 +95,7 @@ computer.
 | B1 to B5 `as_built_check` | a curved surface (6161 points, 12000 triangles) and 4042 surveyed objects: 3190 points compared in 0.4 s, 10 planted outliers, 30 outside, 12 without height, every number of the statistics as worked out; 800 blocks by code, 742 points by station along an arc, the same from a file that was not open |
 | L1 `export_landxml` | station equations, spirals, curves, symmetric, asymmetric and circular vertical curves, a surface with a hole (11543 of 12282 triangles visible), an offset alignment with spirals; no difference |
 | Schema | 124 files, those of L1 and of the tutorial drawings, valid against the official LandXML 1.2 schema that Autodesk InfraWorks installs, no message (`validate-landxml.ps1`) |
-| M1 161 tutorial drawings, from disk | 293 alignments, 19 of them with superelevation of Civil 3D's own making; 38 corridors; 149 surfaces and 293 alignments exported to LandXML, no difference in plan. The ten failures are one: `list_surfaces` stops at a surface without a point, which is changed separately. For 17 surface profiles of the tutorials the first runs warned of heights 0.02 to 0.49 beside the drawing: these profiles have vertical steps, two PVIs at one station (at most 0.04 mm apart), and `ElevationAt` gives one of the two heights. Both are in the file. @@4 |
+| M1 161 tutorial drawings, from disk | 293 alignments, 19 of them with superelevation of Civil 3D's own making; 38 corridors; 149 surfaces and 293 alignments exported to LandXML, no difference in plan. The ten failures are one: `list_surfaces` stops at a surface without a point, changed since. For 17 surface profiles of the tutorials the first runs warned of heights 0.02 to 0.49 beside the drawing: these profiles have vertical steps, two PVIs at one station (at most 0.04 mm apart), and `ElevationAt` gives one of the two heights. Both are in the file. @@4 |
 | N1 their styles against the test drawing | 161 comparisons in 88 s, Civil 3D kept running; the object layer settings of assemblies and corridors cannot be read from these drawings, in all three looked at closer. |
 
 ## Reads that end Civil 3D

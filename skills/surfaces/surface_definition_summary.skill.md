@@ -54,8 +54,13 @@ foreach (ObjectId surfaceId in CivilDoc.GetSurfaceIds())
 
     if (surface is TinSurface tin)
     {
-        var properties = tin.GetGeneralProperties();
-        info["numberOfPoints"] = properties.NumberOfPoints;
+        try { info["numberOfPoints"] = tin.GetGeneralProperties().NumberOfPoints; }
+        catch (InvalidOperationException error)
+        {
+            // Civil 3D has no statistics for a surface that nothing was added to yet.
+            info["numberOfPoints"] = null;
+            info["statistics"] = error.Message;
+        }
         info["definition"] = new {
             pointFiles = tin.PointFilesDefinition.Count,
             pointGroups = tin.PointGroupsDefinition.Count,

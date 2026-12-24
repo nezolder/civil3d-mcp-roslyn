@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Autodesk.AutoCAD.ApplicationServices;
+using Autodesk.Civil.ApplicationServices;
 using App = Autodesk.AutoCAD.ApplicationServices.Application;
 
 namespace Civil3DMcpPlugin;
@@ -19,8 +20,10 @@ internal sealed class UndoReport
   internal int LeftErased { get; init; }
   internal IReadOnlyDictionary<string, int>? LeftByType { get; init; }
   internal int Steps { get; init; }
+  /// <summary>What Civil 3D's Undo leaves alone, set back by the plugin; null when the write could change none of it.</summary>
+  internal KeptOutcome? Kept { get; init; }
 
-  internal bool Complete => LeftAdded == 0 && LeftErased == 0;
+  internal bool Complete => LeftAdded == 0 && LeftErased == 0 && Kept is not { Clean: false };
 
   internal JsonObject ToJson()
   {
@@ -44,6 +47,7 @@ internal sealed class UndoReport
       }
       json["stillPresentTypes"] = types;
     }
+    Kept?.AddTo(json);
     return json;
   }
 }
@@ -156,6 +160,7 @@ internal static class WriteUndo
             "Read the state back before anything else.");
     }
 
+    var kept = write.KeptBefore is { } before ? await SetBackKeptAsync(document, before).ConfigureAwait(false) : null;
     record.Undo = new UndoReport
     {
       WriteId = write.WriteId,
@@ -167,6 +172,7 @@ internal static class WriteUndo
       LeftErased = run.Left.ErasedMissing,
       LeftByType = run.Left.AddedByType,
       Steps = run.Steps,
+      Kept = kept,
     };
     if (saveDrawing) await SaveAsync(document, progress, record).ConfigureAwait(false);
     else await ReadStateAfterAsync(record, namedPath).ConfigureAwait(false);
@@ -180,6 +186,30 @@ internal static class WriteUndo
     var control = Convert.ToInt32(App.GetSystemVariable("UNDOCTL"), System.Globalization.CultureInfo.InvariantCulture);
     if ((control & 1) == 0) throw UndoLedger.Refuse("Undo is switched off in Civil 3D.");
     if ((control & 8) != 0) throw UndoLedger.Refuse("an Undo group is open in Civil 3D.");
+  }
+
+  /// <summary>
+  /// The rest of the Undo: what Civil 3D left as the write had set it. Runs
+  /// in the read command, so it adds no Undo step above the writes before.
+  /// </summary>
+  private static async Task<KeptOutcome> SetBackKeptAsync(Document document, KeptValues before)
+  {
+    KeptOutcome? outcome = null;
+    try
+    {
+      await ModalCommandAdmission.ExecuteAsync(() =>
+      {
+        if (!ReferenceEquals(App.DocumentManager.MdiActiveDocument, document)
+          || CivilApplication.ActiveDocument is not { } civilDocument) return;
+        using (document.LockDocument()) outcome = KeptValueReader.SetBack(document.Database, civilDocument, before);
+        UndoWatch.ExpectFollowUp();
+      }, CancellationToken.None, () => false, readOnly: true).ConfigureAwait(false);
+    }
+    catch (Exception)
+    {
+      // The Undo itself is over; the receipt says that these values were not looked at.
+    }
+    return outcome ?? new KeptOutcome(0, Array.Empty<(KeptValue, KeptValue)>(), Unread: true);
   }
 
   private static async Task ReadStateAfterAsync(ExecutionRecord record, string? namedPath)

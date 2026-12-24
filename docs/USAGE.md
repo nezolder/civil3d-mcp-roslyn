@@ -163,8 +163,7 @@ when one fails or its outcome is unknown, and report which ones were changed and
 Every write that reached the drawing returns a receipt as a second text block,
 `{"receipt": {...}}`, failed and refused ones too, also in `structuredContent.receipt`.
 Fields: `dbmodBefore`, `dbmodAfter`, `preview`, `committed`, `saved`, `fileLastWriteUtc`,
-`backupPath`, `changes`, `saveSettle`, and `drawing` when it is not the `expectedDrawing`. Fields
-that do not apply are left out.
+`backupPath`, `changes`, `saveSettle`, and `drawing` when it is not the `expectedDrawing`.
 
 - `committed` says whether the change is in the open drawing, `saved` whether this call wrote the
   file. Take the save state (`saved: true`, `dbmodAfter: 0`) and the backup location from the
@@ -175,20 +174,21 @@ that do not apply are left out.
   `added`, `modified` and `erased`, each with `count`, `byType` and the first `items`
   (`type`, `handle`, `name`, `layer`; `more` counts the rest). `containers` counts tables,
   dictionaries, layout blocks and draw order lists apart. `complete: false` comes with a `note`
-  on what can be missing. An unexpected type or count is a reason to stop, also after a script
-  that reported success. After a failed script `changes` has no list, only `rolledBack`.
+  on what can be missing. Stop at an unexpected type or count, also after a script that reported
+  success. After a failed script `changes` has no list, only `rolledBack`.
 - A preview has `preview: true`, `committed: false` and `rolledBack` in `changes`. On
-  `rolledBack: false` stop and report what `leftTypes` names; `(moved)` there is an object left
-  in another block or space (`AssumeOwnershipOf`). Civil 3D can update dependent objects after a
-  real commit. Check `dbmodAfter`; keep `requireClean` and `backup` on the real call.
-- Each write and each preview is one Undo step in Civil 3D; a query adds none.
-- To take back your own mistaken last write, send `undoWriteId` with its `writeId` (receipt, or
+  `rolledBack: false` stop and report what `leftTypes` or `notRestored` names; `(moved)` is an
+  object left in another block or space (`AssumeOwnershipOf`). Civil 3D can update dependent
+  objects after a real commit. Check `dbmodAfter`; keep `requireClean` and `backup` on the real call.
+- Each write and each preview is one Undo step; a query adds none.
+- To undo your last write, send `undoWriteId` with its `writeId` (receipt, or
   `lastWrite` in `status`) and `expectedDrawing`, with `saveDrawing: true` if the write was saved.
-  It is refused (`CIVIL3D.UNDO_REFUSED`) once anything else happened in the drawing. Check `undo`
-  in the receipt: `removed`, `restored`, `reverted`, `complete`.
+  It is refused (`CIVIL3D.UNDO_REFUSED`) once anything else happened.
+- Civil 3D keeps corridor targets after a preview or an Undo; the plugin sets them back
+  (`valuesSetBack`). What it could not is in `notRestored`: write `before` back, then rebuild.
 - The receipt and a clean state do not prove that the geometry is right. Read the result back
-  with a targeted query: the requested objects, their values and extents. If not possible,
-  report the check as missing.
+  with a targeted query: the requested objects, their values and extents. Else report the check
+  as missing.
 - To check the saved file itself rather than the open drawing, run the skill
   `saved_drawing_readback` with the handles from the receipt.
 
