@@ -9,14 +9,16 @@ internal static partial class Cases
   private static void MissingSubassemblyFiles(Recipes recipes)
   {
     const string file = @"X:\parts\Kerb.pkt";
-    (Model model, Corridor corridor, BaselineRegion region, Subassembly part) Road(string recipe)
+    (Model model, Corridor corridor, BaselineRegion region, Subassembly part) Road(string recipe, bool onOffsetAssembly = false)
     {
       var model = recipes.Create("corridors/" + recipe);
       var corridor = AddCorridor(model);
       var part = new Subassembly { Name = "Kerb", Status = SubassemblyStatus.FileNotFound, GeometryGenerator = new("Subassembly.Kerb", file, "UseDotNet") };
       var stock = new Subassembly { Name = "Lane" };
       var assembly = new Assembly { Name = "Street" };
-      assembly.Groups.Add(new("Right", [model.Database.Add(0xE1, stock), model.Database.Add(0xE2, part)]));
+      var (stockId, partId) = (model.Database.Add(0xE1, stock), model.Database.Add(0xE2, part));
+      assembly.Groups.Add(new("Right", onOffsetAssembly ? [stockId] : [stockId, partId]));
+      if (onOffsetAssembly) assembly.OffsetAssemblies.Add(new OffsetAssembly { Groups = { new("Path", [partId]) } });
       model.CivilDoc.AssemblyCollection.Add(model.Database.Add(0xE0, assembly));
       var region = new BaselineRegion { AssemblyId = new(new(0xE0)), Targets = [new() { LogicalName = "Width" }] };
       var main = new Baseline { Alignment = model.Database.Add(0xE3, new Alignment()) };
@@ -98,6 +100,17 @@ internal static partial class Cases
     var parts = inventory.Read();
     Check((int?)parts["missingSubassemblyFiles"]?[0]?["subassemblies"] == 1 && parts["assemblies"]![0]!["subassemblies"]!.AsArray().Count == 1,
       "a subassembly beyond the listed ones counts too: " + parts.ToJsonString());
+
+    foreach (var recipe in new[] { "rebuild_corridors", "set_corridor_region_frequency", "set_corridor_region_targets", "corridor_summary",
+      "corridor_target_audit", "corridor_region_inventory", "road_context", "assembly_inventory" })
+    {
+      var (side, sideRoad, _, _) = Road(recipe, onOffsetAssembly: true);
+      sideRoad.IsOutOfDate = true;
+      if (recipe is "set_corridor_region_frequency") (side.Inputs["regionNamePattern"], side.Inputs["alongTangents"]) = ("*", 5.0);
+      if (recipe is "set_corridor_region_targets") (side.Inputs["regionNamePattern"], side.Inputs["logicalName"], side.Inputs["targetHandles"]) = ("*", "Width", new[] { "E3" });
+      var data = side.Read();
+      Check(data.ToJsonString().Contains("Kerb.pkt") && sideRoad.Rebuilds == 0, recipe + " sees a part of an offset assembly: " + data.ToJsonString());
+    }
 
     var (check, checkRoad, _, checkPart) = Road("corridor_section_check");
     var baseline = checkRoad.Baselines[0];

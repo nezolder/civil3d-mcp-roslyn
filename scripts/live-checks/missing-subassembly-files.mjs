@@ -11,7 +11,8 @@
 // network drive or a VPN comes and goes. It makes its own objects, all named MCP_Part_<time>.
 //
 // The corridor has three regions on one baseline: two whose assembly has stock lanes and the package,
-// one between them with stock lanes only. Each state counts, for each region and subassembly, what was built.
+// one between them with stock lanes only. A further corridor has the package on an offset assembly. Each
+// state counts, for each region and subassembly, what was built.
 //
 //   A  session: the file goes while the drawing is open. What Civil 3D says of it, what a rebuild
 //      without and with a change builds, whether the recipes refuse, and whether undo and the file bring
@@ -54,6 +55,19 @@ corridor.Rebuild();
 corridor.RebuildAutomatic = $automatic;
 var part = (Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(partId, OpenMode.ForRead);
 return new { success = true, corridor = corridor.Handle.ToString(), region = regions[0].RegionGUID.ToString(), status = part.Status.ToString(), file = part.GeometryGenerator.ProjectOrAssemblyName, part.IsFromSubassemblyComposer };`],
+
+  // One assembly with a stock lane; the package is only on its offset assembly, 15 units to the right.
+  side: ["write", `${ID}var assembly = (Assembly)Transaction.GetObject(CivilDoc.AssemblyCollection.Add("$prefix_Side", AssemblyType.UndividedCrownedRoad, new Point3d(900, $y, 0)), OpenMode.ForWrite);
+var laneId = CivilDoc.SubassemblyCollection.ImportStockSubassembly("$prefix_Side_Lane", "Subassembly.LaneSuperelevationAOR", assembly.Location);
+((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(laneId, OpenMode.ForWrite)).Side = SubassemblySideType.Right;
+assembly.AddSubassembly(laneId);
+assembly.OffsetAssemblies.Add("$prefix_Path", new Vector2d(15, 0));
+var partId = CivilDoc.SubassemblyCollection.ImportSACSubassembly("$prefix_Side_Part", @"$file", assembly.Location + new Vector3d(15, 0, 0));
+assembly.OffsetAssemblies[0].AddSubassembly(partId);
+var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection.Add("$prefix_Side", "Axis", Id("$alignment"), Id("$profile"), "Whole", assembly.ObjectId), OpenMode.ForWrite);
+corridor.Rebuild();
+return new { success = true, corridor = corridor.Handle.ToString(), region = corridor.Baselines[0].BaselineRegions[0].RegionGUID.ToString(),
+    mainParts = assembly.Groups.Cast<AssemblyGroup>().Sum(g => g.GetSubassemblyIds().Count), offsetParts = assembly.OffsetAssemblies[0].Groups.Cast<AssemblyGroup>().Sum(g => g.GetSubassemblyIds().Count) };`],
 
   // For each region and subassembly: how often it was applied, how often it gave nothing, its points, links and shapes.
   state: ["query", `${ID}var culture = System.Globalization.CultureInfo.InvariantCulture;
@@ -164,7 +178,10 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       roads[name] = { ...(await make("road", { ...axis, name, y, automatic, file }, `corridor ${name}`)), alignment: axis.alignment };
       fresh[name] = await live.read("state", { corridor: roads[name].corridor });
     }
-    return [Object.values(fresh).every((state) => !lost(state) && partOf(state).length >= 2 && !known(state)), { roads, main: brief(fresh.Main), slots: fresh.Main.slots }];
+    const good = Object.values(fresh).every((state) => !lost(state) && partOf(state).length >= 2 && !known(state));
+    roads.Side = { ...(await make("side", { ...axis, y: "2750.0", file }, "corridor with an offset assembly")), alignment: axis.alignment };
+    fresh.Side = await live.read("state", { corridor: roads.Side.corridor });
+    return [good && roads.Side.offsetParts === 1, { roads, main: brief(fresh.Main), slots: fresh.Main.slots, side: brief(fresh.Side) }];
   });
   const state = (name) => live.read("state", { corridor: roads[name].corridor });
   const main = { corridor: roads.Main.corridor };
@@ -260,6 +277,19 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
         const answers = await refusals(roads.Main, there);
         const after = await look("Main");
         return [Object.values(answers).every(([ok]) => ok) && same(before, after), answers];
+      });
+      await step("B3b the package only on an offset assembly: named and refused as well", async () => {
+        const before = await look("Side");
+        const summary = (await live.recipe("corridor_summary", { corridorName: `${PREFIX}_Side` }, there)).corridors[0].missingSubassemblyFiles;
+        const inventory = (await live.recipe("assembly_inventory", { includeParameters: false, assemblyName: `${PREFIX}_Side` }, there)).missingSubassemblyFiles;
+        const answers = await refusals(roads.Side, there);
+        const after = await look("Side");
+        return [summary?.length === 1 && inventory[0]?.subassemblies === 1 && Object.values(answers).every(([ok]) => ok) && same(before, after), { summary, inventory, answers }];
+      });
+      await note("B3c what a build after a change leaves of it, without a recipe", async () => {
+        const written = await live.commit({ code: live.code("closer", { corridor: roads.Side.corridor, spacing: "5.0" }), saveDrawing: false, ...there }, "closer sections, offset assembly");
+        const now = await look("Side");
+        return { lost: lost(now), now: brief(now), undo: await live.undo(written.receipt.writeId, there), backAsBefore: (await look("Side")).built.hash === fresh.Side.built.hash };
       });
       await note("B4 a rebuild without a change", async () => {
         const written = await live.commit({ code: live.code("rebuild", main), saveDrawing: false, ...there }, "rebuild without a change");

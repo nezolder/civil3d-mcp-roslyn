@@ -104,6 +104,12 @@ int ParameterCount(Autodesk.Civil.DatabaseServices.Subassembly sub)
 
 var assemblies = new List<object>();
 var missingFiles = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+void CountMissing(Autodesk.Civil.DatabaseServices.Subassembly sub)
+{
+    if (sub.Status != SubassemblyStatus.FileNotFound) return;
+    var file = sub.GeometryGenerator?.ProjectOrAssemblyName ?? sub.Name;
+    missingFiles[file] = missingFiles.TryGetValue(file, out var known) ? known + 1 : 1;
+}
 var total = 0;
 foreach (ObjectId assemblyId in CivilDoc.AssemblyCollection)
 {
@@ -127,11 +133,7 @@ foreach (ObjectId assemblyId in CivilDoc.AssemblyCollection)
             var sub = Transaction.GetObject(subId, OpenMode.ForRead) as Autodesk.Civil.DatabaseServices.Subassembly;
             if (sub == null) continue;
             var generator = sub.GeometryGenerator;
-            if (sub.Status == SubassemblyStatus.FileNotFound)
-            {
-                var file = generator?.ProjectOrAssemblyName ?? sub.Name;
-                missingFiles[file] = missingFiles.TryGetValue(file, out var known) ? known + 1 : 1;
-            }
+            CountMissing(sub);
             if (listedSubassemblies >= subassemblyLimit) continue;
             listedSubassemblies++;
             subs.Add(new
@@ -155,6 +157,12 @@ foreach (ObjectId assemblyId in CivilDoc.AssemblyCollection)
             });
         }
     }
+
+    // The parts of offset assemblies are not listed above, but their files count.
+    foreach (OffsetAssembly offset in assembly.OffsetAssemblies)
+        foreach (AssemblyGroup group in offset.Groups)
+            foreach (ObjectId subId in group.GetSubassemblyIds())
+                if (Transaction.GetObject(subId, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part) CountMissing(part);
 
     usage.TryGetValue(assemblyId, out var usedBy);
     usageCounts.TryGetValue(assemblyId, out var usedByRegions);
@@ -198,7 +206,7 @@ return new
 - Subassemblies are listed in one list per assembly, each with its `group`. `parameters` are the subassembly's own input values (`key`, `displayName`, `type`, `value`), sorted as the Properties dialog shows them; `parameterTotal` counts all of them. They are the assembly's defaults, not the values a corridor applies at a station: targets and station overrides can change those. Find a parameter by `key`; `displayName` follows the language of the installation.
 - The values applied at a station (`AppliedSubassembly.Parameters`) are deliberately not read here: reading them where a parameter is overridden for a station range has crashed Civil 3D in field use. Use `corridor_applied_section` for the built geometry at a station instead.
 - `macroOrClassName` names the stock subassembly class (for example `Subassembly.BasicLane`) or, with `fromSubassemblyComposer: true`, the Subassembly Composer package. `hookedTo` and `hookPointIndex` say where a subassembly is attached; `null` means it hangs on the assembly's baseline point.
-- `status` is Civil 3D's own: `FileNotFound` means that it cannot find the file in `projectOrAssemblyName`. `missingSubassemblyFiles` counts these per file over the assemblies up to `limit`, also for subassemblies beyond `subassemblyLimit`. A corridor on such an assembly loses these parts when it is built again after a change, see `rebuild_corridors`.
+- `status` is Civil 3D's own: `FileNotFound` means that it cannot find the file in `projectOrAssemblyName`. `missingSubassemblyFiles` counts these per file over the assemblies up to `limit`, also for subassemblies beyond `subassemblyLimit` and those of offset assemblies, which the list leaves out. A corridor on such an assembly loses these parts when it is built again after a change, see `rebuild_corridors`.
 - `side` is `null` for a subassembly without a side setting. `offsetToAssembly` is its origin relative to the assembly's baseline point (offset, elevation).
 - `usedByRegions` counts all uses in scanned corridor regions. `usedBy` lists the first 100 and
   `usedByTruncated` flags a sample. Assemblies in other drawings are outside the scan.

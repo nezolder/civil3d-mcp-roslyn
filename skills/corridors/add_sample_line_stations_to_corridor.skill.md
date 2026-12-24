@@ -120,10 +120,13 @@ List<string> MissingFiles(Corridor c)
     var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
     if (c.IsReferenceObject) return files.ToList();
     foreach (var assemblyId in c.Baselines.Cast<Baseline>().SelectMany(b => b.BaselineRegions.Cast<BaselineRegion>()).Select(r => r.AssemblyId).Where(id => !id.IsNull).Distinct().ToList())
-        foreach (AssemblyGroup group in ((Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead)).Groups)
-            foreach (ObjectId id in group.GetSubassemblyIds())
-                if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
-                    files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    {
+        var made = (Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead);
+        var groups = made.Groups.Cast<AssemblyGroup>().Concat(made.OffsetAssemblies.Cast<OffsetAssembly>().SelectMany(side => side.Groups.Cast<AssemblyGroup>()));
+        foreach (var id in groups.SelectMany(group => group.GetSubassemblyIds().Cast<ObjectId>()))
+            if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
+                files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    }
     return files.ToList();
 }
 var missingSubassemblyFiles = MissingFiles(corridor);
