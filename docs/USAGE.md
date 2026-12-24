@@ -181,11 +181,11 @@ Fields: `dbmodBefore`, `dbmodAfter`, `preview`, `committed`, `saved`, `fileLastW
   in another block or space (`AssumeOwnershipOf`). Civil 3D can update dependent objects after a
   real commit. Check `dbmodAfter`; keep `requireClean` and `backup` on the real call.
 - Each write and each preview is one Undo step; a query adds none.
-- To take back your own last write, send `undoWriteId` with its `writeId` (receipt, or
+- To undo your last write, send `undoWriteId` with its `writeId` (receipt, or
   `lastWrite` in `status`) and `expectedDrawing`, with `saveDrawing: true` if the write was saved.
-  It is refused (`CIVIL3D.UNDO_REFUSED`) once anything else happened in the drawing. On
+  It is refused (`CIVIL3D.UNDO_REFUSED`) once anything else happened. On
   `complete: false` see `notRestored` in the receipt's `undo`: Undo leaves corridor targets and
-  a few settings changed. Set `before` back with a new write, then rebuild.
+  a few settings as they are. Set `before` back with a write, then rebuild.
 - The receipt and a clean state do not prove that the geometry is right. Read the result back
   with a targeted query: the requested objects, their values and extents. If not possible,
   report the check as missing.
