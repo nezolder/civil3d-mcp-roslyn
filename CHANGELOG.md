@@ -30,8 +30,14 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 - New live check `scripts/live-checks/blocking-window-and-undo.mjs`. New plugin features
   `blockingWindow` and `undoWrite`; the server refuses `undoWriteId` for an older plugin.
 
-**Evidence boundaries.** Offline: the choice among given windows, the replies, and the undo against a
-simulated Undo list and simulated drawing notifications. Not yet tried in a running Civil 3D.
+**Evidence boundaries.** Live on `2d12926`, Civil 3D 2025.2.6 ([record](docs/validation/blocking-window-undo-2d12926-2026-12-24.md)):
+the smoke test (60 passed, the known X4 warning), the undo with added, changed and erased objects, a
+saved write, a new alignment, a changed profile height, and with zooms, a renamed block, a changed
+setting or a foreign command in between (16 of 16), and dialogs of AutoCAD, of Civil 3D and of a
+script as well as an unfinished command (11 of 11). Offline only: the case that Windows reports Civil
+3D as not responding, objects that something else changes just after the write, and this change
+together with the write guard below. Not tried: the undo of large corridor writes and of data
+shortcuts.
 
 ## 2026-12-24 · Write guard: objects a function hands out, jumps, ids read twice
 
