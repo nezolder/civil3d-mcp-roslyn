@@ -202,6 +202,7 @@ internal static partial class Cases
     CheckElevationTargets(recipes);
     RegionTargets(recipes);
     RegionFrequency(recipes);
+    MissingSubassemblyFiles(recipes);
     RegionFindings(recipes);
     Inventory(recipes);
     DependencyGuard(recipes);

@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["nyomterv baseline régió felület és target állapot", "corridor summary with rebuild state and targets", "nyomterv állapotösszegzés", "nyomterv újraépítési állapota", "korridor frissítés szükségessége", "elavult nyomtervek listázása", "list stale corridors and baseline status"]
 workflow_tags: ["source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline 2025 compilation and mixed alignment/feature-line fixture. Previous live read on empty inventory. Mixed and referenced corridors unverified live."
+validation_summary: "Live 2025.2.6: a designed model with ten corridors; missing subassembly files named in the open drawing and from the file. Offline: a mixed alignment and feature-line fixture. Referenced corridors unverified live."
 parameters:
   - name: corridorName
     type: string
@@ -35,6 +35,22 @@ var total = 0;
 var readErrors = 0;
 string Hex(ObjectId id) => id.IsNull ? null : id.Handle.ToString();
 string Raw(double? station) => station?.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+
+// Civil 3D builds a subassembly without any point when it cannot find its file, and gives no error and no out-of-date mark for it.
+List<string> MissingFiles(Corridor c)
+{
+    var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (c.IsReferenceObject) return files.ToList();
+    foreach (var assemblyId in c.Baselines.Cast<Baseline>().SelectMany(b => b.BaselineRegions.Cast<BaselineRegion>()).Select(r => r.AssemblyId).Where(id => !id.IsNull).Distinct().ToList())
+    {
+        var made = (Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead);
+        var groups = made.Groups.Cast<AssemblyGroup>().Concat(made.OffsetAssemblies.Cast<OffsetAssembly>().SelectMany(side => side.Groups.Cast<AssemblyGroup>()));
+        foreach (var id in groups.SelectMany(group => group.GetSubassemblyIds().Cast<ObjectId>()))
+            if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
+                files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    }
+    return files.ToList();
+}
 
 foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
 {
@@ -109,6 +125,10 @@ foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
     try { targetGroupCount = corridor.GetTargets().Count; if (targetGroupCount == 0 && DrawingFile != null) targetGroupCount = null; }
     catch (System.Exception ex) when (ex is not OperationCanceledException) { readErrors++; }
 
+    List<string> missingSubassemblyFiles = null;
+    try { missingSubassemblyFiles = MissingFiles(corridor); }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { readErrors++; }
+
     corridors.Add(new {
         name = corridor.Name,
         handle = corridor.Handle.ToString(),
@@ -123,6 +143,7 @@ foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
         baselineTruncated = corridor.Baselines.Count > baselines.Count,
         totalRegions,
         targetGroupCount,
+        missingSubassemblyFiles,
         surfaceCount = corridor.CorridorSurfaces.Count,
         surfaceNamesReturned = surfaceNames.Count,
         surfaceNamesTruncated = corridor.CorridorSurfaces.Count > surfaceNames.Count,
@@ -145,6 +166,7 @@ return new {
 
 ## Usage Notes
 - `isOutOfDate` is a warning that the corridor needs attention; this query does not rebuild it
+- `missingSubassemblyFiles` lists subassembly files that this Civil 3D cannot find (Subassembly Composer packages on a network drive, a country kit). Do not change or rebuild such a corridor: its next build leaves those subassemblies without points, without an error or an out-of-date mark. Make the files reachable and open the drawing again. `corridor_section_check` finds sections that were already built so
 - Region details and surface names are sampled to keep the response compact
 - Use the baseline GUID and the appropriate source handles. A feature-line baseline has no
   alignment or profile handle. `startRaw` and `endRaw` preserve full station precision.

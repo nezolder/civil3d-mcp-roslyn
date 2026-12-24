@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["hossz-szelvény töréspontjainak szerkesztése", "tervezett hossz-szelvény módosítása", "töréspont emelése vagy süllyesztése", "lekerekítő ív hosszának vagy K-értékének átállítása", "edit profile PVIs", "raise or lower PVIs of a design profile", "move, add or remove a PVI", "change vertical curve length or K value"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025.2.6: raise, move, add, remove, curves by length and by K, a whole layout, refusals, read back from drawing and file; 20 random layouts in previews; the corridor followed after a rebuild, also on an axis with spirals. Project profiles unverified."
+validation_summary: "Live 2025.2.6: raise, move, add, remove, curves by length and by K, a whole layout, refusals, read back from drawing and file; 20 random layouts; the corridor followed, also with spirals; refused when an automatic rebuild would miss a file. Project profiles unverified."
 verify_after: "Check the returned pviData with `profile_design_check`, then rebuild the corridors listed in corridorsToRebuild."
 parameters:
   - name: profileHandle
@@ -61,6 +61,10 @@ parameters:
     type: double
     required: false
     description: Largest distance between a given station and the PVI it names (default 0.001)
+  - name: allowMissingSubassemblyFiles
+    type: bool
+    required: false
+    description: Go on although Civil 3D cannot find the file of a subassembly (default false); a corridor that is rebuilt automatically then loses the points of such a subassembly
 ---
 
 ## Code Template
@@ -79,6 +83,7 @@ var pviData = new (double station, double elevation, double curveLength)[] { };
 var curveMode = "length";
 var minCurveLength = 0.0;
 var stationTolerance = 0.001;
+var allowMissingSubassemblyFiles = false;
 
 var culture = System.Globalization.CultureInfo.InvariantCulture;
 const double exact = 1e-6;
@@ -264,6 +269,49 @@ var kept = plan.Where(p => p.from >= 0).Select(p => p.from).ToHashSet();
 var removedRows = old.Select((p, i) => (p, i)).Where(x => !kept.Contains(x.i)).ToList();
 if (removedRows.Count == 0 && !changed.Any(c => c)) return RejectWrite("The profile already has this layout; nothing to change.");
 
+// The corridors on this profile, and those whose uses Civil 3D cannot tell.
+// Civil 3D builds a subassembly without any point when it cannot find its file, and gives no error and no out-of-date mark for it.
+List<string> MissingFiles(Corridor c)
+{
+    var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (c.IsReferenceObject) return files.ToList();
+    foreach (var assemblyId in c.Baselines.Cast<Baseline>().SelectMany(b => b.BaselineRegions.Cast<BaselineRegion>()).Select(r => r.AssemblyId).Where(id => !id.IsNull).Distinct().ToList())
+    {
+        var made = (Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead);
+        var groups = made.Groups.Cast<AssemblyGroup>().Concat(made.OffsetAssemblies.Cast<OffsetAssembly>().SelectMany(side => side.Groups.Cast<AssemblyGroup>()));
+        foreach (var id in groups.SelectMany(group => group.GetSubassemblyIds().Cast<ObjectId>()))
+            if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
+                files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    }
+    return files.ToList();
+}
+var usesOf = new Dictionary<ObjectId, (List<string> uses, List<string> missing)>();
+var readErrors = 0;
+foreach (ObjectId id in CivilDoc.CorridorCollection)
+{
+    if (!(Transaction.GetObject(id, OpenMode.ForRead) is Corridor corridor)) continue;
+    var uses = new List<string>();
+    List<string> missing = null;
+    try
+    {
+        foreach (Baseline baseline in corridor.Baselines)
+        {
+            if (!baseline.IsFeatureLineBased() && baseline.ProfileId == profileId) uses.Add("baseline " + baseline.Name);
+            if (baseline.BaselineRegions.Cast<BaselineRegion>().Any(region => region.OffsetBaselines.Cast<OffsetBaseline>().Any(offset => !offset.IsFeatureLineBased() && offset.ProfileId == profileId)))
+                uses.Add("offset baseline on " + baseline.Name);
+        }
+        if (corridor.GetTargets().Cast<SubassemblyTargetInfo>().Any(t => t.TargetIds.Contains(profileId))) uses.Add("elevation target");
+        missing = MissingFiles(corridor);
+    }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { readErrors++; uses.Add("unreadable: " + ex.GetType().Name); }
+    // The targets of a subassembly without its file are not listed, so this profile can be one of them.
+    if (missing?.Count > 0 && uses.Count == 0) uses.Add("unknown: targets of subassemblies whose files are missing");
+    if (uses.Count > 0) usesOf[id] = (uses, missing);
+    if (missing?.Count > 0 && corridor.RebuildAutomatic && !allowMissingSubassemblyFiles)
+        return RejectWrite("A corridor that Civil 3D rebuilds automatically follows this profile, and Civil 3D cannot find the files of some of its subassemblies: it would build them without any point. Make the files reachable (network drive, VPN, country kit) and open the drawing again, or have the automatic rebuild switched off.",
+            new { corridor = corridor.Name, corridorHandle = corridor.Handle.ToString(), uses, missingSubassemblyFiles = missing });
+}
+
 // The height change is a parabola between two neighbouring break points of the old and new layout, so three heights per interval give its exact extremes.
 var from0 = Math.Max(profile.StartingStation, plan[0].station);
 var to0 = Math.Min(profile.EndingStation, plan[n - 1].station);
@@ -407,25 +455,11 @@ for (var i = 2; i < samples.Count; i += 2)
     if (t > 0 && t < 1) Extreme(samples[i - 2] + t * (samples[i] - samples[i - 2]), d0 + b * t + a * t * t);
 }
 
-var corridors = new List<object>();
-var readErrors = 0;
-foreach (ObjectId id in CivilDoc.CorridorCollection)
+var corridors = usesOf.Select(item =>
 {
-    if (!(Transaction.GetObject(id, OpenMode.ForRead) is Corridor corridor)) continue;
-    var uses = new List<string>();
-    try
-    {
-        foreach (Baseline baseline in corridor.Baselines)
-        {
-            if (!baseline.IsFeatureLineBased() && baseline.ProfileId == profileId) uses.Add("baseline " + baseline.Name);
-            if (baseline.BaselineRegions.Cast<BaselineRegion>().Any(region => region.OffsetBaselines.Cast<OffsetBaseline>().Any(offset => !offset.IsFeatureLineBased() && offset.ProfileId == profileId)))
-                uses.Add("offset baseline on " + baseline.Name);
-        }
-        if (corridor.GetTargets().Cast<SubassemblyTargetInfo>().Any(t => t.TargetIds.Contains(profileId))) uses.Add("elevation target");
-    }
-    catch (System.Exception ex) when (ex is not OperationCanceledException) { readErrors++; uses.Add("unreadable: " + ex.GetType().Name); }
-    if (uses.Count > 0) corridors.Add(new { name = corridor.Name, handle = corridor.Handle.ToString(), uses, isOutOfDate = corridor.IsOutOfDate });
-}
+    var corridor = (Corridor)Transaction.GetObject(item.Key, OpenMode.ForRead);
+    return new { name = corridor.Name, handle = corridor.Handle.ToString(), item.Value.uses, isOutOfDate = corridor.IsOutOfDate, rebuildAutomatic = corridor.RebuildAutomatic, missingSubassemblyFiles = item.Value.missing };
+}).ToList();
 return new
 {
     success = true,
@@ -455,5 +489,6 @@ return new
 - The whole layout is checked before anything is written: order of the PVIs, alignment range, equal grades under a curve, room between neighbouring curves (they may touch, not overlap). Circular and asymmetric curves and parabolas through a point are left alone; an edit next to one is refused unless `setCurves` replaces it.
 - Civil 3D says nothing when a PVI is added inside a curve (it is not added) or moved past a neighbour (the order changes). The recipe takes out the affected curves first, orders the moves, and reads every PVI, curve end and height back; any difference throws and the edit is rolled back. A remade curve can lose a hand-dragged position of its own label.
 - `heightChange` gives the station range where the profile height changed and the largest raise and lowering, computed exactly from the two layouts within `range.common`, the stations that both have. `corridorsToRebuild` lists corridors with the profile as baseline or elevation target; they are not rebuilt here.
+- A corridor with `rebuildAutomatic` is built by Civil 3D itself after the edit. When Civil 3D cannot find the file of one of its subassemblies (`missingSubassemblyFiles`), that build leaves the subassembly without points, without an error (seen live), so the recipe refuses before the edit; see `rebuild_corridors`. The targets of such a subassembly are not listed, so every such corridor counts as a possible user of the profile.
 - `pviDataForCheck: false` means `profile_design_check` cannot take the returned `pviData`: a curve touches its neighbour or is not a symmetric parabola. The heights were still compared with the planned geometry here.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`. Data references, station equations, surface profiles, offset and superimposed profiles are refused. Design criteria and standards are not checked; the caller supplies the approved values.

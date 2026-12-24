@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["útmodell kapcsolatai útszakasz függőségei", "nyomterv melyik mintakeresztszelvényt hol használjuk még", "road context corridor dependency graph", "what controls this section of road", "shared assembly impact and target changes", "assembly and target bindings where baseline regions meet", "két régió találkozásánál érvényes mintakeresztszelvények és célok", "nyomterv áttekintése szelvénynél tengely hossz-szelvény és célok"]
 workflow_tags: ["source_state", "audit", "geometry_query"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 174834f checked one baseline, 21 stations, rebuild enabled, matching assignment keys on active and saved data. Shared uses and changed targets tested offline."
+validation_summary: "Live 2025.2.6: ten baselines of a designed model, missing subassembly files named; one baseline with 21 stations and matching assignment keys on active and saved data. Shared uses and changed targets tested offline."
 parameters:
   - name: corridorHandle
     type: string
@@ -249,6 +249,25 @@ void ReadOffsets(BaselineRegion region, Guid regionId, int row)
     catch (System.Exception ex) when (ex is not OperationCanceledException) { Unknown("offsets", regionId, ex.GetType().Name); }
 }
 
+// Civil 3D builds a subassembly without any point when it cannot find its file, and gives no error and no out-of-date mark for it.
+List<string> MissingFiles(Corridor c)
+{
+    var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (c.IsReferenceObject) return files.ToList();
+    foreach (var assemblyId in c.Baselines.Cast<Baseline>().SelectMany(b => b.BaselineRegions.Cast<BaselineRegion>()).Select(r => r.AssemblyId).Where(id => !id.IsNull).Distinct().ToList())
+    {
+        var made = (Autodesk.Civil.DatabaseServices.Assembly)Transaction.GetObject(assemblyId, OpenMode.ForRead);
+        var groups = made.Groups.Cast<AssemblyGroup>().Concat(made.OffsetAssemblies.Cast<OffsetAssembly>().SelectMany(side => side.Groups.Cast<AssemblyGroup>()));
+        foreach (var id in groups.SelectMany(group => group.GetSubassemblyIds().Cast<ObjectId>()))
+            if (Transaction.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Subassembly part && part.Status == SubassemblyStatus.FileNotFound)
+                files.Add(part.GeometryGenerator?.ProjectOrAssemblyName ?? part.Name);
+    }
+    return files.ToList();
+}
+List<string> missingSubassemblyFiles = null;
+try { missingSubassemblyFiles = MissingFiles(corridor); }
+catch (System.Exception ex) when (ex is not OperationCanceledException) { Unknown("subassemblies", corridorKey, ex.GetType().Name); }
+
 var baselines = new List<object>();
 var regions = new List<object>();
 var assemblies = new HashSet<ObjectId>();
@@ -373,7 +392,7 @@ return new
     success = true, status = statusText,
     drawing = new { databaseFilename = Database.Filename, fingerprintGuid = Database.FingerprintGuid,
         storage = DrawingFile == null ? "active" : "saved", units = CivilDoc.Settings.DrawingSettings.UnitZoneSettings.DrawingUnits.ToString() },
-    corridor = new { handle = corridorKey, name = corridor.Name, outOfDate = corridor.IsOutOfDate, reference = corridor.IsReferenceObject },
+    corridor = new { handle = corridorKey, name = corridor.Name, outOfDate = corridor.IsOutOfDate, reference = corridor.IsReferenceObject, missingSubassemblyFiles },
     coverage = new { startKey = Raw(from), endKey = Raw(to), matchedBaselines = matched, intersectingRegions = intersecting,
         regionOffset, returnedRegions = regions.Count, nextRegionOffset = nextOffset, readErrors, needsProcessing, rebuildDisabled, referenceWarnings },
     assignments = new { assigned, unassigned = empty, unreadableRegions = unreadableTargets,
@@ -394,6 +413,7 @@ return new
 ## Usage Notes
 
 - Start with a corridor handle in the identified drawing. Supply a baseline GUID to disambiguate stationing. Equal bounds keep both regions at a common endpoint. A gap can legitimately return no region. The same number on another baseline may refer to another location.
+- `corridor.missingSubassemblyFiles` lists subassembly files that Civil 3D cannot find. The targets of those subassemblies are not among the assignments, and a rebuild after a change would leave them without points, see `rebuild_corridors`.
 - Check `corridor.outOfDate` for current build state. `needsProcessing` is the native inclusion switch on each baseline and region. `coverage.needsProcessing` counts selected regions on the page. A region participates only with both switches on (`rebuildEnabled`). `coverage.rebuildDisabled` counts exclusions. The legacy `processed` field does not prove freshness.
 - The window selects overlapping main regions. Region ranges and mappings refer to each whole selected region. Built counts and first/last keys are clipped to the window. `baselineIndex` and `row` are zero-based page links. Use GUIDs to reconnect pages. A surface listed under outputs belongs to the corridor as a whole.
 - Every handle belongs to the drawing identity in this result. `storage` separates active memory from a saved-file read. Reference flags reflect what this drawing knows. `sourceAtOpen` records availability on open. The recipe does not open source drawings or check that they remain accessible.

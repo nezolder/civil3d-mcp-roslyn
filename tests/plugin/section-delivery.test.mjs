@@ -150,3 +150,57 @@ test("a truncated style row cannot invent a shorter project code", () => {
   assert.equal(pageData.retryRowOffset, 1);
   assert.equal(pageData.nextRowOffset, null);
 });
+
+test("a cut page of a list goes on where it was cut, not where the recipe's page would have ended", () => {
+  const cutAt = (path, returned, total) => ({ path, reason: "size", returned, total });
+  const audit = { targetMappingTotal: 192, targetOffset: 0, targetMappingsReturned: 100, nextTargetOffset: 100, targetMappings: ["a", "b", "c"] };
+  const first = deliverSections("corridor_target_audit", { result: audit, truncated: [cutAt("$.targetMappings", 3, 100)] }).result;
+  assert.deepEqual(first.targetMappings, ["a", "b", "c"]);
+  assert.equal(first.nextTargetOffset, 3);
+  assert.equal(first.targetMappingsReturned, 3);
+  assert.equal(first.targetMappingTotal, 192);
+  // The recipe's last page has no next offset; a cut one has.
+  const last = deliverSections("corridor_target_audit", { result: { ...audit, targetOffset: 100, nextTargetOffset: null }, truncated: [cutAt("$.targetMappings", 3, 92)] }).result;
+  assert.equal(last.nextTargetOffset, 103);
+  // An item that was cut itself is withheld, and the next page starts with it.
+  const inside = deliverSections("corridor_target_audit", { result: audit, truncated: [cutAt("$.targetMappings[1].targets", 1, 9)] }).result;
+  assert.deepEqual(inside.targetMappings, ["a"]);
+  assert.equal(inside.nextTargetOffset, 1);
+  // Without an offset in the reply it follows from the end of the page.
+  const findings = { findingCount: 900, findingsListed: 200, findingsComplete: false, nextFindingOffset: 600, findings: [1, 2] };
+  const middle = deliverSections("corridor_section_check", { result: findings, truncated: [cutAt("$.findings", 2, 200)] }).result;
+  assert.equal(middle.nextFindingOffset, 402);
+  const end = deliverSections("corridor_section_check", { result: { ...findings, nextFindingOffset: null }, truncated: [cutAt("$.findings", 2, 200)] }).result;
+  assert.equal(end.nextFindingOffset, 702);
+  assert.equal(end.findingsListed, 2);
+  // Two lists of one reply, only one of them cut.
+  const transitions = deliverSections("corridor_transition_audit", { result: { matching: 9, candidateOverlaps: 4, nextTransitionOffset: 5, nextOverlapOffset: null, entries: [1, 2], overlaps: [1, 2, 3, 4] },
+    truncated: [cutAt("$.entries", 2, 5)] }).result;
+  assert.equal(transitions.nextTransitionOffset, 2);
+  assert.equal(transitions.nextOverlapOffset, null);
+  assert.equal(transitions.overlaps.length, 4);
+  // Nothing whole is left, so there is no place to go on.
+  const none = deliverSections("as_built_check", { result: { rowTotal: 5, rowOffset: 0, nextRowOffset: 3, rowsDelivered: 3, rows: [{}] }, truncated: [cutAt("$.rows[0].layer", 1, 2)] }).result;
+  assert.deepEqual([none.rows, none.nextRowOffset, none.rowsDelivered], [[], null, 0]);
+  const uncut = { result: audit, truncated: [cutAt("$.warnings", 1, 2)] };
+  assert.equal(deliverSections("corridor_target_audit", uncut), uncut);
+});
+
+test("every paged recipe of the table has the fields the table names", async () => {
+  const { readFile, readdir } = await import("node:fs/promises");
+  // A checkout on Windows has CRLF line ends.
+  const read = async (path) => (await readFile(new URL(`../../${path}`, import.meta.url), "utf8")).replaceAll("\r\n", "\n");
+  const source = await read("src/tools/sectionDelivery.ts");
+  const table = source.slice(source.indexOf("const PAGES"), source.indexOf("};", source.indexOf("const PAGES")));
+  const folders = await readdir(new URL("../../skills/", import.meta.url));
+  const names = [...table.matchAll(/^  (\w+): /gm)].map((match) => match[1]);
+  assert.ok(names.length >= 7);
+  for (const name of names) {
+    const start = table.indexOf(`  ${name}: `);
+    const block = table.slice(start, table.indexOf("\n  ", table.indexOf("]", start)));
+    const texts = await Promise.all(folders.map((folder) => read(`skills/${folder}/${name}.skill.md`).catch(() => null)));
+    const reply = texts.find(Boolean).split("return new\n{").at(-1).split("```")[0];
+    for (const [, field] of block.matchAll(/(?:next|total|offset|listed|complete): "(\w+)"/g))
+      assert.match(reply, new RegExp(`\\b${field}\\b`), `${name}: ${field}`);
+  }
+});

@@ -332,13 +332,13 @@ internal static partial class Cases
       {
         input["minLinkLength"] = 0d;
         var off = m.Read();
-        Check((bool?)off["overlapEnabled"] == false && (string?)off["coverage"] == "unknown" &&
+        Check((bool?)off["overlapEnabled"] == false && (string?)off["coverage"] == "complete" && off["coverageNote"] != null &&
           off["ruleCoverage"]!.AsArray().Count == 0, "no implicit English overlap rule");
         input["overlapLinkCodes"] = new[] { "A", "a" };
         input["requiredShapeCodes"] = new[] { "a", "A", "a " };
         var audit = m.Read();
         Check((int?)audit["findingCount"] == 1 && (string?)audit["shapeCodesNotSeen"]![0] == "a "
-          && audit["codesNotSeen"]!.AsArray().Count == 0 && (int?)audit["stationsByShapeCode"]!["Ω"] == 1 &&
+          && audit["codesNotSeen"]!.AsArray().Count == 0 && audit["coverageNote"] == null && (int?)audit["stationsByShapeCode"]!["Ω"] == 1 &&
           (int?)audit["linkCodesSeen"]!["A"] == 1 && audit["ruleCoverage"]!.AsArray().Count == 5, "no false overlap or case-folded shape matches");
         input["exactCodes"] = false;
         Check((int?)m.Read()["findingCounts"]!["OVERLAPPING_LINKS"] == 1, "legacy case-insensitive audit still available");

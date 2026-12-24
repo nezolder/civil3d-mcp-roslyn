@@ -1,8 +1,8 @@
 // What the live checks of this folder have in common: arguments, the C# bodies as files, calls
 // through this checkout's built server, steps with a result, and the report. A step that fails is
 // recorded and the next one runs. A call with an unknown outcome stops the run; nothing is sent
-// again. Used by corridor-target-kinds.mjs, large-design-checks.mjs and style-components.mjs; the
-// older checks carry their own copy.
+// again. Used by corridor-target-kinds.mjs, large-design-checks.mjs, missing-subassembly-files.mjs,
+// real-model-checks.mjs and style-components.mjs; the older checks carry their own copy.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -86,8 +86,11 @@ export function parseArguments({ name, groups, own = {}, bodies, sample }) {
   return options;
 }
 
-/** Runs one check: `run(live)` does the steps, then the report is written and the process ends. */
-export async function runCheck({ name, bodies, options, prefix }, run) {
+/**
+ * Runs one check: `run(live)` does the steps, then the report is written and the process ends.
+ * With `ground: false` the drawing need not have the smoke test's ground surface, and `live.styles` stays empty.
+ */
+export async function runCheck({ name, bodies, options, prefix, ground = true }, run) {
   const cases = [];
   const failed = [];
   const print = (id, result, detail) => {
@@ -147,7 +150,7 @@ export async function runCheck({ name, bodies, options, prefix }, run) {
     async refused(args, pattern, description) {
       const reply = await live.execute(args, description);
       const text = reply.isError ? `${reply.error?.code}: ${reply.error?.message}` : reply.data?.error;
-      return { ok: reply.data?.success !== true && reply.receipt?.committed !== true && pattern.test(text ?? ""), text, committed: reply.receipt?.committed };
+      return { ok: reply.data?.success !== true && reply.receipt?.committed !== true && pattern.test(text ?? ""), text, committed: reply.receipt?.committed, writeId: reply.receipt?.writeId };
     },
     /** Takes back the last write with Civil 3D's Undo. */
     async undo(writeId, inputs = {}) {
@@ -202,8 +205,10 @@ export async function runCheck({ name, bodies, options, prefix }, run) {
       const after = await live.dbmod();
       return [after === 0, { before, after }];
     });
-    live.styles = await live.read("styles", { surface: NAMES.surface });
-    await live.need("S3 styles and ground surface", async () => [Object.values(live.styles).every(Boolean), live.styles]);
+    if (ground) {
+      live.styles = await live.read("styles", { surface: NAMES.surface });
+      await live.need("S3 styles and ground surface", async () => [Object.values(live.styles).every(Boolean), live.styles]);
+    }
     await run(live);
     print("Z1 DBMOD at the end", "info", { dbmod: await live.dbmod() });
   } catch (error) {

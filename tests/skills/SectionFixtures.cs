@@ -155,6 +155,16 @@ internal static partial class Cases
       && (int?)result["findingCounts"]?["SHORT_LINK"] == 1 && (int?)result["findingCounts"]?["MISSING_SHAPE_CODE"] == 1
       && (int?)result["findingCounts"]?["REPEATED_CODE_ON_ONE_SIDE"] == 1, "all finding kinds counted beyond detail cap");
 
+    model.Inputs.Remove("minLinkLength");
+    result = model.Read();
+    Check((int?)result["findingCount"] == 3 && result["findingCounts"]?["SHORT_LINK"] == null
+      && result["ruleCoverage"]!.AsArray().All(rule => (string?)rule!["rule"] != "length"), "no length check unless it is asked for");
+    model.Inputs["shortLinkCodes"] = new[] { "Curb" };
+    result = model.Read();
+    Check((int?)result["findingCount"] == 4 && (int?)result["findingCounts"]?["SHORT_LINK"] == 1, "codes alone check for 0.30");
+    model.Inputs.Remove("shortLinkCodes");
+    model.Inputs["minLinkLength"] = 0.2;
+
     model.Inputs["findingOffset"] = 3;
     result = model.Read();
     Check((int?)result["findingCount"] == 4 && (int?)result["findingsListed"] == 1 && result["nextFindingOffset"] == null

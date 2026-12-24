@@ -165,6 +165,21 @@ namespace RecipeFixtures
         && data["corridorsToRebuild"]!.AsArray().Count == 2 && (string?)data["corridorsToRebuild"]![1]!["uses"]![0] == "offset baseline on Edge" && (int?)data["corridorReadErrors"] == 0,
         "corridors on the profile are named: " + data["corridorsToRebuild"]!.ToJsonString());
 
+      // A corridor that Civil 3D rebuilds by itself, with a subassembly whose file is missing.
+      var assembly = new Assembly();
+      assembly.Groups.Add(new("Right", [one.Database.Add(0xE2, new Subassembly { Status = SubassemblyStatus.FileNotFound, GeometryGenerator = new("Kerb", "Kerb.pkt", "UseDotNet") })]));
+      side.Baselines.Clear();
+      side.Baselines.Add(new() { BaselineRegions = { new() { AssemblyId = one.Database.Add(0xE0, assembly) } } });
+      side.RebuildAutomatic = true;
+      one.Inputs["movePvis"] = new (double, double, double)[] { (120, 120, 101.3) };
+      data = one.Read();
+      Check((bool?)data["success"] == false && data.ToJsonString().Contains("Kerb.pkt") && Near(road.PVIs[2].Elevation, 101.2),
+        "refused before the edit, also where the profile can only be a hidden target: " + data.ToJsonString());
+      side.RebuildAutomatic = false;
+      data = one.Read();
+      Check((bool?)data["success"] == true && Near(road.PVIs[2].Elevation, 101.3) && (string?)data["corridorsToRebuild"]![1]!["missingSubassemblyFiles"]![0] == "Kerb.pkt",
+        "edited, with the file named for the rebuild: " + data["corridorsToRebuild"]?.ToJsonString());
+
       // Two PVIs within one tolerance: the nearest one gets the curve, not the first.
       var (close, pair) = New();
       close.Inputs["addPvis"] = new (double, double, double)[] { (120.5, 101.1, 0) };

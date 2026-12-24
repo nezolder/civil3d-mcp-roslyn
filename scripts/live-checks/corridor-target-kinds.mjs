@@ -4,7 +4,7 @@
 // drawing that the live smoke test made (it needs the smoke test's ground surface).
 //
 //   npm run build
-//   node scripts/live-checks/corridor-target-kinds.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only targets,reread,surface,offset,spirals,undo]
+//   node scripts/live-checks/corridor-target-kinds.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only targets,reread,surface,offset,spirals,undo,afterundo]
 //   node scripts/live-checks/corridor-target-kinds.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It makes its own objects, all named MCP_Gap_<time>, and saves them in the throwaway drawing.
@@ -20,6 +20,8 @@
 //      edit and targets with spirals on an axis with spirals
 //   U  undo: a target change, a new frequency, a profile edit and a new corridor of some 500 sections,
 //      each with its rebuild, compared by every built point in the drawing and in the saved file
+//   H  afterundo: one change of a region after another, each previewed, then made, undone and rebuilt
+//      again. Each rebuild after must give the corridor of before: a value that only looks like the old one shows here
 // A data reference cannot be made here: DataShortcuts.CreateReference needs an active data shortcut
 // project, which is a setting of the computer and not of the drawing.
 import { doubles, ID, near, parseArguments, pause, round3, runCheck, same, STAMP, StopRun, STYLES } from "./harness.mjs";
@@ -196,6 +198,57 @@ var marked = corridor.IsOutOfDate;
 corridor.Rebuild();
 return new { was, marked, sectionsBefore = sections, sectionsAfter = region.SortedStations().Length, sameEnds = region.StartStation == start && region.EndStation == end,
     added = region.AdditionalStations().Length, targets = region.GetTargets().Cast<SubassemblyTargetInfo>().Sum(t => t.TargetIds.Count), regions = corridor.Baselines[0].BaselineRegions.Count };`],
+
+  // One change of the only region, with its rebuild.
+  change: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
+var region = corridor.Baselines[0].BaselineRegions[0];
+var setting = region.AppliedAssemblySetting;
+var ways = new Dictionary<string, Action>
+{
+    ["nothing"] = () => { },
+    ["tangents"] = () => setting.FrequencyAlongTangents = 2,
+    ["curves"] = () => setting.FrequencyAlongCurves = 2,
+    ["profileCurves"] = () => setting.FrequencyAlongProfileCurves = 2,
+    ["geometryPoints"] = () => setting.AppliedAdjacentToOffsetTargetStartEnd = !setting.AppliedAdjacentToOffsetTargetStartEnd,
+    ["horizontalPoints"] = () => setting.AppliedAtHorizontalGeometryPoints = !setting.AppliedAtHorizontalGeometryPoints,
+    ["end"] = () => region.EndStation -= 20,
+    ["station"] = () => region.AddStation(region.StartStation + 1.2345, "MCP"),
+    ["target"] = () =>
+    {
+        var slots = region.GetTargets();
+        foreach (SubassemblyTargetInfo info in slots)
+            if (info.TargetType == SubassemblyLogicalNameType.Offset && info.SubassemblyName.EndsWith("_Right")) info.TargetIds = new ObjectIdCollection(new[] { Id("$other") });
+        region.SetTargets(slots);
+    },
+};
+ways["$way"]();
+corridor.Rebuild();
+return region.SortedStations().Length;`],
+
+  // The curve rule, which a preview may not change.
+  changeCurveRule: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
+var region = corridor.Baselines[0].BaselineRegions[0];
+region.AppliedAssemblySetting.CorridorAlongCurvesOption = CorridorAlongCurveOption.CurveBoth;
+region.AppliedAssemblySetting.MODAlongCurves = 0.01;
+corridor.Rebuild();
+return region.SortedStations().Length;`],
+
+  // Sets the spacing to what it already shows, at once or by way of another value.
+  setAgain: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
+var setting = corridor.Baselines[0].BaselineRegions[0].AppliedAssemblySetting;
+var (tangents, curves, spirals, profileCurves) = (setting.FrequencyAlongTangents, setting.FrequencyAlongCurves, setting.FrequencyAlongSpirals, setting.FrequencyAlongProfileCurves);
+if ($detour)
+{
+    setting.FrequencyAlongTangents = tangents + 1;
+    setting.FrequencyAlongCurves = curves + 1;
+    setting.FrequencyAlongSpirals = spirals + 1;
+    setting.FrequencyAlongProfileCurves = profileCurves + 1;
+}
+setting.FrequencyAlongTangents = tangents;
+setting.FrequencyAlongCurves = curves;
+setting.FrequencyAlongSpirals = spirals;
+setting.FrequencyAlongProfileCurves = profileCurves;
+return new { tangents, curves, spirals, profileCurves };`],
 
   // What the calls of corridor_target_audit give for each kind of line.
   curveCalls: ["query", `${ID}object Read(Func<object> value) { try { return value(); } catch (System.Exception ex) when (ex is not OperationCanceledException) { return ex.GetType().Name + ": " + ex.Message; } }
@@ -430,9 +483,9 @@ const refusal = (error) => {
   return String(error?.message ?? error);
 };
 
-const GROUPS = ["targets", "reread", "surface", "offset", "spirals", "undo"];
+const GROUPS = ["targets", "reread", "surface", "offset", "spirals", "undo", "afterundo"];
 const options = parseArguments({ name: NAME, groups: GROUPS, bodies: BODIES, sample: {
-  prefix: "X", surface: "X", alignment: "1F", profile: "1F", corridor: "1F", name: "Main", y: "2650", spacing: "5.0", other: "1F", levels: "1F", line: "1F", side: "1", code: "ETW", by: "0.25", way: "endStation",
+  prefix: "X", surface: "X", alignment: "1F", profile: "1F", corridor: "1F", name: "Main", y: "2650", spacing: "5.0", other: "1F", levels: "1F", line: "1F", side: "1", code: "ETW", by: "0.25", way: "endStation", detour: "true",
   stations: "1.0, 2.0", handles: '"1F"' } });
 
 await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (live) => {
@@ -795,6 +848,45 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       const off = rows.filter((row) => row[0] > 0.001 && row[0] < bend.end - 0.001 && (!near(row[1], 6, 0.002) || !near(row[2], row[5], 0.001)));
       const [plan, level] = [await checkOf(road, width), await checkOf(road, height)];
       return [rows.length > 20 && off.length === 0 && plan.success === true && level.success === true && !plan.edgeCounts?.noAgreement && !level.counts?.differs, { sections: rows.length, worst: Math.max(...rows.filter((row) => row[0] > 0.001 && row[0] < bend.end - 0.001).map((row) => Math.abs(row[1] - 6))), off: off.slice(0, 6), offCount: off.length, plan: brief(plan), level: brief(level) }];
+    });
+  }
+
+  // --- H: the rebuild after an undo --------------------------------------------------
+  if (wants("afterundo")) {
+    const edge = await offsetAlignment("AfterEdge", axis.alignment, 5);
+    const ways = ["nothing", "tangents", "curves", "profileCurves", "curveRule", "horizontalPoints", "end", "station", "target"];
+    for (const [i, way] of ways.entries()) await step(`H${i + 1} ${way}`, async () => {
+      const road = await write({ code: live.code("corridor", { ...axis, name: `After${i}`, y: 3500 + 60 * i, spacing: "10.0" }) }, `corridor for ${way}`);
+      const look = { corridor: road.corridor, profile: "" };
+      const points = async () => (await read("state", look)).built;
+      const again = async () => { await rebuild(road.corridor); return points(); };
+      await rebuild(road.corridor);
+      const before = await points();
+      const steady = await again();
+      const whole = await read("state", look);
+      const edit = { code: way === "curveRule" ? live.code("changeCurveRule", { corridor: road.corridor }) : live.code("change", { corridor: road.corridor, way, other: edge }) };
+      if (way !== "curveRule") live.payload(await live.execute({ ...edit, preview: true }, `preview of ${way}`));
+      const afterPreview = await again();
+      const written = await live.commit({ ...edit, saveDrawing: false }, `change ${way}`);
+      const between = await points();
+      const undo = await live.undo(written.receipt.writeId);
+      const after = await read("state", look);
+      const next = await again();
+      const sound = next.hash === before.hash;
+      const detail = { undo, previewSound: afterPreview.hash === before.hash, points: { before: before.points, afterPreview: afterPreview.points, steady: steady.points, between: between.points, after: after.built.points, next: next.points }, readsAsBefore: same(whole.regions, after.regions), builtAsBefore: after.built.hash === before.hash, sound };
+      // Which way of setting the shown spacing again makes Civil 3D use it.
+      if (!sound) {
+        detail.repairs = {};
+        for (const [name, detour, preview] of [["same value, abandoned", false, true], ["detour, abandoned", true, true], ["same value", false, false], ["detour", true, false]]) {
+          const args = { code: live.code("setAgain", { corridor: road.corridor, detour }) };
+          if (preview) live.payload(await live.execute({ ...args, preview: true }, `set again, ${name}`));
+          else await live.commit({ ...args, saveDrawing: false }, `set again, ${name}`);
+          const now = await again();
+          detail.repairs[name] = [now.points, now.hash === before.hash];
+          if (now.hash === before.hash) break;
+        }
+      }
+      return [undo.ok && before.hash === steady.hash && (way === "nothing" || between.hash !== before.hash) && after.built.hash === before.hash && sound && detail.previewSound, detail];
     });
   }
 

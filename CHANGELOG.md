@@ -10,6 +10,43 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-24 · Corridors whose subassembly files are missing
+
+Found on a copy of a real street model that was opened where its Subassembly Composer packages could not be
+reached. Server side only.
+
+- **Civil 3D empties such a corridor without a word.** When it cannot find the file of a subassembly, the first
+  rebuild after any change leaves that subassembly without points, links and shapes along the whole baseline: no
+  dialog, no error, and the corridor is marked up to date. A rebuild without a change leaves it as it is.
+  `rebuild_corridors`, `set_corridor_region_frequency`, `add_sample_line_stations_to_corridor` and, for a
+  corridor that is rebuilt automatically, `edit_design_profile_pvis` now refuse before anything changes and name
+  the files; `allowMissingSubassemblyFiles` goes on anyway. `set_corridor_region_targets` always refuses, because
+  Civil 3D does not even list the targets of such a subassembly. Parts of offset assemblies count as well.
+- **The reads name the files:** `missingSubassemblyFiles` in `corridor_summary`, `corridor_region_inventory`,
+  `corridor_target_audit` (also as a status, because "no targets" would be wrong), `road_context` and
+  `assembly_inventory`.
+- **`corridor_section_check` finds sections built so earlier** (`subassembliesWithoutGeometry`), and
+  `rebuild_corridors` repairs them with the new `buildAnew` once the file is back. A plain rebuild does not.
+- **`corridor_section_check` looks for short links only when asked** (`shortLinkCodes` or `minLinkLength`). The
+  old default, every coded link under 0.30, gave more than 100 000 findings on that model, where kerbs and
+  pavement edges are made of short links. This is a changed default. Without any check asked for, `coverage` stands
+  for the sections read, no longer "unknown", and `coverageNote` says that no code was checked.
+- **A page that was cut to fit the reply goes on where it was cut.** The next offset of `corridor_target_audit`,
+  `corridor_transition_audit`, `corridor_section_check`, `change_impact`, `compare_profile_to_surface`,
+  `compare_with_template` and `as_built_check` counted the rows the recipe had read, not the ones delivered, and
+  so jumped over the rest.
+- The guide topic `corridors` has the rule and what to do after an undone corridor write.
+- `scripts/live-checks/real-model-checks.mjs` runs the read recipes on a copy of any model and works the numbers
+  out a second way; `missing-subassembly-files.mjs` repeats the finding on a generated drawing; the group
+  `afterundo` of `corridor-target-kinds.mjs` compares the next rebuild after an Undo or a preview.
+
+**Evidence boundaries.** Live on 2025.2.6 ([record](docs/validation/missing-subassembly-files-b84a46a-2026-12-24.md)): the
+emptied corridor, the refusals, the reads and the repair on a generated drawing with a stock package whose file
+was moved away; the read recipes on a copy of a designed street model. Offline: every page kind that a cut
+shortens, refusals and overrides in fixtures. Not tried: `buildAnew` in a region with assigned targets or on a
+designed model, a missing DLL of a .NET subassembly, a network drive that really drops out; the refusal of
+`add_sample_line_stations_to_corridor` is proven offline only.
+
 ## 2026-12-24 · A changed surface is not undone, and empty surfaces are not walked over
 
 - **`undoWriteId` refuses a write that changed an existing surface**, and every write below it. Civil 3D 2025.2.6

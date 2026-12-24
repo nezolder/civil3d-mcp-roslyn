@@ -110,6 +110,11 @@ one target slot, and `set_corridor_region_frequency` sets the section spacing (c
 `checkOnly`, it cannot be previewed). Both read back every
 setting that was not meant to change. Rebuild in the next call, then run `corridor_offset_check`
 or `corridor_elevation_check` on the slot.
+These recipes refuse a corridor when Civil 3D cannot find the file of one of its subassemblies
+(`missingSubassemblyFiles`), because the next build would empty that subassembly without an
+error. Ask the user to make the files reachable and open the drawing again; do not set
+`allowMissingSubassemblyFiles` on your own. `corridor_section_check` lists what was emptied
+earlier (`subassembliesWithoutGeometry`), and `rebuild_corridors` with `buildAnew` repairs it.
 To keep a reviewed crossing plan, use `planOnly` in preview and pass its `planKey` as
 `expectedPlanKey` on later pages and the write. Keep the same rebuild choice. After
 adding sample crossings, pass the nonempty `stationPlan` to `corridor_section_check` on

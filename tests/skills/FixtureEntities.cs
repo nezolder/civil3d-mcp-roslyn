@@ -207,7 +207,7 @@ public sealed class Subassembly : Entity
   public List<Parameter> ParamsBool { get; } = new();
   public List<Parameter> ParamsString { get; } = new();
   public sealed record Generator(string MacroOrClassName, string ProjectOrAssemblyName, string GeometryGenerateMode);
-  public Generator? GeometryGenerator => null;
+  public Generator? GeometryGenerator { get; set; }
   public bool IsFromSubassemblyComposer => false;
   public bool HasSide { get; set; }
   public string Side { get; set; } = "Both";
@@ -216,5 +216,6 @@ public sealed class Subassembly : Entity
   public Point2d OffsetToAssembly => new(0, 0);
   public bool AttachedToOffsetAssembly => OffsetAssemblyName != null;
   public string? OffsetAssemblyName { get; set; }
-  public string Status => "Ready";
+  public SubassemblyStatus Status { get; set; }
 }
+public enum SubassemblyStatus { UpToDate, OutOfDate, FileNotFound }
