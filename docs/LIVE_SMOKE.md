@@ -54,7 +54,10 @@ See [template conventions](TEMPLATES.md) for a project-specific check.
    drawing is normally opened, and the run waits until the plugin of that process registers (by
    process id) with that drawing active. (In the first live run a drawing named by SAVEAS in the
    same session failed its second saved write with `eFileAccessErr`.) Click into the new window
-   once if nothing happens; Civil 3D may wait for that before it runs the first command.
+   once if nothing happens; Civil 3D may wait for that before it runs the first command. A Civil 3D
+   that is still loading answers but cannot start a command (`CIVIL3D.COMMAND_CONTEXT_TIMEOUT`, the
+   script did not run); the first read is then asked again until it runs, for at most
+   `--wait-minutes`. No other call is repeated.
 2. **Target check**: `civil3d_skills` `status` must show the instance with the session token
    accepted and nothing running (differing plugin and server builds are a warning). A read must then show that the active drawing is
    this run's `mcp_smoke*.dwg`, still holds no surface, alignment, corridor or assembly, and has no

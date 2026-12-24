@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-24 · Live smoke test: wait for a Civil 3D that is still loading
+
+- With `--start-civil` the run stopped at its first read when Civil 3D had registered the plugin but
+  was still loading ("The modal command did not start within 15 seconds"; three of three starts in
+  one night). That read, whose script did not run, is now asked again every 5 seconds, for at most
+  `--wait-minutes`. No other call is repeated, and a run on an open Civil 3D (`--port`) stops as
+  before.
+
+**Evidence boundaries.** Simulated Civil 3D only; not yet tried on a real start. No change of the
+server, the plugin or a recipe.
+
 ## 2026-12-24 · Write guard: objects a function hands out, jumps, ids read twice
 
 - **Objects handed out with `yield return`.** `foreach (var p in Profiles()) p.PVIs.AddPVI(...)`,
