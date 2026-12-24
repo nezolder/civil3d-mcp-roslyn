@@ -23,7 +23,7 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 
 **Evidence boundaries.** Both ends are proven live on Civil 3D 2025.2.6
 ([record](docs/validation/crashing-reads-222cbb4-2026-12-24.md)), which read the other properties of ten
-kinds of objects without one. The refusals are proven offline: 233 script shapes and every recipe, on
+kinds of objects without one. The refusals are proven offline: 236 script shapes and every recipe, on
 Roslyn 4.12 and 4.0.1. Reads through reflection are not seen by the check.
 
 ## 2026-12-24 · Write guard: settings that Civil 3D keeps after a preview

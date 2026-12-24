@@ -735,7 +735,7 @@ internal static class CivilWriteGuard
     /// </summary>
     private Finding? InspectReadForWrite(SimpleNameSyntax name)
     {
-      if (_kind == ScriptCallKind.Query || ReceiverOf(name) is not { } receiver
+      if (_kind == ScriptCallKind.Query || (AskedInPattern(name) ?? ReceiverOf(name)) is not { } receiver
         || _model.GetSymbolInfo(name).Symbol is not { } member || !IsCivil(member.ContainingType)
         || !NeedsWriteToRead.Contains(member.ContainingType.Name + "." + member.Name))
       {
@@ -2362,15 +2362,33 @@ internal static class CivilWriteGuard
 
       var node = designation.Parent;
       if (node is not (DeclarationPatternSyntax or RecursivePatternSyntax or VarPatternSyntax)) return null;
-      while (node.Parent is UnaryPatternSyntax or ParenthesizedPatternSyntax or BinaryPatternSyntax) node = node.Parent;
-      var tested = node.Parent switch
+      return TestedBy(node) is { } tested ? (tested, null) : null;
+    }
+
+    /// <summary>What a whole pattern is asked of: "a" in "a is { Name: ... }"; null for a pattern inside another one.</summary>
+    private static ExpressionSyntax? TestedBy(SyntaxNode pattern)
+    {
+      while (pattern.Parent is UnaryPatternSyntax or ParenthesizedPatternSyntax or BinaryPatternSyntax) pattern = pattern.Parent;
+      return pattern.Parent switch
       {
         IsPatternExpressionSyntax test => test.Expression,
         CasePatternSwitchLabelSyntax label => label.FirstAncestorOrSelf<SwitchStatementSyntax>()?.Expression,
         SwitchExpressionArmSyntax arm => (arm.Parent as SwitchExpressionSyntax)?.GoverningExpression,
         _ => null,
       };
-      return tested is null ? null : (tested, null);
+    }
+
+    /// <summary>
+    /// For a property named in a pattern ("a is { Part: { Name: ... } }"), the
+    /// object the outermost pattern is asked of; its parts were opened as it was.
+    /// </summary>
+    private static ExpressionSyntax? AskedInPattern(SimpleNameSyntax name)
+    {
+      if (name.FirstAncestorOrSelf<SubpatternSyntax>() is not { ExpressionColon: { } asked } inner || !asked.Span.Contains(name.Span)) return null;
+      SyntaxNode? pattern = inner.Parent?.Parent;
+      while (pattern?.Parent is UnaryPatternSyntax or ParenthesizedPatternSyntax or BinaryPatternSyntax or SubpatternSyntax)
+        pattern = pattern.Parent is SubpatternSyntax outer ? outer.Parent?.Parent : pattern.Parent;
+      return pattern is null ? null : TestedBy(pattern);
     }
 
     /// <summary>What a lambda or a function body evaluates to, item by item with "yield"; returns of nested functions are not its own.</summary>
