@@ -169,6 +169,11 @@ internal static partial class Cases
     corridor.OnRebuild = () => a.Targets[1].TargetIds!.Clear();
     try { model.Read(); Check(false, "a mapping lost in the rebuild passed"); }
     catch (InvalidOperationException ex) { Check(ex.Message.Contains("slot 1") && ex.Message.Contains("after the rebuild"), "a mapping that the rebuild dropped is found: " + ex.Message); }
+    corridor.OnRebuild = null;
+    a.Targets[1].TargetIds!.Add(edge);
+    if (a.Targets[3].TargetIds!.Count == 0) a.Targets[3].TargetIds!.Add(ground);
+    data = model.Read();
+    Check((bool?)data["success"] == true && a.Targets[3].TargetIds!.Count == 0 && a.Targets[1].TargetIds!.Count == 1, "a cleared slot: " + data.ToJsonString());
     Console.WriteLine("PASS region targets: selection, types, modes, kept mappings, restored frequency, lost mappings");
   }
 
@@ -262,6 +267,10 @@ internal static partial class Cases
     width = audit.Read()["targetMappings"]![0]!["targets"]!;
     Check(Near(width[0]!["projection"]!["fromStation"], 45, 0.01) && (bool?)width[0]!["projection"]!["reachesRegion"] == true && Near(width[1]!["projection"]!["minOffset"], 2, 1e-9),
       "an arc is followed, not its chord, and a closed line to its start: " + width.ToJsonString());
+    // The line passes the start of the alignment between two samples.
+    main.BaselineRegions.Add(new() { EndStation = 60, Targets = [new() { TargetIds = new([db.Add(0x36, new Polyline(new(-10.1, 3, 0), new(90, 7, 0)))]) }] });
+    var passing = audit.Read()["targetMappings"]![3]!["targets"]![0]!["projection"]!;
+    Check((bool?)passing["spansRegion"] == true && Near(passing["fromStation"], 0, 1e-9), "a target that runs past the start of the alignment spans the first region: " + passing.ToJsonString());
     ring.Length2D = 230;
     Check(audit.Read()["targetMappings"]![0]!["targets"]![1]!["projection"]!["error"] != null, "a feature line whose length does not fit its points is not projected");
 

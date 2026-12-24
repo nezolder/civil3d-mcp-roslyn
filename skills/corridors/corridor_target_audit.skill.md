@@ -251,12 +251,30 @@ var projected = new Dictionary<(ObjectId, ObjectId), (List<(double station, doub
             if (!double.IsFinite(full) || Math.Abs(length - full) > eps) throw new NotSupportedException("Feature line geometry could not be reproduced.");
         }
         else error = "Not a line, alignment or profile.";
-        foreach (var p in line)
+        (double station, double offset)? At(Point3d p)
         {
             double station = 0, offset = 0;
             try { axis.StationOffset(p.X, p.Y, ref station, ref offset); }
-            catch (System.Exception ex) when (ex is not OperationCanceledException) { continue; } // beyond the ends of the alignment
-            points.Add((station, offset));
+            catch (System.Exception ex) when (ex is not OperationCanceledException) { return null; } // beyond the ends of the alignment
+            return (station, offset);
+        }
+        (double station, double offset)? last = null;
+        for (var i = 0; i < line.Count; i++)
+        {
+            var now = At(line[i]);
+            // Where the target passes an end of the alignment, find the place itself, not only the next sample.
+            if (i > 0 && now.HasValue != last.HasValue)
+            {
+                var (on, off) = now.HasValue ? (line[i], line[i - 1]) : (line[i - 1], line[i]);
+                for (var round = 0; round < 40; round++)
+                {
+                    var middle = new Point3d((on.X + off.X) / 2, (on.Y + off.Y) / 2, 0);
+                    if (At(middle).HasValue) on = middle; else off = middle;
+                }
+                points.Add(At(on).Value);
+            }
+            if (now.HasValue) points.Add(now.Value);
+            last = now;
         }
         if (error == null && points.Count == 0) error = "No point of the target projects to the alignment.";
     }

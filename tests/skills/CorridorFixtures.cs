@@ -11,7 +11,8 @@ public sealed partial class CivilDocument
 public sealed class ObjectIdCollection : List<ObjectId>
 {
   public ObjectIdCollection() { }
-  public ObjectIdCollection(ObjectId[] ids) : base(ids) { }
+  /// <summary>AutoCAD's own constructor takes the address of the first item, so an empty array throws.</summary>
+  public ObjectIdCollection(ObjectId[] ids) : base(ids) => _ = ids[0];
 }
 public sealed class SubassemblyTargetInfoCollection : List<SubassemblyTargetInfo> { }
 public sealed class SubassemblyTargetInfo
@@ -38,7 +39,7 @@ public sealed class SubassemblyTargetInfo
   internal SubassemblyTargetInfo Copy() => new()
   {
     LogicalName = LogicalName, TargetType = TargetType, SameSide = SameSide, FailOptions = FailOptions, Option = Option,
-    SubassemblyName = SubassemblyName, AssemblyGroupName = AssemblyGroupName, TargetIds = TargetIds == null ? null : new(TargetIds.ToArray())
+    SubassemblyName = SubassemblyName, AssemblyGroupName = AssemblyGroupName, TargetIds = TargetIds == null ? null : [.. TargetIds]
   };
 }
 public enum SubassemblyTargetToOption { Nearest = 1, Farthest, Flattest, Steepest }
@@ -248,6 +249,17 @@ internal static partial class Cases
     var rebuilt = rebuild.Read()["corridors"]![0]!;
     Check(rebuilt["builtStationsBefore"] == null && rebuilt["builtStationsAfter"] == null
       && (int?)rebuilt["stationReadErrorsAfter"] == 1, "an unreadable branch cannot report zero or a partial sum as total");
+    var aimed = new BaselineRegion { Targets = [new() { TargetIds = new([rebuild.Database.Add(0x30, new Polyline3d())]) }] };
+    road.Baselines[1].BaselineRegions.AddRange([aimed, new() { Name = "Open", Targets = [new()] }]);
+    rebuild.Inputs["rereadTargets"] = true;
+    Check(((string?)rebuild.Read()["error"])!.Contains("onlyOutOfDate") && aimed.TargetWrites == 0, "targets read again only on request for every corridor");
+    rebuild.Inputs["onlyOutOfDate"] = false;
+    rebuilt = rebuild.Read()["corridors"]![0]!;
+    Check((bool?)rebuilt["wasOutOfDate"] == false && (int?)rebuilt["regionsReread"] == 1 && aimed.TargetWrites == 1 && aimed.Targets![0].TargetIds!.Count == 1
+      && road.Baselines[1].BaselineRegions[1].TargetWrites == 0 && road.Rebuilds == 2, "the same targets set again before the rebuild: " + rebuilt.ToJsonString());
+    aimed.OnSetTargets = targets => targets[0].TargetIds!.Clear();
+    try { rebuild.Read(); Check(false, "a lost target passed"); }
+    catch (InvalidOperationException ex) { Check(ex.Message.Contains("did not stay the same"), "a target lost while it is set again: " + ex.Message); }
     Console.WriteLine("PASS mixed baselines, nested regions, full finding and usage counts, unknown station totals");
   }
 

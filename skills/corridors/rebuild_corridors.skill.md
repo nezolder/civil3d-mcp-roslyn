@@ -21,6 +21,10 @@ parameters:
     type: bool
     required: false
     description: Rebuild only corridors that Civil 3D marks out of date; false rebuilds every selected corridor (default true)
+  - name: rereadTargets
+    type: bool
+    required: false
+    description: Give every region its present targets again before the rebuild, for a target line that was edited while Civil 3D kept the corridor up to date; needs onlyOutOfDate false (default false)
   - name: rebuildOutOfDateSurfaces
     type: bool
     required: false
@@ -37,12 +41,14 @@ parameters:
 var corridorHandles = new string[] { };
 var nameContains = "";
 var onlyOutOfDate = true;
+var rereadTargets = false;
 var rebuildOutOfDateSurfaces = false;
 var maxCorridors = 20;
 
 corridorHandles ??= new string[] { };
 nameContains = (nameContains ?? "").Trim();
 if (maxCorridors < 1 || maxCorridors > 200) return RejectWrite("maxCorridors must be between 1 and 200.");
+if (rereadTargets && onlyOutOfDate) return RejectWrite("rereadTargets is for corridors that are not marked out of date. Set onlyOutOfDate to false as well.");
 
 var selected = new List<Corridor>();
 if (corridorHandles.Length > 0)
@@ -93,6 +99,25 @@ if (plan.Count > maxCorridors)
     return (errors == 0 ? count : (int?)null, errors);
 }
 
+// Civil 3D builds only what it takes as changed; targets that are set again count as changed.
+int RereadTargets(Corridor corridor)
+{
+    static string Text(SubassemblyTargetInfoCollection infos) => string.Join("|", infos.Cast<SubassemblyTargetInfo>()
+        .Select(t => t.LogicalName + ":" + string.Join(",", t.TargetIds.Cast<ObjectId>().Select(id => id.Handle.ToString()))));
+    var regions = 0;
+    foreach (Baseline baseline in corridor.Baselines)
+        foreach (BaselineRegion region in baseline.BaselineRegions)
+        {
+            var infos = region.GetTargets();
+            if (!infos.Cast<SubassemblyTargetInfo>().Any(t => t.TargetIds.Count > 0)) continue;
+            var before = Text(infos);
+            region.SetTargets(infos);
+            if (Text(region.GetTargets()) != before) throw new InvalidOperationException($"The targets of region '{region.Name}' did not stay the same.");
+            regions++;
+        }
+    return regions;
+}
+
 // A failed rebuild throws, so nothing of this call is kept.
 var corridors = new List<object>();
 foreach (var corridor in plan)
@@ -100,7 +125,12 @@ foreach (var corridor in plan)
     var wasOutOfDate = corridor.IsOutOfDate;
     var stationsBefore = BuiltStations(corridor);
     corridor.UpgradeOpen();
-    try { corridor.Rebuild(); }
+    var regionsReread = 0;
+    try
+    {
+        if (rereadTargets && !corridor.IsReferenceObject) regionsReread = RereadTargets(corridor);
+        corridor.Rebuild();
+    }
     catch (System.Exception ex)
     {
         throw new InvalidOperationException($"Corridor '{corridor.Name}' could not be rebuilt: {ex.Message}", ex);
@@ -111,6 +141,7 @@ foreach (var corridor in plan)
         name = corridor.Name,
         handle = corridor.Handle.ToString(),
         wasOutOfDate,
+        regionsReread,
         outOfDateAfter = corridor.IsOutOfDate,
         builtStationsBefore = stationsBefore.total,
         builtStationsAfter = stationsAfter.total,

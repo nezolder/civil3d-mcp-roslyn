@@ -262,7 +262,10 @@ if (changes.Count > 0)
         foreach (var item in group)
         {
             var info = infos[item.slot];
-            info.TargetIds = new ObjectIdCollection(item.after.ToArray());
+            // One by one: the constructor that takes an array throws on an empty one.
+            var ids = new ObjectIdCollection();
+            foreach (var id in item.after) ids.Add(id);
+            info.TargetIds = ids;
             if (targetToOption.Length > 0) info.TargetToOption = option;
             if (useSameSideTarget.Length > 0) info.UseSameSideTarget = useSameSideTarget == "true";
         }
