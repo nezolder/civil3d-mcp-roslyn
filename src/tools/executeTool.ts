@@ -38,6 +38,7 @@ import {
 } from "../utils/operationAudit.js";
 import { imageContentBlocks, readResultImages, type ResultImage } from "./resultImages.js";
 import { apiNotesContentBlocks, readApiNotes, type ApiNote } from "./apiNotes.js";
+import { createRecipeHints, recipeHintContentBlocks } from "./recipeHints.js";
 import { compactReceipt } from "./compactReplies.js";
 import { UNDO_FEATURE, checkUndoInputs, undoWriteIdSchema } from "./undoWrite.js";
 import { RESULT_FILES_FEATURE, resultFilesEnabled, usesSaveTable } from "./resultFiles.js";
@@ -84,6 +85,7 @@ const SAVE_COMMAND_TIMEOUT_MS = readTimeoutEnvironment("CIVIL3D_SAVE_TIMEOUT", 6
  */
 export function registerExecuteTool(server: McpServer, options: ScriptSourceOptions = {}) {
   const resultFiles = resultFilesEnabled();
+  const recipeHintFor = createRecipeHints(options.skillsDirectory);
   server.registerTool(
     "civil3d_execute",
     {
@@ -257,6 +259,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
               ? [{ type: "text" as const, text: JSON.stringify({ receipt }) }]
               : []),
             ...apiNotesContentBlocks(apiNotes),
+            ...recipeHintContentBlocks(args.skill || undo ? undefined : recipeHintFor(code, "civil3d_execute")),
             ...imageContentBlocks(images),
           ],
         };
@@ -269,10 +272,14 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         const normalizedError = normalizeCivil3dError(error);
         logOperationFailure(log, audit, performance.now(), normalizedError);
         const errorResult = createStructuredToolErrorResult(error, "Execution failed: ");
+        const recipeHint =
+          args.skill || undo || normalizedError.outcome !== "reported_error"
+            ? undefined
+            : recipeHintFor(code, "civil3d_execute");
         // A refusal or failure that reached the drawing still reports its state,
         // for example that a write was committed although the save failed.
         const normalResult =
-          receipt || rejection !== undefined || apiNotes.length > 0
+          receipt || rejection !== undefined || apiNotes.length > 0 || recipeHint
             ? {
                 ...errorResult,
                 content: [
@@ -280,12 +287,14 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
                   ...(receipt ? [{ type: "text" as const, text: JSON.stringify({ receipt }) }] : []),
                   ...(rejection !== undefined ? [{ type: "text" as const, text: JSON.stringify({ rejection }) }] : []),
                   ...apiNotesContentBlocks(apiNotes),
+                  ...recipeHintContentBlocks(recipeHint),
                 ],
                 structuredContent: {
                   ...errorResult.structuredContent,
                   ...(receipt ? { receipt } : {}),
                   ...(rejection !== undefined ? { rejection } : {}),
                   ...(apiNotes.length > 0 ? { apiNotes } : {}),
+                  ...(recipeHint ? { recipeHint } : {}),
                 },
               }
             : errorResult;

@@ -23,6 +23,8 @@ var tests = new (string Name, Func<Task> Run)[]
   ("reflection invocation reports the inner exception", RuntimeFailureThroughReflectionAsync),
   ("misspelled instance member lists similar members", MissingInstanceMemberAsync),
   ("similar members include inherited ones and adjacent swaps", MissingInheritedMemberAsync),
+  ("a member of a derived type names that type", MissingDerivedMemberAsync),
+  ("a guessed member without a similar one lists the members there are", MissingUnlikeMemberAsync),
   ("misspelled static member lists similar members", MissingStaticMemberAsync),
   ("missing type names the namespace to import", MissingTypeAsync),
   ("missing static class names the namespace to import", MissingStaticClassAsync),
@@ -285,6 +287,24 @@ static async Task MissingInheritedMemberAsync()
   var error = await FailAsync("return new Alignment().Nmae;");
   Assert(error.Message.Contains("Similar members, including inherited: Name.", StringComparison.Ordinal),
     $"unexpected message: {error.Message}");
+}
+
+static async Task MissingDerivedMemberAsync()
+{
+  var error = await FailAsync("AlignmentPart part = new AlignmentLinePart();\nreturn part.StartStation;");
+  Assert(error.Message.EndsWith("Autodesk.Civil.DatabaseServices.AlignmentPart has no member 'StartStation', " +
+    "but these derived types do: AlignmentArcPart, AlignmentLinePart. Cast to the one it is.", StringComparison.Ordinal),
+    $"unexpected message: {error.Message}");
+}
+
+static async Task MissingUnlikeMemberAsync()
+{
+  var error = await FailAsync("return new BoundaryList().DrawingObjectIdentifier;");
+  Assert(error.Message.EndsWith("Autodesk.Civil.DatabaseServices.BoundaryList has no member 'DrawingObjectIdentifier' or one like it. " +
+    "Its members: Count, Title. It is a list of BoundaryPart.", StringComparison.Ordinal), $"unexpected message: {error.Message}");
+  // The members of .NET types are known well enough; a list of them would only fill the reply.
+  error = await FailAsync("return new System.Collections.Generic.List<int>().Perimeter;");
+  Assert(!error.Message.Contains("Its members", StringComparison.Ordinal), $"unexpected message: {error.Message}");
 }
 
 static async Task MissingStaticMemberAsync()

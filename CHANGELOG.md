@@ -10,6 +10,36 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-25 · What a month of daily work asked for, and corridors rebuilt after a write
+
+Found by reading the logs of daily work: about nine calls in ten carried their own C#, few sessions searched the
+catalogue, and own scripts failed several times as often as recipes.
+
+- **Three new recipes** for what was written by hand most often. `hatch_inventory` lists hatches with their areas by
+  layer, `corridor_surface_boundaries` reads the boundaries and masks of corridor surfaces, and
+  `set_corridor_transitions` adds, replaces or removes one transition set and leaves the others as they were.
+- **A recipe is named next to a script that does its work.** `recipeHint` comes beside the result of an own script,
+  at most once in two hours for a recipe. It refuses nothing.
+- **Civil 3D could crash after a write that builds a corridor.** Once the script has ended it rebuilds other
+  corridors that are set to rebuild automatically, and in a large model about one such write in four ended or hung
+  it, when .NET collected garbage meanwhile. The five recipes that build a corridor and
+  `edit_design_profile_pvis` now hold the collection at their end (`garbageCollectionHeld`). The guide topic
+  `corridors` gives the lines for own code.
+- **`rebuild_corridors` with `buildAnew` stopped** on a corridor whose regions are not listed by station. It goes
+  through now.
+- `saved_drawing_readback` and `pipe_network_qc` no longer break off on a property that Civil 3D cannot give; they name it.
+- **Errors say more.** A member that does not exist is answered with the derived types that have it or with the members
+  there are; four messages of Civil 3D that lead the wrong way get a hint; a read with `drawingFile` that was refused
+  because of another active drawing says how to go on. `Scale2d` and `Scale3d` can be returned.
+- `scripts/live-checks/field-log-gaps.mjs` and `automatic-corridors.mjs` repeat the checks on a generated drawing.
+
+**Evidence boundaries.** Live on 2025.2.6 with plugin `7e9dab7`
+([record](docs/validation/daily-work-recipes-6563254-2026-12-25.md)): the new recipes on a generated drawing and on copies of
+designed drawings, `buildAnew`, and 64 writes without a crash with the collection held, against 7 of 26 without. Offline
+only: everything in the plugin (the hints for missing members, `Scale2d` and `Scale3d`, an API note for `Corridor.Rebuild`),
+which needs a new plugin on the machine, and the guarded reads on data that Civil 3D cannot give. Not known: whether
+assistants use recipes more often because of the new line.
+
 ## 2026-12-24 · Corridors whose subassembly files are missing
 
 Found on a copy of a real street model that was opened where its Subassembly Composer packages could not be

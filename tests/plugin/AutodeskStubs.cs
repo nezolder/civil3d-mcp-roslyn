@@ -170,6 +170,8 @@ namespace Autodesk.AutoCAD.Geometry
   public readonly record struct Point3d(double X, double Y, double Z);
   public readonly record struct Vector2d(double X, double Y);
   public readonly record struct Vector3d(double X, double Y, double Z);
+  public readonly record struct Scale2d(double X, double Y);
+  public readonly record struct Scale3d(double X, double Y, double Z);
 }
 
 namespace Autodesk.AutoCAD.ApplicationServices

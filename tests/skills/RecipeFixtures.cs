@@ -97,7 +97,13 @@ public abstract class Model
   {
     if (!ResultFilesEnabled || !compact) throw new InvalidOperationException("Unexpected file output");
     StoredRows = new JsonArray();
-    foreach (var row in rows) StoredRows.Add(JsonSerializer.SerializeToNode(row, Serializer));
+    foreach (var row in rows)
+    {
+      var stored = JsonSerializer.SerializeToNode(row, Serializer);
+      // The plugin cuts such a list and calls the file incomplete.
+      if (stored is JsonObject fields && fields.Any(field => field.Value is JsonArray { Count: > 1000 })) throw new InvalidOperationException("A list of a stored row is too long");
+      StoredRows.Add(stored);
+    }
     return new() { ["resultRef"] = "synthetic", ["rows"] = StoredRows.Count, ["complete"] = true };
   }
   public string? DrawingFile { get; set; }
@@ -221,6 +227,7 @@ internal static partial class Cases
     SlopeReferences();
     CompareSections(recipes);
     Transitions(recipes);
+    TransitionEdits(recipes);
     Dependencies(recipes);
     VerticalChecks(recipes);
     ProfileEdits(recipes);
@@ -230,5 +237,8 @@ internal static partial class Cases
     TemplateComparison(recipes);
     AsBuilt(recipes);
     LandXml(recipes);
+    Hatches(recipes);
+    SurfaceBoundaries(recipes);
+    PipeNetworks(recipes);
   }
 }

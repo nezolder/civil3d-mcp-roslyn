@@ -77,6 +77,19 @@ string NameOf(Autodesk.AutoCAD.DatabaseServices.DBObject obj) => obj switch
     _ => null
 };
 
+// Civil 3D throws when some objects are asked for a property, for example a label for its name.
+// That must not end the whole readback: the row says which of its values could not be read.
+void Read(Dictionary<string, object> row, string key, Func<object> value)
+{
+    try { row[key] = value(); }
+    catch (System.Exception ex) when (ex is not OperationCanceledException)
+    {
+        row[key] = null;
+        if (!row.TryGetValue("unreadable", out var list)) row["unreadable"] = list = new List<string>();
+        ((List<string>)list).Add(key);
+    }
+}
+
 Dictionary<string, object> Describe(Database db, Transaction tr, Handle handle)
 {
     var row = new Dictionary<string, object> { ["found"] = false };
@@ -86,8 +99,8 @@ Dictionary<string, object> Describe(Database db, Transaction tr, Handle handle)
     if (id.IsErased) return row;
     var obj = tr.GetObject(id, OpenMode.ForRead, false);
     row["type"] = obj.GetType().Name;
-    row["name"] = NameOf(obj);
-    row["layer"] = (obj as Autodesk.AutoCAD.DatabaseServices.Entity)?.Layer;
+    Read(row, "name", () => NameOf(obj));
+    Read(row, "layer", () => (obj as Autodesk.AutoCAD.DatabaseServices.Entity)?.Layer);
     if (obj is Autodesk.AutoCAD.DatabaseServices.Entity entity)
     {
         try
@@ -107,12 +120,15 @@ Dictionary<string, object> Describe(Database db, Transaction tr, Handle handle)
             row["maxElevation"] = Math.Round(general.MaximumElevation, 6);
         }
         catch (System.Exception) { row["points"] = null; }
-        row["operations"] = surface.Operations.Count;
+        Read(row, "operations", () => surface.Operations.Count);
     }
     return row;
 }
 
-string Signature(Dictionary<string, object> row) => string.Join("|", row.OrderBy(p => p.Key).Select(p =>
+List<string> Unreadable(Dictionary<string, object> row) => row.TryGetValue("unreadable", out var list) ? (List<string>)list : new List<string>();
+// A value that could not be read on one side is left out on both, and the handle is listed as compared in part.
+string Signature(Dictionary<string, object> row, IEnumerable<string> leftOut) => string.Join("|", row
+    .Where(p => p.Key != "unreadable" && !leftOut.Contains(p.Key)).OrderBy(p => p.Key).Select(p =>
     p.Key + "=" + (p.Value is double[] values
         ? string.Join(",", values.Select(v => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture)))
         : Convert.ToString(p.Value, System.Globalization.CultureInfo.InvariantCulture))));
@@ -152,7 +168,13 @@ using (var side = new Autodesk.AutoCAD.DatabaseServices.Database(false, true))
                 .Select(id => tr.GetObject(id, OpenMode.ForRead, false) as Autodesk.Civil.DatabaseServices.Entity)
                 .Where(e => e != null)
                 .Take(limit)
-                .Select(e => (object)new { name = e.Name, handle = e.Handle.ToString() })
+                .Select(e =>
+                {
+                    var row = new Dictionary<string, object>();
+                    Read(row, "name", () => e.Name);
+                    row["handle"] = e.Handle.ToString();
+                    return (object)row;
+                })
                 .ToList();
             var alignmentIds = doc.GetAlignmentIds().Cast<ObjectId>().Concat(doc.GetSitelessAlignmentIds().Cast<ObjectId>()).Distinct().ToList();
             var corridorIds = new List<ObjectId>();
@@ -177,9 +199,14 @@ if (compareWithOpen)
         .Select(k => new { type = k, saved = savedCounts.TryGetValue(k, out var s) ? s : 0, open = openCounts.TryGetValue(k, out var o) ? o : 0 })
         .Where(d => d.saved != d.open)
         .ToList();
+    var leftOut = savedRows.Select((row, i) => Unreadable(row).Union(Unreadable(openRows[i])).ToList()).ToList();
     var handleDifferences = Enumerable.Range(0, parsedHandles.Count)
-        .Where(i => Signature(savedRows[i]) != Signature(openRows[i]))
+        .Where(i => Signature(savedRows[i], leftOut[i]) != Signature(openRows[i], leftOut[i]))
         .Select(i => parsedHandles[i].text)
+        .ToList();
+    var comparedInPart = Enumerable.Range(0, parsedHandles.Count)
+        .Where(i => leftOut[i].Count > 0)
+        .Select(i => new { handle = parsedHandles[i].text, notCompared = leftOut[i] })
         .ToList();
     comparison = new
     {
@@ -190,6 +217,7 @@ if (compareWithOpen)
         sameModelSpaceCounts = countDifferences.Count == 0,
         countDifferences,
         handlesDiffering = handleDifferences,
+        handlesComparedInPart = comparedInPart,
         open = parsedHandles.Select((h, i) => new { handle = h.text, open = openRows[i] }).ToList()
     };
 }
@@ -208,6 +236,7 @@ return new
 ## Usage Notes
 - This reads the file on disk, not the editor's memory. Use it after a write with `saveDrawing: true` to check that the change reached the file; a query alone reads the open drawing, including unsaved changes.
 - Take the handles from the write's receipt (`changes`) or from your own result. `handlesDiffering` lists handles whose type, name, layer, extents or, for a surface, point count, elevation range or number of definition operations differ between the file and the open drawing; after a clean save it should be empty and `sameModelSpaceCounts` true.
+- Civil 3D cannot give every property of every object, for example the name of a label. Such a value is null and named in the row's `unreadable`; `handlesComparedInPart` lists what was left out of the comparison for it. That is a gap, not a match.
 - With `dbmodOpen` 1 the open drawing has unsaved changes, so differences are expected.
 - `filePath` can name another drawing (a backup copy, an xref source) to read it without opening it; `comparison` then compares it with the active drawing.
 - Nothing is changed: the separate database is read with shared access and closed at the end. Extents of some Civil objects are not available in a database that is not open in the editor; they come back as null.

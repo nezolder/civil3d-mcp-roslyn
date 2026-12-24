@@ -80,6 +80,8 @@ public sealed record CorridorSurface(string Name, ObjectId SurfaceId)
   public string[] PointCodes() => PointLabels;
   public string[] LinkCodes() => LinkLabels;
   public string[] FeatureLineCodes() => FeatureLabels;
+  public List<CorridorSurfaceBoundary> Boundaries { get; init; } = new();
+  public List<CorridorSurfaceMask> Masks { get; init; } = new();
 }
 public enum CorridorBaselineType { None, MainBaseline, OffsetBaseline, HardcodedOffsetBaseline }
 public interface BaseBaseline
@@ -112,7 +114,10 @@ public sealed partial class BaselineRegion
 {
   public string Name { get; init; } = "Start";
   public Guid RegionGUID { get; init; } = Guid.NewGuid();
-  public double StartStation { get; init; }
+  private double _start;
+  /// <summary>Each start that is set, with the start that Civil 3D keeps.</summary>
+  public Func<double, double>? OnStartSet { get; set; }
+  public double StartStation { get => _start; set => _start = OnStartSet?.Invoke(value) ?? value; }
   private double _end = 100;
   /// <summary>Each end that is set, with the end that Civil 3D keeps.</summary>
   public Func<double, double>? OnEndSet { get; set; }

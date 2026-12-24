@@ -1,31 +1,80 @@
+using Autodesk.Civil.DatabaseServices;
+
 namespace RecipeFixtures;
 
 public sealed partial class Baseline
 {
   public List<CorridorTransitionSet>? Transitions { get; set; } = new();
-  public List<CorridorTransitionSet> getTransitions() => Transitions ?? throw new InvalidOperationException("Unavailable");
+  public int TransitionWrites { get; private set; }
+  /// <summary>What Civil 3D keeps of the sets it is given.</summary>
+  public Action<List<CorridorTransitionSet>>? OnSetTransitions { get; set; }
+  /// <summary>Copies, as in Civil 3D: a change of them reaches the baseline only through SetTransitions.</summary>
+  public List<CorridorTransitionSet> getTransitions() => (Transitions ?? throw new InvalidOperationException("Unavailable")).Select(s => s.Copy()).ToList();
+  /// <summary>Seen live: an empty list is taken without a word and changes nothing.</summary>
+  public void SetTransitions(IEnumerable<CorridorTransitionSet> sets)
+  {
+    TransitionWrites++;
+    var kept = sets.Where(s => s.TransitionCount > 0).Select(s => s.Copy()).ToList();
+    if (kept.Count == 0) return;
+    OnSetTransitions?.Invoke(kept);
+    Transitions = kept;
+  }
 }
+public enum CorridorTransitionNameType { SubassemblyName, SubassemblyClassName }
+public enum CorridorTransitionType { Linear, BayTaper, CubicIn, CubicOut, ParabolicIn, ParabolicOut, ReverseParabolic }
 public sealed class CorridorTransitionSet
 {
-  public List<CorridorTransition?> Items { get; } = new();
+  private readonly BaselineRegion? _region;
+  private readonly Subassembly? _part;
+  public CorridorTransitionSet() { }
+  /// <summary>The stand-in has no database behind an id, so a test says where the parts are.</summary>
+  public static Func<ObjectId, Subassembly>? Parts { get; set; }
+  public CorridorTransitionSet(string name, BaselineRegion region, ObjectId part, CorridorTransitionNameType nameType)
+  {
+    (Name, NameType, _region, _part) = (name, nameType, region, Parts!(part));
+    SubassemblyName = _part.Name;
+  }
+  public List<CorridorTransition?> Items { get; init; } = new();
   public int TransitionCount => Items.Count;
   public string Name { get; init; } = "Transition";
   public string SubassemblyName { get; init; } = "Lane";
-  public string NameType { get; init; } = "Subassembly";
-  public bool StationLocked { get; init; }
+  public CorridorTransitionNameType NameType { get; init; }
+  public bool StationLocked { get; set; }
+  public string Comment { get; set; } = "";
   public CorridorTransition GetTransitionAt(int i) => Items[i] ?? throw new InvalidOperationException("Unreadable transition");
+  public CorridorTransition AddTransition(string parameter)
+  {
+    if (!_part!.ParamsDouble.Any(p => p.Key == parameter)) throw new ArgumentException("Parameter name doesn't exist in subassembly.");
+    if (Items.Count > 0 && Items[0]!.ParameterName != parameter) throw new ArgumentException("Parameter name is not unique.");
+    var item = new CorridorTransition(null, null, _part.HasSide ? _part.Side : null, parameter) { Region = _region, StartValue = null, EndValue = null };
+    Items.Add(item);
+    return item;
+  }
+  public CorridorTransitionSet Copy() => new()
+  {
+    Name = Name, SubassemblyName = SubassemblyName, NameType = NameType, StationLocked = StationLocked, Comment = Comment,
+    Items = Items.Select(i => i == null ? null : i with { }).ToList()
+  };
 }
 public sealed record CorridorTransition(double? Start, double? End, string? Direction = "Right", string ParameterName = "Width")
 {
-  public bool HasStartStation => Start.HasValue;
-  public bool HasEndStation => End.HasValue;
-  public double StartStation => Start ?? throw new InvalidOperationException("Start absent");
-  public double EndStation => End ?? throw new InvalidOperationException("End absent");
+  public BaselineRegion? Region { get; init; }
+  private double? _start = Start, _end = End;
+  public bool HasStartStation => _start.HasValue;
+  public bool HasEndStation => _end.HasValue;
+  public double StartStation { get => _start ?? throw new InvalidOperationException("Start absent"); set => _start = Inside(value); }
+  public double EndStation
+  {
+    get => _end ?? throw new InvalidOperationException("End absent");
+    set => _end = value < _start ? throw new ArgumentOutOfRangeException(nameof(value), "End station should not be less than start station.") : Inside(value);
+  }
+  private double Inside(double value) => Region != null && (value < Region.StartStation || value > Region.EndStation)
+    ? throw new ArgumentOutOfRangeException(nameof(value), "Station is out of range of the transition set.") : value;
   public bool HasSide => Direction != null;
   public string Side => Direction ?? throw new InvalidOperationException("No side");
-  public object? StartValue { get; init; } = 3.5;
-  public object? EndValue { get; init; } = 4;
-  public string TransitionType => "Linear";
+  public object? StartValue { get; set; } = 3.5;
+  public object? EndValue { get; set; } = 4;
+  public CorridorTransitionType TransitionType { get; set; }
 }
 
 internal static partial class Cases

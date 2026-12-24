@@ -290,7 +290,8 @@ With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` g
 
 - Returnable: primitives, strings, `Guid`, dates and times, anonymous objects and classes or
   records declared in the script, arrays, lists and other sequences (LINQ included), tuples,
-  `Dictionary<string, ...>`, `ObjectId`, `Handle`, `Point2d/3d`, `Vector2d/3d`, `Extents2d/3d`.
+  `Dictionary<string, ...>`, `ObjectId`, `Handle`, `Point2d/3d`, `Vector2d/3d`, `Scale2d/3d`,
+  `Extents2d/3d`.
   Enums come back as their names.
 - Not returnable: `DBObject` instances (entities, Civil objects). Return their fields.
 - Return `ImageFile(path)` for a PNG or JPEG plotted to `NewImagePath()` (up to 4 images,
@@ -302,7 +303,7 @@ With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` g
   With `resultFiles: false`, filter in C#.
 - Refused before the script runs (`CIVIL3D.SANDBOX_VIOLATION`): starting processes, deleting
   files or folders, HTTP and sockets, loading assemblies, native calls, the registry, ending the
-  process. It is a guard rail against accidents, not a security boundary.
+  process. A guard against accidents, not a security boundary.
 - Also refused, because Civil 3D could keep the change: in a query every change of Civil 3D data
   (and `SampleLineGroup.GetSectionSources()`); in a query or preview a write in a transaction of
   its own or a file save; in any call `Transaction.Commit()` and a change to a Civil object
@@ -310,6 +311,8 @@ With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` g
 - A reply can carry `{"apiNotes": [...]}`: notes on members the script uses that crashed or
   misled earlier work (`source` `live`, `field` or `api`). They refuse nothing; read them before
   trusting the result or sending the call again.
+- `{"recipeHint": ...}` names recipes for what your own script just did. Look at them before
+  the next one.
 - Names that exist twice have a default: `DBObject`, `Entity` and `ErrorStatus` are the AutoCAD
   types, `Surface` and `Section` the Civil 3D ones, `Exception` is `System.Exception`. Write the
   full name for the other one, and for other duplicated names such as `Table`. Write
@@ -320,19 +323,18 @@ With plugin feature `roadMath`, `Road.Stations(values).Locate(raw, tolerance)` g
 
 ### Before sending new code
 
-- Prefer a named recipe when one fits; otherwise adapt the nearest template, and write new code
-  only when none does. Use `view: "card"` on `get` or `search` for parameter types, defaults and
+- Prefer a named recipe; otherwise adapt the nearest template, and write new code only when
+  none fits. Use `view: "card"` on `get` or `search` for parameter types, defaults and
   row fields.
 - For an API member you are not sure of, use `civil3d_skills` with `action: "api_lookup"`. It
   searches the loaded Civil 3D assemblies and runs nothing. Do not dump whole assemblies.
 - A compile error (`CIVIL3D.COMPILATION_ERROR`) is reported before anything runs. Fix it from the
   diagnostics and send again.
-- A development checkout of this repository compiles a code body without Civil 3D as the plugin
-  does, with the `await` rule and the script guards:
+- A checkout of this repository compiles a code body without Civil 3D, with the plugin's
+  `await` rule and script guards:
   `dotnet run --project tests/skills/Civil3dMcp.SkillTests.csproj --configuration Release -- --code <file.cs> --as query`
-  (or `preview`, `write`). Success is exit code 0 and `... compilation passed: <file>`.
-- A successful compile proves neither run-time behaviour nor geometry, and it is not a
-  permission to write.
+  (or `preview`, `write`). Exit code 0 is a pass.
+- A compile proves neither run-time behaviour nor geometry, and is no permission to write.
 
 ### Known API pitfalls
 
@@ -508,17 +510,21 @@ by this repository's own tests.
   boundary from the neighbour's exact value (`startRaw`, `endRaw`). Then run
   `corridor_region_inventory` and check its findings: `REGION_ORDER`, `INEXACT_BOUNDARY`,
   `ZERO_LENGTH_REGION` (a leftover of 0.0005 is accepted) and `DUPLICATE_BASELINE`.
+- After a write that builds a corridor or edits its profile, Civil 3D itself rebuilds corridors
+  with `RebuildAutomatic`. In a large model it crashed or hung there in one write of four, when
+  .NET collected garbage meanwhile. The recipes hold the collection; end own code of this kind with
+  `if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();`
+  `GC.TryStartNoGCRegion(512L * 1024 * 1024);`
 - Reported: editing regions, baselines or targets, rebuilding and saving in one call came before
-  fatal errors. Splitting stopped them: the edit in one call, the rebuild in the next, one
-  corridor at a time, each saved.
+  fatal errors; one step and one corridor per call, each saved, stopped them.
 - After undoing a corridor write read `isOutOfDate` in `corridor_summary` and rebuild when it is
   true: after a changed region end the last sections stayed missing until a rebuild.
 - Set the section spacing with `set_corridor_region_frequency`. Do not preview a script that sets
   a mid-ordinate distance (`MODAlongCurves`): the value stayed in the open drawing afterwards. A
   corridor made in this session can show another curve rule than its file holds; set it once.
 - Edit or rewrite a design profile with `edit_design_profile_pvis`: one transaction, and the
-  profile object, its labels and corridors stay. Reported: changing it point by point in separate transactions left many open readers
-  (`eAtMaxReaders`).
+  profile object, its labels and corridors stay. Reported: changing it point by point in separate
+  transactions left many open readers (`eAtMaxReaders`).
 
 ### Add-ins and crashes
 
@@ -527,9 +533,8 @@ by this repository's own tests.
   add-in turned off similar writes ran. Not tested in a controlled way. Before such a write run
   `loaded_addins` and tell the user what it flags; turning an add-in off is the user's decision.
 - Reported: after a crash a save failed with `eFileAccessErr` and an "error writing/closing file"
-  dialog blocked Civil 3D. The user closed the dialog, ran AUDIT with fixing errors on and saved
-  in Civil 3D; that save worked. AUDIT lines with `eAtMaxReaders` on profiles or surfaces did not
-  show real damage there. Do not resend the write.
+  dialog blocked Civil 3D. The user closed it, ran AUDIT with fixing errors on and saved in
+  Civil 3D; that worked. Do not resend the write.
 
 <!-- topic: results -->
 ## Reading a snapshot without another drawing call

@@ -1,12 +1,19 @@
 # Project status
 
-Updated: 2026-12-24
+Updated: 2026-12-25
 
 What this repository contains today and how far each part is proven. The dated history, with the
 evidence boundaries of every change, is in [CHANGELOG.md](CHANGELOG.md); the records of the live
 tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
+
+The [checks on `6563254`](docs/validation/daily-work-recipes-6563254-2026-12-25.md) passed on Civil 3D 2025.2.6: three new
+recipes that the logs of daily work asked for (hatches, boundaries of corridor surfaces, corridor transitions), also on
+copies of designed drawings, and the smoke test (59 cases, two known warnings). They showed that Civil 3D can crash after a
+write that builds a corridor, while it rebuilds the automatic corridors of a large model by itself. The recipes now
+hold the garbage collection there: 64 writes without a crash, against 7 crashes or hangs in 26 without. Own code has to
+do that itself.
 
 The [checks on `b84a46a` and `9431a05`](docs/validation/missing-subassembly-files-b84a46a-2026-12-24.md) ran the read recipes on a
 copy of a designed street model with ten corridors and passed the smoke test (59 cases, two known warnings) on
@@ -95,7 +102,7 @@ style selection, sheet units, GIS field handling and plotting changes.
 
 ## Current catalogue
 
-The catalogue contains **79 skills** with **79 C# templates**; **79** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **82 skills** with **82 C# templates**; **82** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.
@@ -135,6 +142,9 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | `road_context` | Live active identities on one baseline and 21 stations, rebuild enabled and out-of-date status; the W2 backup without its targets, which Civil 3D does not give from a file. Offline offset branches and target changes | Disabled regions and references in Civil |
 | `road_section` | Live 174834f after W8, two 3.60 m stock lanes with point and link selections, constant and varying references. Offline 1000 known grades and ambiguous geometry | Overlapping regions, native station equations and project codes |
 | `corridor_transition_audit` | Live empty stock corridor transition set. Offline gaps, priority inputs, paging and overlap comparisons | Actual transition order and effects in a populated model |
+| `set_corridor_transitions` | Live on 6563254: sets added, replaced and removed, every kind of curve, overlaps, a preview and an Undo, widths measured on the built sections; one set of a designed model edited and set back | Offset baselines |
+| `corridor_surface_boundaries`, `hatch_inventory` | Live on 6563254: outlines and areas known beforehand on a generated drawing; more than a hundred boundaries and thousands of hatches on copies of designed drawings | Outlines of hatches in tilted planes; hatches in blocks and external references are named only |
+| Automatic corridors after a write (`garbageCollectionHeld`) | Live on 6563254: 64 writes on a copy of a large model without a crash, against 7 in 26 without the hold; followers in a generated drawing up to date | The cause inside Civil 3D; other models; own code, which must hold the collection itself |
 | `change_impact` | Live profile to corridor link. Offline 250 graphs, 10,000 blocked dependents, synthetic corridor, profile, offset, target and volume links | Actual rebuild propagation and cross-drawing dependencies |
 | `profile_design_check` | Live generated profile and midpoint on active drawing and saved backup. Offline 1000 quadratic samples and changed or partial reads | References and other native profile geometries |
 | `civil3d_skills` result pages | Live D3 read two saved grid pages and filtered right offsets. Offline projection, expiry and changed files | Project drawings, long-running sessions and native section comparisons |
@@ -189,7 +199,7 @@ recipe to recipe and is stated in each recipe file. In short:
 | Drawing and files | Drawing info, the saved-file readback, pictures and PDF plots, switching drawings, the list of loaded add-ins | See the table above |
 | Data shortcuts and references | The shortcut folder audit on a copy of a real project | `data_reference_audit` on data-bearing references (local and empty objects only) |
 | GIS exchange | Axis file out, georeferenced images and GeoJSON with property sets in, on a throwaway drawing with the code sent inline ([record](docs/validation/gis-exchange-recipes-059e520-2026-12-10.md)) | Run by name; TIFF, BMP and `.wld` files; `pointBlock` |
-| Pipe networks, points, plain geometry | COGO points, polylines and a TIN surface written by name and read back | `pipe_network_qc` returned an empty result: the test drawing had no pipe network |
+| Pipe networks, points, plain geometry | COGO points, polylines and a TIN surface written by name and read back | `pipe_network_qc` read own and referenced networks of two designed drawings without an error; its findings were not compared with a second source |
 
 ## Known limits
 

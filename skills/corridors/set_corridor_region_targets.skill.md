@@ -289,13 +289,27 @@ if (changes.Count > 0 || build)
 }
 
 var result = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForRead);
+// After the call Civil 3D rebuilds the corridors that are set to rebuild automatically. In a large model it crashed or hung
+// there in about one write of four, when .NET collected garbage meanwhile, and in none of 64 with the collection held.
+// So none is collected until 512 MB more have been used.
+bool HoldGarbageCollection()
+{
+    if (!CivilDoc.CorridorCollection.Cast<ObjectId>().Any(id => Transaction.GetObject(id, OpenMode.ForRead) is Corridor { IsReferenceObject: false, RebuildAutomatic: true })) return false;
+    try
+    {
+        if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();
+        return GC.TryStartNoGCRegion(512L * 1024 * 1024);
+    }
+    catch (System.Exception ex) when (ex is InvalidOperationException or ArgumentException) { return false; }
+}
+var garbageCollectionHeld = (changes.Count > 0 || build) && HoldGarbageCollection();
 return new
 {
     success = true, mode, logicalName, corridor = result.Name, corridorHandle = result.Handle.ToString(),
     regionsMatched, mappingsMatched = plan.Count, mappingsChanged = changes.Count,
     otherMappingsKept = state.Values.Sum(v => v.Count) - plan.Count,
     targets = given.Select(g => new { handle = Hex(g.id), g.type }).ToList(),
-    rebuilt = build, corridorOutOfDate = result.IsOutOfDate,
+    rebuilt = build, corridorOutOfDate = result.IsOutOfDate, garbageCollectionHeld,
     mappingsListed = Math.Min(plan.Count, 100),
     mappings = plan.Take(100).Select(p => new
     {
@@ -315,5 +329,6 @@ return new
 - The recipe reads all slots of a changed region back and fails, keeping nothing, when any other slot lost its objects. With `rebuild: true` it reads them once more after the rebuild. In field use target mappings came back empty after other corridor changes, so compare `corridor_target_audit` again when the rebuild is a call of its own.
 - The corridor stays out of date until it is rebuilt. `rebuild: true` builds it also when this call changed nothing but an earlier one left it out of date. Leave `rebuild` false for a large corridor and run `rebuild_corridors` in the next call. Then check the built edge with `corridor_offset_check`, or heights with `corridor_elevation_check`.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`.
+- `garbageCollectionHeld` is true when other corridors rebuild automatically after the call; see `rebuild_corridors` for the reason.
 - A corridor with a subassembly whose file Civil 3D cannot find (`missingSubassemblyFiles`) is refused: Civil 3D does not list the targets of that subassembly then, so they could not be kept or checked, and the next build would leave it without points, see `rebuild_corridors`.
 - Targets belong to a region. Splitting a region, adding one or exchanging its assembly needs a new check of its targets.
