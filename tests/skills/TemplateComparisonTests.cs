@@ -273,6 +273,13 @@ namespace RecipeFixtures
         input["compareLayerState"] = true;
         Check((int?)model.Read()["totals"]!["different"] == 2, "layer state is optional");
         input.Remove("compareLayerState");
+        var civil = CivilDocument.Saved;
+        CivilDocument.Saved = null;
+        Check((bool)model.Read()["success"]!, "layers of a plain AutoCAD template");
+        input["parts"] = new[] { "layers", "civilStyles" };
+        Check(((string?)model.Read()["error"])!.Contains("no Civil 3D data"), "styles need a Civil 3D template");
+        input["parts"] = new[] { "layers" };
+        CivilDocument.Saved = civil;
         input["excludeNames"] = "own|un*";
         input["kinds"] = new[] { "extra", "missing" };
         input["limit"] = 1;

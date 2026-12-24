@@ -54,7 +54,7 @@ style selection, sheet units, GIS field handling and plotting changes.
 
 ## Current catalogue
 
-The catalogue contains **70 skills** with **70 C# templates**; **70** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **74 skills** with **74 C# templates**; **74** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.

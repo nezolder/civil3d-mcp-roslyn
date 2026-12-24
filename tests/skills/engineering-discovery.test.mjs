@@ -22,6 +22,10 @@ test("engineering recipes are discoverable with complete arguments and correct w
     code_set_style_inventory: [false, "corridors", ["styleHandle", "kind", "codes", "rowOffset", "limit"]],
     corridor_code_inventory: [false, "corridors", ["corridorHandle", "assemblyHandle", "view", "baselineGuid", "stations", "startStation", "endStation", "kind", "codes", "subassemblyHandle", "stationOffset", "maxStations", "rowOffset", "limit"]],
     corridor_target_audit: [false, "corridors", ["corridorHandle", "baselineNameFilter", "regionNameFilter", "baselineGuid", "regionGuid", "targetLimit", "targetObjectLimit", "targetOffset", "targetObjectOffset"]],
+    superelevation_audit: [false, "alignments", ["alignmentHandle", "profileHandle", "stations", "startStation", "endStation", "maxCrossSlopePercent", "flatCrossSlopePercent", "rotatedWidth", "minEdgeSlopePercent", "maxEdgeSlopePercent", "minResultantSlopePercent", "sampleStep", "detailOffset", "limit"]],
+    compare_with_template: [false, "drawing", ["templatePath", "parts", "families", "nameFilter", "excludeNames", "kinds", "compareContents", "compareLayerState", "countObjects", "scanLimit", "rowOffset", "limit"]],
+    as_built_check: [false, "surfaces", ["designSurfaceHandle", "designShift", "surveyDrawingPath", "includePoints", "includeBlocks", "includeXrefs", "includeCogoPoints", "pointGroupNames", "layerFilter", "blockNames", "codeAttributeTag", "codes", "nameAttributeTag", "elevationAttributeTag", "lowerTolerance", "upperTolerance", "outlierLimit", "alignmentHandle", "startStation", "endStation", "minOffset", "maxOffset", "expectedOffset", "offsetTolerance", "groupBy", "stationInterval", "view", "sortBy", "saveRows", "scanLimit", "rowOffset", "limit"]],
+    export_landxml: [false, "gis", ["outputPath", "alignmentHandles", "profiles", "surfaceHandles", "pointGroupNames", "epsg", "surfaceDecimals", "maxFaces", "overwrite"]],
     data_reference_audit: [false, "references", ["categoryFilter", "onlyReferences", "limit", "scanLimit"]],
   };
   try {

@@ -456,14 +456,23 @@ Dictionary<string, Dictionary<string, SortedDictionary<string, string>>> Read(Da
 
 Dictionary<string, Dictionary<string, SortedDictionary<string, string>>> template;
 string templateFingerprint;
+var needsCivil = parts.Any(p => p == "civilStyles" || p == "labelStyles" || p == "objectLayers" || p == "units");
 using (var side = new Database(false, true))
 {
     side.ReadDwgFile(path, FileOpenMode.OpenForReadAndAllShare, true, null);
     side.CloseInput(true);
     templateFingerprint = side.FingerprintGuid.ToString();
+    CivilDocument sideDocument = null;
+    if (needsCivil)
+    {
+        try { sideDocument = CivilDocument.GetCivilDocument(side); }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { }
+        if (sideDocument == null)
+            return new { success = false, error = "The template holds no Civil 3D data. Compare only layers, textStyles, dimensionStyles and linetypes with it.", templatePath = path };
+    }
     using (var tr = side.TransactionManager.StartOpenCloseTransaction())
     {
-        template = Read(side, CivilDocument.GetCivilDocument(side), tr, "template");
+        template = Read(side, sideDocument, tr, "template");
         tr.Commit();
     }
 }

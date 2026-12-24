@@ -1,6 +1,6 @@
 ---
 name: civil3d-surfaces
-description: Build, check and measure Civil 3D TIN surfaces through this server - the surfaces and how each was built, elevations at points, two surfaces compared, breaklines from surveyed strings, wrong points removed, volume surfaces and cut and fill inside boundaries.
+description: Build, check and measure Civil 3D TIN surfaces through this server - the surfaces and how each was built, elevations at points, two surfaces compared, as-built points against a design surface, breaklines from surveyed strings, wrong points removed, volume surfaces and cut and fill inside boundaries.
 ---
 
 # Surfaces and volumes
@@ -25,6 +25,7 @@ nearest template or write C# only when no recipe fits.
 | What a TIN is built from (points, breaklines, boundaries, edits), out of date or not | `surface_definition_summary` | `civil3d_query` |
 | Elevation at one point | `surface_elevation` | `civil3d_query` |
 | Two surfaces compared at many points, with statistics | `compare_surface_elevations` | `civil3d_query` |
+| As-built survey points against a design surface, with tolerances | `as_built_check` | `civil3d_query` |
 | A new TIN from 3D points | `create_tin_surface` | `civil3d_execute` |
 | Breaklines from surveyed strings (kerb, pavement edge, ditch) | `create_breaklines_from_survey_strings` | `civil3d_execute` |
 | Wrong points out of a TIN | `delete_tin_surface_points` | `civil3d_execute` |

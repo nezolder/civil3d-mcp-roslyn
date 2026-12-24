@@ -1,6 +1,6 @@
 ---
 name: civil3d-alignments-profiles
-description: Create, read and convert Civil 3D alignments and profiles through this server - alignments from PI coordinates or a polyline, dynamic offset alignments, station and offset of points, the lines, arcs and spirals of an alignment, design profiles from PVIs, ground profiles with a profile view, profile elevations at stations.
+description: Create, read and convert Civil 3D alignments and profiles through this server - alignments from PI coordinates or a polyline, dynamic offset alignments, station and offset of points, the lines, arcs and spirals of an alignment, design profiles from PVIs, ground profiles with a profile view, profile elevations at stations, superelevation, LandXML export.
 ---
 
 # Alignments and profiles
@@ -26,6 +26,8 @@ nearest template or write C# only when no recipe fits.
 | Station and offset of a point, or the point at a station and offset | `station_offset` | `civil3d_query` |
 | Station equations, station ranges or XY batches with a profile and terrain | `road_samples` | `civil3d_query` |
 | The lines, arcs and spirals of one alignment, in order | `alignment_geometry_audit` | `civil3d_query` |
+| Superelevation: critical stations, lane slopes, transitions, flat zones | `superelevation_audit` | `civil3d_query` |
+| Alignment, profiles and surface as a LandXML file | `export_landxml` | `civil3d_query` |
 | A new alignment from PI coordinates, with arcs or spiral-arc-spiral groups | `create_alignment_from_pis` | `civil3d_execute` |
 | A new alignment from a 2D polyline | `create_alignment_from_polyline` | `civil3d_execute` |
 | Edge lines at fixed offsets that follow the centerline | `create_offset_alignments` | `civil3d_execute` |

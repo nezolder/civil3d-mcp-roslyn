@@ -183,6 +183,10 @@ namespace RecipeFixtures
         input["scanLimit"] = 3;
         Check((string?)model.Read()["status"] == "partial", "a cut reading is partial");
         input.Remove("scanLimit");
+        var civil = CivilDocument.Saved;
+        CivilDocument.Saved = null;
+        Check((int?)model.Read()["counts"]!["compared"] == 2, "a plain AutoCAD survey has no COGO points");
+        CivilDocument.Saved = civil;
         Put(survey, other.Records, new BlockReference { BlockTableRecord = attached.ObjectId });
         var missing = model.Read();
         Check((string?)missing["status"] == "partial" && ((string?)missing["warnings"]![0])!.Contains("Base"), "an attached drawing of the survey is reported");

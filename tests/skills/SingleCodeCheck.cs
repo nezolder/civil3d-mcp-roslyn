@@ -124,27 +124,33 @@ internal static class SingleCodeCheck
   }
 
   /// <summary>
-  /// Checks the C# bodies of the live check of the write guard, as that script
-  /// writes them: each is refused, or passes without a note, as its file name
-  /// says. So a rule that a live run would find broken fails here first.
+  /// Checks the C# bodies of the live checks that can write them out (--bodies):
+  /// each is refused, or passes without a note, as its file name says. So a rule
+  /// that a live run would find broken fails here first.
   /// </summary>
-  public static void CheckLiveGuardScripts(string repositoryRoot, IReadOnlyList<MetadataReference> references)
+  public static void CheckLiveScripts(string repositoryRoot, IReadOnlyList<MetadataReference> references)
+  {
+    foreach (var script in new[] { "write-guard-and-plot", "design-checks" })
+      CheckLiveScript(repositoryRoot, script, references);
+  }
+
+  private static void CheckLiveScript(string repositoryRoot, string script, IReadOnlyList<MetadataReference> references)
   {
     var directory = Directory.CreateTempSubdirectory("c3dmcp-guard-bodies-");
     try
     {
       var start = new System.Diagnostics.ProcessStartInfo("node") { UseShellExecute = false, RedirectStandardOutput = true };
-      start.ArgumentList.Add(Path.Combine(repositoryRoot, "scripts", "live-checks", "write-guard-and-plot.mjs"));
+      start.ArgumentList.Add(Path.Combine(repositoryRoot, "scripts", "live-checks", script + ".mjs"));
       start.ArgumentList.Add("--bodies");
       start.ArgumentList.Add(directory.FullName);
       using (var node = System.Diagnostics.Process.Start(start)!)
       {
         node.StandardOutput.ReadToEnd();
         node.WaitForExit();
-        if (node.ExitCode != 0) throw new InvalidOperationException("The live check of the write guard could not write its scripts.");
+        if (node.ExitCode != 0) throw new InvalidOperationException($"The live check {script} could not write its scripts.");
       }
       var files = directory.GetFiles("*.cs").OrderBy(file => file.Name, StringComparer.Ordinal).ToArray();
-      if (files.Length == 0) throw new InvalidOperationException("The live check of the write guard wrote no scripts.");
+      if (files.Length == 0) throw new InvalidOperationException($"The live check {script} wrote no scripts.");
       foreach (var file in files)
       {
         var parts = file.Name.Split('.');
@@ -153,7 +159,7 @@ internal static class SingleCodeCheck
         var verdict = report.Failure ?? (report.Refused is not null ? "refused" : report.UnknownOwners.Count > 0 ? "note" : "passes");
         if (verdict != parts[2]) throw new InvalidOperationException($"The write guard misjudged a live check script, {file.Name}: {verdict}");
       }
-      Console.WriteLine($"The {files.Length} live check scripts of the write guard are judged as the live check expects.");
+      Console.WriteLine($"The {files.Length} scripts of the live check {script} are judged as that check expects.");
     }
     finally
     {

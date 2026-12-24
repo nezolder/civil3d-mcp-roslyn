@@ -318,7 +318,8 @@ void Walk(Transaction tr, ObjectId ownerId, Matrix3d transform, int depth, strin
 object ReadSurvey(Database db, Transaction tr, CivilDocument doc)
 {
     if (includePoints || includeBlocks) Walk(tr, SymbolUtilityServices.GetBlockModelSpaceId(db), Matrix3d.Identity, 0, "");
-    if (!includeCogoPoints || !complete) return null;
+    if (!includeCogoPoints || !complete || (doc == null && groupNames.Count == 0)) return null;
+    if (doc == null) return new { success = false, error = "The survey drawing holds no Civil 3D data, so it has no point groups." };
     HashSet<uint> allowed = null;
     if (groupNames.Count > 0)
     {
@@ -358,9 +359,13 @@ else
     {
         side.ReadDwgFile(surveyPath, FileOpenMode.OpenForReadAndAllShare, true, null);
         side.CloseInput(true);
+        // A plain AutoCAD drawing has points and blocks, but no COGO points.
+        CivilDocument sideDocument = null;
+        try { if (includeCogoPoints) sideDocument = CivilDocument.GetCivilDocument(side); }
+        catch (System.Exception ex) when (ex is not OperationCanceledException) { }
         using (var tr = side.TransactionManager.StartOpenCloseTransaction())
         {
-            failure = ReadSurvey(side, tr, includeCogoPoints ? CivilDocument.GetCivilDocument(side) : null);
+            failure = ReadSurvey(side, tr, sideDocument);
             tr.Commit();
         }
     }
@@ -508,7 +513,7 @@ return new
 - `deviation` is measured minus design, so a positive value means that it was built higher. Without tolerances the recipe only reports statistics and the largest deviations. The tolerances come from the specification of the job; none is built in.
 - Choose the points of the surface to be checked first, by `layerFilter`, `codes` or `pointGroupNames`. Tops of kerbs, manholes and terrain points beside the road would otherwise count as deviations. `outlierLimit` separates what is clearly on something else; the outliers are counted and listed, never dropped silently.
 - For a layer below the finished surface give the surface of that layer, or the top surface with a negative `designShift`. The shift is vertical and does not follow a widening of the lower layers.
-- `surveyDrawingPath` reads a DWG from disk without opening it. Both drawings must use the same coordinate and height system; nothing is transformed. If every point falls outside the design surface, check this first.
+- `surveyDrawingPath` reads a DWG from disk without opening it; a plain AutoCAD drawing is fine. Both drawings must use the same coordinate and height system; nothing is transformed. If every point falls outside the design surface, check this first.
 - Points without a height and points drawn at exactly 0.000 are counted in `withoutHeight`. A survey drawn flat needs `elevationAttributeTag`. When a point and a block lie on the same spot (1 mm), they count once.
 - To check the plan position of an edge, give the alignment of that edge with `expectedOffset: 0` and `offsetTolerance`, and only the points of that edge. The offset is measured square to the alignment, left negative. Points before the start or after the end are counted in `outsideRange`.
 - `partial` means that something was not read (`scanLimit`, unloaded xrefs, unreadable points). `nothingCompared` is not a good result: look at `counts`.
