@@ -26,8 +26,11 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 - **Live check.** `scripts/live-checks/write-guard-and-plot.mjs` has two more cases: G2e, objects
   handed out for read, must be refused; G4e, the same for write, must run and leave nothing.
 
-**Evidence boundaries.** Not yet tried live. Offline: 220 script shapes (208 before) on Roslyn 4.12 and 4.0.1,
-and all 70 recipes. The random-script tool now also writes functions that hand out objects and ids:
+**Evidence boundaries.** Live on `e7e2940`, Civil 3D 2025.2.6
+([record](docs/validation/write-guard-e7e2940-2026-12-24.md)): the smoke test (60 passed, the known
+X4 warning) and all 23 cases of the write guard check, G2e and G4e among them. The smaller gaps are
+proven offline only. Offline: 220 script shapes (208 before) on Roslyn 4.12 and 4.0.1, and all 70
+recipes. The random-script tool now also writes functions that hand out objects and ids:
 of 330 such scripts the guard before this change let 50 wrong changes through and refused 66 right
 ones; with it, 990 of this kind and 1980 of the others showed neither. About a third got a note
 although nothing was wrong.
