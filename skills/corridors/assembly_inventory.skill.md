@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["szerelvények és alszerelvények listája paraméterekkel", "assembly and subassembly inventory with parameters", "melyik régió melyik szerelvényt használja", "assembly usage by corridor region", "mintakeresztszelvény használata", "where each subassembly is used"]
 workflow_tags: ["source_state", "audit"]
 tested_civil_version: "2025"
-validation_summary: "Live (Civil 3D 2025, generated smoke drawing): one assembly with two stock BasicLane subassemblies, parameters by key and the using region read, DBMOD unchanged. Composer subassemblies and several assemblies unverified."
+validation_summary: "Live 2025.2.6: one assembly with two stock BasicLane subassemblies, parameters by key and the using region; a Subassembly Composer package named while its file was missing. DBMOD unchanged."
 parameters:
   - name: assemblyName
     type: string

@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["nyomterv targetkapcsolatok auditja", "corridor target mapping audit by baseline and region", "corridor target object mapping review", "célhozzárendelések nyomtervi régiónként", "corridor targets", "hiányzó célhozzárendelések, szélességcél és magasságcél", "missing width or elevation target assignment"]
 workflow_tags: ["audit"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025.2.6: polylines, feature lines, alignments, profiles and surfaces as targets, options, projection; from a file Civil 3D gives no targets; an empty corridor left DBMOD unchanged. Offline: paging beyond 100 mappings. Self-surface dependencies unverified live."
+validation_summary: "Live 2025.2.6: polylines, feature lines, alignments, profiles and surfaces as targets, options, projection; missing subassembly files named; none from a file; an empty corridor left DBMOD unchanged. Offline: paging beyond 100 mappings. Self-surface dependencies unverified live."
 parameters:
   - name: corridorHandle
     type: string

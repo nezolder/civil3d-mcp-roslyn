@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor keresztszelvények ellenőrzése dupla szegély átfedő link hiányzó réteg", "corridor section check duplicate codes overlapping links missing shapes", "nyomterv szelvényellenőrző rövid linkek", "corridor cross section quality check by station"]
 workflow_tags: ["audit"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 174834f evaluated two overlap rules and a shape rule at raw station 25. Earlier live check on 30 lines. Ties, DREF and error isolation tested offline."
+validation_summary: "Live 2025.2.6: all sections of a designed model with ten corridors; subassemblies emptied by a missing file found, none in the model; overlap and shape rules at one station. Ties, DREF and error isolation tested offline."
 parameters:
   - name: corridorHandle
     type: string
@@ -457,7 +457,7 @@ var withoutGeometry = builtBySubassembly.Where(p => p.Value.empty > 0).OrderByDe
 var unmatchedPlan = plan.Keys.Where(guid => !matchedPlan.Contains(guid)).ToList();
 var skippedBefore = Math.Min(stationOffset, eligible);
 var skippedByLimit = eligible - skippedBefore - attempted;
-var coverage = checkedStations == 0 || rules.Count == 0 ? "unknown"
+var coverage = checkedStations == 0 ? "unknown"
     : sampleReadErrors + baselineReadErrors + stationReadErrors + stationsWithoutAssembly + ambiguousStations
         + notCorridorStationCount + skippedBefore + skippedByLimit + unmatchedPlan.Count > 0 || evaluated.Any(n => n < checkedStations)
     ? "partial" : "complete";
@@ -468,6 +468,7 @@ return new
     corridorOutOfDate = corridor.IsOutOfDate,
     stationSource = plan.Count > 0 ? "stationPlan" : sampleStations != null ? "sampleLineGroup" : "corridorStations",
     coverage,
+    coverageNote = rules.Count > 0 ? null : "No code or length check was asked for. Only subassemblies without geometry were looked for.",
     stationsEligible = eligible,
     stationsAttempted = attempted,
     stationsChecked = checkedStations,
@@ -516,7 +517,7 @@ return new
 - Read-only: it reads the corridor as it was last built and changes nothing. With `corridorOutOfDate` true the result is not a fresh build (after a profile change the points can already sit at the new profile's elevation); ask the user to rebuild first.
 - Use raw stations. Select all built stations, a same-drawing sample group on its own alignment, or the `stationPlan` rows returned by the addition recipe. A plan uses baseline GUIDs and round-trip station strings, so it also selects crossings on side roads. Check the target drawing identity first. Unmatched GUIDs remain visible. Offset baselines are outside the scan.
 - `stationsEligible` counts requests in the selected ranges on readable baselines. `stationsAttempted` counts this page, including duplicates and failures. `stationsChecked` counts distinct sections fully read. Only a section with a complete read contributes any findings. Resume with `nextStationOffset` on unchanged inputs. A duplicate on a later page is not checked twice.
-- `coverage` describes the selected checks. A partial page, inaccessible input or link code missing from any checked section prevents complete coverage. Shape absence is a finding. With no evaluated sections or no active checks, coverage is unknown. A complete scan can contain findings or reflect an out-of-date corridor. `ruleCoverage` counts evaluated sections per rule. Use `nextFindingOffset` with the same station page to see more findings.
+- `coverage` describes the selected checks. A partial page, inaccessible input or link code missing from any checked section prevents complete coverage. Shape absence is a finding. With no evaluated sections coverage is unknown. When no code or length check is asked for, it stands for the reading of the sections and the look for subassemblies without geometry only, and `coverageNote` says so. A complete scan can contain findings or reflect an out-of-date corridor. `ruleCoverage` counts evaluated sections per rule. Use `nextFindingOffset` with the same station page to see more findings.
 - Checks, each switched on by its input: `uniqueLinkCodes` (links with a code, such as a curb's, that form two or more separate runs on the same side; links sharing an end point are one run: `REPEATED_CODE_ON_ONE_SIDE`), `overlapLinkCodes` (links with the code covering the same offsets, also inside one subassembly; `sameSubassembly` in the detail tells which: `OVERLAPPING_LINKS`), `requiredShapeCodes` (`MISSING_SHAPE_CODE` at a station without such a shape), `shortLinkCodes`, `minLinkLength` or both (`SHORT_LINK`; a short link often gives an unreadable label).
 - `subassembliesWithoutGeometry` is always there and counts no finding: subassemblies that gave neither a point nor a link nor a shape in some of the checked sections (`timesEmpty`, against `timesBuilt`). A conditional subassembly can do so by design. With `timesBuilt: 0`, above all with `fileFound: false`, the corridor was probably built while Civil 3D could not find the subassembly's file (a package on a network drive, a country kit). Civil 3D shows no error for it and marks the corridor up to date. Make the file reachable and open the drawing again. When `fileFound` is true a plain rebuild does not fill the sections: use `rebuild_corridors` with `onlyOutOfDate: false` and `buildAnew: true`, then compare with an earlier copy.
 - `GetAppliedAssemblyAtStation` receives the exact built station. Listed requests within `stationSnapTolerance` can snap to a unique nearest match inside the range. Equal candidates are ambiguous. Missing stations include neighbouring keys. A listed built station can still lack an applied assembly. Data references use the regions' applied station lists.

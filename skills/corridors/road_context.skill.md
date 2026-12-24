@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["útmodell kapcsolatai útszakasz függőségei", "nyomterv melyik mintakeresztszelvényt hol használjuk még", "road context corridor dependency graph", "what controls this section of road", "shared assembly impact and target changes", "assembly and target bindings where baseline regions meet", "két régió találkozásánál érvényes mintakeresztszelvények és célok", "nyomterv áttekintése szelvénynél tengely hossz-szelvény és célok"]
 workflow_tags: ["source_state", "audit", "geometry_query"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 174834f checked one baseline, 21 stations, rebuild enabled, matching assignment keys on active and saved data. Shared uses and changed targets tested offline."
+validation_summary: "Live 2025.2.6: ten baselines of a designed model, missing subassembly files named; one baseline with 21 stations and matching assignment keys on active and saved data. Shared uses and changed targets tested offline."
 parameters:
   - name: corridorHandle
     type: string

@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["korridor régiók szerelvény és gyakoriság listája", "corridor regions with assembly frequency and stations", "régiók közötti hézag és átfedés ellenőrzése", "corridor region gap and overlap check", "régiók lefedettsége és üres részek", "régiók sorrendje és pontatlan határa", "region order and inexact boundary check"]
 workflow_tags: ["source_state", "audit"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025, generated drawing: one and two regions, frequency in drawing and file, spacing, listPosition, an offset baseline; a leftover region and a doubled baseline found. From a file no targets. Gap, order and boundary findings unverified."
+validation_summary: "Live 2025: one and two regions, frequency in drawing and file, spacing, an offset baseline; a leftover region and a doubled baseline found; missing subassembly files named. From a file no targets. Gap, order and boundary findings unverified."
 parameters:
   - name: corridorHandle
     type: string

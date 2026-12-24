@@ -8,6 +8,12 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
 
+The [checks on `b84a46a`](docs/validation/missing-subassembly-files-b84a46a-2026-12-24.md) ran the read recipes on a
+copy of a designed street model with ten corridors and passed the smoke test (59 cases, two known warnings) on
+Civil 3D 2025.2.6. They showed that Civil 3D builds a subassembly without any geometry, and without an error, when
+it cannot find its file. The recipes that lead to such a build now refuse, the reads name the files, and
+`rebuild_corridors` repairs a corridor emptied earlier.
+
 The [checks on `866794e`](docs/validation/corridor-and-design-cases-866794e-2026-12-24.md) ran the cases that the
 two checks below had left out on Civil 3D 2025.2.6: every kind of corridor target, spirals, an offset
 assembly, a divided road, a template and a survey of thousands of objects, and the official LandXML
@@ -179,7 +185,7 @@ recipe to recipe and is stated in each recipe file. In short:
 | Profiles | A design profile from explicit PVIs with save and reopen, K-value curves on a project copy, generated surface profile and view created and saved at F4 | Independent saved view, bands and reopen checks for `create_surface_profile_view` |
 | Sample lines and section views | Sample lines, a native section view group in draft and template placement, the elevation shift, the sheet fit plan, renaming by station, survey row candidates with heights and slopes, section sources | Views made through the .NET API do not show code set labels (a limit of the API); print quality of sheets |
 | Surfaces and volumes | A persistent volume surface, bounded volumes, TIN point deletion, breaklines, sampled TIN comparison and signed balances on active and saved generated drawings | Intermittent V2 creation failure, V3 save failure, tilted boundaries, project data and breakline weeding-angle units |
-| Corridors and assemblies | The read recipes on the smoke test corridor, rebuild, extra stations at sample lines and the section check on a copy of a real project | Composer subassemblies, several regions, populated targets and offset baselines; the section check's findings on real faults |
+| Corridors and assemblies | The read recipes on the smoke test corridor and on a copy of a designed model with ten corridors, rebuild, extra stations at sample lines; refusal, detection and repair when a Composer package is missing | Writes to a designed model with its packages at hand; country kits; the section check's findings on real faults |
 | Drawing and files | Drawing info, the saved-file readback, pictures and PDF plots, switching drawings, the list of loaded add-ins | See the table above |
 | Data shortcuts and references | The shortcut folder audit on a copy of a real project | `data_reference_audit` on data-bearing references (local and empty objects only) |
 | GIS exchange | Axis file out, georeferenced images and GeoJSON with property sets in, on a throwaway drawing with the code sent inline ([record](docs/validation/gis-exchange-recipes-059e520-2026-12-10.md)) | Run by name; TIFF, BMP and `.wld` files; `pointBlock` |

@@ -29,7 +29,8 @@ reached. Server side only.
   `rebuild_corridors` repairs them with the new `buildAnew` once the file is back. A plain rebuild does not.
 - **`corridor_section_check` looks for short links only when asked** (`shortLinkCodes` or `minLinkLength`). The
   old default, every coded link under 0.30, gave more than 100 000 findings on that model, where kerbs and
-  pavement edges are made of short links. This is a changed default.
+  pavement edges are made of short links. This is a changed default. Without any check asked for, `coverage` stands
+  for the sections read, no longer "unknown", and `coverageNote` says that no code was checked.
 - **A page that was cut to fit the reply goes on where it was cut.** The next offset of `corridor_target_audit`,
   `corridor_transition_audit`, `corridor_section_check`, `change_impact`, `compare_profile_to_surface`,
   `compare_with_template` and `as_built_check` counted the rows the recipe had read, not the ones delivered, and
@@ -39,7 +40,12 @@ reached. Server side only.
   out a second way; `missing-subassembly-files.mjs` repeats the finding on a generated drawing; the group
   `afterundo` of `corridor-target-kinds.mjs` compares the next rebuild after an Undo or a preview.
 
-**Evidence boundaries.** @@EB@@
+**Evidence boundaries.** Live on 2025.2.6 ([record](docs/validation/missing-subassembly-files-b84a46a-2026-12-24.md)): the
+emptied corridor, the refusals, the reads and the repair on a generated drawing with a stock package whose file
+was moved away; the read recipes on a copy of a designed street model. Offline: every page kind that a cut
+shortens, refusals and overrides in fixtures. Not tried: `buildAnew` in a region with assigned targets or on a
+designed model, a missing DLL of a .NET subassembly, a network drive that really drops out; the refusal of
+`add_sample_line_stations_to_corridor` is proven offline only.
 
 ## 2026-12-24 · A changed surface is not undone, and empty surfaces are not walked over
 
