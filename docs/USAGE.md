@@ -185,7 +185,7 @@ Fields: `dbmodBefore`, `dbmodAfter`, `preview`, `committed`, `saved`, `fileLastW
   `lastWrite` in `status`) and `expectedDrawing`, with `saveDrawing: true` if the write was saved.
   It is refused (`CIVIL3D.UNDO_REFUSED`) once anything else happened. On
   `complete: false` see `notRestored` in the receipt's `undo`: Undo leaves corridor targets and
-  a few settings as they are. Set `before` back with a write, then rebuild.
+  some settings. Set `before` back with a write, then rebuild.
 - The receipt and a clean state do not prove that the geometry is right. Read the result back
   with a targeted query: the requested objects, their values and extents. If not possible,
   report the check as missing.
