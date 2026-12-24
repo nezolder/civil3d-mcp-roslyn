@@ -14,7 +14,7 @@
 //   node scripts/live-checks/preview-survivors.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // THROWAWAY DRAWING ONLY, the one the live smoke test made: what stays is not put back, and odd values
-// can end Civil 3D. Nothing is saved. A call with an unknown outcome stops the run; nothing is sent again.
+// can end Civil 3D or make it open a warning that waits for a click (`status` names it). Nothing is saved. A call with an unknown outcome stops the run; nothing is sent again.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -107,6 +107,8 @@ void Walk(object item, string path, int depth)
         }
         values[name] = Show(value);
         if (change == null || (change != "" && change != name)) continue;
+        // A station outside its line makes Civil 3D open a warning that waits for a click, also in a preview.
+        if (change == "" && type == typeof(double) && property.Name.Contains("Station", StringComparison.Ordinal)) continue;
         try
         {
             property.SetValue(item, Other(value, type));
