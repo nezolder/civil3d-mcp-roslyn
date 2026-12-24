@@ -123,27 +123,67 @@ return log;`],
 
   // The unit of a slope from outside the superelevation API: a stock lane that takes the outside lane
   // slope of the alignment, built in a corridor. Slopes from the points of each section, as rise over run.
-  builtLanes: ["write", `${ID}var place = new Point3d(900, 2450, 0);
-var assemblyId = CivilDoc.AssemblyCollection.Add("$prefix_Lanes", AssemblyType.UndividedCrownedRoad, place);
-var assembly = (Assembly)Transaction.GetObject(assemblyId, OpenMode.ForWrite);
-var laneId = CivilDoc.SubassemblyCollection.ImportStockSubassembly("$prefix_RightLane", "Subassembly.LaneOutsideSuper", place);
-((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(laneId, OpenMode.ForWrite)).Side = SubassemblySideType.Right;
-assembly.AddSubassembly(laneId);
-foreach (ObjectId id in assembly.MirrorSubassembly(laneId).GetSubassemblyIds())
-    ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForWrite)).Name = "$prefix_LeftLane";
-var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection.Add("$prefix_Lanes", "Axis", Id("$alignment"), Id("$profile"), "Whole", assemblyId), OpenMode.ForWrite);
-corridor.Rebuild();
-var baseline = corridor.Baselines[0];
-var rows = new List<object>();
-foreach (var station in baseline.SortedStations().Distinct())
+  // The first of these lanes that Civil 3D has in its catalogues and that follows the alignment is used.
+  builtLanes: ["write", `${ID}var tried = new List<object>();
+var n = 0;
+foreach (var className in new[] { "Subassembly.LaneOutsideSuperMultiLayer", "Subassembly.LaneOutsideSuperWithWidening", "Subassembly.LaneSuperelevationAOR" })
 {
-    var tops = baseline.GetAppliedAssemblyAtStation(station).Points.Cast<CalculatedPoint>()
-        .GroupBy(p => Math.Round(p.StationOffsetElevationToBaseline.Y, 3)).Select(g => (offset: g.Key, z: g.Max(p => p.XYZ.Z))).OrderBy(t => t.offset).ToList();
-    if (tops.Count < 3) continue;
-    var (left, middle, right) = (tops[0], tops.OrderBy(t => Math.Abs(t.offset)).First(), tops[tops.Count - 1]);
-    rows.Add(new { station, left = (left.z - middle.z) / (middle.offset - left.offset), right = (right.z - middle.z) / (right.offset - middle.offset), width = right.offset - left.offset });
+    n++;
+    var place = new Point3d(900, 2430 + 20 * n, 0);
+    var assemblyId = CivilDoc.AssemblyCollection.Add("$prefix_Lanes" + n, AssemblyType.UndividedCrownedRoad, place);
+    var assembly = (Assembly)Transaction.GetObject(assemblyId, OpenMode.ForWrite);
+    ObjectId laneId;
+    try { laneId = CivilDoc.SubassemblyCollection.ImportStockSubassembly("$prefix_RightLane" + n, className, place); }
+    catch (ArgumentException ex) { tried.Add(new { className, error = ex.Message, parameters = (object)null }); continue; }
+    // LaneSuperelevationAOR is told which slope to take; the others follow their side.
+    var parameters = new List<string>();
+    void TakeOutsideLane(ObjectId id, string side)
+    {
+        if (className != "Subassembly.LaneSuperelevationAOR") return;
+        var lane = (Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForWrite);
+        foreach (var p in lane.ParamsLong)
+        {
+            var names = new List<string>();
+            try
+            {
+                for (uint i = 0; i < p.EnumCount(); i++)
+                {
+                    string name = null, shown = null;
+                    var value = 0;
+                    p.GetEnumData(i, ref name, ref shown, ref value);
+                    names.Add(name + "=" + value);
+                    if (name.Contains(side, StringComparison.OrdinalIgnoreCase) && name.Contains("out", StringComparison.OrdinalIgnoreCase)) p.Value = value;
+                }
+            }
+            catch (System.Exception ex) when (ex is not OperationCanceledException) { names.Add(ex.GetType().Name); }
+            parameters.Add(side + " " + p.Key + " = " + p.Value + " (" + string.Join(", ", names) + ")");
+        }
+    }
+    ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(laneId, OpenMode.ForWrite)).Side = SubassemblySideType.Right;
+    assembly.AddSubassembly(laneId);
+    TakeOutsideLane(laneId, "right");
+    foreach (ObjectId id in assembly.MirrorSubassembly(laneId).GetSubassemblyIds())
+    {
+        ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForWrite)).Name = "$prefix_LeftLane" + n;
+        TakeOutsideLane(id, "left");
+    }
+    var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection.Add("$prefix_Lanes" + n, "Axis", Id("$alignment"), Id("$profile"), "Whole", assemblyId), OpenMode.ForWrite);
+    corridor.Rebuild();
+    var baseline = corridor.Baselines[0];
+    var rows = new List<(double station, double left, double right, double width)>();
+    foreach (var station in baseline.SortedStations().Distinct())
+    {
+        var tops = baseline.GetAppliedAssemblyAtStation(station).Points.Cast<CalculatedPoint>()
+            .GroupBy(p => Math.Round(p.StationOffsetElevationToBaseline.Y, 3)).Select(g => (offset: g.Key, z: g.Max(p => p.XYZ.Z))).OrderBy(t => t.offset).ToList();
+        if (tops.Count < 3) continue;
+        var (left, middle, right) = (tops[0], tops.OrderBy(t => Math.Abs(t.offset)).First(), tops[tops.Count - 1]);
+        rows.Add((station, (left.z - middle.z) / (middle.offset - left.offset), (right.z - middle.z) / (right.offset - middle.offset), right.offset - left.offset));
+    }
+    var follows = rows.Any(r => Math.Abs(r.left - r.right) > 1e-6);
+    tried.Add(new { className, error = follows ? null : "The lanes do not follow the superelevation.", parameters });
+    if (follows) return new { className, tried, sections = rows.Select(r => new { r.station, r.left, r.right, r.width }).ToList() };
 }
-return rows;`],
+return new { className = (string)null, tried, sections = (object)null };`],
 
   layer: ["write", `var layers = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForWrite);
 var layer = new LayerTableRecord { Name = "$prefix_Known", Color = Autodesk.AutoCAD.Colors.Color.FromColorIndex(Autodesk.AutoCAD.Colors.ColorMethod.ByAci, 1) };
@@ -513,10 +553,11 @@ try {
         const [a, b] = [table[k - 1], table[k]];
         return a[side] + ((b[side] - a[side]) * (station - a[0])) / (b[0] - a[0]);
       };
-      const rows = built.map((r) => ({ ...r, expectedLeft: expected(r.station, 1), expectedRight: expected(r.station, 2) }));
+      if (!built.sections) return [false, built];
+      const rows = built.sections.map((r) => ({ ...r, expectedLeft: expected(r.station, 1), expectedRight: expected(r.station, 2) }));
       const bad = rows.filter((r) => !near(r.left, r.expectedLeft, 1e-4) || !near(r.right, r.expectedRight, 1e-4));
       const full = rows.filter((r) => r.station >= 90 && r.station <= 230);
-      return [full.length > 0 && full.every((r) => !bad.includes(r)), { sections: rows.length, full: full.slice(0, 2), bad }];
+      return [full.length > 0 && full.every((r) => !bad.includes(r)), { className: built.className, tried: built.tried, sections: rows.length, full: full.slice(0, 2), bad }];
     });
   }
 
