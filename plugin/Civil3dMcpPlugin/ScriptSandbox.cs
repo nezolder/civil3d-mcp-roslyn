@@ -110,8 +110,24 @@ public static class ScriptSandbox
     [("Autodesk.Civil.DatabaseServices.Point", "IsHidden")] = HiddenPointReason,
   };
 
+  private const string CivilObjects = "Autodesk.Civil.DatabaseServices.";
+  private const string Triangles = CivilObjects + "TinSurfaceTriangleCollection";
+
+  /// <summary>
+  /// What tells a script whether a surface has a triangle at all: the number,
+  /// or a statistic, which throws an error that can be caught.
+  /// </summary>
+  private static readonly (string Type, string Member)[] TriangleQuestions =
+  {
+    (Triangles, "Count"),
+    (CivilObjects + "Surface", "GetGeneralProperties"),
+    (CivilObjects + "TinSurface", "GetTinProperties"),
+    (CivilObjects + "TinVolumeSurface", "GetTinProperties"),
+  };
+
   /// <summary>Every refused Civil 3D member, for the check against the Civil 3D 2025 metadata.</summary>
-  internal static IEnumerable<(string Type, string Member)> CivilMembers => QueryBlockedMembers.Keys.Concat(KindBlockedMembers.Keys);
+  internal static IEnumerable<(string Type, string Member)> CivilMembers => QueryBlockedMembers.Keys.Concat(KindBlockedMembers.Keys)
+    .Concat(TriangleQuestions).Append((CivilObjects + "TinSurface", "GetTriangles")).Append((CivilObjects + "TinSurface", "Triangles"));
 
   /// <summary>
   /// The check that needs no compiler: there must be code at all.
@@ -159,7 +175,45 @@ public static class ScriptSandbox
 
   /// <summary>The first blocked name in the script, in reading order, or null.</summary>
   internal static Violation? FindViolation(Compilation compilation)
-    => FindViolation(compilation, ReasonFor);
+    => FindViolation(compilation, ReasonFor) ?? FindUnaskedTriangles(compilation);
+
+  /// <summary>
+  /// The triangles of a surface, taken by a script that nowhere asks whether
+  /// there are any. Walking over none has ended Civil 3D 2025 with an access
+  /// violation, also through LINQ, and an empty surface is common in a drawing.
+  /// Whether the question comes first is not checked: it is the reminder that
+  /// counts, and most drawings have no such surface.
+  /// </summary>
+  private static Violation? FindUnaskedTriangles(Compilation compilation)
+  {
+    if (!compilation.SyntaxTrees.Any(tree => tree.GetText().ToString().Contains("Triangles", StringComparison.Ordinal))) return null;
+    Violation? taken = null;
+    foreach (var (symbol, use) in ResolvedSymbols(compilation))
+    {
+      if (symbol is not (IMethodSymbol or IPropertySymbol) || symbol.ContainingType is not { } holder) continue;
+      if (TriangleQuestions.Any(question => question.Member == symbol.Name && IsOrDerives(holder, question.Type))) return null;
+      var given = (symbol as IPropertySymbol)?.Type ?? ((IMethodSymbol)symbol).ReturnType;
+      if (taken is null && given is INamedTypeSymbol list && FullName(list) == Triangles && IsOrDerives(holder, CivilObjects + "Surface"))
+      {
+        taken = new Violation(TrianglesReason, DisplayName(symbol), use.Line);
+      }
+    }
+    return taken;
+  }
+
+  private const string TrianglesReason =
+    "Walking over the triangles of a surface that has none ends Civil 3D 2025, and this script does not ask first. " +
+    "Take the list, for example var triangles = surface.GetTriangles(false), and walk over it only when " +
+    "triangles.Count is greater than 0";
+
+  private static bool IsOrDerives(INamedTypeSymbol? type, string name)
+  {
+    for (var current = type; current is not null; current = current.BaseType)
+    {
+      if (FullName(current) == name) return true;
+    }
+    return false;
+  }
 
   /// <summary>The first name that only a query is refused, or null.</summary>
   internal static Violation? FindQueryViolation(Compilation compilation)
@@ -260,11 +314,7 @@ public static class ScriptSandbox
   private static bool MayBe(ITypeSymbol? held, string kind, INamedTypeSymbol declaring)
   {
     if (held is not INamedTypeSymbol type || SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, declaring.OriginalDefinition)) return true;
-    for (var current = type; current is not null; current = current.BaseType)
-    {
-      if (FullName(current) == kind) return true;
-    }
-    return false;
+    return IsOrDerives(type, kind);
   }
 
   private static string? QueryReasonFor(ISymbol symbol, Use use)

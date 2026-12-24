@@ -2,8 +2,11 @@
 // Live check: which reads of a TIN surface without points does Civil 3D survive?
 //
 // On 2026-12-24 a recipe that walked over GetTriangles(false) of such a surface ended Civil 3D 2025.2.6
-// (AccessViolationException in TinSurfaceTriangleEnumerator.MoveNext); the same drawing had passed as long
-// as an earlier recipe refused it. This check asks one thing after another, each in a call of its own.
+// (AccessViolationException in TinSurfaceTriangleEnumerator.MoveNext). This check asks one thing after
+// another, each in a call of its own. Found with it on the same day: only the two loops over the triangles
+// end Civil 3D; every other read gives 0 or an error that a script can catch. Since then the script guard
+// refuses a script that takes the triangles and nowhere asks how many there are, so these two must come
+// back as refused.
 //
 //   npm run build
 //   node scripts/live-checks/empty-surface-reads.mjs --port <port> --drawing <mcp_smoke*.dwg> [--reads general,elevation | --after vertices] [--out <folder>]
@@ -50,6 +53,8 @@ const READS = {
   trianglesProperty: "var n = 0; foreach (TinSurfaceTriangle item in x.Triangles) n++; return n;",
 };
 
+const REFUSED = ["triangles", "trianglesProperty"];
+
 const options = {};
 for (let index = 2; index < process.argv.length; index += 2) {
   const [key, value] = [process.argv[index], process.argv[index + 1]];
@@ -59,7 +64,7 @@ for (let index = 2; index < process.argv.length; index += 2) {
 }
 if (options.bodies) {
   fs.mkdirSync(options.bodies, { recursive: true });
-  for (const [name, text] of Object.entries(READS)) fs.writeFileSync(path.join(options.bodies, `query.${name}.passes.cs`), OPEN + text);
+  for (const [name, text] of Object.entries(READS)) fs.writeFileSync(path.join(options.bodies, `query.${name}.${REFUSED.includes(name) ? "refused" : "passes"}.cs`), OPEN + text);
   process.exit(0);
 }
 if (!Number.isInteger(options.port)) throw new Error("--port is required.");
@@ -111,7 +116,7 @@ try {
   for (const name of reads) {
     console.log(`... ${name}`);
     const reply = await call("civil3d_query", { code: OPEN + READS[name] });
-    print(name, reply.isError ? { error: reply.error.message.slice(0, 240) } : { value: reply.data });
+    print(name, reply.isError ? { code: reply.error.code, error: reply.error.message.slice(0, 240) } : { value: reply.data });
   }
 } catch (error) {
   print("STOPPED", String(error?.message ?? error));

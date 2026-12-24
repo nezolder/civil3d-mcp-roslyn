@@ -47,6 +47,7 @@ var tests = new (string Name, Func<Task> Run)[]
   ("a refused script runs nothing and is not cached", SandboxRefusalRunsNothingAsync),
   ("a query may not read section sources; a write may, cached or not", QueryRefusesSectionSourcesAsync),
   ("reads that ended Civil 3D are refused before anything runs", FatalReadsRefusedAsync),
+  ("the triangles of a surface are not walked over unasked", UnaskedTrianglesRefusedAsync),
   ("the query-only guard lets look-alike names through", QueryGuardAllowsLookAlikesAsync),
   ("a change that could outlive the call is refused by how the script was sent", WriteGuardAsync),
   ("scripts are compiled as optimized code and keep their line numbers", OptimizedScriptsAsync),
@@ -788,6 +789,38 @@ static async Task FatalReadsRefusedAsync()
   // Another kind of object has the same property, and may have it read.
   Assert(Equals(await RoslynExecutor.ExecuteAsync("var item = new Surveyed();\nreturn item.IsEditable && new Surveyed() is { IsEditable: true };", Context(), null, readOnly: true), true),
     "the property of another object is allowed");
+}
+
+// Walking over the triangles of a surface without any ended Civil 3D; asking for their number did not.
+static async Task UnaskedTrianglesRefusedAsync()
+{
+  var context = Context();
+  foreach (var (code, line) in new[]
+  {
+    ("var n = 0;\nforeach (TinSurfaceTriangle item in new TinSurface().GetTriangles(false)) n++;\nreturn n;", 2),
+    ("Value = 99;\nvar n = 0;\nforeach (TinSurfaceTriangle item in new TinSurface().Triangles) n++;\nreturn n;", 3),
+    ("Value = 99;\nreturn new TinVolumeSurface().GetTriangles(true).Cast<TinSurfaceTriangle>().Count();", 2),
+    ("Value = 99;\nvar surface = new TinSurface();\nreturn new[] { 1 }.Count() > 0 && surface.Triangles.OfType<object>().Any();", 3),
+  })
+  {
+    var error = await FailQueryAsync(code, context);
+    Assert(error.Code == "CIVIL3D.SANDBOX_VIOLATION" && error.Message.Contains("triangles.Count is greater than 0", StringComparison.Ordinal)
+      && error.Message.Contains($"at script line {line}.", StringComparison.Ordinal), $"{code}: {error.Code} {error.Message}");
+  }
+  Assert(context.Value == 41, "no statement of a refused script may run");
+
+  foreach (var code in new[]
+  {
+    "var list = new TinSurface().GetTriangles(false);\nvar n = 0;\nif (list.Count > 0) foreach (TinSurfaceTriangle item in list) n++;\nreturn n;",
+    "return new TinSurface().Triangles.Count;",
+    "var surface = new TinSurface();\ntry { surface.GetGeneralProperties(); } catch (InvalidOperationException) { return 0; }\nreturn surface.Triangles.Cast<object>().Count();",
+    // A point of a surface has the triangles around it, so it is not of an empty one.
+    "return new TinSurfaceVertex().Triangles.Cast<object>().Count();",
+    "var note = \"surface.GetTriangles(false)\";\nreturn note.Length > 0 ? 0 : 1;",
+  })
+  {
+    Assert(Equals(await RoslynExecutor.ExecuteAsync(code, Context(), null, readOnly: true), 0), $"allowed: {code}");
+  }
 }
 
 static async Task QueryGuardAllowsLookAlikesAsync()

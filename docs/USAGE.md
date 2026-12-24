@@ -405,8 +405,8 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
 - Not refused, but each ended Civil 3D with an old drawing: a property of
   `GetDisplayStylePlan(ProfileViewDisplayStyleType.GridAtHGP)` of a profile view style, and
   `Block.BlockName.Value` of a label style's block component. Leave them out of a loop over all styles.
-- Not refused either: a loop over `GetTriangles()` of a TIN surface that has no triangle. Call
-  `GetGeneralProperties()` in a `try` first; it throws a catchable error for an empty surface.
+- A loop over the triangles of a TIN surface that has none ends it too. A script that takes
+  `GetTriangles()` must read their `Count` first, or it is refused.
 
 ### Data shortcuts
 
