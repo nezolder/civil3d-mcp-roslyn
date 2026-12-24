@@ -31,7 +31,7 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
   `blockingWindow` and `undoWrite`; the server refuses `undoWriteId` for an older plugin.
 
 **Evidence boundaries.** Offline: the choice among given windows, the replies, and the undo against a
-simulated Undo list and simulated drawing notifications. LIVE_RESULT
+simulated Undo list and simulated drawing notifications. Not yet tried in a running Civil 3D.
 
 ## 2026-12-23 · Write guard: every call of a function, filtered lists, reused variables
 
