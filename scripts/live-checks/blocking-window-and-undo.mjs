@@ -288,15 +288,19 @@ async function checkUndo() {
   await write("setLineScale", [scale]);
   if ((await state()).count > withBase.count) await write("erase", [below.data]);
 
-  // U6: looking around does not count as work.
+  // U6: looking around does not count as work, also after the time in which Civil 3D's own updates are expected.
   made = await write("addLines", [1]);
-  await query("queue", "_.ZOOM _E ");
-  await pause(1500);
+  await pause(4000);
+  for (const command of ["_.ZOOM _E ", "_.-PAN 0,0 10,10 ", "_.REGEN "]) {
+    await query("queue", command);
+    await pause(1500);
+  }
   undone = await undo(made.receipt.writeId);
-  record("U6 a zoom after the write is no obstacle", !undone.isError && undone.receipt?.undo?.complete === true && same(await state(), withBase),
+  record("U6 a zoom, a pan and a regen after the write are no obstacle", !undone.isError && undone.receipt?.undo?.complete === true && same(await state(), withBase),
     undoFacts(undone));
 
   // U7: somebody else's LINE after the write.
+  const beforeForeign = await state();
   made = await write("addLines", [1]);
   await query("queue", "_.LINE 900,1750 920,1750  ");
   await pause(1500);
@@ -305,8 +309,8 @@ async function checkUndo() {
   undone = await undo(made.receipt.writeId);
   const kept = await state();
   record("U7 after a foreign command the undo is refused and nothing changes",
-    drawn.count === withBase.count + 2 && undone.error?.code === "CIVIL3D.UNDO_REFUSED" && shown.lastWrite?.undoable === false && same(kept, drawn),
-    { ...undoFacts(undone), lastWrite: shown.lastWrite });
+    drawn.count === beforeForeign.count + 2 && undone.error?.code === "CIVIL3D.UNDO_REFUSED" && shown.lastWrite?.undoable === false && same(kept, drawn),
+    { ...undoFacts(undone), lastWrite: shown.lastWrite, counts: [beforeForeign.count, drawn.count, kept.count] });
   const known = new Set(withBase.lines.map((line) => line.handle));
   await write("erase", [kept.lines.map((line) => line.handle).filter((item) => !known.has(item))]);
 

@@ -17,8 +17,13 @@ internal sealed record WriteFootprint(
 {
   internal bool ChangedNothing => Added == 0 && Erased.Count == 0 && Modified.Count == 0;
 
-  /// <summary>Changes with a zoom or a pan and says nothing about the content of the drawing.</summary>
-  internal static bool IsView(string className) => className is "AcDbViewportTableRecord" or "AcDbViewportTable";
+  /// <summary>
+  /// Changes with a zoom or a pan and says nothing about the content of the
+  /// drawing. The AcMapDM ones are Map 3D's display map, which every Civil 3D
+  /// drawing has: seen live, a zoom, a pan and the Undo of each modify it.
+  /// </summary>
+  internal static bool IsView(string className) => className is
+    "AcDbViewportTableRecord" or "AcDbViewportTable" or "AcMapDMMap" or "AcMapDMBaseElement";
 
   /// <summary>
   /// Holds other objects, and reports a change whenever something is put into
@@ -93,7 +98,7 @@ internal sealed class UndoLedger
   /// </summary>
   private static readonly HashSet<string> PassiveCommands = new(StringComparer.OrdinalIgnoreCase)
   {
-    "ZOOM", "PAN", "RTZOOM", "RTPAN", "REGEN", "REGENALL", "REDRAW", "REDRAWALL",
+    "ZOOM", "PAN", "-PAN", "RTZOOM", "RTPAN", "REGEN", "REGENALL", "REDRAW", "REDRAWALL",
     "LIST", "DIST", "ID", "MEASUREGEOM", "PROPERTIES", "PROPERTIESCLOSE", "QSAVE",
     "TEXTSCR", "GRAPHSCR", "HELP",
     "C3DMCPSTATUS", "C3DMCPSTART", "C3DMCPSTOP", "C3DMCPRESET",

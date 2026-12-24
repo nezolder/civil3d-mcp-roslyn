@@ -171,10 +171,17 @@ internal static partial class PluginCoreTests
     AssertResult(await SendAsync(preview.ToJsonString()), "ok");
     AssertResult(await SendAsync(CreateRequest("undo-query", readOnly: true)), "ok");
     // The user looks around.
-    drawing.EmptyStep();
-    CurrentDocument.StartCommand("ZOOM");
-    CurrentDocument.EndCommand("ZOOM");
-    // Civil 3D itself touches the view table: no sign of work in the drawing.
+    // A zoom and a pan change Map 3D's display map, then and when they are undone, and the view
+    // table: no sign of work in the drawing.
+    drawing.ClassNames[8] = "AcMapDMMap";
+    foreach (var command in new[] { "ZOOM", "-PAN" })
+    {
+      drawing.Step(modify: [8]);
+      CurrentDocument.StartCommand(command);
+      CurrentDatabase.RaiseModified(Entity(8, "AcMapDMMap"));
+      CurrentDatabase.RaiseModified(Entity(7, "AcMapDMBaseElement"));
+      CurrentDocument.EndCommand(command);
+    }
     CurrentDatabase.RaiseModified(Entity(9, "AcDbViewportTableRecord"));
 
     var answer = await UndoAsync(id);
@@ -182,7 +189,7 @@ internal static partial class PluginCoreTests
     var undo = answer["receipt"]!["undo"]!;
     Assert(undo["writeId"]!.GetValue<string>() == id && undo["complete"]!.GetValue<bool>()
       && undo["removed"]!.GetValue<int>() == 3 && undo["restored"]!.GetValue<int>() == 1
-      && undo["reverted"]!.GetValue<int>() == 1 && undo["steps"]!.GetValue<int>() == 3,
+      && undo["reverted"]!.GetValue<int>() == 1 && undo["steps"]!.GetValue<int>() == 4,
       $"the receipt counts what the Undo took back, got {undo.ToJsonString()}");
     Assert(answer["receipt"]!["committed"]!.GetValue<bool>() && answer["receipt"]!["saved"]!.GetValue<bool>() == false,
       "an undo changes the open drawing and saves nothing unless asked");
