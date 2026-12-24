@@ -133,6 +133,11 @@ test("plural queries, inflected engineering terms and read/write intent guide th
     ["Szükséges a modellben szereplő korridorok frissítése?", "corridor_summary"],
     ["Egy nyomvonal sugarai és klotoidjai", "alignment_geometry_audit"],
     ["Mennyi a töltés és bevágás az egyes zárt határokon belül?", "bounded_volumes"],
+    ["hatch", "hatch_inventory"],
+    ["Mekkora a sraffok területe fóliánként?", "hatch_inventory"],
+    ["Which boundaries and masks does the corridor surface have?", "corridor_surface_boundaries"],
+    ["Szélességátmenet megadása a sávra", "set_corridor_transitions"],
+    ["Set a lane width taper between two stations", "set_corridor_transitions"],
   ]) {
     const { body } = await search(query);
     assert.equal(body.results[0]?.name, expected, query + " -> " + body.results.map(r => r.name).join(", "));

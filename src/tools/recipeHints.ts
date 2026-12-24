@@ -21,6 +21,7 @@ const RECIPE_SIGNS: readonly RecipeSign[] = [
   { recipe: "rebuild_corridors", tool: "civil3d_execute", signs: [/\bCorridor\b/, /\.Rebuild\s*\(/] },
   { recipe: "set_corridor_region_targets", tool: "civil3d_execute", signs: [/\.TargetIds\s*=[^=]|\.SetTargets\s*\(/] },
   { recipe: "set_corridor_region_frequency", tool: "civil3d_execute", signs: [/\.(?:FrequencyAlong|AppliedAt|AppliedAdjacent)\w+\s*=[^=]/] },
+  { recipe: "set_corridor_transitions", tool: "civil3d_execute", signs: [/\.(?:AddTransition|SetTransitions)\s*\(/] },
   {
     recipe: "edit_design_profile_pvis",
     tool: "civil3d_execute",
@@ -37,6 +38,8 @@ const RECIPE_SIGNS: readonly RecipeSign[] = [
   { recipe: "selected_objects_summary", tool: "civil3d_query", signs: [/\.(?:SelectImplied|GetSelection)\s*\(/] },
   { recipe: "data_reference_audit", tool: "civil3d_query", signs: [/\.(?:IsReferenceStale|IsReferenceValid|GetReferenceInfo)\b/] },
   { recipe: "section_inventory", tool: "civil3d_query", signs: [/\.GetSampleLineIds\s*\(/] },
+  { recipe: "corridor_surface_boundaries", tool: "civil3d_query", signs: [/\bCorridorSurface(?:Boundary|Mask)\b|\.GetExtentsBoundaries\s*\(/] },
+  { recipe: "hatch_inventory", tool: "civil3d_query", signs: [/\bHatch\b/, /\.(?:Area|NumberOfLoops|GetLoopAt|PatternName)\b/] },
   { recipe: "saved_drawing_readback", tool: "civil3d_query", signs: [/\.ReadDwgFile\s*\(/] },
 ];
 

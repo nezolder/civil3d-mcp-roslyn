@@ -17,12 +17,15 @@ const READ_SCRIPTS = {
   selected_objects_summary: "return Editor.SelectImplied().Status;",
   data_reference_audit: "return surface.IsReferenceStale;",
   section_inventory: "return group.GetSampleLineIds().Count;",
+  corridor_surface_boundaries: "foreach (CorridorSurfaceBoundary b in surface.Boundaries) n += b.GetExtentsBoundaries().Length;",
+  hatch_inventory: "if (Transaction.GetObject(id, OpenMode.ForRead) is Hatch h) area += h.Area;",
   saved_drawing_readback: "side.ReadDwgFile(path, FileOpenMode.OpenForReadAndAllShare, true, null);",
 };
 const WRITE_SCRIPTS = {
   rebuild_corridors: "var c = (Corridor)Transaction.GetObject(id, OpenMode.ForWrite); c.Rebuild();",
   set_corridor_region_targets: "info.TargetIds = ids; region.SetTargets(targets);",
   set_corridor_region_frequency: "region.AppliedAssemblySetting.FrequencyAlongTangents = 5;",
+  set_corridor_transitions: 'set.AddTransition("Width"); baseline.SetTransitions(sets);',
   edit_design_profile_pvis: "profile.PVIs.AddPVI(120, 101.5);",
   create_design_profile_from_pvis: "Profile.CreateByLayout(name, alignment.ObjectId, layer, style, labels);",
   create_sample_lines: "SampleLine.Create(name, groupId, station);",
@@ -73,8 +76,8 @@ test("a recipe is named once, and again only after two hours", () => {
   assert.equal(hintFor(code, "civil3d_query").recipes.length, 1);
   const many = Object.values(READ_SCRIPTS).join("\n");
   const names = [1, 2, 3, 4].map(() => hintFor(many, "civil3d_query")?.recipes.map((recipe) => recipe.skill) ?? []);
-  assert.deepEqual(names.map((part) => part.length), [3, 3, 3, 0], "at most three at a time, each once");
-  assert.equal(new Set(names.flat()).size, 9);
+  assert.deepEqual(names.map((part) => part.length), [3, 3, 3, 2], "at most three at a time, each once");
+  assert.equal(new Set(names.flat()).size, 11);
 });
 
 test("the tools put the hint next to the result, and the advice for a file read next to the mismatch", async () => {

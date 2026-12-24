@@ -35,6 +35,7 @@ Use `civil3d_query` for these reads.
 | Offset target coverage, side and edge agreement | `corridor_offset_check` |
 | Built edge height against its elevation target, also after the target moved | `corridor_elevation_check` |
 | Transitions, overlaps and control stations | `corridor_transition_audit` |
+| Boundaries and masks of a corridor surface | `corridor_surface_boundaries` |
 | Assembly structure and input parameters | `assembly_inventory` |
 | Repeated codes, overlapping or short links | `corridor_section_check` |
 

@@ -37,6 +37,7 @@ if (limit < 1 || partLimit < 1 || issueLimit < 1)
     return new { error = "limits must be at least 1" };
 
 var networks = new List<object>();
+var unnamed = new List<string>();
 var total = 0;
 
 // Civil 3D cannot give the name of every part, style or reference, most often in a drawing that is
@@ -54,6 +55,11 @@ foreach (ObjectId networkId in CivilDoc.GetPipeNetworkIds())
     if (network == null) continue;
     var unreadable = new List<string>();
     var name = Read(unreadable, "name", () => network.Name);
+    if (!string.IsNullOrWhiteSpace(networkName) && unreadable.Count > 0)
+    {
+        unnamed.Add(network.Handle.ToString());
+        continue;
+    }
     if (!string.IsNullOrWhiteSpace(networkName)
         && !string.Equals(name, networkName, StringComparison.OrdinalIgnoreCase))
         continue;
@@ -131,6 +137,7 @@ return new {
     partLimit,
     issueLimit,
     networkNameFilter = string.IsNullOrWhiteSpace(networkName) ? null : networkName,
+    handlesWithoutReadableName = unnamed,
     networks
 };
 ```
@@ -140,3 +147,4 @@ return new {
 - An unconnected pipe end can be intentional, so review warnings before any correction
 - `inspectionTruncated` means the QC counts cover only the inspected subset
 - `unreadable` names what Civil 3D could not give for a network, most often the name of its parts list or reference surface in a drawing read with `drawingFile`; the handle next to it still tells whether one is assigned. The connection and length checks do not depend on them
+- `handlesWithoutReadableName` lists the networks a `networkName` filter could not judge

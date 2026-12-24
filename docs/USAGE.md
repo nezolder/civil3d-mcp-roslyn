@@ -510,17 +510,21 @@ by this repository's own tests.
   boundary from the neighbour's exact value (`startRaw`, `endRaw`). Then run
   `corridor_region_inventory` and check its findings: `REGION_ORDER`, `INEXACT_BOUNDARY`,
   `ZERO_LENGTH_REGION` (a leftover of 0.0005 is accepted) and `DUPLICATE_BASELINE`.
+- After a write that builds a corridor or edits its profile, Civil 3D itself rebuilds corridors
+  with `RebuildAutomatic`. In a large model it crashed or hung there in one write of four, when
+  .NET collected garbage meanwhile. The recipes hold the collection; end own code of this kind with
+  `if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();`
+  `GC.TryStartNoGCRegion(512L * 1024 * 1024);`
 - Reported: editing regions, baselines or targets, rebuilding and saving in one call came before
-  fatal errors. Splitting stopped them: the edit in one call, the rebuild in the next, one
-  corridor at a time, each saved.
+  fatal errors; one step and one corridor per call, each saved, stopped them.
 - After undoing a corridor write read `isOutOfDate` in `corridor_summary` and rebuild when it is
   true: after a changed region end the last sections stayed missing until a rebuild.
 - Set the section spacing with `set_corridor_region_frequency`. Do not preview a script that sets
   a mid-ordinate distance (`MODAlongCurves`): the value stayed in the open drawing afterwards. A
   corridor made in this session can show another curve rule than its file holds; set it once.
 - Edit or rewrite a design profile with `edit_design_profile_pvis`: one transaction, and the
-  profile object, its labels and corridors stay. Reported: changing it point by point in separate transactions left many open readers
-  (`eAtMaxReaders`).
+  profile object, its labels and corridors stay. Reported: changing it point by point in separate
+  transactions left many open readers (`eAtMaxReaders`).
 
 ### Add-ins and crashes
 
@@ -529,9 +533,8 @@ by this repository's own tests.
   add-in turned off similar writes ran. Not tested in a controlled way. Before such a write run
   `loaded_addins` and tell the user what it flags; turning an add-in off is the user's decision.
 - Reported: after a crash a save failed with `eFileAccessErr` and an "error writing/closing file"
-  dialog blocked Civil 3D. The user closed the dialog, ran AUDIT with fixing errors on and saved
-  in Civil 3D; that save worked. AUDIT lines with `eAtMaxReaders` on profiles or surfaces did not
-  show real damage there. Do not resend the write.
+  dialog blocked Civil 3D. The user closed it, ran AUDIT with fixing errors on and saved in
+  Civil 3D; that worked. Do not resend the write.
 
 <!-- topic: results -->
 ## Reading a snapshot without another drawing call

@@ -53,8 +53,10 @@ internal static class ApiNotes
       "corridor-rebuild-long",
       "field",
       "A corridor rebuild can take long and Civil 3D updates its dependents after the command. Rebuild one corridor " +
-        "per call, nothing else heavy in the same call; afterwards check targets (recipe corridor_target_audit).",
-      "civil"),
+        "per call, nothing else heavy in the same call; afterwards check targets (recipe corridor_target_audit). " +
+        "Civil 3D then rebuilds corridors with RebuildAutomatic itself and has crashed there in a large model: use " +
+        "recipe rebuild_corridors, or end the script as the guide shows under \"Changing baselines and regions\".",
+      "corridors"),
     [("Autodesk.Civil.DatabaseServices.Assembly", "AddSubassembly")] = new(
       "assembly-add-subassembly",
       "field",

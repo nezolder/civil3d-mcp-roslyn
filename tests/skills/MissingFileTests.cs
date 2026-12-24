@@ -68,6 +68,37 @@ internal static partial class Cases
     var (builds, anew) = (road.Rebuilds, rebuild.Read()["corridors"]![0]!);
     Check((int?)anew["regionsReread"] == 2 && road.Rebuilds == builds + 1 && road.Baselines[0].BaselineRegions.All(r => r.EndStation == 100), "every region is built anew: " + anew.ToJsonString());
 
+    // Seen in a designed model: a region whose next one in the list lies before it. Civil 3D takes no end for it, but a start.
+    var stuck = road.Baselines[0].BaselineRegions[1];
+    var (from, starts) = (stuck.StartStation, new List<double>());
+    road.IsOutOfDate = false;
+    stuck.OnEndSet = _ => throw new ArgumentException("The station: 0+100.00m is out of valid range of 0+050.00m to 0+020.00m");
+    stuck.OnStartSet = start => { starts.Add(start); road.IsOutOfDate = true; return start; };
+    anew = rebuild.Read()["corridors"]![0]!;
+    Check((int?)anew["regionsReread"] == 2 && starts.Count == 2 && Math.Abs(starts[0] - from - 0.01) < 1e-9 && stuck.StartStation == from && stuck.EndStation == 100,
+      "a region whose end cannot be set is marked by its start: " + anew.ToJsonString());
+    stuck.OnStartSet = _ => throw new ArgumentException("out of valid range");
+    builds = road.Rebuilds;
+    var stopped = "";
+    try { rebuild.Read(); } catch (InvalidOperationException ex) { stopped = ex.Message; }
+    Check(stopped.Contains("out of valid range") && road.Rebuilds == builds, "a region that takes neither stops the call: " + stopped);
+    (stuck.OnStartSet, stuck.OnEndSet, rebuild.Inputs["buildAnew"]) = (null, null, false);
+
+    // Civil 3D rebuilds automatic corridors after the call; a garbage collection in the middle of that crashed it.
+    bool Held() => (bool)rebuild.Read()["garbageCollectionHeld"]!;
+    static bool Quiet() => System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion;
+    var other = new Corridor { Name = "Automatic", RebuildAutomatic = true, IsReferenceObject = true };
+    rebuild.CivilDoc.CorridorCollection.Add(rebuild.Database.Add(0xF0, other));
+    rebuild.Inputs["corridorHandles"] = new[] { "10" };
+    Check(!Held() && !Quiet(), "nothing is held for a referenced corridor");
+    other.IsReferenceObject = false;
+    try
+    {
+      Check(Held() && Quiet() && Held() && Quiet(), "the collection is held for an automatic corridor, and again in the next call");
+    }
+    finally { if (Quiet()) GC.EndNoGCRegion(); }
+    Check(other.Rebuilds == 0 && other.RebuildAutomatic, "the automatic corridor itself is left alone");
+
     var (frequency, frequencyRoad, _, frequencyPart) = Road("set_corridor_region_frequency");
     frequency.Inputs["regionNamePattern"] = "*";
     frequency.Inputs["alongTangents"] = 5.0;

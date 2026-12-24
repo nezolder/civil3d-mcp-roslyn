@@ -146,6 +146,8 @@ internal static class SingleCodeCheck
       "real-model-checks.mjs",
       "missing-subassembly-files.mjs",
       "style-components.mjs",
+      "automatic-corridors.mjs",
+      "field-log-gaps.mjs",
     })
     {
       CheckBodiesOf(script, repositoryRoot, references);

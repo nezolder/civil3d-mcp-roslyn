@@ -25,6 +25,7 @@ Folder `skills/drawing/`.
 | --- | --- | --- |
 | `compare_with_template` | read | Compare the drawing's layers, text, dimension and line styles, Civil 3D styles, label styles, object layers and units with a template or reference DWG read from disk, and list what differs, what the template does not know and what is missing from the drawing |
 | `drawing_info` | read | Get comprehensive information about the active Civil 3D drawing, or about a saved DWG read with drawingFile |
+| `hatch_inventory` | read | List the hatches of model space by layer with their areas, name the ones Civil 3D gives no area for and the ones drawn twice, and optionally save their outlines, also from a saved DWG with drawingFile |
 | `loaded_addins` | read | List the add-ins loaded into this Civil 3D session (.NET assemblies and ObjectARX modules outside the installation and runtime folders) and flag those whose name or path matches given terms, before a large corridor write |
 | `plot_layouts_to_pdf` | read | Checks the page setup of sheets (device, paper size, plot style table, scale) and plots each one to its own PDF file with exactly that setup, reporting the files written |
 | `plot_view_image` | read | Returns a picture of the model space or of a sheet as it would be plotted (extents or a window), so the assistant can look at the drawing |
@@ -117,6 +118,7 @@ Folder `skills/corridors/`. See the [project code workflow](CORRIDOR_CODES.md).
 | `corridor_region_inventory` | read | List the regions of one or all corridors with station range, assembly, applied frequency settings, built and added stations, targets and offset baselines, and report gaps, overlaps, inexact shared boundaries and regions listed out of station order on a baseline |
 | `corridor_section_check` | read | Check the built corridor sections of one corridor at its own or at sample line stations for repeated link codes, overlap on explicitly selected link codes, required shape codes and short links |
 | `corridor_summary` | read | Summarize corridors, baselines, regions, surfaces, targets, and rebuild state with bounded details |
+| `corridor_surface_boundaries` | read | Read the boundaries and masks of corridor surfaces - what each one is made from, inside or outside, and its outline in parts with points, area and extents - and name the surfaces that have no boundary |
 | `corridor_target_audit` | read | Audit target mappings for one corridor handle with optional baseline and region name filters |
 | `corridor_transition_audit` | read | Inspect configured corridor transitions on a baseline, including raw ranges, parameter and side, candidate overlaps, sampling gaps and nearby built section keys |
 | `rebuild_corridors` | write | Rebuild corridors of the drawing - those that are out of date, or the listed ones - and optionally out-of-date surfaces, and report for each whether it was out of date before and after |
@@ -125,6 +127,7 @@ Folder `skills/corridors/`. See the [project code workflow](CORRIDOR_CODES.md).
 | `road_section` | read | Measure outward crossfall and width on a coded point pair or one two-vertex link per side, with optional design context and grouped slope deviations |
 | `set_corridor_region_frequency` | write | Set the assembly frequency of chosen corridor regions - spacing along tangents, curves, spirals, profile curves and target curves, the curve rule, and sections at geometry points - leaving every other setting as it was |
 | `set_corridor_region_targets` | write | Assign, add, remove or clear the target objects of one subassembly parameter (width or offset, elevation, surface) in chosen corridor regions, leaving every other target mapping as it was |
+| `set_corridor_transitions` | write | Add, replace or remove one corridor transition set - a subassembly parameter such as a width, slope or kerb height that changes along the stations of one region - leaving every other set as it was |
 
 ## Data shortcuts and references
 

@@ -359,6 +359,20 @@ if (!planOnly && plan.Count > 0)
 var page = verification.OrderBy(kv => kv.Key.guid).ThenBy(kv => kv.Key.station).Skip(planOffset).Take(planLimit).ToList();
 var additions = plan.Skip(planOffset).Take(planLimit).ToList();
 var stationPlan = page.Select(kv => new { baselineGuid = kv.Key.guid, stationKey = Road.StationKey(kv.Key.station) }).ToList();
+// After the call Civil 3D rebuilds the corridors that are set to rebuild automatically. In a large model it crashed or hung
+// there in about one write of four, when .NET collected garbage meanwhile, and in none of 64 with the collection held.
+// So none is collected until 512 MB more have been used.
+bool HoldGarbageCollection()
+{
+    if (!CivilDoc.CorridorCollection.Cast<ObjectId>().Any(id => Transaction.GetObject(id, OpenMode.ForRead) is Corridor { IsReferenceObject: false, RebuildAutomatic: true })) return false;
+    try
+    {
+        if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();
+        return GC.TryStartNoGCRegion(512L * 1024 * 1024);
+    }
+    catch (System.Exception ex) when (ex is InvalidOperationException or ArgumentException) { return false; }
+}
+var garbageCollectionHeld = !planOnly && rebuild && plan.Count > 0 && HoldGarbageCollection();
 return new
 {
     success = true,
@@ -375,7 +389,7 @@ return new
     sampleLineHandlesByRow = page.Select(kv => kv.Value.OrderBy(h => h, StringComparer.Ordinal).ToList()).ToList(),
     failedProjections, unreadableLines,
     corridor = corridor.Name,
-    missingSubassemblyFiles,
+    garbageCollectionHeld, missingSubassemblyFiles,
     sampleLineGroup = groupName,
     sampleLineDrawing = sideDrawing ?? "this drawing",
     sampleLines = lines.Count,
@@ -404,5 +418,6 @@ return new
 - Crossings come from offset sign changes on straight segments between sample vertices. Same-side double crossings, tangency, ambiguous projections and points outside the alignment can be missed. Inspect `failedProjections` and `unreadableLines`. Confirm that drawing units and coordinate systems agree.
 - A crossing within `stationTolerance` of a built station (`SortedStations`) or of an additional station of the region counts as already present. Added stations appear in the region's `AdditionalStations` at once, but in `SortedStations` (and as sections) only after the corridor is rebuilt; the recipe checks the former. Seen live: sample line stations 0.1 to 15 mm from corridor stations that had been added earlier with rounded values.
 - A corridor with a subassembly whose file Civil 3D cannot find (`missingSubassemblyFiles`) is refused: its next build would leave that subassembly without points, see `rebuild_corridors`. `planOnly` still answers.
+- `garbageCollectionHeld` is true when other corridors rebuild automatically after the call; see `rebuild_corridors` for the reason.
 - Feature line based baselines and data reference corridors are skipped or refused. The recipe changes nothing when every crossing is already present.
 - In field use (Civil 3D 2025) sections between corridor stations did not match the sample lines until these stations were added to all affected baselines by hand or by ad hoc scripts.

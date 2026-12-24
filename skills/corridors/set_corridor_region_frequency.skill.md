@@ -282,11 +282,25 @@ var result = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForRead);
 var stationsAfter = new Dictionary<Guid, int>();
 foreach (Baseline b in result.Baselines)
     foreach (BaselineRegion r in b.BaselineRegions) if (plan.Any(p => p.guid == r.RegionGUID)) stationsAfter[r.RegionGUID] = r.SortedStations().Length;
+// After the call Civil 3D rebuilds the corridors that are set to rebuild automatically. In a large model it crashed or hung
+// there in about one write of four, when .NET collected garbage meanwhile, and in none of 64 with the collection held.
+// So none is collected until 512 MB more have been used.
+bool HoldGarbageCollection()
+{
+    if (!CivilDoc.CorridorCollection.Cast<ObjectId>().Any(id => Transaction.GetObject(id, OpenMode.ForRead) is Corridor { IsReferenceObject: false, RebuildAutomatic: true })) return false;
+    try
+    {
+        if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();
+        return GC.TryStartNoGCRegion(512L * 1024 * 1024);
+    }
+    catch (System.Exception ex) when (ex is InvalidOperationException or ArgumentException) { return false; }
+}
+var garbageCollectionHeld = !checkOnly && (writes.Count > 0 || build) && HoldGarbageCollection();
 return new
 {
     success = true, checkOnly, corridor = result.Name, corridorHandle = result.Handle.ToString(),
     regionsMatched = plan.Count, regionsChanged = changes.Count, regionsWritten = checkOnly ? 0 : writes.Count,
-    rebuilt = build, corridorOutOfDate = result.IsOutOfDate, missingSubassemblyFiles,
+    rebuilt = build, corridorOutOfDate = result.IsOutOfDate, garbageCollectionHeld, missingSubassemblyFiles,
     regions = plan.Take(100).Select(p => new
     {
         baseline = p.baseline, region = p.region, regionGuid = p.guid,
@@ -305,5 +319,6 @@ return new
 - Check first with `checkOnly: true`, not with `preview`: in a live test the mid-ordinate distance of a preview stayed in the open drawing after it was taken back, and the next save could have written it. A run by name refuses `preview`; do not preview an adapted copy either.
 - A corridor made in this session can show another curve rule and mid-ordinate distance than the file holds, and falls back to the file's values when it is opened again or an edit is taken back. After making a corridor, give `curveRule` and `midOrdinate` explicitly: they are written even when they already read so (`regionsWritten`). Give them for every region: in a live test a region outside the call got the new distance in the file and kept its old rule. `corridor_region_inventory` with `drawingFile` shows what was saved.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`.
+- `garbageCollectionHeld` is true when other corridors rebuild automatically after the call; see `rebuild_corridors` for the reason.
 - A corridor with a subassembly whose file Civil 3D cannot find (`missingSubassemblyFiles`) is refused: its next build would leave that subassembly without points, see `rebuild_corridors`. `checkOnly` still answers.
 - A spacing that could give more than 20000 sections in the chosen regions is refused. Denser sections make every rebuild, surface and section view slower; use the smallest range of regions that needs them.

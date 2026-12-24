@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["elavult nyomtervek újraépítése", "rebuild out of date corridors", "korridor újraépítés és elavult felületek frissítése", "rebuild corridor and surfaces"]
 workflow_tags: ["modeling", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025.2.6: out-of-date one rebuilt and saved, forced rebuild in preview kept nothing; rereadTargets followed a moved 3D polyline; refused with a missing subassembly file; buildAnew restored a corridor emptied without it. buildAnew with assigned targets unverified."
+validation_summary: "Live 2025.2.6: out-of-date and forced rebuilds, rereadTargets after a moved 3D polyline, refused without a part file; buildAnew on an emptied corridor, a large designed corridor and regions out of order; automatic corridors followed. With assigned targets unverified."
 verify_after: "Check `road_context` for corridor freshness, rebuild exclusions and changed targets. Compare `road_section` at affected and neighbouring stations."
 parameters:
   - name: corridorHandles
@@ -142,8 +142,19 @@ int MarkRegions(Corridor corridor, bool all)
             var (start, end) = (region.StartStation, region.EndStation);
             if (end - start < 1e-6) continue; // a leftover without length builds nothing
             var added = region.AdditionalStations();
-            region.EndStation = end - Math.Min(0.01, (end - start) / 2);
-            region.EndStation = end;
+            var step = Math.Min(0.01, (end - start) / 2);
+            try
+            {
+                region.EndStation = end - step;
+                region.EndStation = end;
+            }
+            catch (ArgumentException) when (region.EndStation == end)
+            {
+                // Civil 3D measures an end against the next region of its list, and refuses every value when that one lies
+                // before this region. The start is free then.
+                region.StartStation = start + step;
+                region.StartStation = start;
+            }
             if (region.StartStation != start || region.EndStation != end || !region.AdditionalStations().SequenceEqual(added))
                 throw new InvalidOperationException($"Region '{region.Name}' did not come back to its own stations.");
             regions++;
@@ -214,6 +225,20 @@ foreach (ObjectId id in CivilDoc.CorridorCollection)
     if (Transaction.GetObject(id, OpenMode.ForRead) is Corridor corridor && corridor.IsOutOfDate) stillOutOfDate.Add(corridor.Name);
 }
 
+// After the call Civil 3D rebuilds the corridors that are set to rebuild automatically. In a large model it crashed or hung
+// there in about one write of four, when .NET collected garbage meanwhile, and in none of 64 with the collection held.
+// So none is collected until 512 MB more have been used.
+bool HoldGarbageCollection()
+{
+    if (!CivilDoc.CorridorCollection.Cast<ObjectId>().Any(id => Transaction.GetObject(id, OpenMode.ForRead) is Corridor { IsReferenceObject: false, RebuildAutomatic: true })) return false;
+    try
+    {
+        if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();
+        return GC.TryStartNoGCRegion(512L * 1024 * 1024);
+    }
+    catch (System.Exception ex) when (ex is InvalidOperationException or ArgumentException) { return false; }
+}
+var garbageCollectionHeld = (corridors.Count > 0 || surfaces.Count > 0) && HoldGarbageCollection();
 return new
 {
     success = true,
@@ -222,6 +247,7 @@ return new
     missingSubassemblyFiles = missing,
     skippedUpToDate,
     surfaces,
+    garbageCollectionHeld,
     corridorsStillOutOfDate = stillOutOfDate
 };
 ```
@@ -233,7 +259,8 @@ return new
 - Corridors are rebuilt in the order given, or in drawing order. For shared dependencies, inspect `change_impact` first. Review incomplete links, cycles and manual inputs before choosing an order. Read back `corridorsStillOutOfDate` and the dependent objects after a stage. Rebuilding a producer can invalidate a previously rebuilt consumer.
 - A rebuild can take long on a big corridor; give the call a `timeoutSeconds` that fits, and after a timeout find out what happened before sending anything again.
 - **Missing subassembly files.** A subassembly from Subassembly Composer or a country kit refers to a file on this computer or a network drive. When Civil 3D cannot find it, a rebuild after any change leaves the subassembly without points, links and shapes along the whole baseline; the call succeeds, no dialog opens and the corridor is marked up to date. The recipe therefore refuses such corridors and lists the files; `missingSubassemblyFiles` in the result names them for skipped corridors too. `allowMissingSubassemblyFiles: true` builds them all the same.
-- **After the file is back** open the drawing again first: Civil 3D remembers for the whole session, across drawings, that it did not find a file. A corridor that was built and saved without it stays empty then, and a plain rebuild does not change that. `buildAnew: true` with `onlyOutOfDate: false` builds every region again; it moves each region's end station a hundredth back and forth, like `rereadTargets`. Check with `corridor_section_check` (`subassembliesWithoutGeometry`).
+- **After the file is back** open the drawing again first: Civil 3D remembers for the whole session, across drawings, that it did not find a file. A corridor that was built and saved without it stays empty then, and a plain rebuild does not change that. `buildAnew: true` with `onlyOutOfDate: false` builds every region again; it moves each region's end station (or its start, where Civil 3D refuses the end) a hundredth back and forth, like `rereadTargets`. Check with `corridor_section_check` (`subassembliesWithoutGeometry`).
+- **Corridors with automatic rebuild.** When the call has ended, Civil 3D rebuilds the corridors that are set to rebuild automatically and that it takes as affected. In a large designed model it crashed or hung there in about one write of four, or left that corridor out of date, after own code as well as after a recipe: .NET collected garbage in the middle of the rebuild. With the collection held it went well 64 times out of 64, in several sessions. The recipes that build a corridor or change its profile therefore hold it at their end (`garbageCollectionHeld`), until Civil 3D has used 512 MB more; its memory use can stay that much higher for a while. Own code can do the same with `GC.TryStartNoGCRegion(512L * 1024 * 1024)` as its last step.
 - A failed rebuild throws before commit. `builtStationsBefore` and `builtStationsAfter` count
   built stations across baselines. When any baseline cannot be read, the total is null and
   `stationReadErrorsBefore` or `stationReadErrorsAfter` records how many reads failed.
