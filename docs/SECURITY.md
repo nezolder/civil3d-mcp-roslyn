@@ -11,7 +11,12 @@ Before a script runs, the plugin refuses it (`CIVIL3D.SANDBOX_VIOLATION`) when i
 - Native calls (`DllImport`, `Marshal`, `NativeLibrary`)
 - Ending the process (`Environment.Exit`, `Environment.FailFast`)
 
-Civil 3D API operations are allowed in `civil3d_execute`. What a call may *change* depends on how it is sent, see the next section. One read is refused in `civil3d_query` as well: `SampleLineGroup.GetSectionSources()` needs the group opened for write and has closed Civil 3D 2025 in a read-only call. The same script runs in `civil3d_execute`, where `preview: true` keeps nothing.
+Civil 3D API operations are allowed in `civil3d_execute`. What a call may *change* depends on how it is sent, see the next section. Some reads are refused as well, because they have ended Civil 3D 2025:
+
+- `SampleLineGroup.GetSectionSources()` and `Point.IsHidden` (the points of a subassembly) need their owner opened for write; on one opened for read Civil 3D closes with a fatal `eNotOpenForWrite`. A query refuses them. The same script runs in `civil3d_execute`, where `preview: true` keeps nothing, unless the script opened the owner `ForRead`.
+- `IsEditable` of a profile ends Civil 3D with an access violation, however the profile is opened; every call refuses it. So does `Feature.IsEditableFeature(id)`, which is refused for every object because an id does not tell its kind. An alignment and a feature line have the same property, and there it is allowed and was read without trouble.
+
+They came up in [live checks](validation/script-guard-671b3ec-2026-12-24.md); more such members may exist. A read through reflection is not seen by the check.
 
 The check reads what the compiler resolved, not the script text. A comment, a string or a name that only looks similar (`process.StartStation`, `styleRegistry.Add`) is therefore not refused, and a short name behind a `using` line (`File.Delete`) is. The error names the type or member and its script line.
 

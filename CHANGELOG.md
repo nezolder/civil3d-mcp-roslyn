@@ -10,6 +10,25 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-24 · Script guard: two reads that end Civil 3D
+
+- **`Point.IsHidden`** of a subassembly's points closes Civil 3D 2025 when the subassembly is open for
+  read ("eNotOpenForWrite"). A query that uses it is refused, like `SampleLineGroup.GetSectionSources()`.
+- **`IsEditable` of a profile** ends Civil 3D with an access violation. Every call that reads it from a
+  profile is refused; an alignment and a feature line have the same property and may have it read.
+  `Feature.IsEditableFeature(id)` does the same with the id of a profile and is refused for every object.
+- **In a write or a preview** `Point.IsHidden` and `GetSectionSources()` are now refused when the script
+  opened their owner `ForRead`. Until now only a query was refused, and such a write could close Civil 3D.
+- `scripts/live-checks/preview-survivors.mjs` reads single properties with `--member`, also through an
+  object open for write (`--open write`), and can draw a feature line first (`--make featureLine`).
+
+**Evidence boundaries.** That these reads end Civil 3D is proven live on 2025.2.6
+([record](docs/validation/crashing-reads-222cbb4-2026-12-24.md)); the other properties of ten kinds of
+objects were read without one that does. The refusals are proven live on `671b3ec` for a query, and for
+`Point.IsHidden` in a preview ([record](docs/validation/script-guard-671b3ec-2026-12-24.md)); offline with 236
+script shapes and every recipe, on Roslyn 4.12 and 4.0.1. `IsEditable` of a parcel segment and a survey
+figure was not tried. Reads through reflection are not seen by the check.
+
 ## 2026-12-24 · Four recipes that check a design and hand it over
 
 All four only read the drawing; server side only, the plugin does not change. No existing recipe

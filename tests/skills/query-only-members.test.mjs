@@ -47,8 +47,8 @@ test("no read-only catalog skill calls a member that civil3d_query refuses", () 
     const code = text.match(/```csharp\r?\n([\s\S]*?)```/)?.[1] ?? "";
     for (const { member } of members) {
       assert.ok(
-        !new RegExp(`\\.${member}\\s*\\(`).test(code),
-        `${path.relative(root, file)} runs as a query but calls ${member}`
+        !new RegExp(`\\.${member}\\b`).test(code),
+        `${path.relative(root, file)} runs as a query but uses ${member}`
       );
     }
   }

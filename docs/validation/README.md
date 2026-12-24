@@ -29,6 +29,8 @@ date, and a newer record replaces its conclusions where the code changed.
 
 | Date | Record | Tested commit |
 | --- | --- | --- |
+| 2026-12-24 | [Reads that end Civil 3D are refused: live checks](script-guard-671b3ec-2026-12-24.md) | `671b3ec`, `8b13b4d` |
+| 2026-12-24 | [Reads that end Civil 3D: live check](crashing-reads-222cbb4-2026-12-24.md) | `222cbb4` |
 | 2026-12-24 | [Superelevation, template, as-built and LandXML recipes: live checks, with three runs before](design-checks-eec4fd4-2026-12-24.md) | `eec4fd4` |
 | 2026-12-24 | [Write guard, settings that Civil 3D keeps: live check](write-guard-1da4411-2026-12-24.md) | `1da4411` |
 | 2026-12-24 | [What a preview and a file read leave behind: live checks](preview-leftovers-55a73fb-2026-12-24.md) | `55a73fb` |

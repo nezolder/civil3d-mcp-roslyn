@@ -41,7 +41,7 @@ internal enum ScriptCallKind { Query, Preview, Write }
 /// </summary>
 internal static class CivilWriteGuard
 {
-  internal enum Rule { QueryChange, OpenedForRead, KeptSetting, OwnTransaction, Commit, Save }
+  internal enum Rule { QueryChange, OpenedForRead, KeptSetting, NeedsWrite, OwnTransaction, Commit, Save }
 
   internal sealed record Finding(Rule Rule, string Name, int Line);
 
@@ -126,6 +126,16 @@ internal static class CivilWriteGuard
     "AlignmentSubEntity.CurveGroupIndex", "AlignmentSubEntity.CurveGroupSubEntityIndex",
   };
 
+  /// <summary>
+  /// What Civil 3D 2025 can only read through an object open for write: on one
+  /// open for read it has ended with a fatal eNotOpenForWrite. A query may not
+  /// use them at all (<see cref="ScriptSandbox"/>).
+  /// </summary>
+  private static readonly HashSet<string> NeedsWriteToRead = new(StringComparer.Ordinal)
+  {
+    "SampleLineGroup.GetSectionSources", "Point.IsHidden",
+  };
+
   /// <summary>First words of the methods that make something new, which a rollback takes away with its settings.</summary>
   private static readonly HashSet<string> MakingWords = new(StringComparer.Ordinal) { "Add", "Copy", "Create", "Import", "Insert", "Paste", "Split" };
 
@@ -200,6 +210,9 @@ internal static class CivilWriteGuard
       Rule.KeptSetting =>
         $"Script blocked in a preview: Civil 3D keeps a new value of {place} in the open drawing after the preview is " +
         "taken back. Leave it out of the preview and return the planned value instead; the real call may set it.",
+      Rule.NeedsWrite =>
+        $"Script blocked: {place} is read through an object the script opened with OpenMode.ForRead. Civil 3D 2025 " +
+        "has closed with a fatal eNotOpenForWrite there. Open the object with OpenMode.ForWrite; with preview: true nothing is kept.",
       Rule.OwnTransaction =>
         $"Script blocked in a {(kind == ScriptCallKind.Query ? "query" : "preview")}: {place} opens an object for " +
         "write outside the call's transaction, so the change would stay. Use the script's own Transaction in civil3d_execute.",
@@ -702,6 +715,7 @@ internal static class CivilWriteGuard
       if (text is "GetObject" or "Open") return InspectOwnTransaction(name);
       if (IsUpgrade(name)) return InspectOwnUpgrade(name);
       if (text is "Save" or "SaveAs" or "CloseAndSave") return InspectSave(name);
+      if (text is "GetSectionSources" or "IsHidden") return InspectReadForWrite(name);
       if (!IsChangingName(text)) return null;
 
       var info = _model.GetSymbolInfo(name);
@@ -712,6 +726,30 @@ internal static class CivilWriteGuard
         return null;
       }
       return Judge(method, method.IsStatic ? null : ReceiverOf(name), method.IsStatic, name, unknown);
+    }
+
+    /// <summary>
+    /// A read that needs write access, through an object that is certainly open
+    /// for read. Nothing is noted where that cannot be told: a note comes with
+    /// the reply, too late for a Civil 3D that has ended.
+    /// </summary>
+    private Finding? InspectReadForWrite(SimpleNameSyntax name)
+    {
+      if (_kind == ScriptCallKind.Query || (AskedInPattern(name) ?? ReceiverOf(name)) is not { } receiver
+        || _model.GetSymbolInfo(name).Symbol is not { } member || !IsCivil(member.ContainingType)
+        || !NeedsWriteToRead.Contains(member.ContainingType.Name + "." + member.Name))
+      {
+        return null;
+      }
+      _at = name;
+      try
+      {
+        return OriginAt(receiver, name) == Origin.Read ? Found(Rule.NeedsWrite, member, name) : null;
+      }
+      finally
+      {
+        _at = null;
+      }
     }
 
     private Finding? InspectTarget(ExpressionSyntax target, List<Finding> unknown)
@@ -2324,15 +2362,33 @@ internal static class CivilWriteGuard
 
       var node = designation.Parent;
       if (node is not (DeclarationPatternSyntax or RecursivePatternSyntax or VarPatternSyntax)) return null;
-      while (node.Parent is UnaryPatternSyntax or ParenthesizedPatternSyntax or BinaryPatternSyntax) node = node.Parent;
-      var tested = node.Parent switch
+      return TestedBy(node) is { } tested ? (tested, null) : null;
+    }
+
+    /// <summary>What a whole pattern is asked of: "a" in "a is { Name: ... }"; null for a pattern inside another one.</summary>
+    private static ExpressionSyntax? TestedBy(SyntaxNode pattern)
+    {
+      while (pattern.Parent is UnaryPatternSyntax or ParenthesizedPatternSyntax or BinaryPatternSyntax) pattern = pattern.Parent;
+      return pattern.Parent switch
       {
         IsPatternExpressionSyntax test => test.Expression,
         CasePatternSwitchLabelSyntax label => label.FirstAncestorOrSelf<SwitchStatementSyntax>()?.Expression,
         SwitchExpressionArmSyntax arm => (arm.Parent as SwitchExpressionSyntax)?.GoverningExpression,
         _ => null,
       };
-      return tested is null ? null : (tested, null);
+    }
+
+    /// <summary>
+    /// For a property named in a pattern ("a is { Part: { Name: ... } }"), the
+    /// object the outermost pattern is asked of; its parts were opened as it was.
+    /// </summary>
+    private static ExpressionSyntax? AskedInPattern(SimpleNameSyntax name)
+    {
+      if (name.FirstAncestorOrSelf<SubpatternSyntax>() is not { ExpressionColon: { } asked } inner || !asked.Span.Contains(name.Span)) return null;
+      SyntaxNode? pattern = inner.Parent?.Parent;
+      while (pattern?.Parent is UnaryPatternSyntax or ParenthesizedPatternSyntax or BinaryPatternSyntax or SubpatternSyntax)
+        pattern = pattern.Parent is SubpatternSyntax outer ? outer.Parent?.Parent : pattern.Parent;
+      return pattern is null ? null : TestedBy(pattern);
     }
 
     /// <summary>What a lambda or a function body evaluates to, item by item with "yield"; returns of nested functions are not its own.</summary>

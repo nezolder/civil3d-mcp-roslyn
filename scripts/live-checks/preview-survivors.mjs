@@ -11,7 +11,7 @@
 //
 //   npm run build
 //   node scripts/live-checks/preview-survivors.mjs --port <port> --drawing <mcp_smoke*.dwg> [--only corridor,profile] [--each yes [--skip .Side,.HelpFile]] [--out <folder>]
-//   node scripts/live-checks/preview-survivors.mjs --port <port> --drawing <mcp_smoke*.dwg> --only subassembly --reads yes [--skip .Name]
+//   node scripts/live-checks/preview-survivors.mjs --port <port> --drawing <mcp_smoke*.dwg> --only subassembly --reads yes [--skip .Name] [--member Points[0].IsHidden] [--open write] [--make featureLine]
 //   node scripts/live-checks/preview-survivors.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // With --each every property is set in a preview of its own from the start, and its name is printed
@@ -20,6 +20,10 @@
 // With --reads nothing is changed. Every property that Civil 3D declares, the read-only ones too, is read
 // in a query of its own, its name printed first. On 2026-12-24 the reads of a subassembly ended Civil 3D
 // twice ("!dbobji.cpp@8703: eNotOpenForWrite"), so the common read of the other modes cannot be used there.
+// It was Points[0].IsHidden; IsEditable of a layout profile ended it as well (access violation, the process
+// stays and hangs). --member reads only the named ones, --open write reads them in a preview through an
+// object open for write. The generated drawing has no feature line; --make featureLine draws one first, a
+// change that is not saved.
 //
 // THROWAWAY DRAWING ONLY, the one the live smoke test made: what stays is not put back, and odd values
 // can end Civil 3D or make it open a warning that waits for a click (`status` names it). Nothing is saved.
@@ -49,6 +53,8 @@ const OBJECTS = {
   assembly: "CivilDoc.AssemblyCollection.Cast<ObjectId>().FirstOrDefault()",
   subassembly: "CivilDoc.SubassemblyCollection.Cast<ObjectId>().FirstOrDefault()",
   surface: "CivilDoc.GetSurfaceIds().Cast<ObjectId>().FirstOrDefault()",
+  featureLine: `((BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(Database), OpenMode.ForRead)).Cast<ObjectId>()
+    .FirstOrDefault(item => item.ObjectClass.IsDerivedFrom(Autodesk.AutoCAD.Runtime.RXObject.GetClass(typeof(FeatureLine))))`,
   alignmentStyle: "CivilDoc.Styles.AlignmentStyles.Cast<ObjectId>().FirstOrDefault()",
   profileViewStyle: "CivilDoc.Styles.ProfileViewStyles.Cast<ObjectId>().FirstOrDefault()",
 };
@@ -133,21 +139,23 @@ var shown = change == null ? values.Skip(${page * PAGE}).Take(${PAGE}).ToDiction
 return new { missing = false, count = values.Count, values = shown, changed, set };`;
 
 /** Reads one property, reached step by step ("Points[0].Codes"), and names the properties below it without reading them. */
-const readBody = (kind, member) => `IEnumerable<T> Every<T>(ObjectIdCollection ids) where T : Autodesk.AutoCAD.DatabaseServices.DBObject
+const readBody = (kind, member, mode = "ForRead") => `IEnumerable<T> Every<T>(ObjectIdCollection ids) where T : Autodesk.AutoCAD.DatabaseServices.DBObject
     => ids.Cast<ObjectId>().Select(id => (T)Transaction.GetObject(id, OpenMode.ForRead)).ToList();
 ObjectId ProfileOf(bool layout) => Every<Alignment>(CivilDoc.GetAlignmentIds()).SelectMany(item => Every<Profile>(item.GetProfileIds()))
     .Where(item => (item.ProfileType == ProfileType.FG) == layout).Select(item => item.ObjectId).FirstOrDefault();
 string member = ${JSON.stringify(member)};
 var id = ${OBJECTS[kind]};
 if (id.IsNull) return new { missing = true, value = "", below = new List<string>() };
-object item = Transaction.GetObject(id, OpenMode.ForRead);
+object item = Transaction.GetObject(id, OpenMode.${mode});
 string failed = null;
 foreach (var step in member.Split('.', StringSplitOptions.RemoveEmptyEntries))
 {
     var first = step.EndsWith("[0]", StringComparison.Ordinal);
     try
     {
-        item = item.GetType().GetProperty(first ? step.Substring(0, step.Length - 3) : step).GetValue(item);
+        // By name: the script guard refuses the call written out.
+        item = step == "IsEditableFeature()" ? typeof(Feature).GetMethod("IsEditableFeature").Invoke(null, new object[] { id })
+            : item.GetType().GetProperty(first ? step.Substring(0, step.Length - 3) : step).GetValue(item);
         if (first) item = ((System.Collections.IEnumerable)item).Cast<object>().FirstOrDefault();
     }
     catch (System.Exception error) { failed = (error.InnerException ?? error).Message; }
@@ -166,6 +174,16 @@ if (failed == null && item != null && IsCivil(item.GetType()) && !item.GetType()
 var value = failed != null ? "error: " + failed : item == null ? "null" : Convert.ToString(item, System.Globalization.CultureInfo.InvariantCulture);
 return new { missing = false, value = value.Length > 200 ? value.Substring(0, 200) : value, below };`;
 
+/** Objects the generated drawing does not have. */
+const MAKE = {
+  featureLine: `var space = (BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(Database), OpenMode.ForWrite);
+var line = new Polyline3d(Poly3dType.SimplePoly, new Point3dCollection(new[] { new Point3d(0, 0, 100), new Point3d(20, 0, 101), new Point3d(40, 10, 102) }), false);
+var lineId = space.AppendEntity(line);
+Transaction.AddNewlyCreatedDBObject(line, true);
+var id = FeatureLine.Create("mcp_smoke_feature_line", lineId);
+return ((FeatureLine)Transaction.GetObject(id, OpenMode.ForRead)).Name;`,
+};
+
 const options = {};
 for (let index = 2; index < process.argv.length; index += 2) {
   const key = process.argv[index];
@@ -176,6 +194,9 @@ for (let index = 2; index < process.argv.length; index += 2) {
   else if (key === "--out") options.out = value;
   else if (key === "--each") options.each = value === "yes";
   else if (key === "--reads") options.reads = value === "yes";
+  else if (key === "--member") options.members = value.split(",");
+  else if (key === "--open") options.write = value === "write";
+  else if (key === "--make") options.make = value;
   else if (key === "--skip") options.skip = value.split(",");
   else if (key === "--bodies") options.bodies = value;
   else throw new Error(`Unknown option ${key} ${value ?? ""}`);
@@ -186,9 +207,12 @@ if (options.bodies) {
     fs.writeFileSync(path.join(options.bodies, `query.${kind}.passes.cs`), body(kind, null));
     fs.writeFileSync(path.join(options.bodies, `preview.${kind}.passes.cs`), body(kind, ""));
     fs.writeFileSync(path.join(options.bodies, `query.${kind}-one.passes.cs`), readBody(kind, "Points[0].Codes"));
+    fs.writeFileSync(path.join(options.bodies, `preview.${kind}-one.passes.cs`), readBody(kind, "Points[0].Codes", "ForWrite"));
   }
+  for (const [kind, code] of Object.entries(MAKE)) fs.writeFileSync(path.join(options.bodies, `write.make-${kind}.passes.cs`), code);
   process.exit(0);
 }
+if (options.make && !MAKE[options.make]) throw new Error(`Unknown kind ${options.make} to make; known: ${Object.keys(MAKE).join(", ")}`);
 if (!Number.isInteger(options.port)) throw new Error("--port is required.");
 if (!options.drawing || !isFixturePath(options.drawing)) throw new Error("--drawing must be a mcp_smoke*.dwg file.");
 const kinds = options.only ?? Object.keys(OBJECTS);
@@ -227,21 +251,24 @@ const read = async (kind) => {
 const change = (kind, which) => call("civil3d_execute", { code: body(kind, which), preview: true, changeItems: 1, description: `Preview check: ${kind}` });
 const differences = (before, after) => Object.keys(before).filter((key) => key in after && before[key] !== after[key]).map((key) => ({ path: key, before: before[key], after: after[key] }));
 
-const skipped = (name) => (options.skip ?? []).some((part) => name.endsWith(part));
+const skipped = (name) => (options.skip ?? []).some((part) => `.${name}`.endsWith(part));
 
 /** Reads the properties of one object one by one, each before the ones below it. */
 async function readEach(kind) {
   const entry = report.kinds[kind] = { reads: {}, reading: null };
-  const waiting = [""];
+  const waiting = options.members ? [...options.members] : [""];
   while (waiting.length > 0 && Object.keys(entry.reads).length < MOST_READS) {
     const member = waiting.shift();
     entry.reading = member;
     save();
-    console.log(`... ${kind}.${member}`);
-    const one = await call("civil3d_query", { code: readBody(kind, member) });
+    console.log(`... ${kind}.${member}${options.write ? " (open for write)" : ""}`);
+    const one = options.write
+      ? await call("civil3d_execute", { code: readBody(kind, member, "ForWrite"), preview: true, changeItems: 1, description: `Read check: ${kind}.${member}` })
+      : await call("civil3d_query", { code: readBody(kind, member) });
     if (one.missing) return console.log(`SKIP ${kind}: none in the drawing`);
     entry.reads[member] = one.value;
-    if (member.split(/[.[]/).length > 5) continue;
+    if (options.members) console.log(`    ${one.value}`);
+    if (options.members || member.split(/[.[]/).length > 5) continue;
     for (const name of one.below) {
       const next = name === "[0]" ? `${member}[0]` : member === "" ? name : `${member}.${name}`;
       // The first of a first would need a second index in one step; no Civil 3D list needs it.
@@ -263,6 +290,7 @@ try {
   const open = await call("civil3d_query", { code: "return new { databaseFilename = Database.Filename, fingerprintGuid = Database.FingerprintGuid };" });
   if (!samePath(open.databaseFilename, options.drawing)) throw new Error(`The active drawing is ${open.databaseFilename}.`);
   expectedDrawing = open;
+  if (options.make) await call("civil3d_execute", { code: MAKE[options.make], description: `Read check: make a ${options.make}` });
   for (const kind of kinds) {
     if (options.reads) {
       await readEach(kind);
@@ -317,5 +345,5 @@ try {
   await client.close().catch(() => {});
 }
 for (const item of report.stays) console.log(`STAYS ${item.kind} ${item.path}: ${item.before} -> set ${item.set}, after the preview ${item.after}`);
-console.log(`${options.reads ? "Nothing was changed." : `${report.stays.length} properties stay after a preview of their own.`} Report: ${reportFile}`);
+console.log(`${options.reads ? (options.make ? `The ${options.make} was drawn, nothing else was changed.` : "Nothing was changed.") : `${report.stays.length} properties stay after a preview of their own.`} Report: ${reportFile}`);
 process.exitCode = report.stopped ? 1 : 0;
