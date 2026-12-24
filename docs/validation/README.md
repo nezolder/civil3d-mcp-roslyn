@@ -29,6 +29,8 @@ date, and a newer record replaces its conclusions where the code changed.
 
 | Date | Record | Tested commit |
 | --- | --- | --- |
+| 2026-12-24 | [Write guard, last builds of PR #70: live checks, with a failed build in between](write-guard-bbe6760-2026-12-24.md) | `bbe6760`, `97ef1c4` |
+| 2026-12-23 | [Write guard, every call of a function: live check](write-guard-1226934-2026-12-23.md) | `1226934` |
 | 2026-12-22 | [Write guard for queries and previews, ten-sheet plot: live check](write-guard-a696440-2026-12-22.md) | `a696440` |
 | 2026-12-19 | [Corridor lessons: region findings and loaded add-ins, live check](corridor-lessons-1046bf9-2026-12-19.md) | `1046bf9` |
 | 2026-12-18 | [Setting-out points and moves in a preview: live check](stakeout-preview-move-be07ea8-2026-12-18.md) | `be07ea8` |
