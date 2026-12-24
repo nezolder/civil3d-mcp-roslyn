@@ -142,6 +142,10 @@ namespace RecipeFixtures
       var (one, road) = New();
       var corridor = AddCorridor(one);
       corridor.Baselines.Add(new() { Name = "Main", Alignment = road.AlignmentId, Profile = road.ObjectId });
+      // A second corridor carries the profile only on an offset baseline of one region.
+      var side = new Corridor { Name = "Side" };
+      one.CivilDoc.CorridorCollection.Add(one.Database.Add(0x18, side));
+      side.Baselines.Add(new() { Name = "Edge", BaselineRegions = { new() { OffsetBaselines = { new("Lane line", true, default), new("Kerb", false, default) { Profile = road.ObjectId } } } } });
       var untouched = road.PVIs[1].VerticalCurve;
       var remade = road.PVIs[3].VerticalCurve;
       one.Inputs["movePvis"] = new (double, double, double)[] { (120.0004, 120, 101.2) };
@@ -157,7 +161,19 @@ namespace RecipeFixtures
       Check(Near((double?)data["heightChange"]!["from"], 45) && Near((double?)data["heightChange"]!["to"], 220.8333333333)
         && Near((double?)data["heightChange"]!["largestRaise"]!["station"], 120) && Near((double?)data["heightChange"]!["largestRaise"]!["value"], 0.2)
         && data["heightChange"]!["largestLowering"] == null, "exact range and size of the height change: " + data["heightChange"]!.ToJsonString());
-      Check((string?)data["corridorsToRebuild"]![0]!["uses"]![0] == "baseline Main", "corridors on the profile are named");
+      Check((string?)data["corridorsToRebuild"]![0]!["uses"]![0] == "baseline Main"
+        && data["corridorsToRebuild"]!.AsArray().Count == 2 && (string?)data["corridorsToRebuild"]![1]!["uses"]![0] == "offset baseline on Edge" && (int?)data["corridorReadErrors"] == 0,
+        "corridors on the profile are named: " + data["corridorsToRebuild"]!.ToJsonString());
+
+      // Two PVIs within one tolerance: the nearest one gets the curve, not the first.
+      var (close, pair) = New();
+      close.Inputs["addPvis"] = new (double, double, double)[] { (120.5, 101.1, 0) };
+      Check((bool?)close.Read()["success"] == true, "a PVI beside another");
+      close.Inputs.Remove("addPvis");
+      close.Inputs["stationTolerance"] = 1.0;
+      close.Inputs["setCurves"] = new (double, double)[] { (120.5, 0.4) };
+      var set = close.Read();
+      Check((bool?)set["success"] == true && pair.PVIs[2].VerticalCurve == null && Near(pair.PVIs[3].VerticalCurve!.EndStation, 120.7), "the curve goes to the nearest PVI: " + set.ToJsonString());
 
       // What the recipe returns must be what the check recipe verifies.
       var check = recipes.Create("profiles/profile_design_check");

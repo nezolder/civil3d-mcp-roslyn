@@ -207,8 +207,9 @@ else
     var curvesSet = new HashSet<int>();
     foreach (var set in setCurves)
     {
-        var i = plan.FindIndex(p => Math.Abs(p.station - set.station) <= stationTolerance);
-        if (i < 0) return RejectWrite("No PVI of the edited profile at a setCurves station.", new { set.station, pvis = plan.OrderBy(p => Math.Abs(p.station - set.station)).Take(3).Select(p => p.station).ToList() });
+        // The nearest one: a large tolerance can cover two PVIs.
+        var i = Enumerable.Range(0, plan.Count).OrderBy(k => Math.Abs(plan[k].station - set.station)).First();
+        if (Math.Abs(plan[i].station - set.station) > stationTolerance) return RejectWrite("No PVI of the edited profile at a setCurves station.", new { set.station, pvis = plan.OrderBy(p => Math.Abs(p.station - set.station)).Take(3).Select(p => p.station).ToList() });
         if (!curvesSet.Add(i) || plan[i].from < 0) return RejectWrite("The curve of this PVI is already given.", new { set.station });
         plan[i] = (plan[i].from, plan[i].station, plan[i].elevation, set.curveLength > 0 ? curveMode : "none", set.curveLength);
     }
@@ -415,7 +416,11 @@ foreach (ObjectId id in CivilDoc.CorridorCollection)
     try
     {
         foreach (Baseline baseline in corridor.Baselines)
+        {
             if (!baseline.IsFeatureLineBased() && baseline.ProfileId == profileId) uses.Add("baseline " + baseline.Name);
+            if (baseline.BaselineRegions.Cast<BaselineRegion>().Any(region => region.OffsetBaselines.Cast<OffsetBaseline>().Any(offset => !offset.IsFeatureLineBased() && offset.ProfileId == profileId)))
+                uses.Add("offset baseline on " + baseline.Name);
+        }
         if (corridor.GetTargets().Cast<SubassemblyTargetInfo>().Any(t => t.TargetIds.Contains(profileId))) uses.Add("elevation target");
     }
     catch (System.Exception ex) when (ex is not OperationCanceledException) { readErrors++; uses.Add("unreadable: " + ex.GetType().Name); }
