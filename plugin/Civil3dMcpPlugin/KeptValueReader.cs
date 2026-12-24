@@ -121,6 +121,21 @@ internal static class KeptValueReader
   private static void VisitRegion(Corridor corridor, BaselineRegion region, string place, Reading reading)
   {
     var guid = region.RegionGUID.ToString();
+    // The targets and the distances apart: when one fails, the other is still set back.
+    reading.Try(() => VisitTargets(corridor, region, guid, place, reading));
+    reading.Try(() =>
+    {
+      var spacing = region.AppliedAssemblySetting;
+      // The curve rule was seen to change only together with the distances, so it comes first.
+      reading.One(corridor, guid, place, "CorridorAlongCurvesOption", spacing.CorridorAlongCurvesOption,
+        value => spacing.CorridorAlongCurvesOption = Enum.Parse<Autodesk.Civil.CorridorAlongCurveOption>(value));
+      reading.One(corridor, guid, place, "MODAlongCurves", spacing.MODAlongCurves, value => spacing.MODAlongCurves = Number(value));
+      reading.One(corridor, guid, place, "MODAlongTargetCurves", spacing.MODAlongTargetCurves, value => spacing.MODAlongTargetCurves = Number(value));
+    });
+  }
+
+  private static void VisitTargets(Corridor corridor, BaselineRegion region, string guid, string place, Reading reading)
+  {
     var slots = region.GetTargets();
     var slotNumber = 0;
     var changed = false;
@@ -129,24 +144,17 @@ internal static class KeptValueReader
       slotNumber++;
       var part = string.Create(CultureInfo.InvariantCulture, $"{guid}/{slotNumber}/{slot.SubassemblyName}/{slot.TargetType}");
       var where = string.Create(CultureInfo.InvariantCulture, $"{place}, slot {slotNumber} ({slot.SubassemblyName}, {slot.TargetType})");
-      var ids = slot.TargetIds.Cast<ObjectId>().ToList();
-      changed |= reading.Visit(corridor, part, where, "targets", ids.Select(id => id.Handle.ToString()).ToList(), isList: true,
-        handles => slot.TargetIds = reading.Objects(handles));
-      // Which of several targets counts; Civil 3D has the choice only then.
-      if (ids.Count > 1)
-      {
-        changed |= reading.One(corridor, part, where, "targetToOption", slot.TargetToOption,
-          value => slot.TargetToOption = Enum.Parse<SubassemblyTargetToOption>(value));
-      }
+      changed |= reading.Visit(corridor, part, where, "targets", slot.TargetIds.Cast<ObjectId>().Select(id => id.Handle.ToString()).ToList(),
+        isList: true, handles => slot.TargetIds = reading.Objects(handles));
+      // Which of several targets counts. With fewer than two the API throws, also when the list was cut just now.
+      if (slot.TargetIds.Count < 2) continue;
+      changed |= reading.One(corridor, part, where, "targetToOption", slot.TargetToOption,
+        value => slot.TargetToOption = Enum.Parse<SubassemblyTargetToOption>(value));
+      if (slot.TargetType != SubassemblyLogicalNameType.Offset) continue;
+      changed |= reading.One(corridor, part, where, "useSameSideTarget", slot.UseSameSideTarget,
+        value => slot.UseSameSideTarget = value == bool.TrueString);
     }
     if (changed) region.SetTargets(slots);
-
-    var spacing = region.AppliedAssemblySetting;
-    // The curve rule was seen to change only together with the distances, so it comes first.
-    reading.One(corridor, guid, place, "CorridorAlongCurvesOption", spacing.CorridorAlongCurvesOption,
-      value => spacing.CorridorAlongCurvesOption = Enum.Parse<Autodesk.Civil.CorridorAlongCurveOption>(value));
-    reading.One(corridor, guid, place, "MODAlongCurves", spacing.MODAlongCurves, value => spacing.MODAlongCurves = Number(value));
-    reading.One(corridor, guid, place, "MODAlongTargetCurves", spacing.MODAlongTargetCurves, value => spacing.MODAlongTargetCurves = Number(value));
   }
 
   private static void VisitEntities(Alignment alignment, Reading reading)

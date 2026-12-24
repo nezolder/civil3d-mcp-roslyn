@@ -113,7 +113,8 @@ var edges = stations.Distinct().Select(station => corridor.Baselines[0].GetAppli
 return new
 {
     corridorText = corridor.Description, regionName = region.Name,
-    targets = region.GetTargets().Cast<SubassemblyTargetInfo>().Select(t => t.SubassemblyName + "|" + t.TargetType + "|" + string.Join("+", t.TargetIds.Cast<ObjectId>().Select(id => id.Handle.ToString()))).ToList(),
+    targets = region.GetTargets().Cast<SubassemblyTargetInfo>().Select(t => t.SubassemblyName + "|" + t.TargetType + "|" + string.Join("+", t.TargetIds.Cast<ObjectId>().Select(id => id.Handle.ToString()))
+        + (t.TargetIds.Count < 2 ? "" : "|" + t.TargetToOption + "|" + (t.TargetType.ToString() == "Offset" ? t.UseSameSideTarget.ToString() : ""))).ToList(),
     options = s.CorridorAlongCurvesOption + "|" + s.TargetCurveOption, tangents = s.FrequencyAlongTangents, curves = s.FrequencyAlongCurves, spirals = s.FrequencyAlongSpirals, profileCurves = s.FrequencyAlongProfileCurves,
     targetCurves = s.FrequencyAlongTargetCurves, midOrdinate = s.MODAlongCurves, midOrdinateTargets = s.MODAlongTargetCurves,
     points = s.AppliedAtHorizontalGeometryPoints + "|" + s.AppliedAtSuperelevationCriticalPoints + "|" + s.AppliedAtProfileGeometryPoints + "|" + s.AppliedAtProfileHighLowPoints,
@@ -355,6 +356,13 @@ async function rolledBack(id, args) {
   print(id, { left: differences(before, await state()), ...(reply.isError ? { error: `${reply.error.code}: ${reply.error.message}`.slice(0, 200) } : {}),
     valuesSetBack, notRestored, valuesUnread, rolledBack: changes?.rolledBack, dbmod: [dbmodBefore, dbmodAfter], ms });
 }
+/** What a rebuild makes of the corridor, against the state before it and against the first one. */
+async function rebuiltAfter(id, first) {
+  const before = await state();
+  await write("rebuild");
+  const rebuilt = await state();
+  print(id, { changed: differences(before, rebuilt), againstTheFirst: differences(first, rebuilt) });
+}
 async function reset(id, first) {
   await write("reset", { text: first.corridorText ?? "", region: first.regionName, end: first.end, tangents: first.tangents, rule: first.options.split("|")[0],
     highLow: first.points.split("|")[3].toLowerCase(), midOrdinate: first.midOrdinate, midOrdinateTargets: first.midOrdinateTargets });
@@ -434,10 +442,7 @@ async function corridorCases(road, first) {
   }
   await undone("K2 a target with its rebuild", [["targetAndRebuild", near]]);
   // Does the next rebuild build the target that was taken back?
-  const beforeRebuild = await state();
-  await write("rebuild");
-  const rebuilt = await state();
-  print("K2b a rebuild after that undo", { changed: differences(beforeRebuild, rebuilt), asAtFirst: Object.keys(differences(first, rebuilt)).length === 0 });
+  await rebuiltAfter("K2b a rebuild after that undo", first);
   await reset("K2", first);
   await undone("K3 a target, then a rebuild as a second write", [["target", near], ["rebuild"]]);
   await reset("K3", first);
@@ -452,8 +457,10 @@ async function corridorCases(road, first) {
   await undone("K7 both mid-ordinate distances with a rebuild", [["midOrdinateAndRebuild"]]);
   await reset("K7", first);
   await undone("K8 spacing, curve rule and profile points with a rebuild", [["spacingAndRebuild"]]);
+  await rebuiltAfter("K8b a rebuild after that undo", first);
   await reset("K8", first);
   await undone("K9 the end of the region and a station with a rebuild", [["endAndRebuild"]]);
+  await rebuiltAfter("K9b a rebuild after that undo", first);
   await reset("K9", first);
   await undone("K10 a rebuild alone", [["rebuild"]]);
   await reset("K10", first);
@@ -473,7 +480,17 @@ async function corridorCases(road, first) {
   await rolledBack("P7 preview: another target in place of one", preview(body("targetAndRebuild", far)));
   await rolledBack("P8 preview: the recipe takes the target away", preview("set_corridor_region_targets", { ...slot, mode: "clear" }));
   await rolledBack("P9 preview: a second target beside it", preview("set_corridor_region_targets", { ...slot, mode: "add", targetHandles: [road.far], targetToOption: "Farthest" }));
+  const both = { ...slot, mode: "add", targetHandles: [road.far], targetToOption: "Farthest", useSameSideTarget: "true" };
+  await must("civil3d_execute", { skill: "set_corridor_region_targets", params: both, description: "Undo leftovers: two targets" });
+  await rolledBack("P10 preview: both targets taken away", preview("set_corridor_region_targets", { ...slot, mode: "clear" }));
+  await rolledBack("P11 preview: one of two targets taken away", preview("set_corridor_region_targets", { ...slot, mode: "remove", targetHandles: [road.near] }));
+  await rolledBack("P12 preview: the other choice between two targets", preview("set_corridor_region_targets", { ...slot, targetHandles: [road.near, road.far], targetToOption: "Nearest", useSameSideTarget: "false" }));
+  await undone("K14 one target in place of two", [["targetAndRebuild", near]]);
   await reset("P9", first);
+  // The same in a drawing without unsaved changes: the mark should be gone again.
+  await write("rebuild", {}, { saveDrawing: true });
+  await pause(4000);
+  await rolledBack("P13 preview in a saved drawing: a target with its rebuild", preview(body("targetAndRebuild", near)));
 
   // Saved with the undone write in it, then undone and saved again; a copy is opened to see what the file holds.
   await pause(4000);
