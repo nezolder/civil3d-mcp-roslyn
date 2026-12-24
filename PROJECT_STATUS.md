@@ -8,10 +8,11 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
 
-The [check on `1226934`](docs/validation/write-guard-1226934-2026-12-23.md) passed the smoke test (60
+The [check on `bbe6760`](docs/validation/write-guard-bbe6760-2026-12-24.md) passed the smoke test (60
 cases, the known X4 warning) and all 21 cases of the write guard check on Civil 3D 2025.2.6: a
 function that changes a profile before and after the upgrade is refused, a right script with
-functions runs in a preview and leaves nothing.
+functions runs in a preview and leaves nothing. A build before it, `acd2cfe`, had failed one of these
+cases live; the scripts of that check are part of the offline tests since.
 
 The [check on `a696440`](docs/validation/write-guard-a696440-2026-12-22.md) proved on Civil 3D
 2025.2.6 that a change made through a Civil object open for read survives the rollback of a query or
@@ -104,7 +105,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Live 20428f9 and 174834f, 23/23 road controls each. Two extra 29/29 runs with earthwork on 174834f | Cause of X4, intermittent V2 and V3 failures on d67e5bc, other templates |
 | `road_samples` | Live active and saved grid at three stations by two offsets. Offline 300 station equation sequences, interval grids and incomplete coverage | Native equation fields, ambiguous XY projection and grade conventions in project data |
 | Change list, preview, session token | Live: the right objects for plain entities, layers, alignments, profiles and TIN surfaces; a preview that leaves nothing, also after 3D polylines; requests without the token refused | Corridors and sample lines in the list; Undo after a preview; a failed commit; the two switches that turn the token and the notifications off |
-| What a query and a preview may change (`CivilWriteGuard`) | Live on a696440: a profile's grade points in a query and a preview, through a list and a function, a transaction of the script's own, a commit by the script; a preview through an object open for write taken back; a real write. Live on 1226934 as well, with functions that are called several times. Offline: 193 script shapes as query, preview and write against the 2025 metadata, every recipe, on Roslyn 4.12 and 4.0.1 | The changes after 1226934 live (an argument that sets the variable the call upgrades, tuples, classes in a script); other Civil objects live; false alarms in real use; writes hidden behind reflection or `dynamic` |
+| What a query and a preview may change (`CivilWriteGuard`) | Live on a696440: a profile's grade points in a query and a preview, through a list and a function, a transaction of the script's own, a commit by the script; a preview through an object open for write taken back; a real write. Live on 1226934 and bbe6760 as well, with functions that are called several times. Offline: 200 script shapes as query, preview and write against the 2025 metadata, every recipe, on Roslyn 4.12 and 4.0.1 | An argument that sets the variable the call upgrades, tuples and classes in a script live; other Civil objects live; false alarms in real use; writes hidden behind reflection or `dynamic` |
 | Saving, and saving until the drawing stays clean | Live: a host-managed save with an independent readback, and one extra save when Civil 3D re-marked the drawing right after it | Re-marking that comes much later (section views after about 30 s) |
 | Backup reuse and thinning | Live with a rule set for the test: reuse, thinning in the default and a requested folder, a hand-made file left alone, a UNC path | The default rule's day arithmetic in Civil 3D; the size limit; a real network drive; two instances at once |
 | Reading a saved file, switching drawings, open drawing list | Live W2 file reads and read-only activation, status listed both drawings. On 20428f9 X4 found DBMOD 1 at entry after a cached 0. Offline checks cover writes following a stale clean snapshot | When and why the destination became modified, opening for writing, an unreadable or busy file |

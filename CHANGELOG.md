@@ -35,24 +35,29 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 - **Classes in a script.** Accessors, operators, constructors and the methods that only the
   framework calls (`Dispose`, `Compare` for a sort) run where their name does not stand. When such a
   member changes more than its own variables, nothing in that script counts as surely upgraded: a
-  change gets the note instead of passing without one.
+  change gets the note instead of passing without one. An upgrade through a field, in a method of
+  its class, leaves the same doubt; a right script was refused before.
+- **The live check's scripts are tested offline too.** `npm run test:skills` judges every script of
+  `scripts/live-checks/write-guard-and-plot.mjs` the way the live run expects it.
 
-**Evidence boundaries.** Live on `1226934`, Civil 3D 2025.2.6
+**Evidence boundaries.** Live on `bbe6760`, Civil 3D 2025.2.6
+([record](docs/validation/write-guard-bbe6760-2026-12-24.md)), and before on `1226934`
 ([record](docs/validation/write-guard-1226934-2026-12-23.md)): the smoke test (60 passed, the known
 X4 warning) and all 21 cases of `scripts/live-checks/write-guard-and-plot.mjs`, among them the two
 new ones: the function called before and after the upgrade is refused (G2d), the right script with
-functions runs and leaves nothing (G4d). After that build the review brought more changes: an
-argument that sets the variable the same call upgrades (`Up(p, p = other)`), objects set into a
-part of a tuple, and classes the script declares. Those are proven offline only.
+functions runs and leaves nothing (G4d). A build in between, `acd2cfe`, failed G2d live although
+every offline check had passed: a function named `Add` got a note instead of a refusal, and the
+change stayed in the drawing. The arguments that set the upgraded variable, the parts of tuples and
+the classes in a script are proven offline only.
 
-Offline: 193 script shapes (83 before), each as query, preview and write, against the Civil 3D 2025
+Offline: 200 script shapes (83 before), each as query, preview and write, against the Civil 3D 2025
 metadata, and all 70 recipes, on Roslyn 4.12 and 4.0.1. A throwaway tool, not part of the
 repository, also made random scripts, really ran them on stand-in types that record whether an
 object was open for write, and compared that with the verdict of the guard. It found many of the
 shapes above; seven came from the review of the pull request. On the finished code, 3630 such scripts
 showed no wrong change that passed without a refusal or a note, and no right one that was refused;
-about one in five got a note although nothing was wrong with it. Such a run covers only the kinds of
-script the tool can write. The guard stays a check of the script's text, not a proof.
+about three in ten got a note although nothing was wrong with them. Such a run covers only the kinds
+of script the tool can write. The guard stays a check of the script's text, not a proof.
 
 ## 2026-12-21 · Write guard for queries and previews, readiness for .NET 10
 
