@@ -213,7 +213,9 @@ if (plan.Select(p => p.type).Distinct().Count() > 1)
 
 var writeOptions = targetToOption.Length > 0 || useSameSideTarget.Length > 0;
 var changes = plan.Where(p => writeOptions || !p.before.SequenceEqual(p.after)).ToList();
-if (changes.Count > 0)
+// An earlier call may have left the corridor out of date, so a requested rebuild does not depend on a change in this one.
+var build = rebuild && (changes.Count > 0 || corridor.IsOutOfDate);
+if (changes.Count > 0 || build)
 {
     var writable = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForWrite);
     BaselineRegion RegionOf(Guid baselineGuid, Guid regionGuid)
@@ -261,7 +263,7 @@ if (changes.Count > 0)
         }
     }
     CheckTargets("after the edit");
-    if (rebuild)
+    if (build)
     {
         writable.Rebuild();
         CheckTargets("after the rebuild");
@@ -275,7 +277,7 @@ return new
     regionsMatched, mappingsMatched = plan.Count, mappingsChanged = changes.Count,
     otherMappingsKept = state.Values.Sum(v => v.Count) - plan.Count,
     targets = given.Select(g => new { handle = Hex(g.id), g.type }).ToList(),
-    rebuilt = rebuild && changes.Count > 0, corridorOutOfDate = result.IsOutOfDate,
+    rebuilt = build, corridorOutOfDate = result.IsOutOfDate,
     mappingsListed = Math.Min(plan.Count, 100),
     mappings = plan.Take(100).Select(p => new
     {

@@ -188,6 +188,8 @@ foreach (var corridorId in corridorIds)
                         targetCurves = setting.FrequencyAlongTargetCurves,
                         curveOption = setting.CorridorAlongCurvesOption.ToString(),
                         midOrdinateAlongCurves = setting.MODAlongCurves,
+                        targetCurveOption = setting.TargetCurveOption.ToString(),
+                        midOrdinateAlongTargetCurves = setting.MODAlongTargetCurves,
                         atHorizontalGeometryPoints = setting.AppliedAtHorizontalGeometryPoints,
                         atSuperelevationCriticalPoints = setting.AppliedAtSuperelevationCriticalPoints,
                         atProfileGeometryPoints = setting.AppliedAtProfileGeometryPoints,

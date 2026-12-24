@@ -105,7 +105,10 @@ public sealed partial class BaselineRegion
   public string Name { get; init; } = "Start";
   public Guid RegionGUID { get; init; } = Guid.NewGuid();
   public double StartStation { get; init; }
-  public double EndStation { get; init; } = 100;
+  private double _end = 100;
+  /// <summary>Each end that is set, with the end that Civil 3D keeps.</summary>
+  public Func<double, double>? OnEndSet { get; set; }
+  public double EndStation { get => _end; set => _end = OnEndSet?.Invoke(value) ?? value; }
   public ObjectId AssemblyId { get; set; }
   public bool IsProcessed => NeedsProcessing;
   public bool NeedsProcessing { get; set; } = true;
@@ -155,13 +158,12 @@ public sealed class AssemblySettings
     FrequencyAlongProfileCurves, FrequencyAlongTargetCurves, MODAlongTargetCurves;
   /// <summary>What a save keeps. In Civil 3D it can differ from what a new corridor shows, and the distance that is already shown is not written.</summary>
   public (CorridorAlongCurveOption Rule, double Distance) Saved { get; private set; }
-  public Action? OnRuleSet { get; set; }
   private CorridorAlongCurveOption _rule;
   private double _distance;
   public CorridorAlongCurveOption CorridorAlongCurvesOption
   {
     get => _rule;
-    set { _rule = value; Saved = (value, Saved.Distance); OnRuleSet?.Invoke(); }
+    set { _rule = value; Saved = (value, Saved.Distance); }
   }
   public double MODAlongCurves
   {
@@ -267,15 +269,22 @@ internal static partial class Cases
     Check(rebuilt["builtStationsBefore"] == null && rebuilt["builtStationsAfter"] == null
       && (int?)rebuilt["stationReadErrorsAfter"] == 1, "an unreadable branch cannot report zero or a partial sum as total");
     var aimed = new BaselineRegion { Targets = [new() { TargetIds = new([rebuild.Database.Add(0x30, new Polyline3d())]) }] };
-    road.Baselines[1].BaselineRegions.AddRange([aimed, new() { Name = "Open", Targets = [new()] }]);
+    road.Baselines[1].BaselineRegions.AddRange([aimed, new() { Name = "Open", Targets = [new()] },
+      new() { Name = "Leftover", StartStation = 100, EndStation = 100, Targets = [new() { TargetIds = new([new ObjectId(new(0x30))]) }] }]);
     rebuild.Inputs["rereadTargets"] = true;
-    aimed.AppliedAssemblySetting.OnRuleSet = () => road.IsOutOfDate = true;
+    var ends = new List<double>();
+    aimed.OnEndSet = end => { ends.Add(end); road.IsOutOfDate = true; return end; };
     Check(((string?)rebuild.Read()["error"])!.Contains("onlyOutOfDate") && road.Rebuilds == 1, "targets read again only on request for every corridor");
     rebuild.Inputs["onlyOutOfDate"] = false;
     rebuilt = rebuild.Read()["corridors"]![0]!;
     Check((bool?)rebuilt["wasOutOfDate"] == false && (int?)rebuilt["regionsReread"] == 1 && aimed.TargetWrites == 0
-      && road.Rebuilds == 2, "a region with targets is built anew, one without is not marked: " + rebuilt.ToJsonString());
-    aimed.AppliedAssemblySetting.OnRuleSet = null;
+      && ends.SequenceEqual([99.99, 100]) && road.Rebuilds == 2, "a region with targets is built anew, one without targets or length is not marked: " + rebuilt.ToJsonString());
+    aimed.OnEndSet = end => { road.IsOutOfDate = true; return end - 1e-11; };
+    try { rebuild.Read(); Check(false, "an inexact end passed"); }
+    catch (InvalidOperationException ex) { Check(ex.Message.Contains("its own stations") && road.Rebuilds == 2, "an end that does not come back: " + ex.Message); }
+    road.IsOutOfDate = false;
+    aimed.OnEndSet = null;
+    aimed.EndStation = 100;
     try { rebuild.Read(); Check(false, "a corridor that stayed up to date passed"); }
     catch (InvalidOperationException ex) { Check(ex.Message.Contains("kept the corridor up to date"), "a corridor that would not be built anew: " + ex.Message); }
     Console.WriteLine("PASS mixed baselines, nested regions, full finding and usage counts, unknown station totals");

@@ -165,6 +165,11 @@ internal static partial class Cases
     input["rebuild"] = true;
     data = model.Read();
     Check(Slots(a) == "33|30||33" && (bool?)data["rebuilt"] == true && corridor.Rebuilds == 1, "a removed target with a rebuild: " + data.ToJsonString());
+    // Nothing to change, but an earlier call left the corridor out of date.
+    Check((bool?)model.Read()["rebuilt"] == false && corridor.Rebuilds == 1, "an up-to-date corridor without a change is not built again");
+    corridor.IsOutOfDate = true;
+    data = model.Read();
+    Check((int?)data["mappingsChanged"] == 0 && (bool?)data["rebuilt"] == true && corridor.Rebuilds == 2 && !corridor.IsOutOfDate, "a requested rebuild of an outdated corridor needs no change: " + data.ToJsonString());
     input["mode"] = "clear";
     input["logicalName"] = "SurfaceTarget";
     input["targetHandles"] = Array.Empty<string>();
@@ -227,6 +232,9 @@ internal static partial class Cases
     input.Remove("curveRule");
     data = model.Read();
     Check((int?)data["regionsChanged"] == 0 && (int?)data["regionsWritten"] == 0 && corridor.Rebuilds == 1, "a second identical call writes nothing: " + data.ToJsonString());
+    corridor.IsOutOfDate = true;
+    data = model.Read();
+    Check((int?)data["regionsWritten"] == 0 && (bool?)data["rebuilt"] == true && corridor.Rebuilds == 2 && !corridor.IsOutOfDate, "a requested rebuild of an outdated corridor needs no change: " + data.ToJsonString());
     // A new corridor shows a rule and a distance that the file does not hold.
     set.Show(CorridorAlongCurveOption.CurveByCurvature, 0.2);
     foreach (var name in new[] { "atPoints", "rebuild", "alongTangents" }) input.Remove(name);

@@ -4,7 +4,7 @@
 // drawing that the live smoke test made (it needs the smoke test's ground surface).
 //
 //   npm run build
-//   node scripts/live-checks/corridor-target-kinds.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only targets,surface,offset,spirals,undo,reference]
+//   node scripts/live-checks/corridor-target-kinds.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only targets,reread,surface,offset,spirals,undo,reference]
 //   node scripts/live-checks/corridor-target-kinds.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It makes its own objects, all named MCP_Gap_<time>, and saves them in the throwaway drawing.
@@ -12,6 +12,8 @@
 //   T  targets: offset alignment, own alignment, profile of the axis and of the other alignment, feature
 //      lines without and with arcs, 2D polylines; each built edge is measured without a recipe as well.
 //      Then the targets move, and wrong targets are refused
+//   X  reread: a 3D polyline moves unnoticed; which change of the region makes Civil 3D build it anew,
+//      and does the region keep its sections and settings
 //   G  surface: a daylight subassembly on the ground plane, then on another surface
 //   O  offset: an assembly with an offset assembly, its slots, its baseline and what the recipes say of it
 //   R  spirals: spacing on spirals, sections at superelevation stations and on target curves, a profile
@@ -106,6 +108,8 @@ if ($spacing > 0)
     var setting = region.AppliedAssemblySetting;
     setting.CorridorAlongCurvesOption = CorridorAlongCurveOption.CurveAtIncrement;
     setting.FrequencyAlongTangents = setting.FrequencyAlongCurves = setting.FrequencyAlongSpirals = setting.FrequencyAlongProfileCurves = $spacing;
+    // Link codes exist only after the first build.
+    corridor.Rebuild();
     var top = corridor.CorridorSurfaces.Add("$prefix_$name_Top");
     top.AddLinkCode("Top", true);
 }
@@ -154,6 +158,53 @@ var points = line.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints);
 for (var i = 0; i < points.Count; i++) line.SetPointElevation(i, points[i].Z + $by);
 return new { points = points.Count, corridorOutOfDate = ((Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead)).IsOutOfDate };`],
 
+  liftSpatial: ["write", `${ID}var line = (Polyline3d)Transaction.GetObject(Id("$line"), OpenMode.ForWrite);
+var n = 0;
+foreach (ObjectId id in line)
+{
+    var vertex = (PolylineVertex3d)Transaction.GetObject(id, OpenMode.ForWrite);
+    vertex.Position += new Vector3d(0, 0, $by);
+    n++;
+}
+return new { points = n, corridorOutOfDate = ((Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead)).IsOutOfDate };`],
+
+  // One way to make Civil 3D take a region as changed, then a rebuild. Everything is put back to what it was.
+  mark: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
+var region = corridor.Baselines[0].BaselineRegions[0];
+var setting = region.AppliedAssemblySetting;
+var (start, end, tangents, rule) = (region.StartStation, region.EndStation, setting.FrequencyAlongTangents, setting.CorridorAlongCurvesOption);
+var sections = region.SortedStations().Length;
+var was = corridor.IsOutOfDate;
+var ways = new Dictionary<string, Action>
+{
+    ["nothing"] = () => { },
+    ["endStation"] = () => { region.EndStation = end - 0.01; region.EndStation = end; },
+    ["station"] = () => { region.AddStation(start + 1.2345, "MCP"); region.DeleteStation(start + 1.2345); },
+    ["processing"] = () => { region.NeedsProcessing = false; region.NeedsProcessing = true; },
+    ["spacing"] = () => { setting.FrequencyAlongTangents = tangents * 2; setting.FrequencyAlongTangents = tangents; },
+    ["rule"] = () => { setting.CorridorAlongCurvesOption = rule == CorridorAlongCurveOption.CurveBoth ? CorridorAlongCurveOption.CurveAtIncrement : CorridorAlongCurveOption.CurveBoth; setting.CorridorAlongCurvesOption = rule; },
+    ["targets"] = () =>
+    {
+        var kept = region.GetTargets();
+        var empty = region.GetTargets();
+        foreach (SubassemblyTargetInfo info in empty) if (info.TargetIds.Count > 0) info.TargetIds = new ObjectIdCollection();
+        region.SetTargets(empty);
+        region.SetTargets(kept);
+    },
+};
+ways["$way"]();
+var marked = corridor.IsOutOfDate;
+corridor.Rebuild();
+return new { was, marked, sectionsBefore = sections, sectionsAfter = region.SortedStations().Length, sameEnds = region.StartStation == start && region.EndStation == end,
+    added = region.AdditionalStations().Length, targets = region.GetTargets().Cast<SubassemblyTargetInfo>().Sum(t => t.TargetIds.Count), regions = corridor.Baselines[0].BaselineRegions.Count };`],
+
+  // What the calls of corridor_target_audit give for each kind of line.
+  curveCalls: ["query", `${ID}object Read(Func<object> value) { try { return value(); } catch (System.Exception ex) when (ex is not OperationCanceledException) { return ex.GetType().Name + ": " + ex.Message; } }
+return new[] { $handles }.Select(handle => (Curve)Transaction.GetObject(Id(handle), OpenMode.ForRead)).Select(c => new { type = c.GetType().Name, start = Read(() => c.StartParam), end = Read(() => c.EndParam),
+    length = Read(() => c.GetDistanceAtParameter(c.EndParam)), first = Read(() => c.GetPointAtDist(0).ToString()), middle = Read(() => c.GetPointAtDist(c.GetDistanceAtParameter(c.EndParam) / 2).ToString()),
+    last = Read(() => c.GetPointAtDist(c.GetDistanceAtParameter(c.EndParam)).ToString()), endPoint = Read(() => c.EndPoint.ToString()),
+    parameters = Read(() => string.Join(" ", Enumerable.Range(0, 7).Select(i => c.GetPointAtParameter(c.StartParam + (c.EndParam - c.StartParam) * i / 6).ToString()))) }).ToList();`],
+
   widerOffset: ["write", `${ID}var line = (Alignment)Transaction.GetObject(Id("$other"), OpenMode.ForWrite);
 line.OffsetAlignmentInfo.NominalOffset = $by;
 return new { offset = line.OffsetAlignmentInfo.NominalOffset, corridorOutOfDate = ((Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead)).IsOutOfDate };`],
@@ -190,6 +241,7 @@ foreach (var className in new[] { "DaylightStandard", "DaylightGeneral", "Daylig
         .Select(t => new { t.LogicalName, type = t.TargetType.ToString(), t.SubassemblyName, t.AssemblyGroupName }).ToList();
     tried.Add(new { className, error = slots.Any(s => s.type == "Surface") ? null : "no surface slot" });
     if (!slots.Any(s => s.type == "Surface")) continue;
+    corridor.Rebuild();
     var top = corridor.CorridorSurfaces.Add("$prefix_SlopeTop");
     top.AddLinkCode("Top", true);
     corridor.Rebuild();
@@ -267,7 +319,10 @@ foreach (AppliedSubassembly part in corridor.Baselines[0].GetAppliedAssemblyAtSt
     var name = Read(() => ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(part.SubassemblyId, OpenMode.ForRead)).Name);
     parts.Add(new { name, points = part.Points.Cast<CalculatedPoint>().Select(p => new { codes = string.Join("+", p.CorridorCodes.Cast<string>()), offset = p.StationOffsetElevationToBaseline.Y, z = p.XYZ.Z }).ToList() });
 }
-return new { corridor.IsOutOfDate, slots, offsets, station, parts };`],
+var assembly = (Assembly)Transaction.GetObject(region.AssemblyId, OpenMode.ForRead);
+var groups = assembly.OffsetAssemblies.Cast<OffsetAssembly>().Select(o => new { o.Name, offset = o.Offset.ToString(), groups = o.Groups.Cast<AssemblyGroup>().Select(g => new { g.Name, parts = g.GetSubassemblyIds().Cast<ObjectId>()
+    .Select(id => ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForRead)).Name).ToList() }).ToList() }).ToList();
+return new { corridor.IsOutOfDate, slots, corridorSlots = corridor.GetTargets().Count, groups, offsets, station, parts };`],
 
   // The parts of an alignment and its critical stations.
   axisParts: ["query", `${ID}var axis = (Alignment)Transaction.GetObject(Id("$alignment"), OpenMode.ForRead);
@@ -351,8 +406,8 @@ return true;`],
   reference: ["write", `var shortcuts = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "AeccDataShortcutMgd")?.GetType("Autodesk.Civil.DataShortcuts.DataShortcuts")
     ?? Type.GetType("Autodesk.Civil.DataShortcuts.DataShortcuts, AeccDataShortcutMgd");
 if (shortcuts == null) return RejectWrite("AeccDataShortcutMgd is not loaded.");
-var kinds = shortcuts.Assembly.GetType("Autodesk.Civil.DataShortcuts.DataShortcutEntityType");
-var create = shortcuts.GetMethod("CreateReference", new[] { typeof(Database), typeof(string), typeof(string), kinds });
+var create = shortcuts.GetMethods().First(m => m.Name == "CreateReference" && m.GetParameters().Length == 4 && m.GetParameters()[1].ParameterType == typeof(string));
+var kinds = create.GetParameters()[3].ParameterType;
 var made = new List<object>();
 foreach (var (name, kind) in new[] { $wanted })
 {
@@ -366,9 +421,9 @@ foreach (var (name, kind) in new[] { $wanted })
 return made;`],
 };
 
-const GROUPS = ["targets", "surface", "offset", "spirals", "undo", "reference"];
+const GROUPS = ["targets", "reread", "surface", "offset", "spirals", "undo", "reference"];
 const options = parseArguments({ name: NAME, groups: GROUPS, bodies: BODIES, sample: {
-  prefix: "X", surface: "X", alignment: "1F", profile: "1F", corridor: "1F", name: "Main", y: "2650", spacing: "5.0", other: "1F", levels: "1F", line: "1F", side: "1", code: "ETW", by: "0.25",
+  prefix: "X", surface: "X", alignment: "1F", profile: "1F", corridor: "1F", name: "Main", y: "2650", spacing: "5.0", other: "1F", levels: "1F", line: "1F", side: "1", code: "ETW", by: "0.25", way: "endStation",
   stations: "1.0, 2.0", handles: '"1F"', source: "C:\\x.dwg", wanted: '("a", "Alignment"), ("b", "Surface")' } });
 
 await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (live) => {
@@ -455,6 +510,8 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       return [rows.every((row) => row.ok) && same(before, (await audit(road.corridor)).targetMappings.map((slot) => slot.targets.map((t) => t.handle))), { rows }];
     });
 
+    await note("T9b the calls behind a projected target", () => read("curveCalls", { handles: [lines.plan, lines.old, lines.spatial].map((handle) => `"${handle}"`).join(", ") }));
+
     // Does the corridor notice that a target has moved? A 3D polyline needed rereadTargets.
     const moved = async (id, prepare, move, slot, by) => {
       await step(id, async () => {
@@ -465,15 +522,19 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
           const now = await edges(road);
           const k = slot === width ? 1 : 2;
           const shifts = now.rows.filter((row) => row[0] > 0.001 && row[0] < axis.end - 0.001).map((row) => row[k] - (start.find((old) => old[0] === row[0])?.[k] ?? NaN));
-          return { outOfDate: now.IsOutOfDate, least: Math.min(...shifts), most: Math.max(...shifts) };
+          return { outOfDate: now.IsOutOfDate, sections: now.rows.length, least: Math.min(...shifts), most: Math.max(...shifts) };
         };
         const before = { ...(await shift()), check: brief(await checkOf(road, slot)) };
         await rebuild(road.corridor);
         const plain = await shift();
-        await rebuild(road.corridor, { rereadTargets: true });
-        const reread = { ...(await shift()), check: brief(await checkOf(road, slot)) };
         const follows = (item) => near(item.least, by, 0.001) && near(item.most, by, 0.001);
-        return [follows(reread), { result, before, followsPlainRebuild: follows(plain), plain, reread }];
+        const seen = { result, before, followsPlainRebuild: follows(plain), plain };
+        // Building the regions anew must not change where the sections are.
+        for (const again of ["reread", "rereadOnceMore"]) {
+          const done = await rebuild(road.corridor, { rereadTargets: true }).catch((error) => ({ error: String(error?.message ?? error) }));
+          seen[again] = done.error ? done : { ...(await shift()), regions: done.corridors[0].regionsReread, check: brief(await checkOf(road, slot)) };
+        }
+        return [follows(seen.reread) && follows(seen.rereadOnceMore) && seen.reread.sections === start.length && seen.rereadOnceMore.sections === start.length, seen];
       });
     };
     await moved("T10 a feature line is lifted", async () => {
@@ -492,6 +553,30 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       if (!uses?.includes("elevation target")) throw new Error(`corridorsToRebuild: ${JSON.stringify(edited.corridorsToRebuild)}`);
       return edited.corridorsToRebuild;
     }, height, 0.1);
+  }
+
+  // --- X: a target that moved unnoticed ----------------------------------------------
+  if (wants("reread")) {
+    const lines = await make("lines", { ...axis, prefix: `${PREFIX}_X` }, "target lines for the rereading");
+    const road = await make("corridor", { ...axis, name: "Reread", y: 3200, spacing: 0 }, "corridor for the rereading");
+    await write(setTarget(road, await slotOf(road, "Offset", road.right), [lines.spatial]), "3D polyline as width");
+    await write(setTarget(road, await slotOf(road, "Elevation", road.right), [lines.spatial], { rebuild: true }), "3D polyline as height");
+    const frequency = async (drawingFile) => live.payload(await live.call("civil3d_query", { ...(drawingFile ? { drawingFile } : {}), skill: "corridor_region_inventory", params: { corridorHandle: road.corridor } })).regions[0].frequency;
+    const look = async () => ({ built: await read("built", road), memory: await frequency(), file: await frequency(options.drawing) });
+    const tried = async (id, run) => note(id, async () => {
+      const before = await look();
+      const lift = await make("liftSpatial", { line: lines.spatial, corridor: road.corridor, by: 0.1 }, "lift the 3D polyline");
+      const done = await run();
+      const after = await look();
+      const { rows } = await edges(road, { line: lines.spatial });
+      const off = rows.filter((row) => row[0] > 0.001 && row[0] < axis.end - 0.001 && !near(row[2], row[7], 0.001));
+      return { follows: off.length === 0, off: [off.length, rows.length], lift, done, sameSections: same(before.built, after.built), sections: [before.built.length, after.built.length],
+        sameMemory: same(before.memory, after.memory), sameFile: same(before.file, after.file), ...(same(before.memory, after.memory) && same(before.file, after.file) ? {} : { before: [before.memory, before.file], after: [after.memory, after.file] }) };
+    });
+    const mark = (way) => tried(`X ${way}`, () => make("mark", { ...road, way }, `region marked by ${way}`));
+    await note("X0 the new corridor in the drawing and in the file", async () => { const { memory, file, built } = await look(); return { memory, file, sections: built.length }; });
+    for (const way of ["nothing", "endStation", "station", "processing", "spacing", "targets", "rule", "endStation"]) await mark(way);
+    await tried("X rebuild_corridors with rereadTargets", async () => (await rebuild(road.corridor, { rereadTargets: true })).corridors);
   }
 
   // --- G: surfaces ------------------------------------------------------------------
@@ -646,11 +731,15 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       return [same(memory, file) && widest(built, 40, 70) < 5, { built: built.filter((s) => s >= 40 && s <= 70), memory, file }];
     });
     await step("R4 a profile edit on an axis with spirals", async () => {
+      const old = (await edges(road, { side: -1 })).rows;
       const edited = await write({ skill: "edit_design_profile_pvis", params: { profileHandle: bend.profile, expectedAlignmentHandle: bend.alignment, movePvis: [[90, 95, 102.3]], setCurves: [[220, 40]] } }, "profile edit");
       const before = await read("crown", road);
       await rebuild(road.corridor);
       const after = await read("crown", road);
-      return [edited.success === true && before.worst > 0.05 && after.checkedStations > 20 && after.worst < 0.001, { before, after, corridors: edited.corridorsToRebuild }];
+      const now = (await edges(road, { side: -1 })).rows;
+      // Until the rebuild the corridor may already show its points at the new profile; the mark tells that it is out of date.
+      const largest = Math.max(...now.map((row) => Math.abs(row[2] - (old.find((item) => near(item[0], row[0], 1e-6))?.[2] ?? row[2]))));
+      return [edited.success === true && before.IsOutOfDate && !after.IsOutOfDate && after.checkedStations > 20 && after.worst < 0.001 && largest > 0.1, { before, after, largest, corridors: edited.corridorsToRebuild }];
     });
     await step("R5 an offset alignment with spirals and its profile as targets", async () => {
       const edge = await offsetAlignment("BendEdge", bend.alignment, 6);
@@ -659,9 +748,9 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       await write(setTarget(road, width, [edge]), "offset alignment as width");
       await write(setTarget(road, height, [levels], { rebuild: true }), "its profile as height");
       const { rows } = await edges(road, { other: edge, levels });
-      const off = rows.filter((row) => row[0] > 0.001 && row[0] < bend.end - 0.001 && (!near(row[1], 6, 0.001) || !near(row[2], row[5], 0.001)));
+      const off = rows.filter((row) => row[0] > 0.001 && row[0] < bend.end - 0.001 && (!near(row[1], 6, 0.002) || !near(row[2], row[5], 0.001)));
       const [plan, level] = [await checkOf(road, width), await checkOf(road, height)];
-      return [rows.length > 20 && off.length === 0 && plan.success === true && level.success === true && !plan.edgeCounts?.noAgreement && !level.counts?.differs, { sections: rows.length, off: off.slice(0, 6), offCount: off.length, plan: brief(plan), level: brief(level) }];
+      return [rows.length > 20 && off.length === 0 && plan.success === true && level.success === true && !plan.edgeCounts?.noAgreement && !level.counts?.differs, { sections: rows.length, worst: Math.max(...rows.filter((row) => row[0] > 0.001 && row[0] < bend.end - 0.001).map((row) => Math.abs(row[1] - 6))), off: off.slice(0, 6), offCount: off.length, plan: brief(plan), level: brief(level) }];
     });
   }
 

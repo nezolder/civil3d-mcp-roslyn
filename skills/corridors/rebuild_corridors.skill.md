@@ -99,8 +99,8 @@ if (plan.Count > maxCorridors)
     return (errors == 0 ? count : (int?)null, errors);
 }
 
-// Civil 3D builds only regions that it takes as changed, and a moved target line does not always count. Targets that are set
-// again do not count either; the curve rule of the frequency does, also with the value it has.
+// Civil 3D builds only regions that it takes as changed, and a moved target line does not always count. The same targets or
+// the same frequency set again do not count either; an end station that moves a little and back does, and leaves both as they are.
 int MarkRegionsWithTargets(Corridor corridor)
 {
     var regions = 0;
@@ -108,9 +108,13 @@ int MarkRegionsWithTargets(Corridor corridor)
         foreach (BaselineRegion region in baseline.BaselineRegions)
         {
             if (!region.GetTargets().Cast<SubassemblyTargetInfo>().Any(t => t.TargetIds.Count > 0)) continue;
-            var setting = region.AppliedAssemblySetting;
-            var rule = setting.CorridorAlongCurvesOption;
-            setting.CorridorAlongCurvesOption = rule;
+            var (start, end) = (region.StartStation, region.EndStation);
+            if (end - start < 1e-6) continue; // a leftover without length builds nothing
+            var added = region.AdditionalStations();
+            region.EndStation = end - Math.Min(0.01, (end - start) / 2);
+            region.EndStation = end;
+            if (region.StartStation != start || region.EndStation != end || !region.AdditionalStations().SequenceEqual(added))
+                throw new InvalidOperationException($"Region '{region.Name}' did not come back to its own stations.");
             regions++;
         }
     if (regions > 0 && !corridor.IsOutOfDate) throw new InvalidOperationException("Civil 3D kept the corridor up to date, so its targets would not be read again.");
