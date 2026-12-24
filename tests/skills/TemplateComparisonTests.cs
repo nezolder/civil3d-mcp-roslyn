@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Autodesk.AutoCAD.Colors;
 using Autodesk.Civil.DatabaseServices.Styles;
+using Autodesk.Civil.Settings;
 using RecipeFixtures;
 
 namespace Autodesk.AutoCAD.Colors
@@ -394,6 +395,14 @@ namespace RecipeFixtures
           string.Join(",", r!["differences"]!.AsArray().Select(d => (string?)d!["drawing"] + "/" + (string?)d!["template"]))).ToArray();
         Check(found.SequenceEqual(new[] { "textStyles:Felirat:Arial italic/txt.shx", "dimensionStyles:M500:0.5/1",
           "objectLayers:Surface:0/C-Surface,Suffix -*/None", "units:drawing:500/1000" }), "other tables and settings: " + string.Join(" ", found));
+        input["parts"] = new[] { "units" };
+        model.CivilDoc.ImperialToMetricConversion = ImperialToMetricConversionType.UsSurveyFoot;
+        string Units() => model.Read()["rows"]![0]!["differences"]!.ToJsonString();
+        Check(!Units().Contains("foot"), "a metric drawing has no foot");
+        var (ownUnits, otherUnits) = (model.CivilDoc.DrawingUnits, CivilDocument.Saved.DrawingUnits);
+        model.CivilDoc.DrawingUnits = CivilDocument.Saved.DrawingUnits = DrawingUnitType.Feet;
+        Check(Units().Contains("\"foot\"") && Units().Contains("UsSurveyFoot"), "international and survey foot: " + Units());
+        (model.CivilDoc.DrawingUnits, CivilDocument.Saved.DrawingUnits) = (ownUnits, otherUnits);
         input.Remove("parts");
         Check((int?)model.Read()["findingTotal"] == 12, "all parts by default");
         Check(model.Transaction.WriteOpens == 0, "nothing opened for write");

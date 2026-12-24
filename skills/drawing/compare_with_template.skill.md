@@ -459,6 +459,8 @@ Dictionary<string, Dictionary<string, SortedDictionary<string, string>>> Read(Da
         var values = New();
         var zone = doc.Settings.DrawingSettings.UnitZoneSettings;
         Setting(values, "drawingUnits", () => zone.DrawingUnits);
+        // Which foot it is matters only in feet; a metric drawing keeps the setting without using it.
+        if (zone.DrawingUnits == Autodesk.Civil.Settings.DrawingUnitType.Feet) Setting(values, "foot", () => zone.ImperialToMetricConversion);
         Setting(values, "drawingScale", () => zone.DrawingScale);
         Setting(values, "angularUnits", () => zone.AngularUnits);
         Setting(values, "coordinateSystem", () => zone.CoordinateSystemCode);

@@ -95,22 +95,22 @@ for (var i = 0; i < axis.Entities.Count; i++)
                 radiusIn = spiral.RadiusIn.ToString(System.Globalization.CultureInfo.InvariantCulture), radiusOut = spiral.RadiusOut.ToString(System.Globalization.CultureInfo.InvariantCulture) } });
     }
 }
-return new { type = axis.SuperelevationType.ToString(), curves = axis.SuperelevationCurves.Count, rows, parts };`],
+// The unit of a slope: the API help does not say it, but the setting beside it shows -2 % as a number.
+object setting = null;
+try { setting = CivilDoc.Settings.GetSettings<Autodesk.Civil.Settings.SettingsAlignment>().SuperelevationOptions.NormalLaneSlope.Value; }
+catch (System.Exception ex) when (ex is not OperationCanceledException) { setting = ex.GetType().Name; }
+return new { normalLaneSlopeSetting = setting, type = axis.SuperelevationType.ToString(), curves = axis.SuperelevationCurves.Count, rows, parts };`],
 
   // Slopes at known stations, as ratios. Each step says what happened, because the API gives little help.
+  // The curve of the bend is there already. A station type that its region does not take is added as a manual one.
   superelevation: ["write", `${ID}var axis = (Alignment)Transaction.GetObject(Id("$alignment"), OpenMode.ForWrite);
 var log = new List<string>();
 void Try(string what, Action action) { try { action(); log.Add(what + ": ok"); } catch (System.Exception ex) when (ex is not OperationCanceledException) { log.Add(what + ": " + ex.GetType().Name + " " + ex.Message); } }
-var bends = new List<AlignmentSubEntity>();
-for (var i = 0; i < axis.Entities.Count; i++)
+foreach (var (station, type, region, left, right) in new (double, SuperelevationCriticalStationType, SuperelevationAttainmentRegionType, double, double)[] { $rows })
 {
-    var entity = axis.Entities.GetEntityByOrder(i);
-    for (var j = 0; j < entity.SubEntityCount; j++) if (!(entity[j] is AlignmentSubEntityLine)) bends.Add(entity[j]);
-}
-Try("curve", () => axis.SuperelevationCurves.AddUserDefinedCurve(bends[0], bends[bends.Count - 1]));
-foreach (var (station, type, left, right) in new (double, SuperelevationCriticalStationType, double, double)[] { $rows })
-{
-    Try("add " + station, () => axis.SuperelevationCriticalStations.Add(station, type));
+    Try("add " + station, () => axis.SuperelevationCriticalStations.Add(station, type, region));
+    if (!axis.SuperelevationCriticalStations.IsCriticalStation(station, 0.001))
+        Try("add manual " + station, () => axis.SuperelevationCriticalStations.Add(station, SuperelevationCriticalStationType.Manual, region));
     Try("slopes " + station, () =>
     {
         var item = axis.SuperelevationCriticalStations.GetCriticalStationAt(station, 0.001);
@@ -255,7 +255,7 @@ const options = parseArguments(process.argv.slice(2));
 if (options.bodies) {
   fs.mkdirSync(options.bodies, { recursive: true });
   const sample = { xref: "1F", alignment: "1F", profile: "1F", surface: "1F", surfaceName: "X", prefix: "X", count: "10", file: "C:\\x.xml",
-    rows: "(1.0, SuperelevationCriticalStationType.Manual, 0.1, 0.1)", points: "(1.0, 2.0, 0.1)", marks: "(1.0, 2.0, 0.1)", places: "(1.0, 2.0)" };
+    rows: "(1.0, SuperelevationCriticalStationType.Manual, SuperelevationAttainmentRegionType.BeginingAttainmentRegion, 0.1, 0.1)", points: "(1.0, 2.0, 0.1)", marks: "(1.0, 2.0, 0.1)", places: "(1.0, 2.0)" };
   for (const [name, [kind, text]] of Object.entries(BODIES)) fs.writeFileSync(path.join(options.bodies, `${kind}.${name}.passes.cs`), fill(text, sample));
   console.log(`${Object.keys(BODIES).length} bodies written to ${options.bodies}`);
   process.exit(0);
@@ -415,6 +415,13 @@ try {
   const identity = await query({ code: "return new { databaseFilename = Database.Filename, fingerprintGuid = Database.FingerprintGuid };" });
   must(await step("S2 identity", async () => [samePath(identity.databaseFilename, options.drawing), identity]), "S2");
   expectedDrawing = identity;
+  must(await step("S2b a clean drawing", async () => {
+    // A plot or an undo before this run leaves the drawing marked modified, and the first write needs a clean one.
+    const before = await dbmod();
+    if (before !== 0) await write({ code: "return new { settle = true };" }, "save before the check");
+    const left = await dbmod();
+    return [left === 0, { before, after: left }];
+  }), "S2b");
   const styles = await read("styles", { surface: NAMES.surface });
   must(await step("S3 styles and ground surface", async () => [Object.values(styles).every(Boolean), styles]), "S3");
 
@@ -439,17 +446,18 @@ try {
   // --- E: superelevation -----------------------------------------------------
   await step("E1 audit without superelevation", async () => {
     const [plain, raw] = [await recipe("superelevation_audit", { alignmentHandle: handles.alignment }), await read("slopes", handles)];
-    return [plain.success === true && plain.superelevationConfigured === false && plain.status !== "withinLimits" && plain.status !== "findings",
+    return [plain.success === true && plain.superelevationConfigured === false && plain.status === "noSuperelevation",
       { status: plain.status, criticalTotal: plain.criticalTotal, issues: plain.issues, raw }];
   });
   // Right-hand bend: the left lane rises through level, the right lane falls to the inside.
-  const T = "SuperelevationCriticalStationType.";
-  const slopes = [[40, `${T}BeginNormalCrown`, -0.025, -0.025], [55, `${T}LevelCrown`, 0, -0.025], [70, `${T}ReverseCrown`, 0.025, -0.025],
-    [90, `${T}BeginFullSuper`, 0.05, -0.05], [230, `${T}EndFullSuper`, 0.05, -0.05], [290, `${T}EndNormalCrown`, -0.025, -0.025]];
+  // The normal crown ends before the bend and begins again after it.
+  const [T, before, after] = ["SuperelevationCriticalStationType.", "SuperelevationAttainmentRegionType.BeginingAttainmentRegion", "SuperelevationAttainmentRegionType.EndingAttainmentRegion"];
+  const slopes = [[40, `${T}EndNormalCrown`, before, -0.025, -0.025], [55, `${T}LevelCrown`, before, 0, -0.025], [70, `${T}ReverseCrown`, before, 0.025, -0.025],
+    [90, `${T}BeginFullSuper`, before, 0.05, -0.05], [230, `${T}EndFullSuper`, after, 0.05, -0.05], [290, `${T}BeginNormalCrown`, after, -0.025, -0.025]];
   const raised = await step("E2 slopes set at known stations", async () => {
     const log = await write({ code: code("superelevation", { ...handles, rows: tuples(slopes) }) }, "superelevation");
     const raw = await read("slopes", handles);
-    const bad = slopes.filter(([station, , left, right]) => !raw.rows.some((r) => near(r.station, station, 0.001) && near(r.left, left, 1e-6) && near(r.right, right, 1e-6)));
+    const bad = slopes.filter(([station, , , left, right]) => !raw.rows.some((r) => near(r.station, station, 0.001) && near(r.left, left, 1e-6) && near(r.right, right, 1e-6)));
     return [bad.length === 0, { log, raw: raw.rows, bad }];
   });
   if (raised) {
@@ -457,7 +465,7 @@ try {
       const data = await recipe("superelevation_audit", { alignmentHandle: handles.alignment, profileHandle: handles.profile, maxCrossSlopePercent: 4, flatCrossSlopePercent: 0.5, rotatedWidth: 3.5, limit: 100 });
       const column = (name) => data.segmentColumns.indexOf(name);
       const [left, right] = [data.segmentColumns.findIndex((n) => /left.*lane/i.test(n)), data.segmentColumns.findIndex((n) => /right.*lane/i.test(n))];
-      const bad = slopes.filter(([station, , l, r]) => !data.criticalStations.some((c) => near(Number(c.stationKey), station, 0.001) && near(c.slopes[left], l * 100, 1e-4) && near(c.slopes[right], r * 100, 1e-4)));
+      const bad = slopes.filter(([station, , , l, r]) => !data.criticalStations.some((c) => near(Number(c.stationKey), station, 0.001) && near(c.slopes[left], l * 100, 1e-4) && near(c.slopes[right], r * 100, 1e-4)));
       const steep = data.findings.filter((f) => f.kind === "crossSlope" || f.finding === "crossSlope");
       return [data.success === true && bad.length === 0 && (data.findingCounts?.crossSlope ?? 0) >= 4 && (data.findingCounts?.flatZone ?? 0) >= 1,
         { status: data.status, columns: data.segmentColumns, first: column(data.segmentColumns[0]), bad, counts: data.findingCounts, issues: data.issues, steep: steep.slice(0, 2), transitions: data.transitions?.slice(0, 4), midpoints: data.midpointsChecked }];
@@ -579,9 +587,21 @@ try {
     const real = await read("stations", { alignment: handle, profile: "", count: 120 });
     const raw = await read("slopes", { alignment: handle });
     const elements = readAlignment(fs.readFileSync(offsetFile, "utf8"));
-    let plan = 0;
-    for (const [station, x, y] of real.rows) { const p = positionAt(elements, station - real.start); plan = Math.max(plan, Math.hypot(p[0] - x, p[1] - y)); }
-    return [data.success === true && plan < 0.005, { plan, report: data.alignments, warnings: data.warnings, parts: raw.parts, kinds: elements.length }];
+    // Civil 3D counts the stations of an offset spiral in proportion to the parent spiral, not along the curve. So a point is
+    // compared beside the written line, and the difference along it with the shift that the recipe reports.
+    const end = elements.reduce((sum, e) => sum + e.length, 0);
+    let [beside, along] = [0, 0];
+    for (const [station, x, y] of real.rows) {
+      const s = Math.min(station - real.start, end - 0.02);
+      const [p, q] = [positionAt(elements, s), positionAt(elements, s + 0.01)];
+      const [tx, ty] = [(q[0] - p[0]) / Math.hypot(q[0] - p[0], q[1] - p[1]), (q[1] - p[1]) / Math.hypot(q[0] - p[0], q[1] - p[1])];
+      beside = Math.max(beside, Math.abs(tx * (y - p[1]) - ty * (x - p[0])));
+      if (s === station - real.start) along = Math.max(along, Math.abs(tx * (x - p[0]) + ty * (y - p[1])));
+    }
+    // 3.5 m beside a 40 m clothoid to radius 120: a quarter of the offset times the angle of the spiral.
+    const expected = (3.5 * 40) / (2 * 120) / 4;
+    const report = data.alignments[0];
+    return [data.success === true && beside < 0.0015 && along < report.spiralStationShift + 0.001 && near(report.spiralStationShift, expected, 0.001) && report.spiralLinesBeside < 0.0015, { beside, along, expected, report: data.alignments, warnings: data.warnings, parts: raw.parts, kinds: elements.length }];
   });
   // Last, because the attached copy stays in the throwaway drawing (unloaded).
   if (surveyed) {

@@ -58,6 +58,8 @@ namespace RecipeFixtures
             SpiralDefinition = SpiralType.OffsetClothoid, CurveType = SpiralCurveType.InCurve, RadiusOut = 200 } } });
         axis.StationEquations.Add(new(50, 50, 1050, StationEquationType.Increasing));
         axis.SuperelevationCurves.Add(new("Curve.1", 100, 150));
+        axis.SuperelevationCriticalStations.Add(new() { Station = 0, StationType = SuperelevationCriticalStationType.BeginAlignment });
+        axis.SuperelevationCriticalStations.Add(new() { Station = 110, StationType = SuperelevationCriticalStationType.LevelCrown });
         model.CivilDoc.Alignments.Add(model.Database.Add(0x20, axis));
         var design = new Profile { Name = "Design", ProfileType = ProfileType.FG };
         design.PVIs.AddRange([new(0, 100), new(50, 101, ProfileEntityType.ParabolaSymmetric, new ProfileParabolaSymmetric { Length = 40 }),
@@ -104,6 +106,7 @@ namespace RecipeFixtures
         var axisReport = result["alignments"]![0]!;
         Check(result["alignments"]!.AsArray().Count == 1 && (double?)axisReport["largestDifference"] == 0 && (double?)axisReport["elementLengthDifference"] == 0 &&
           (int?)axisReport["spiralsAsLines"] == 1 && (double?)axisReport["profiles"]![1]!["largestDifference"] == 0, "written numbers agree with the drawing");
+        Check((double?)axisReport["spiralStationShift"] == 0 && (double?)axisReport["spiralLinesBeside"] == 0, "even stations on a straight");
         Check(result["warnings"]!.AsArray().Count == 2, "short lines and superelevation are reported: " + result["warnings"]);
 
         var root = XDocument.Load(path).Root!;
@@ -144,6 +147,19 @@ namespace RecipeFixtures
         var again = model.Read();
         Check((bool)again["replaced"]! && again["elements"]!["ProfSurf"] == null && again["warnings"]!.AsArray().Any(w => ((string?)w)!.Contains("heights differ")),
           "a profile that does not match is reported");
+        // Stations that do not run evenly along an offset spiral, and a curve that lies 0.4 mm beside each short line.
+        var even = axis.PlanPoint;
+        axis.PlanPoint = (s, o) =>
+        {
+          var u = (s - bend - 30) / 30;
+          return u <= 0 ? even(s, o) : new(1150 + 0.0004 * Math.Pow(Math.Sin(24 * Math.PI * u), 2), 2080 + 30 * (u + 0.02 * u * (1 - u)));
+        };
+        axis.SuperelevationCriticalStations.RemoveAt(1);
+        var uneven = model.Read();
+        var unevenAxis = uneven["alignments"]![0]!;
+        Check((double?)unevenAxis["spiralStationShift"] == 0.15 && (double?)unevenAxis["spiralLinesBeside"] == 0.0004 && (double?)unevenAxis["largestDifference"] == 0
+          && uneven["warnings"]!.AsArray().Any(w => ((string?)w)!.Contains("by up to 0.15.")), "station shift inside an offset spiral: " + unevenAxis.ToJsonString());
+        Check(!uneven["warnings"]!.AsArray().Any(w => ((string?)w)!.Contains("superelevation")), "the listed ends alone are no superelevation");
         File.WriteAllText(path, "<Other/>");
         Check(((string?)model.Read()["error"])!.Contains("not a LandXML") && File.ReadAllText(path) == "<Other/>", "another file is never replaced");
         Check(model.Transaction.WriteOpens == 0, "nothing opened for write");

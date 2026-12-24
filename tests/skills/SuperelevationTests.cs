@@ -68,8 +68,21 @@ namespace RecipeFixtures
       Add(500, SuperelevationCriticalStationType.EndAlignment, null, null);
       Add(0, SuperelevationCriticalStationType.BeginAlignment, null, null);
       var none = model.Read();
-      Check((string?)none["status"] == "noLaneSlopes" && !(bool)none["superelevationConfigured"]!
+      Check((string?)none["status"] == "noSuperelevation" && !(bool)none["superelevationConfigured"]!
         && (int?)none["criticalTotal"] == 2, "an alignment without superelevation is a clear answer, not an error");
+      // A new alignment as Civil 3D 2025 makes it: a curve for the bend and the two ends with zero slopes.
+      axis.SuperelevationCriticalStations.Clear();
+      axis.SuperelevationCurves.Add(new("Curve.1", 100, 390));
+      Add(0, SuperelevationCriticalStationType.BeginAlignment, 0, 0);
+      Add(500, SuperelevationCriticalStationType.EndAlignment, 0, 0);
+      model.Inputs["flatCrossSlopePercent"] = 0.5;
+      model.Inputs["maxCrossSlopePercent"] = 4.0;
+      none = model.Read();
+      Check((string?)none["status"] == "noSuperelevation" && !(bool)none["superelevationConfigured"]! && (int?)none["findingTotal"] == 0
+        && (int?)none["curveCount"] == 1, "the entries that Civil makes by itself are not a superelevation");
+      model.Inputs.Remove("flatCrossSlopePercent");
+      model.Inputs.Remove("maxCrossSlopePercent");
+      axis.SuperelevationCurves.Clear();
 
       axis.SuperelevationCriticalStations.Clear();
       axis.CrossSlopes = Slope;

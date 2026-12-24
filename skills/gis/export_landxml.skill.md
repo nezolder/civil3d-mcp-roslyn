@@ -195,7 +195,7 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
     if (axes.Count > 0) Open("Alignments");
     foreach (var alignment in axes)
     {
-        double worst = 0, sum = 0, gap = 0;
+        double worst = 0, sum = 0, gap = 0, beside = 0, shift = 0;
         int chords = 0, replacedSpirals = 0, uncheckedPoints = 0;
         Point2d? last = null;
         Point2d At(double station)
@@ -254,10 +254,19 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
                     var sharpest = new[] { from, to }.Where(r => r.HasValue && double.IsFinite(r.Value) && r.Value > 0).Select(r => r.Value).DefaultIfEmpty(50).Min();
                     var count = (int)Math.Ceiling(length / Math.Clamp(Math.Sqrt(8 * sharpest * 0.001), 0.1, 5));
                     var before = start;
+                    var along = 0.0;
+                    var stations = spiral.EndStation - spiral.StartStation;
                     for (var k = 1; k <= count; k++)
                     {
-                        var next = k == count ? end : At(spiral.StartStation + (spiral.EndStation - spiral.StartStation) * k / count);
-                        Open("Line", ("length", Fine(before.GetDistanceTo(next))));
+                        var next = k == count ? end : At(spiral.StartStation + stations * k / count);
+                        var chord = before.GetDistanceTo(next);
+                        // How far the curve bulges beside the line, and how far its stations run from the length of the lines.
+                        var middle = At(spiral.StartStation + stations * (k - 0.5) / count);
+                        if (chord > 0)
+                            beside = Math.Max(beside, Math.Abs((next.X - before.X) * (middle.Y - before.Y) - (next.Y - before.Y) * (middle.X - before.X)) / chord);
+                        along += chord;
+                        shift = Math.Max(shift, Math.Abs(along - stations * k / count));
+                        Open("Line", ("length", Fine(chord)));
                         Plan("Start", before); Plan("End", next);
                         Close();
                         before = next;
@@ -345,14 +354,21 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
         Close();
         if (worst > 0.001) warnings.Add("Alignment '" + alignment.Name + "': written points differ from the drawing by up to " + Fixed(worst, 4) + ".");
         if (gap > 0.001) warnings.Add("Alignment '" + alignment.Name + "' has a gap of " + Fixed(gap, 4) + " between two elements.");
-        if (replacedSpirals > 0) warnings.Add("Alignment '" + alignment.Name + "': " + replacedSpirals.ToString(invariant) + " spirals without a LandXML type were written as short lines.");
+        if (replacedSpirals > 0) warnings.Add("Alignment '" + alignment.Name + "': " + replacedSpirals.ToString(invariant) + " spirals without a LandXML type were written as short lines, at most " + Fixed(beside, 4)
+            + " beside the curve. Inside them a station counted along the lines differs from the station in Civil 3D by up to " + Fixed(shift, 4) + ".");
+        // The two ends are listed even when no superelevation was calculated.
         var superelevation = 0;
-        try { superelevation = alignment.SuperelevationCurves.Count; }
+        try
+        {
+            foreach (SuperelevationCriticalStation item in alignment.SuperelevationCriticalStations)
+                if (item.StationType != SuperelevationCriticalStationType.BeginAlignment && item.StationType != SuperelevationCriticalStationType.EndAlignment) superelevation++;
+        }
         catch (System.Exception ex) when (ex is not OperationCanceledException) { }
         if (superelevation > 0) warnings.Add("The superelevation of alignment '" + alignment.Name + "' is not in the file.");
         alignmentReports.Add(new { name = alignment.Name, handle = alignment.Handle.ToString(), length = Math.Round(alignment.Length, 4),
             elementLengthDifference = Math.Round(sum - alignment.Length, 5), largestDifference = Math.Round(worst, 5), notCompared = uncheckedPoints,
-            stationEquations = alignment.StationEquations.Count, spiralsAsLines = replacedSpirals, spiralLines = chords, profiles = profileReports });
+            stationEquations = alignment.StationEquations.Count, spiralsAsLines = replacedSpirals, spiralLines = chords,
+            spiralLinesBeside = Math.Round(beside, 5), spiralStationShift = Math.Round(shift, 5), profiles = profileReports });
     }
     if (axes.Count > 0) Close();
 
@@ -443,7 +459,7 @@ return new
 - Runs through `civil3d_query`: it reads the drawing and writes one file outside it. With no handles and no point groups the reply lists what the drawing has. The folder must exist. An existing file is replaced only with `overwrite: true`, and only when it is a LandXML file.
 - Alignments are written as lines, arcs and spirals, not as a polyline. Stations are raw; station equations are written next to them. LandXML stores positions as northing, easting, elevation, so Y comes first. A receiver that shows the axis mirrored or far away usually swaps the two.
 - `largestDifference` compares the written points of an alignment with the position that Civil 3D gives for the same station (ends of the elements and the middle of the arcs), and the written profile with the profile height at the PVIs, vertical curves included. More than 1 mm or 5 mm gives a warning.
-- An offset alignment of a spiral has no LandXML spiral type. Such a spiral is written as short lines within about 1 mm, with a warning.
+- An offset alignment of a spiral has no LandXML spiral type. Such a spiral is written as short lines within about 1 mm (`spiralLinesBeside`), with a warning. Inside an offset spiral Civil 3D does not count the stations along the curve but in proportion to the parent spiral, so a receiver that counts them from the file gets other stations there, by `spiralStationShift` at most (15 cm in the middle of a 40 m spiral to radius 120 at an offset of 3.5 m). The position of the curve and the stations at the ends of the spiral agree.
 - `profiles: "design"` writes layout, offset and curb return profiles with their PVIs and vertical curves. `"all"` adds surface, superimposed and corridor feature profiles as station and elevation lists.
 - Surfaces are written with their visible triangles. Breaklines, boundaries and contours are not written, only the triangles that they led to. Invisible triangles are left out, so a hidden area stays a hole.
 - Not in the file: superelevation, corridors, cross sections, parcels and pipe networks. The .NET API has no LandXML export; for these use the LandXML export command of Civil 3D.

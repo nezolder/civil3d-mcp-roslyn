@@ -222,9 +222,10 @@ try
 catch (System.Exception ex) when (ex is not OperationCanceledException) { Issue("criticalStationRead", ex.GetType().Name + ": " + ex.Message); }
 critical = critical.OrderBy(c => c.station).ToList();
 var used = Enumerable.Range(0, segments.Length).Where(i => critical.Any(c => c.slopes[i].HasValue)).ToArray();
-var lanes = used.Where(i => segments[i].lane).ToArray();
-var configured = curves.Count > 0 || critical.Any(c =>
-    c.type != nameof(SuperelevationCriticalStationType.BeginAlignment) && c.type != nameof(SuperelevationCriticalStationType.EndAlignment));
+// Every alignment has a superelevation curve for its bends and the two entries of its ends, with zero slopes, before anything is calculated.
+var configured = critical.Any(c => c.slopes.Any(q => Math.Abs(q ?? 0) > SameSlope)
+    || (c.type != nameof(SuperelevationCriticalStationType.BeginAlignment) && c.type != nameof(SuperelevationCriticalStationType.EndAlignment)));
+var lanes = configured ? used.Where(i => segments[i].lane).ToArray() : new int[] { };
 
 string Display(double raw)
 {
@@ -413,7 +414,7 @@ if (!double.IsNaN(maxCrossSlopePercent)) checks.Add("crossSlope");
 if (!double.IsNaN(flatCrossSlopePercent)) checks.Add("flatZone");
 if (!double.IsNaN(minEdgeSlopePercent) || !double.IsNaN(maxEdgeSlopePercent)) checks.Add("edgeSlope");
 if (!double.IsNaN(minResultantSlopePercent)) checks.Add("resultantSlope");
-var status = lanes.Length == 0 ? "noLaneSlopes" : issueCount > 0 ? "partial" : findingTotal > 0 ? "findings"
+var status = !configured ? "noSuperelevation" : lanes.Length == 0 ? "noLaneSlopes" : issueCount > 0 ? "partial" : findingTotal > 0 ? "findings"
     : checks.Count > 0 ? "withinLimits" : "inspection";
 var pageSize = Math.Max(critical.Count, Math.Max(transitionTotal, findingTotal));
 return new
@@ -446,4 +447,4 @@ return new
 - With `startStation` and `endStation`, the largest cross slope is also checked at the two ends of that part, not only at the critical stations inside it.
 - The checks cover lanes, not shoulders. Between two set slopes the cross slope is taken as linear, without smoothing curves, and compared with Civil 3D's own value at the midpoint; a difference is reported as the issue `notLinear`. `status: "partial"` means that something could not be read or did not agree: read `issues` before using the findings.
 - This is the superelevation stored on the alignment. A corridor follows it only where its subassemblies use it. Measure the built pavement with `road_section`, and rebuild the corridor after a change of superelevation.
-- `noLaneSlopes` with `superelevationConfigured: false` means that no superelevation was calculated or entered for the alignment. Rail alignments with cant are refused.
+- `noSuperelevation` (`superelevationConfigured: false`) means that no superelevation was calculated or entered for the alignment, so nothing was checked. Civil 3D lists a curve and the two ends with zero slopes even then. `noLaneSlopes` means that critical stations exist, but none has a slope for a lane. Rail alignments with cant are refused.
