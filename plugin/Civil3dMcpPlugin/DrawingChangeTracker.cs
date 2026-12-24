@@ -315,25 +315,21 @@ internal sealed class DrawingChangeTracker : IDisposable
   /// <summary>The numbers an Undo of this write is checked against; no object is opened for them.</summary>
   private WriteFootprint ReadFootprint(ChangeList list, long scanEnd)
   {
-    var erased = new List<long>();
-    var modified = new List<long>();
-    var truncated = _touchedOverflow || list.AddedScanTruncated;
+    var touched = new List<(long, string, bool)>(_touched.Count);
     foreach (var id in _touched)
     {
       try
       {
         if (id.IsNull || id.Database?.UnmanagedObject != _databasePointer || id.Handle.Value >= _firstNewHandle) continue;
-        if (UndoWatch.IsBookkeeping(id.ObjectClass?.Name ?? string.Empty)) continue;
-        var target = _erasedInTransaction.Contains(id) || id.IsErased ? erased : modified;
-        if (target.Count < MaxFootprint) target.Add(id.Handle.Value);
-        else truncated = true;
+        touched.Add((id.Handle.Value, id.ObjectClass?.Name ?? string.Empty, _erasedInTransaction.Contains(id) || id.IsErased));
       }
       catch (System.Exception)
       {
         // An id that cannot be read is no evidence either way.
       }
     }
-    return new WriteFootprint(_firstNewHandle, scanEnd, list.AddedCount, erased, modified, truncated);
+    return WriteFootprint.Of(
+      _firstNewHandle, scanEnd, list.AddedCount, touched, _touchedOverflow || list.AddedScanTruncated, MaxFootprint);
   }
 
   /// <summary>

@@ -118,7 +118,7 @@ The Undo is checked afterwards. The step counts as the write when objects the wr
 | `removed`, `restored` | Objects the write had added that are gone, and objects it had erased that are back. |
 | `reverted` | Objects the write had modified that changed during the Undo. That they changed is seen, not that every value is the old one: read it back. |
 | `complete` | False when an added object is still there (`stillPresent`, `stillPresentTypes`) or an erased one still missing (`stillErased`). |
-| `steps` | Undo steps used. Steps that hold no change, such as a preview's, are passed over, a few unannounced ones included. |
+| `steps` | Undo steps used. Steps that change neither an object nor a setting of the drawing, such as a preview's or a zoom's, are passed over, a few unannounced ones included. |
 
 If the step turns out to be another one, `REDO` puts it back at once and the call ends with `CIVIL3D.UNDO_FAILED`: the write is still there. If Civil 3D does not report how the Undo ended, the outcome is `CIVIL3D.COMMIT_UNCERTAIN` (`unknown`). The file on disk changes only with `saveDrawing: true`, also when the write itself had been saved. What a write did outside the drawing (files, system variables, other drawings) stays. `REDO` in Civil 3D brings an undone write back as long as nothing else was done.
 

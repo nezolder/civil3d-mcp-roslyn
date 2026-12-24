@@ -144,6 +144,8 @@ internal static partial class PluginCoreTests
       ("an undo that does not find the write changes nothing", UndoNotFoundAsync),
       ("another add-in's step on the same object is never taken for the write", UndoSharedObjectAsync),
       ("an undo refused at its start leaves the watch on", UndoRefusedAtStartAsync),
+      ("a renamed block is a step of its own for an undo", UndoContainerStepsAsync),
+      ("an undo does not run over a changed setting", UndoSettingStepAsync),
       ("an undo without a clear end is reported as unknown", UndoUncertainAsync),
       ("an undo checks its inputs and the drawing before anything is sent", UndoInputsAsync),
     };

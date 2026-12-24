@@ -72,6 +72,18 @@ return line.ColorIndex;`],
   Transaction.GetObject(id, OpenMode.ForWrite).Erase();
 }
 return true;`],
+  addBlock: ["write", (name = "MCP_Undo_A") => `var blocks = (BlockTable)Transaction.GetObject(Database.BlockTableId, OpenMode.ForWrite);
+var block = new BlockTableRecord { Name = ${text(name)} };
+blocks.Add(block);
+Transaction.AddNewlyCreatedDBObject(block, true);
+return block.Handle.ToString();`],
+  renameBlock: ["write", (handle = "1F", name = "MCP_Undo_B") => `var block = (BlockTableRecord)Transaction.GetObject(${objectId(handle)}, OpenMode.ForWrite);
+block.Name = ${text(name)};
+return block.Name;`],
+  blockName: ["query", (handle = "1F") => `return ((BlockTableRecord)Transaction.GetObject(${objectId(handle)}, OpenMode.ForRead)).Name;`],
+  lineScale: ["query", () => "return Database.Ltscale;"],
+  setLineScale: ["write", (value = 1.5) => `Database.Ltscale = ${value};
+return Database.Ltscale;`],
   heights: ["query", () => `${designProfile("ForRead")}return profile.PVIs.Cast<ProfilePVI>().Select(point => new { point.Station, point.Elevation }).ToArray();`],
   raise: ["write", (by = 0.25) => `${designProfile("ForWrite")}var point = profile.PVIs[0];
 point.Elevation += ${by};
@@ -245,6 +257,37 @@ async function checkUndo() {
     early.error?.code === "CIVIL3D.UNDO_REFUSED" && early.error.message.includes("Undo that one first") && !later.isError && !earlier.isError
       && same(await state(), withBase), { early: undoFacts(early), later: undoFacts(later), earlier: undoFacts(earlier) });
 
+  // U5b: a renamed block changes only its block record. The write before it must not be undone over it.
+  const [blockName, newName] = [`MCP_Undo_${STAMP}_A`, `MCP_Undo_${STAMP}_B`];
+  const block = (await write("addBlock", [blockName])).data;
+  const under = await write("addLines", [1]);
+  const renamed = await write("renameBlock", [block, newName]);
+  const over = await undo(under.receipt.writeId);
+  const untouched = (await query("blockName", block)) === newName && (await state()).count === withBase.count + 1;
+  const back = await undo(renamed.receipt.writeId);
+  const nameAfter = await query("blockName", block);
+  const line = back.isError ? undefined : await undo(under.receipt.writeId);
+  record(`U5b a renamed block is a step of its own${back.isError ? " (its undo was refused)" : ""}`,
+    over.error?.code === "CIVIL3D.UNDO_REFUSED" && untouched
+      && (back.isError ? back.error?.code === "CIVIL3D.UNDO_REFUSED" && nameAfter === newName
+        : nameAfter === blockName && !line.isError && same(await state(), withBase)),
+    { over: undoFacts(over), back: undoFacts(back), line: line && undoFacts(line), nameAfter });
+  if (back.isError) await write("erase", [under.data]);
+  await write("erase", [[block]]);
+
+  // U5c: a write that changes only a setting of the drawing. It adds no object, so the write before
+  // it stays the last one; its undo has to notice the setting and leave both as they are.
+  const scale = await query("lineScale");
+  const below = await write("addLines", [1]);
+  await write("setLineScale", [scale + 0.5]);
+  const overSetting = await undo(below.receipt.writeId);
+  const scaleAfter = await query("lineScale");
+  record("U5c a changed setting is not lost under an undo",
+    ["CIVIL3D.UNDO_REFUSED", "CIVIL3D.UNDO_FAILED"].includes(overSetting.error?.code) && scaleAfter === scale + 0.5
+      && (await state()).count === withBase.count + 1, { ...undoFacts(overSetting), scale, scaleAfter });
+  await write("setLineScale", [scale]);
+  if ((await state()).count > withBase.count) await write("erase", [below.data]);
+
   // U6: looking around does not count as work.
   made = await write("addLines", [1]);
   await query("queue", "_.ZOOM _E ");
@@ -292,9 +335,10 @@ async function checkUndo() {
   shown = await readStatus();
   undone = await undo(made.receipt.writeId);
   const heightsAfter = await query("heights");
-  const refused = undone.error?.code === "CIVIL3D.UNDO_REFUSED";
+  // UNDO_FAILED means that the last step was another one and REDO has put it back.
+  const refused = ["CIVIL3D.UNDO_REFUSED", "CIVIL3D.UNDO_FAILED"].includes(undone.error?.code);
   record(`U9 a changed profile height is ${refused ? "left alone with a reason" : "taken back"}`,
-    !same(raised, heights) && (refused ? same(heightsAfter, raised) && shown.lastWrite?.undoable === false : !undone.isError && same(heightsAfter, heights)),
+    !same(raised, heights) && (refused ? same(heightsAfter, raised) && Boolean(undone.error.message) : !undone.isError && same(heightsAfter, heights)),
     { ...undoFacts(undone), lastWrite: shown.lastWrite, modified: made.receipt?.changes?.modified?.byType });
   if (refused) await write("raise", [-0.25]);
 

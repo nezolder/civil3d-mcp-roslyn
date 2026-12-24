@@ -21,6 +21,11 @@ internal static partial class PluginCoreTests
     internal int RedoCount { get; private set; }
     internal bool CancelUndo { get; set; }
     internal bool RedoFindsNothing { get; set; }
+    /// <summary>The drawing's setting; a step on the list can hold a change of it alone.</summary>
+    internal string Setting { get; private set; } = "0";
+    private readonly Dictionary<int, (string Before, string After)> _settings = new();
+    /// <summary>The class of an object, when it is not a line.</summary>
+    internal Dictionary<long, string> ClassNames { get; } = new();
     private long _next = 100;
 
     internal void Attach(ModalTestHost host)
@@ -34,6 +39,13 @@ internal static partial class PluginCoreTests
     }
 
     internal void EmptyStep() => _steps.Add(([], [], []));
+
+    internal WriteFootprint SettingStep(string value)
+    {
+      _settings[_steps.Count] = (Setting, value);
+      Setting = value;
+      return Step();
+    }
 
     /// <summary>A step on the list; the footprint is what the plugin would note of it.</summary>
     internal WriteFootprint Step(int add = 0, long[]? erase = null, long[]? modify = null)
@@ -56,6 +68,7 @@ internal static partial class PluginCoreTests
       _undone = step;
       Present.ExceptWith(step.Added);
       Present.UnionWith(step.Erased);
+      if (_settings.TryGetValue(_steps.Count, out var setting)) Set(document, setting.Before);
       Raise(document, step);
       return true;
     }
@@ -65,6 +78,7 @@ internal static partial class PluginCoreTests
       RedoCount++;
       if (RedoFindsNothing || _undone is not { } step) return true;
       _undone = null;
+      if (_settings.TryGetValue(_steps.Count, out var setting)) Set(document, setting.After);
       _steps.Add(step);
       Present.UnionWith(step.Added);
       Present.ExceptWith(step.Erased);
@@ -72,12 +86,18 @@ internal static partial class PluginCoreTests
       return true;
     }
 
-    private static void Raise(Document document, (long[] Added, long[] Erased, long[] Modified) step)
+    private void Set(Document document, string value)
+    {
+      Setting = value;
+      document.Database.RaiseSettingChanged("CLAYER");
+    }
+
+    private void Raise(Document document, (long[] Added, long[] Erased, long[] Modified) step)
     {
       var database = document.Database;
       foreach (var handle in step.Added) database.RaiseUnappended(Entity(handle));
       foreach (var handle in step.Erased) database.RaiseErased(Entity(handle));
-      foreach (var handle in step.Modified) database.RaiseModified(Entity(handle));
+      foreach (var handle in step.Modified) database.RaiseModified(Entity(handle, ClassNames.GetValueOrDefault(handle, "AcDbLine")));
     }
   }
 
@@ -314,9 +334,9 @@ internal static partial class PluginCoreTests
     // Nothing but shared objects: nobody can tell, so nothing is sent.
     var (shared, id) = await WriteThenForeignStepAsync(drawing => drawing.Step(modify: [4]), 4);
     var last = await LastWriteAsync();
-    Assert(last!["undoable"]!.GetValue<bool>() == false && last["reason"]!.GetValue<string>().Contains("changed again right after it"),
+    Assert(last!["undoable"]!.GetValue<bool>() == false && last["reason"]!.GetValue<string>().Contains("changed again after it"),
       $"health says that the write cannot be told apart, got {last.ToJsonString()}");
-    AssertRefused(await UndoAsync(id), "changed again right after it");
+    AssertRefused(await UndoAsync(id), "changed again after it");
     Assert(shared.UndoCount == 0, "a refusal sends no Undo");
 
     // The write changed more, or added something: the step on the shared object is put back.
@@ -345,6 +365,66 @@ internal static partial class PluginCoreTests
     var undone = await UndoAsync(id);
     Assert(undone["result"]?["undone"]?.GetValue<bool>() == true && undone["receipt"]!["undo"]!["reverted"]!.GetValue<int>() == 2,
       $"an update of one object does not stand in the way, got {undone.ToJsonString()}");
+  }
+
+  /// <summary>
+  /// A renamed block changes nothing but its block record, which also reports
+  /// a change whenever something is drawn. No Undo may run over such a step as
+  /// if it were empty.
+  /// </summary>
+  private static async Task UndoContainerStepsAsync()
+  {
+    const string block = "AcDbBlockTableRecord";
+    var renamed = WriteFootprint.Of(100, 100, 0, [(7, block, false), (8, "AcDbViewportTableRecord", false)], false, 10);
+    Assert(renamed.Modified.SequenceEqual([7L]) && !renamed.ChangedNothing, "a write that only renames a block has a trace");
+    var drawn = WriteFootprint.Of(100, 101, 1, [(7, block, false), (4, "AcDbLine", false)], false, 10);
+    Assert(drawn.Modified.SequenceEqual([4L]), "beside other changes a block record says nothing");
+    var purged = WriteFootprint.Of(100, 100, 0, [(7, block, true), (9, "AcDbBlockTable", false)], false, 10);
+    Assert(purged.Erased.SequenceEqual([7L]) && purged.Modified.Count == 0, "an erased block definition is an erased object");
+    Assert(WriteFootprint.Of(100, 100, 0, [(8, "AcDbViewportTable", false)], false, 10).ChangedNothing, "a view is no content");
+    Assert(WriteFootprint.Of(100, 100, 0, [(4, "AcDbLine", false), (5, "AcDbLine", false)], false, 1) is { Truncated: true, Modified.Count: 1 },
+      "a long list is cut and says so");
+
+    // The write before the rename has to wait for it.
+    var drawing = StartUndoTest();
+    drawing.ClassNames[5] = block;
+    var line = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
+    var rename = (await WriteStepAsync(() => drawing.Step(modify: [5])))["writeId"]!.GetValue<string>();
+    AssertRefused(await UndoAsync(line), "Undo that one first");
+    Assert(drawing.UndoCount == 0, "nothing was sent");
+    Assert((await UndoAsync(rename))["receipt"]!["undo"]!["reverted"]!.GetValue<int>() == 1, "the rename itself can be undone");
+    Assert((await UndoAsync(line))["result"]!["undone"]!.GetValue<bool>(), "and then the write before it");
+
+    // A step of somebody else that nothing announced: found when it is taken back, and put back.
+    drawing = StartUndoTest();
+    drawing.ClassNames[5] = block;
+    line = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
+    drawing.Step(modify: [5]);
+    CurrentDatabase.RaiseModified(Entity(5, block));
+    var answer = await UndoAsync(line);
+    Assert(answer["error"]?["code"]?.GetValue<string>() == "CIVIL3D.UNDO_FAILED" && drawing.UndoCount == 1 && drawing.RedoCount == 1
+      && drawing.Present.Contains(100), $"a foreign rename is put back, got {answer.ToJsonString()}");
+
+    // Something drawn into the renamed block later leaves no proof of the rename.
+    drawing = StartUndoTest();
+    drawing.ClassNames[5] = block;
+    rename = (await WriteStepAsync(() => drawing.Step(modify: [5])))["writeId"]!.GetValue<string>();
+    CurrentDatabase.RaiseModified(Entity(5, block));
+    AssertRefused(await UndoAsync(rename), "changed again after it");
+  }
+
+  /// <summary>A step that holds only a setting of the drawing is no empty one either.</summary>
+  private static async Task UndoSettingStepAsync()
+  {
+    var drawing = StartUndoTest();
+    var line = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
+    await WriteStepAsync(() => drawing.SettingStep("Road"), "Current layer");
+    drawing.EmptyStep();
+    var answer = await UndoAsync(line);
+    Assert(answer["error"]?["code"]?.GetValue<string>() == "CIVIL3D.UNDO_FAILED"
+      && answer["error"]!["message"]!.GetValue<string>().Contains("put back with REDO")
+      && drawing.UndoCount == 2 && drawing.RedoCount == 1 && drawing.Setting == "Road" && drawing.Present.Contains(100),
+      $"a later change of a setting is not lost, got {answer.ToJsonString()}");
   }
 
   /// <summary>An Undo refused at its very start must leave the watch on: later work of others still closes the list.</summary>

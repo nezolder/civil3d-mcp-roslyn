@@ -70,6 +70,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
   }
 
   public class ObjectEventArgs(DBObject changed) : EventArgs { public DBObject DBObject => changed; }
+  public sealed class SystemVariableChangedEventArgs(string name) : EventArgs { public string Name => name; }
   public sealed class ObjectErasedEventArgs(DBObject changed) : EventArgs { public DBObject DBObject => changed; }
 
   public sealed class Database
@@ -91,8 +92,10 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public event EventHandler<ObjectErasedEventArgs>? ObjectErased;
     public event EventHandler<ObjectEventArgs>? ObjectUnappended;
     public event EventHandler<ObjectEventArgs>? ObjectReappended;
+    public event EventHandler<SystemVariableChangedEventArgs>? SystemVariableChanged;
+    public void RaiseSettingChanged(string name) => SystemVariableChanged?.Invoke(this, new(name));
     public int ObjectHandlerCount => new Delegate?[]
-      { ObjectAppended, ObjectModified, ObjectErased, ObjectUnappended, ObjectReappended }
+      { ObjectAppended, ObjectModified, ObjectErased, ObjectUnappended, ObjectReappended, SystemVariableChanged }
       .Sum(handlers => handlers?.GetInvocationList().Length ?? 0);
 
     public void RaiseAppended(DBObject changed) => ObjectAppended?.Invoke(this, new(changed));

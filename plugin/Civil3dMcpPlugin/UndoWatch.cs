@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using AcDbObject = Autodesk.AutoCAD.DatabaseServices.DBObject;
+using SettingChangedEventArgs = Autodesk.AutoCAD.DatabaseServices.SystemVariableChangedEventArgs;
 using App = Autodesk.AutoCAD.ApplicationServices.Application;
 
 namespace Civil3DMcpPlugin;
@@ -194,6 +195,7 @@ internal static class UndoWatch
       database.ObjectErased += OnObjectErased;
       database.ObjectUnappended += OnObjectChanged;
       database.ObjectReappended += OnObjectChanged;
+      database.SystemVariableChanged += OnSettingChanged;
     }
 
     public void Dispose()
@@ -239,6 +241,7 @@ internal static class UndoWatch
         database.ObjectErased -= OnObjectErased;
         database.ObjectUnappended -= OnObjectChanged;
         database.ObjectReappended -= OnObjectChanged;
+        database.SystemVariableChanged -= OnSettingChanged;
       }
       catch (Exception)
       {
@@ -284,6 +287,12 @@ internal static class UndoWatch
     private void OnObjectErased(object? sender, ObjectErasedEventArgs args) => Changed(args?.DBObject);
     private void OnObjectChanged(object? sender, ObjectEventArgs args) => Changed(args?.DBObject);
 
+    /// <summary>
+    /// A setting kept in the drawing, such as the current layer. Civil 3D
+    /// changes some on its own, so outside an Undo it is no sign of work.
+    /// </summary>
+    private void OnSettingChanged(object? sender, SettingChangedEventArgs args) => ActiveRun?.SettingChanged();
+
     /// <summary>Runs inside Civil 3D's own notifications, possibly very often: decide at once and touch little.</summary>
     private void Changed(AcDbObject? changed)
     {
@@ -295,15 +304,16 @@ internal static class UndoWatch
         var id = changed.ObjectId;
         if (id.IsNull) return;
         var className = id.ObjectClass?.Name ?? "An object";
-        if (IsBookkeeping(className)) return;
+        if (WriteFootprint.IsView(className)) return;
         if (run != null)
         {
           run.ObjectTouched(id.Handle.Value);
         }
         else
         {
-          if (Stopwatch.GetTimestamp() > _followUpUntil) Ledger.ObjectChanged($"{className} {id.Handle}");
-          else Ledger.ObjectFollowedUp(id.Handle.Value);
+          var expected = WriteFootprint.IsContainer(className) || Stopwatch.GetTimestamp() <= _followUpUntil;
+          if (expected) Ledger.ObjectFollowedUp(id.Handle.Value);
+          else Ledger.ObjectChanged($"{className} {id.Handle}");
           StopWhenIdle();
         }
       }
@@ -326,15 +336,6 @@ internal static class UndoWatch
       }
     }
   }
-
-  /// <summary>
-  /// Changes with the view or with whatever is put into it, so it says nothing
-  /// about who worked on the drawing: the content raises its own event. The
-  /// footprint of a write leaves these out as well.
-  /// </summary>
-  internal static bool IsBookkeeping(string className) => className is
-    "AcDbViewportTableRecord" or "AcDbViewportTable" or "AcDbDictionary" or "AcDbSortentsTable"
-    or "AcDbBlockTable" or "AcDbBlockTableRecord" or "AcDbLayerTable";
 }
 
 internal enum UndoOutcome
@@ -372,6 +373,7 @@ internal sealed class UndoRun
   private readonly HashSet<long> _touched = new();
   private readonly TaskCompletionSource<UndoOutcome> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
   private WriteTraces _before;
+  private bool _settingChanged;
   private bool _redoing;
 
   internal UndoRun(Document document, UndoableWrite write, UndoLedger ledger)
@@ -418,6 +420,17 @@ internal sealed class UndoRun
 
   internal void ObjectTouched(long handle) => _touched.Add(handle);
 
+  /// <summary>The step held a setting of the drawing, so it is not an empty one that may be passed over.</summary>
+  internal void SettingChanged() => _settingChanged = true;
+
+  private bool ChangedSomething => _touched.Count > 0 || _settingChanged;
+
+  private void StartStep()
+  {
+    _touched.Clear();
+    _settingChanged = false;
+  }
+
   internal void CommandEnded(string name)
   {
     if (_redoing)
@@ -440,14 +453,14 @@ internal sealed class UndoRun
       Finish(UndoOutcome.Undone);
       return;
     }
-    if (_touched.Count == 0)
+    if (!ChangedSomething)
     {
       if (Steps < StepLimit) SendUndo();
       else Finish(UndoOutcome.NothingFound);
       return;
     }
     _redoing = true;
-    _touched.Clear();
+    StartStep();
     Send("_.REDO");
   }
 
@@ -462,7 +475,7 @@ internal sealed class UndoRun
   /// <summary>The wait ended; a command that still arrives changes the answer no more.</summary>
   internal void GiveUp() => Finish(UndoOutcome.Uncertain);
 
-  private void FinishRedo() => Finish(_touched.Count > 0 ? UndoOutcome.PutBack : UndoOutcome.Uncertain);
+  private void FinishRedo() => Finish(ChangedSomething ? UndoOutcome.PutBack : UndoOutcome.Uncertain);
 
   private void Finish(UndoOutcome outcome)
   {
@@ -475,7 +488,7 @@ internal sealed class UndoRun
   private void SendUndo()
   {
     Steps++;
-    _touched.Clear();
+    StartStep();
     Send("_.U");
   }
 

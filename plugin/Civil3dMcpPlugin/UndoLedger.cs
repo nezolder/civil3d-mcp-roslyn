@@ -16,6 +16,38 @@ internal sealed record WriteFootprint(
   bool Truncated = false)
 {
   internal bool ChangedNothing => Added == 0 && Erased.Count == 0 && Modified.Count == 0;
+
+  /// <summary>Changes with a zoom or a pan and says nothing about the content of the drawing.</summary>
+  internal static bool IsView(string className) => className is "AcDbViewportTableRecord" or "AcDbViewportTable";
+
+  /// <summary>
+  /// Holds other objects, and reports a change whenever something is put into
+  /// it or taken out. The content raises its own event, so a changed container
+  /// says something only when nothing else changed: a renamed block, say.
+  /// </summary>
+  internal static bool IsContainer(string className) => className is
+    "AcDbDictionary" or "AcDbSortentsTable" or "AcDbBlockTable" or "AcDbBlockTableRecord" or "AcDbLayerTable";
+
+  /// <param name="touched">The objects that were in the drawing before the write and that it changed or erased.</param>
+  internal static WriteFootprint Of(
+    long firstNewHandle, long endHandle, int added,
+    IEnumerable<(long Handle, string ClassName, bool Erased)> touched, bool truncated, int limit)
+  {
+    var erased = new List<long>();
+    var modified = new List<long>();
+    var containers = new List<long>();
+    foreach (var (handle, className, isErased) in touched)
+    {
+      if (IsView(className)) continue;
+      var target = isErased ? erased : IsContainer(className) ? containers : modified;
+      if (target.Count < limit) target.Add(handle);
+      else truncated = true;
+    }
+    // Without the containers such a write would pass for one that changed
+    // nothing, and the Undo of the write before it would run over it.
+    if (added == 0 && erased.Count == 0 && modified.Count == 0) modified = containers;
+    return new WriteFootprint(firstNewHandle, endHandle, added, erased, modified, truncated);
+  }
 }
 
 /// <summary>A write that is one Undo step in Civil 3D.</summary>
@@ -52,7 +84,7 @@ internal sealed class UndoLedger
   internal const int Capacity = 20;
 
   internal const string ChangedAgain =
-    "the objects it changed were changed again right after it, by Civil 3D itself or by another add-in";
+    "the objects it changed were changed again after it, by Civil 3D itself or by another add-in";
 
   /// <summary>
   /// Commands that look, move the view or save: an Undo step of theirs takes
@@ -156,9 +188,10 @@ internal sealed class UndoLedger
   internal void ObjectChanged(string what) => Close($"{what} was changed in the drawing after it");
 
   /// <summary>
-  /// A change just after a write. It is most likely Civil 3D's own update of
-  /// what depends on the write, so it does not close the ledger; but it can be
-  /// an add-in's step as well, so the object proves nothing any more.
+  /// A change just after a write, or of a container. It is most likely Civil
+  /// 3D's own update of what depends on the write, so it does not close the
+  /// ledger; but it can be an add-in's step as well, so the object proves
+  /// nothing any more.
   /// </summary>
   internal void ObjectFollowedUp(long handle)
   {
