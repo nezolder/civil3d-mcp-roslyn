@@ -147,6 +147,7 @@ internal static partial class Cases
       side.Applied[75.125] = Lane();
       readback.Inputs["stationPlan"] = repeated["stationPlan"]!.AsArray()
         .Select(row => ((string)row!["baselineGuid"]!, (string)row["stationKey"]!)).ToArray();
+      readback.Inputs["uniqueLinkCodes"] = new[] { "Top" };
       var checkedPlan = readback.Read();
       Check((string?)checkedPlan["coverage"] == "complete" && (int?)checkedPlan["stationsChecked"] == 2
         && main.ReadAt.Single() == 25.125 && side.ReadAt.Single() == 75.125,
