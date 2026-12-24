@@ -175,6 +175,8 @@ foreach (var (family, list) in families)
                 var text = (Autodesk.Civil.DatabaseServices.Styles.LabelStyleTextComponent)Transaction.GetObject(s.GetComponents(Autodesk.Civil.DatabaseServices.Styles.LabelStyleComponentType.Text)[0], OpenMode.ForWrite);
                 text.Text.Height.Value = text.Text.Height.Value * 2 + 0.001;
                 setting = "text." + text.Name + ".height";
+                // A child takes the height over from its parent.
+                if (s.ChildrenCount > 0) expected.Add(family + "|different|" + name + " > $prefix_Child|" + setting);
                 break;
         }
         if (setting != null) expected.Add(family + "|different|" + name + "|" + setting);

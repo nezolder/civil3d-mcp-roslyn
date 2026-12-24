@@ -4,7 +4,7 @@
 // drawing that the live smoke test made (it needs the smoke test's ground surface).
 //
 //   npm run build
-//   node scripts/live-checks/corridor-target-kinds.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only targets,reread,surface,offset,spirals,undo,reference]
+//   node scripts/live-checks/corridor-target-kinds.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only targets,reread,surface,offset,spirals,undo]
 //   node scripts/live-checks/corridor-target-kinds.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It makes its own objects, all named MCP_Gap_<time>, and saves them in the throwaway drawing.
@@ -20,9 +20,8 @@
 //      edit and targets with spirals on an axis with spirals
 //   U  undo: a target change, a new frequency, a profile edit and a new corridor of some 500 sections,
 //      each with its rebuild, compared by every built point in the drawing and in the saved file
-//   D  reference: a data reference to a copy of this drawing, undone in the drawing and in the file
-import fs from "node:fs";
-import path from "node:path";
+// A data reference cannot be made here: DataShortcuts.CreateReference needs an active data shortcut
+// project, which is a setting of the computer and not of the drawing.
 import { doubles, ID, near, parseArguments, pause, round3, runCheck, same, STAMP, STYLES } from "./harness.mjs";
 
 const NAME = "corridor-target-kinds";
@@ -397,34 +396,12 @@ var levels = "$profile" == "" ? null : ((Profile)Transaction.GetObject(Id("$prof
 var space = (BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(Database), OpenMode.ForRead);
 return new { regions, built, levels, objects = space.Cast<ObjectId>().Count(), alignments = CivilDoc.GetAlignmentIds().Count, surfaces = CivilDoc.GetSurfaceIds().Count,
     corridors = CivilDoc.CorridorCollection.Count, assemblies = CivilDoc.AssemblyCollection.Count, subassemblies = CivilDoc.SubassemblyCollection.Count };`],
-
-  erase: ["write", `${ID}foreach (var handle in new[] { $handles }) Transaction.GetObject(Id(handle), OpenMode.ForWrite).Erase();
-return true;`],
-
-  // Civil 3D's own call for a data reference to one object of another drawing. It needs no working folder.
-  // The class is looked up by name, because its assembly is not among this repository's references.
-  reference: ["write", `var shortcuts = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "AeccDataShortcutMgd")?.GetType("Autodesk.Civil.DataShortcuts.DataShortcuts")
-    ?? Type.GetType("Autodesk.Civil.DataShortcuts.DataShortcuts, AeccDataShortcutMgd");
-if (shortcuts == null) return RejectWrite("AeccDataShortcutMgd is not loaded.");
-var create = shortcuts.GetMethods().First(m => m.Name == "CreateReference" && m.GetParameters().Length == 4 && m.GetParameters()[1].ParameterType == typeof(string));
-var kinds = create.GetParameters()[3].ParameterType;
-var made = new List<object>();
-foreach (var (name, kind) in new[] { $wanted })
-{
-    try
-    {
-        var ids = (ObjectIdCollection)create.Invoke(null, new object[] { Database, @"$source", name, Enum.Parse(kinds, kind) });
-        foreach (ObjectId id in ids) made.Add(new { name, kind, type = id.ObjectClass.Name, handle = id.Handle.ToString() });
-    }
-    catch (System.Reflection.TargetInvocationException ex) { made.Add(new { name, kind, type = "error " + ex.InnerException?.GetType().Name + ": " + ex.InnerException?.Message, handle = (string)null }); }
-}
-return made;`],
 };
 
-const GROUPS = ["targets", "reread", "surface", "offset", "spirals", "undo", "reference"];
+const GROUPS = ["targets", "reread", "surface", "offset", "spirals", "undo"];
 const options = parseArguments({ name: NAME, groups: GROUPS, bodies: BODIES, sample: {
   prefix: "X", surface: "X", alignment: "1F", profile: "1F", corridor: "1F", name: "Main", y: "2650", spacing: "5.0", other: "1F", levels: "1F", line: "1F", side: "1", code: "ETW", by: "0.25", way: "endStation",
-  stations: "1.0, 2.0", handles: '"1F"', source: "C:\\x.dwg", wanted: '("a", "Alignment"), ("b", "Surface")' } });
+  stations: "1.0, 2.0", handles: '"1F"' } });
 
 await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (live) => {
   const { step, need, note, print, recipe, read, write, make, refused, styles } = live;
@@ -499,6 +476,14 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
           { slots: slots.map((slot) => slot.targets), warnings: now.warningCounts, sections: rows.length, off: off.slice(0, 5), inside: inside.length, plan: brief(plan), level: brief(level) }];
       });
     }
+    await step("T8b the targets as the saved file holds them", async () => {
+      const handles = (data) => data.targetMappings.map((slot) => slot.targets.map((target) => target.handle));
+      await write(setTarget(road, height, [lines.arcs], { rebuild: true }), "a height target for the reading of the file");
+      const [open, saved] = [await audit(road.corridor), live.payload(await live.call("civil3d_query", { drawingFile: options.drawing, skill: "corridor_target_audit", params: { corridorHandle: road.corridor } }))];
+      const passed = same(handles(open), handles(saved)) && handles(saved).flat().length === 2;
+      await write(setTarget(road, height, [], { rebuild: true }), "no height target");
+      return [passed, { open: handles(open), saved: handles(saved), status: [open.status, saved.status], warnings: saved.warningCounts, total: saved.targetMappingTotal }];
+    });
     await step("T9 a wrong target is refused", async () => {
       const before = (await audit(road.corridor)).targetMappings.map((slot) => slot.targets.map((t) => t.handle));
       const rows = [
@@ -522,7 +507,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
           const now = await edges(road);
           const k = slot === width ? 1 : 2;
           const shifts = now.rows.filter((row) => row[0] > 0.001 && row[0] < axis.end - 0.001).map((row) => row[k] - (start.find((old) => old[0] === row[0])?.[k] ?? NaN));
-          return { outOfDate: now.IsOutOfDate, sections: now.rows.length, least: Math.min(...shifts), most: Math.max(...shifts) };
+          return { outOfDate: now.isOutOfDate, sections: now.rows.length, least: Math.min(...shifts), most: Math.max(...shifts) };
         };
         const before = { ...(await shift()), check: brief(await checkOf(road, slot)) };
         await rebuild(road.corridor);
@@ -631,7 +616,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
     const have = await step("O1 a corridor with an offset assembly", async () => {
       road = await make("offsetCorridor", axis, "corridor with an offset assembly");
       const now = await state();
-      return [now.slots.some((slot) => slot.SubassemblyName === `${PREFIX}_PathLane`), { log: road.log, now }];
+      return [now.slots.some((slot) => slot.subassemblyName === `${PREFIX}_PathLane`), { log: road.log, now }];
     });
     if (have) {
       const path15 = {};
@@ -661,7 +646,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
         const before = await state();
         await rebuild(road.corridor);
         const after = await state();
-        return [edited.corridorsToRebuild.some((item) => item.handle === road.corridor), { corridors: edited.corridorsToRebuild, before: before.parts.at(-1), after: after.parts.at(-1), outOfDate: before.IsOutOfDate }];
+        return [edited.corridorsToRebuild.some((item) => item.handle === road.corridor), { corridors: edited.corridorsToRebuild, before: before.parts.at(-1), after: after.parts.at(-1), outOfDate: before.isOutOfDate }];
       });
       await note("O6 the section recipes on this corridor", async () => {
         const params = { corridorHandle: road.corridor };
@@ -739,7 +724,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       const now = (await edges(road, { side: -1 })).rows;
       // Until the rebuild the corridor may already show its points at the new profile; the mark tells that it is out of date.
       const largest = Math.max(...now.map((row) => Math.abs(row[2] - (old.find((item) => near(item[0], row[0], 1e-6))?.[2] ?? row[2]))));
-      return [edited.success === true && before.IsOutOfDate && !after.IsOutOfDate && after.checkedStations > 20 && after.worst < 0.001 && largest > 0.1, { before, after, largest, corridors: edited.corridorsToRebuild }];
+      return [edited.success === true && before.isOutOfDate && !after.isOutOfDate && after.checkedStations > 20 && after.worst < 0.001 && largest > 0.1, { before, after, largest, corridors: edited.corridorsToRebuild }];
     });
     await step("R5 an offset alignment with spirals and its profile as targets", async () => {
       const edge = await offsetAlignment("BendEdge", bend.alignment, 6);
@@ -766,7 +751,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
     const file = saved && undo.ok ? await live.readFile("state", look) : null;
     const equal = same(settled(before), settled(after));
     const fileEqual = !file || same(settled(before), settled(file));
-    return [undo.ok && changed.test(before, between) && equal && fileEqual, { undo, writeMs: written.receipt?.durationMs, changes: written.receipt?.changes?.modified, before, between, after: equal ? "as before" : after, file: file ? (fileEqual ? "as before" : file) : null, outOfDate: [before.built?.IsOutOfDate, after.built?.IsOutOfDate] }];
+    return [undo.ok && changed.test(before, between) && equal && fileEqual, { undo, writeMs: written.receipt?.durationMs, changes: written.receipt?.changes?.modified, before, between, after: equal ? "as before" : after, file: file ? (fileEqual ? "as before" : file) : null, outOfDate: [before.built?.isOutOfDate, after.built?.isOutOfDate] }];
   });
   if (wants("undo")) {
     const long = {};
@@ -801,30 +786,5 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
     const raised = { skill: "edit_design_profile_pvis", params: { profileHandle: long.profile, expectedAlignmentHandle: long.alignment, raiseBy: 0.3 } };
     await undone("U9 a profile edit under the corridor", raised, "raise the long profile", whole, { test: (before, between) => !same(before.levels, between.levels) }, true);
     await undone("U10 a rebuild after a profile edit", { skill: "rebuild_corridors", params: { corridorHandles: [road.corridor], onlyOutOfDate: false }, timeoutSeconds: 600 }, "rebuild of the long corridor", whole, { test: () => true });
-  }
-
-  // --- D: a data reference ------------------------------------------------------------
-  if (wants("reference")) {
-    const source = path.join(options.out, `mcp_smoke_source_${STAMP}.dwg`);
-    const wanted = [["Shared", "Alignment"], ["SharedGround", "Surface"]];
-    await need("D1 a drawing to refer to", async () => {
-      const shared = await alignment("Shared", [[1100, 1500, 0, 0, 0], [1200, 1550, 80, 20, 20], [1300, 1500, 0, 0, 0]]);
-      const levels = await profile("SharedDesign", shared.handle, [[0, 100, 0], [100, 102, 40], [round3(shared.endStation - 0.001), 101, 0]]);
-      const surface = await write({ skill: "create_tin_surface", params: { surfaceName: `${PREFIX}_SharedGround`, points: [[1100, 1480, 100], [1300, 1480, 101], [1300, 1580, 102], [1100, 1580, 103], [1200, 1530, 104]] } }, "surface to share");
-      fs.copyFileSync(options.drawing, source);
-      await make("erase", { handles: [levels, shared.handle, surface.handle].map((handle) => `"${handle}"`).join(", ") }, "take the shared objects out of this drawing");
-      return [fs.existsSync(source), { source: path.basename(source), shared: shared.handle, surface: surface.handle }];
-    });
-    const reference = { code: live.code("reference", { source, wanted: wanted.map(([name, kind]) => `("${PREFIX}_${name}", "${kind}")`).join(", ") }) };
-    const look = { corridor: "", profile: "" };
-    const added = { test: (before, between) => between.alignments === before.alignments + 1 && between.surfaces === before.surfaces + 1 };
-    await undone("D2 two data references", reference, "data references", look, added);
-    await pause(4000);
-    await undone("D3 the same, saved", reference, "data references, saved", look, added, true);
-    await step("D4 the references as the audit reads them", async () => {
-      const made = await write(reference, "data references to keep");
-      const data = await recipe("data_reference_audit", { onlyReferences: true });
-      return [made.every((item) => item.handle), { made, data }];
-    });
   }
 });

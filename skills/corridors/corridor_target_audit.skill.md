@@ -218,7 +218,9 @@ var projected = new Dictionary<(ObjectId, ObjectId), (List<(double station, doub
         else if (obj is Autodesk.AutoCAD.DatabaseServices.Curve curve && !(obj is Autodesk.Civil.DatabaseServices.Entity))
         {
             var length = curve.GetDistanceAtParameter(curve.EndParam);
-            for (var i = 0; i <= 400; i++) line.Add(curve.GetPointAtDist(Math.Min(length, length * i / 400)));
+            // An old-style 2D polyline has no point at its own full length, so the last one is the end point.
+            for (var i = 0; i < 400; i++) line.Add(curve.GetPointAtDist(length * i / 400));
+            line.Add(curve.EndPoint);
         }
         else if (obj is FeatureLine feature)
         {
