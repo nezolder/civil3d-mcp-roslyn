@@ -147,6 +147,10 @@ namespace RecipeFixtures
         var again = model.Read();
         Check((bool)again["replaced"]! && again["elements"]!["ProfSurf"] == null && again["warnings"]!.AsArray().Any(w => ((string?)w)!.Contains("heights differ")),
           "a profile that does not match is reported");
+        model.DrawingFile = model.Database.Filename;
+        Check((bool)model.Read()["success"]! && (string?)XDocument.Load(path).Root!.Element(ns + "Project")!.Attribute("name") == Path.GetFileNameWithoutExtension(model.Database.Filename),
+          "a drawing that is read from disk, without a document");
+        model.DrawingFile = null;
         // Stations that do not run evenly along an offset spiral, and a curve that lies 0.4 mm beside each short line.
         var even = axis.PlanPoint;
         axis.PlanPoint = (s, o) =>

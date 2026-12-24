@@ -140,6 +140,7 @@ internal static class SingleCodeCheck
       "design-checks.mjs",
       "corridor-target-kinds.mjs",
       "large-design-checks.mjs",
+      "style-components.mjs",
     })
     {
       CheckBodiesOf(script, repositoryRoot, references);

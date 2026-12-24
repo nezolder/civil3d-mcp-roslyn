@@ -101,7 +101,8 @@ public abstract class Model
     return new() { ["resultRef"] = "synthetic", ["rows"] = StoredRows.Count, ["complete"] = true };
   }
   public string? DrawingFile { get; set; }
-  public Model? Document => DrawingFile == null ? this : null;
+  /// <summary>Reading it with drawingFile throws, as in the plugin.</summary>
+  public Model Document => DrawingFile == null ? this : throw new InvalidOperationException("Document and Editor belong to the active drawing");
   public bool IsNamedDrawing { get; set; } = true;
   public readonly Database Database = new();
   public readonly Transaction Transaction;

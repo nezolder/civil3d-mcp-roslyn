@@ -188,7 +188,7 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
     Close();
     if (epsg > 0 || drawingCode.Length > 0)
         Text("CoordinateSystem", "", ("name", drawingCode.Length > 0 ? Clean(drawingCode) : null), ("epsgCode", epsg > 0 ? epsg.ToString(invariant) : null));
-    var title = Document != null && !Document.IsNamedDrawing ? "Unsaved drawing" : System.IO.Path.GetFileNameWithoutExtension(Database.Filename);
+    var title = DrawingFile == null && !Document.IsNamedDrawing ? "Unsaved drawing" : System.IO.Path.GetFileNameWithoutExtension(Database.Filename);
     Text("Project", "", ("name", Clean(title)));
     Text("Application", "", ("name", "civil3d-mcp-roslyn"), ("desc", "Written from Civil 3D objects by the export_landxml recipe"));
 
