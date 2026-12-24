@@ -532,7 +532,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
       const between = await read("state");
       const { undo, after } = await takeBack(written.receipt.writeId, between);
       const changed = change(before, between);
-      return [undo.ok && (!expected || changed.some((line) => expected.test(line))) && quiet(before) === quiet(after), { objects: written.receipt?.changes?.modified, writeMs, script: written.receipt?.durationMs, undo, warnings: written.receipt?.warnings, changed: changed.slice(0, 12), left: change(before, after) }];
+      return [undo.ok && (expected ? changed.some((line) => expected.test(line)) : changed.length === 0) && quiet(before) === quiet(after), { objects: written.receipt?.changes?.modified, writeMs, script: written.receipt?.durationMs, undo, warnings: written.receipt?.warnings, changed: changed.slice(0, 12), left: change(before, after) }];
     });
     if (clear) await undone("U3 the target emptied, with its rebuild", { skill: clear.skill, params: { ...clear.params, rebuild: true } }, "empty a target", new RegExp("targets|built"));
     const region = (await run("corridor_region_inventory", { corridorHandle: road.handle, limit: 5, stationListLimit: 0 }))?.regions?.[0];
@@ -540,7 +540,8 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
     const profile = [];
     for (const item of model.designProfiles) if (item.pvis > 1 && profile.length === 0 && (await read("profileUsers", { profile: item.handle })).includes(road.handle)) profile.push(item);
     if (profile.length) await undone("U5 a raised profile", { skill: "edit_design_profile_pvis", params: { profileHandle: profile[0].handle, expectedAlignmentHandle: profile[0].alignment, raiseBy: 0.05 } }, "raise a profile", /profiles/);
-    await undone("U6 a rebuild of the corridor", { skill: "rebuild_corridors", params: { corridorHandles: [road.handle], onlyOutOfDate: false } }, "rebuild", null);
+    // An undone value that only looks like the old one shows when the corridor is built again.
+    await undone("U6 a rebuild after all that changes nothing", { skill: "rebuild_corridors", params: { corridorHandles: [road.handle], onlyOutOfDate: false } }, "rebuild", null);
     print("U7 state at the end", "info", { left: change(start, await read("state")) });
     newFaults();
   }
