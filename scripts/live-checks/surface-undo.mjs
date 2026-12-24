@@ -7,12 +7,14 @@
 // takes each back, so that the drawing, the way of the change and the way of the Undo can be varied:
 //
 //   npm run build
-//   node scripts/live-checks/surface-undo.mjs --port <port> --drawing <mcp_smoke*.dwg> [--changes raise,style,layer,breakline,new,command] [--undo-by command|plugin] [--collect yes] [--out <folder>]
+//   node scripts/live-checks/surface-undo.mjs --port <port> --drawing <mcp_smoke*.dwg> [--changes raise,style,layer,breakline,new,command] [--undo-by command|plugin] [--collect yes] [--look both|before|after|none] [--surface <handle>] [--out <folder>]
 //   node scripts/live-checks/surface-undo.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // "command" raises the surface with Civil 3D's own command AeccRaiseLowerSurface, as a user does; the
 // others are scripts. --collect yes makes .NET clean up after every step. Every step is named before it
-// is sent: when Civil 3D ends, the last line says where.
+// is sent: when Civil 3D ends, the last line says where. --look says when the surface is read: before the
+// change, between the change and the Undo, at both places or at none; the read after the Undo stays.
+// With --surface nothing looks for the surface first, so --look none does not touch it before the Undo.
 //
 // THROWAWAY DRAWING ONLY: the one of the live smoke test, or a copy of a tutorial drawing with a TIN
 // surface that is named mcp_smoke_*.dwg. Nothing is saved. A call with an unknown outcome stops the
@@ -60,11 +62,11 @@ x.AddVertices(new Point3dCollection(new[] { new Point3d(0, 0, 1), new Point3d(10
 };
 const CHANGES = ["raise", "style", "layer", "breakline", "new", "command"];
 
-const options = { changes: "raise", "undo-by": "command" };
+const options = { changes: "raise", "undo-by": "command", look: "both" };
 for (let index = 2; index < process.argv.length; index += 2) {
   const [key, value] = [process.argv[index], process.argv[index + 1]];
   if (key === "--port") options.port = Number(value);
-  else if (["--drawing", "--out", "--changes", "--undo-by", "--collect", "--bodies"].includes(key) && value) options[key.slice(2)] = value;
+  else if (["--drawing", "--out", "--changes", "--undo-by", "--collect", "--look", "--surface", "--bodies"].includes(key) && value) options[key.slice(2)] = value;
   else throw new Error(`Unknown option ${key} ${value ?? ""}`);
 }
 if (options.bodies) {
@@ -80,6 +82,7 @@ const changes = options.changes.split(",");
 if (changes.some((name) => !CHANGES.includes(name))) throw new Error(`--changes takes ${CHANGES.join(", ")}.`);
 if (!["command", "plugin"].includes(options["undo-by"])) throw new Error("--undo-by takes command or plugin.");
 if (options["undo-by"] === "plugin" && changes.includes("command")) throw new Error("The plugin undoes only its own writes, not a command.");
+if (!["both", "before", "after", "none"].includes(options.look)) throw new Error("--look takes both, before, after or none.");
 options.out ??= path.join(os.tmpdir(), "c3dmcp-surface-undo", STAMP);
 fs.mkdirSync(options.out, { recursive: true });
 
@@ -118,10 +121,13 @@ try {
   const open = (await must("civil3d_query", { code: "return new { databaseFilename = Database.Filename, fingerprintGuid = Database.FingerprintGuid };" })).data;
   if (!samePath(open.databaseFilename, options.drawing)) throw new StopRun(`The active drawing is ${open.databaseFilename}.`);
   expectedDrawing = open;
-  const found = (await run("find")).data;
-  if (!(found?.length > 0)) throw new StopRun("This drawing has no TIN surface of its own with points.");
-  surface = found[0].handle;
-  print("surface", found[0]);
+  if (options.surface) surface = options.surface;
+  else {
+    const found = (await run("find")).data;
+    if (!(found?.length > 0)) throw new StopRun("This drawing has no TIN surface of its own with points.");
+    surface = found[0].handle;
+    print("surface", found[0]);
+  }
 
   for (const change of changes) {
     const step = async (text, action) => {
@@ -130,11 +136,11 @@ try {
       if (options.collect === "yes") await run("collect");
       return result;
     };
-    const before = (await step("read", () => run("state"))).data;
+    const before = ["both", "before"].includes(options.look) ? (await step("read", () => run("state"))).data : null;
     const made = await step(change === "command" ? "raise it with Civil 3D's own command" : "write", () => run(change));
     if (change === "command") await pause(4000);
-    const between = (await step("read after the change", () => run("state"))).data;
-    if (JSON.stringify(before) === JSON.stringify(between)) {
+    const between = ["both", "after"].includes(options.look) ? (await step("read after the change", () => run("state"))).data : null;
+    if (before && JSON.stringify(before) === JSON.stringify(between)) {
       // An Undo would take back something else.
       throw new StopRun(`${change} changed nothing that is read here, so nothing is undone: ${JSON.stringify(before)}`);
     }
@@ -144,7 +150,8 @@ try {
       return pause(4000);
     });
     const after = (await step("read after the undo", () => run("state"))).data;
-    print(change, JSON.stringify(before) === JSON.stringify(after) ? { back: true, before, between } : { back: false, before, between, after });
+    if (!before) print(change, { back: "compare it with the file", between, after });
+    else print(change, JSON.stringify(before) === JSON.stringify(after) ? { back: true, before, between } : { back: false, before, between, after });
   }
 } catch (error) {
   print("STOPPED", String(error?.message ?? error));
