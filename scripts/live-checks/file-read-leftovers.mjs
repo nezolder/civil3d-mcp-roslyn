@@ -7,6 +7,7 @@
 //
 //   npm run build
 //   node scripts/live-checks/file-read-leftovers.mjs --port <port> --drawing <mcp_smoke*.dwg> [--rounds 5] [--out <folder>]
+//   node scripts/live-checks/file-read-leftovers.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It only reads, in the open drawing and in the saved file of the live smoke test (it needs the
 // corridor of that drawing). A Civil 3D that ends during the run is the finding: use one that holds
@@ -28,13 +29,12 @@ for (let index = 2; index < process.argv.length; index += 2) {
   else if (key === "--drawing") options.drawing = value;
   else if (key === "--rounds") options.rounds = Number(value);
   else if (key === "--out") options.out = value;
+  else if (key === "--bodies") options.bodies = value;
   else throw new Error(`Unknown option ${key} ${value ?? ""}`);
 }
-if (!Number.isInteger(options.port)) throw new Error("--port is required.");
-if (!options.drawing || !isFixturePath(options.drawing)) throw new Error("--drawing must be a mcp_smoke*.dwg file.");
+if (!options.bodies && !Number.isInteger(options.port)) throw new Error("--port is required.");
+if (!options.bodies && (!options.drawing || !isFixturePath(options.drawing))) throw new Error("--drawing must be a mcp_smoke*.dwg file.");
 if (!Number.isInteger(options.rounds) || options.rounds < 1 || options.rounds > 50) throw new Error("--rounds must be 1 to 50.");
-options.out ??= path.join(os.tmpdir(), "c3dmcp-file-reads", new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14));
-fs.mkdirSync(options.out, { recursive: true });
 
 const COLLECT = `var before = GC.CollectionCount(2);
 for (var i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
@@ -62,6 +62,15 @@ const READS = [
   ["region settings", { code: REGION_SETTINGS }],
   ["corridor_region_inventory", { skill: "corridor_region_inventory", params: {} }],
 ];
+
+if (options.bodies) {
+  fs.mkdirSync(options.bodies, { recursive: true });
+  const bodies = [["collect", COLLECT], ...READS.filter(([, args]) => args.code).map(([name, args]) => [name.replaceAll(" ", "-"), args.code])];
+  for (const [name, code] of bodies) fs.writeFileSync(path.join(options.bodies, `query.${name}.passes.cs`), code);
+  process.exit(0);
+}
+options.out ??= path.join(os.tmpdir(), "c3dmcp-file-reads", new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14));
+fs.mkdirSync(options.out, { recursive: true });
 
 const client = new Client({ name: "civil3d-mcp-file-read-check", version: "1.0.0" });
 const steps = [];
