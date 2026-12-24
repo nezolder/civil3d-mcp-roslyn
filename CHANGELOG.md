@@ -23,10 +23,11 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
   Walking over the triangles of an empty surface ends Civil 3D; reading their `Count` first does not
   ([SECURITY.md](docs/SECURITY.md)). It would have caught the fault of `export_landxml` below.
 - `delete_tin_surface_points` no longer calls its write an Undo step to rely on.
-- `scripts/live-checks/surface-undo.mjs` and `empty-surface-reads.mjs` repeat both findings.
+- `scripts/live-checks/surface-undo.mjs` and `empty-surface-reads.mjs` repeat both findings; `undo-leftovers.mjs`
+  also covers surfaces that are used by, or follow, what a write changes.
 
 **Evidence boundaries.** Live on 2025.2.6, with the crash also reproduced without this plugin
-([record](docs/validation/surface-undo-e32b9b8-2026-12-24.md)). Why `U` took script changes back in a drawing opened
+([record](docs/validation/surface-undo-4ae0818-2026-12-24.md)). Why `U` took script changes back in a drawing opened
 later and not in the one Civil 3D was started with is not known; other kinds of surfaces than TIN surfaces were not
 tried and are refused alike.
 

@@ -28,7 +28,7 @@ cases for editing design profiles, corridor targets and frequency on Civil 3D 20
 it had failed and showed two traps: a rebuild does not follow a target line that a script moved (use
 `rereadTargets`), and a mid-ordinate distance set in a preview stays in the open drawing.
 
-The [checks on `e32b9b8`](docs/validation/surface-undo-e32b9b8-2026-12-24.md) passed the smoke test (60 cases,
+The [checks on `4ae0818`](docs/validation/surface-undo-4ae0818-2026-12-24.md) passed the smoke test (60 cases,
 the known X4 warning) on Civil 3D 2025.2.6. New in it: a write that changed an existing surface is not undone,
 because the Undo of such a change ended Civil 3D in one drawing, also without this plugin, and left some changes
 in place in another; and a script that walks over a surface's triangles without asking for their number is refused.
