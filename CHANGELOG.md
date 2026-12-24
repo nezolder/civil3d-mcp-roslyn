@@ -10,6 +10,25 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-24 · A changed surface is not undone, and empty surfaces are not walked over
+
+- **`undoWriteId` refuses a write that changed an existing surface**, and every write below it. Civil 3D 2025.2.6
+  ended each time such a change was undone in one drawing, also with its own command and `U` and without this
+  plugin; in another drawing `U` ran without a message and left some changes that a script had made. The receipt of
+  such a write has `undoWarning`, `lastWrite` in `status` says why it is not undoable, and the hint no longer sends
+  the user to Undo there. A new surface, and a corridor's own surface that changes with its corridor, are undone as before.
+  See [Undoing the last write](docs/WRITE_SAFETY.md#undoing-the-last-write).
+- **The script guard refuses a script that takes a surface's triangles and nowhere asks whether there are any.**
+  Walking over the triangles of an empty surface ends Civil 3D; reading their `Count` first does not
+  ([SECURITY.md](docs/SECURITY.md)). It would have caught the fault of `export_landxml` below.
+- `delete_tin_surface_points` no longer calls its write an Undo step to rely on.
+- `scripts/live-checks/surface-undo.mjs` and `empty-surface-reads.mjs` repeat both findings.
+
+**Evidence boundaries.** Live on 2025.2.6, with the crash also reproduced without this plugin
+([record](docs/validation/surface-undo-e32b9b8-2026-12-24.md)). Why `U` took script changes back in a drawing opened
+later and not in the one Civil 3D was started with is not known; other kinds of surfaces than TIN surfaces were not
+tried and are refused alike.
+
 ## 2026-12-24 · Corridor targets and design checks on the cases left out
 
 Live checks of the corridor and profile recipes and of the check recipes of the same day (below) on what
