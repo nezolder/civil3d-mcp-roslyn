@@ -8,8 +8,13 @@
 // target, and what a drawing saved after the undo holds when it is opened again.
 //
 //   npm run build
-//   node scripts/live-checks/undo-leftovers.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--reopen no]
+//   node scripts/live-checks/undo-leftovers.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only corridor|others] [--reopen no]
 //   node scripts/live-checks/undo-leftovers.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
+//
+// The second half (--only others) does the same with one change after another of other kinds, mostly
+// made by a method and not by a property: a design speed, a PVI, bands, breaklines, a corridor surface,
+// a region split in two, a subassembly parameter, a style, a feature line, a point. For each it says
+// whether everything read is as before ("back"), or what is left.
 //
 // The simple properties of other objects are looked at by preview-survivors.mjs --undo yes.
 //
@@ -37,7 +42,8 @@ const fill = (text, values) => Object.entries(values).sort(([a], [b]) => b.lengt
 const ID = `ObjectId Id(string handle) => Database.GetObjectId(false, new Handle(System.Convert.ToInt64(handle, 16)), 0);
 `;
 const OPEN = `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
-var region = corridor.Baselines[0].BaselineRegions[0];
+var baseline = corridor.Baselines[0];
+var region = baseline.BaselineRegions[0];
 var setting = region.AppliedAssemblySetting;
 `;
 /** Sets the right lane's width target to one line, or to none. */
@@ -120,7 +126,7 @@ ${TARGET('Id("$line")')}${DONE}`],
 region.Name = region.Name + "x";
 ${DONE}`],
   targetOfCorridor: ["write", `${OPEN}${TARGET('Id("$line")', "corridor")}${DONE}`],
-  targetOfBaseline: ["write", `${OPEN}${TARGET('Id("$line")', "corridor.Baselines[0]")}${DONE}`],
+  targetOfBaseline: ["write", `${OPEN}${TARGET('Id("$line")', "baseline")}${DONE}`],
   clearAndRebuild: ["write", `${OPEN}${TARGET("")}${REBUILD}`],
   rebuild: ["write", `${OPEN}${REBUILD}`],
   midOrdinate: ["write", `${OPEN}setting.MODAlongCurves += 0.05;
@@ -148,18 +154,124 @@ setting.MODAlongTargetCurves = $midOrdinateTargets;
 ${REBUILD}`],
 };
 
+// name -> [C# that opens x (and more) in MODE, the change, what is read]. Each is undone before the next.
+const OPEN_ONE = (type, handle) => `var x = (${type})Transaction.GetObject(Id("$${handle}"), OpenMode.MODE);\n`;
+const OTHER = (styles) => `${styles}.Cast<ObjectId>().First(id => id != x.StyleId)`;
+const CORRIDOR = `${OPEN_ONE("Corridor", "corridor")}var line = x.Baselines[0];
+`;
+const OTHERS = {
+  designSpeed: [OPEN_ONE("Alignment", "alignment"), "x.DesignSpeeds.Add(x.StartingStation + 20, 60);",
+    `string.Join(";", x.DesignSpeeds.Cast<DesignSpeed>().Select(item => item.Station + "=" + item.Value))`],
+  stationEquation: [OPEN_ONE("Alignment", "alignment"), "x.StationEquations.Add(x.StartingStation + 50, 1000, StationEquationType.Increasing);",
+    `string.Join(";", x.StationEquations.Cast<StationEquation>().Select(item => item.RawStationBack + "=" + item.StationAhead))`],
+  referencePoint: [OPEN_ONE("Alignment", "alignment"), "x.ReferencePointStation = x.ReferencePointStation + 100;", "x.ReferencePointStation + \"|\" + x.StartingStation"],
+  alignmentStyle: [OPEN_ONE("Alignment", "alignment"), `x.StyleId = ${OTHER("CivilDoc.Styles.AlignmentStyles")};`, "x.StyleName"],
+  arcRadius: [`${OPEN_ONE("Alignment", "alignment")}var arcs = x.Entities.Cast<AlignmentEntity>().OfType<AlignmentArc>().ToList();
+`, "arcs[0].Radius = arcs[0].Radius + 10;", `string.Join(";", arcs.Select(item => item.Radius + "/" + item.Length)) + "|" + x.Length`],
+  addedLine: [OPEN_ONE("Alignment", "alignment"), "x.Entities.AddFixedLine(new Point3d(1500, 2750, 0), new Point3d(1550, 2760, 0));", "x.Entities.Count + \"|\" + x.Length"],
+  pviElevation: [OPEN_ONE("Profile", "profile"), "x.PVIs[1].Elevation = x.PVIs[1].Elevation + 0.5;", `string.Join(";", x.PVIs.Cast<ProfilePVI>().Select(item => item.Station + "=" + item.Elevation)) + "|" + x.ElevationAt(160)`],
+  addedPvi: [OPEN_ONE("Profile", "profile"), "x.PVIs.AddPVI(250, 103);", `string.Join(";", x.PVIs.Cast<ProfilePVI>().Select(item => item.Station + "=" + item.Elevation)) + "|" + x.ElevationAt(240)`],
+  profileViewBands: [OPEN_ONE("ProfileView", "profileView"), `var items = x.Bands.GetBottomBandItems();
+items.Add(Autodesk.Civil.BandType.ProfileData, ((Autodesk.Civil.DatabaseServices.Styles.StyleBase)Transaction.GetObject(CivilDoc.Styles.BandStyles.ProfileViewProfileDataBandStyles[0], OpenMode.ForRead)).Name);
+x.Bands.SetBottomBandItems(items);`, "x.Bands.GetBottomBandItems().Count + \"|\" + x.Bands.GetTopBandItems().Count"],
+  profileViewRange: [OPEN_ONE("ProfileView", "profileView"), `x.StationRangeMode = StationRangeType.UserSpecified;
+x.StationEnd = x.StationEnd - 20;`, "x.StationRangeMode + \"|\" + x.StationEnd"],
+  profileViewOverride: [OPEN_ONE("ProfileView", "profileView"), "foreach (GraphOverride item in x.GraphOverrides) item.Draw = !item.Draw;",
+    `string.Join(";", x.GraphOverrides.Cast<GraphOverride>().Select(item => item.Draw))`],
+  breakline: [OPEN_ONE("TinSurface", "surface"), `x.BreaklinesDefinition.AddStandardBreaklines(new Point3dCollection(new[] { new Point3d(1100, 1990, 109), new Point3d(1200, 1995, 110) }), 1, 0, 0, 0);
+x.Rebuild();`, "x.BreaklinesDefinition.Count + \"|\" + x.GetGeneralProperties().NumberOfPoints + \"|\" + x.FindElevationAtXY(1150, 1992.5)"],
+  boundary: [OPEN_ONE("TinSurface", "surface"), `x.BoundariesDefinition.AddBoundaries(new Point3dCollection(new[] { new Point3d(1050, 1950, 0), new Point3d(1300, 1950, 0), new Point3d(1300, 2050, 0), new Point3d(1050, 2050, 0) }), 1, Autodesk.Civil.SurfaceBoundaryType.Outer, false);
+x.Rebuild();`, "x.BoundariesDefinition.Count + \"|\" + x.GetTerrainProperties().SurfaceArea2D"],
+  raisedSurface: [OPEN_ONE("TinSurface", "surface"), "x.RaiseSurface(0.5);", "x.GetGeneralProperties().MaximumElevation + \"|\" + x.FindElevationAtXY(1150, 1992.5)"],
+  addedVertex: [OPEN_ONE("TinSurface", "surface"), "x.AddVertex(new Point3d(1111, 1999, 120));", "x.GetGeneralProperties().NumberOfPoints + \"|\" + x.GetGeneralProperties().MaximumElevation"],
+  surfaceStyle: [OPEN_ONE("TinSurface", "surface"), `x.StyleId = ${OTHER("CivilDoc.Styles.SurfaceStyles")};`, "x.StyleName"],
+  sampleLineEnd: [OPEN_ONE("SampleLine", "sampleLine"), "var end = x.Vertices[x.Vertices.Count - 1]; end.Location = end.Location + (end.Location - x.Vertices[0].Location) * 0.1;",
+    `string.Join(";", x.Vertices.Cast<SampleLineVertex>().Select(item => item.Location.ToString()))`],
+  corridorSurfaceMade: [CORRIDOR, `var made = x.CorridorSurfaces.Add("$prefix_Second");
+made.AddLinkCode("Top", true);
+made.Boundaries.AddCorridorExtentsBoundary("Outer");
+x.Rebuild();`, `string.Join(";", x.CorridorSurfaces.Cast<CorridorSurface>().Select(item => item.Name + ":" + string.Join(",", item.LinkCodes()) + ":" + item.Boundaries.Count))`],
+  corridorSurfaceCodes: [CORRIDOR, `var one = x.CorridorSurfaces["$prefix_Datum"];
+one.AddLinkCode("Pave", true);
+one.RemoveLinkCode("Top");
+one.OverhangCorrection = OverhangCorrectionType.BottomLinks;
+one.Boundaries.AddCorridorExtentsBoundary("Outer");`, `string.Join(";", x.CorridorSurfaces.Cast<CorridorSurface>().Select(item => item.Name + ":" + string.Join(",", item.LinkCodes()) + ":" + item.OverhangCorrection + ":" + item.IsBuild + ":" + item.Boundaries.Count))`],
+  corridorSurfaceOff: [CORRIDOR, `x.CorridorSurfaces["$prefix_Datum"].IsBuild = false;
+x.Rebuild();`, `string.Join(";", x.CorridorSurfaces.Cast<CorridorSurface>().Select(item => item.Name + ":" + item.IsBuild))`],
+  regionSplit: [CORRIDOR, "line.BaselineRegions[0].Split(150);", `string.Join(";", line.BaselineRegions.Cast<BaselineRegion>().Select(item => item.Name + ":" + item.StartStation + "-" + item.EndStation))`],
+  regionAssembly: [CORRIDOR, `line.BaselineRegions[0].AssemblyId = Id("$assembly");
+x.Rebuild();`, `string.Join(";", line.BaselineRegions.Cast<BaselineRegion>().Select(item => item.AssemblyId.Handle + ":" + item.SortedStations().Length + ":" + item.GetTargets().Count))`],
+  regionAdded: [CORRIDOR, `line.BaselineRegions[0].EndStation = 200;
+line.BaselineRegions.Add("Second", Id("$assembly"), 210, 300);
+x.Rebuild();`, `string.Join(";", line.BaselineRegions.Cast<BaselineRegion>().Select(item => item.Name + ":" + item.StartStation + "-" + item.EndStation + ":" + item.SortedStations().Length))`],
+  regionDropped: [CORRIDOR, `line.BaselineRegions.RemoveAt(0);
+x.Rebuild();`, `string.Join(";", line.BaselineRegions.Cast<BaselineRegion>().Select(item => item.Name + ":" + item.StartStation + "-" + item.EndStation + ":" + item.SortedStations().Length + ":" + string.Join(",", item.GetTargets().Cast<SubassemblyTargetInfo>().Select(t => t.TargetIds.Count))))`],
+  featureLineCode: [CORRIDOR, "foreach (FeatureLineCodeInfo item in x.FeatureLineCodeInfos) item.IsConnected = !item.IsConnected;",
+    `string.Join(";", x.FeatureLineCodeInfos.Cast<FeatureLineCodeInfo>().Select(item => item.CodeName + "=" + item.IsConnected))`],
+  corridorCodeSet: [CORRIDOR, "x.CodeSetStyleId = CivilDoc.Styles.CodeSetStyles.Cast<ObjectId>().First(id => id != x.CodeSetStyleId);", "x.CodeSetStyleName"],
+  secondBaseline: [CORRIDOR, `x.Baselines.Add("Second", Id("$smokeAlignment"), Id("$smokeProfile")).BaselineRegions.Add("Whole", Id("$assembly"));
+x.Rebuild();`, `string.Join(";", x.Baselines.Cast<Baseline>().Select(item => item.Name + ":" + item.BaselineRegions.Count))`],
+  laneWidth: [OPEN_ONE("Autodesk.Civil.DatabaseServices.Subassembly", "laneHandle"), "x.ParamsDouble[\"Width\"].Value = x.ParamsDouble[\"Width\"].Value + 0.5;",
+    `string.Join(";", x.ParamsDouble.Cast<Autodesk.Civil.Runtime.ParamDouble>().Select(item => item.Key + "=" + item.Value))`],
+  laneCode: [OPEN_ONE("Autodesk.Civil.DatabaseServices.Subassembly", "laneHandle"), "x.Points[0].Codes.Add(\"MCP\");",
+    `string.Join(";", x.Points.Cast<Autodesk.Civil.DatabaseServices.Point>().Select(item => string.Join(",", Enumerable.Range(0, item.Codes.Count).Select(i => item.Codes[i]))))`],
+  styleDisplay: [`var style = CivilDoc.Styles.AlignmentStyles.Cast<ObjectId>().First();
+var x = ((Autodesk.Civil.DatabaseServices.Styles.AlignmentStyle)Transaction.GetObject(style, OpenMode.MODE)).GetDisplayStylePlan(Autodesk.Civil.DatabaseServices.Styles.AlignmentDisplayStyleType.Line);
+`, `x.Visible = !x.Visible;
+x.Lineweight = LineWeight.LineWeight050;`, "x.Visible + \"|\" + x.Lineweight + \"|\" + x.Layer"],
+  featureLinePoint: [OPEN_ONE("FeatureLine", "featureLine"), "x.SetPointElevation(1, x.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints)[1].Z + 1);",
+    `string.Join(";", x.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints).Cast<Point3d>().Select(item => item.ToString()))`],
+  featureLineAdded: [OPEN_ONE("FeatureLine", "featureLine"), "x.InsertElevationPoint(new Point3d(1525, 2800, 107));",
+    `string.Join(";", x.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints).Cast<Point3d>().Select(item => item.ToString()))`],
+  cogoPoint: [OPEN_ONE("CogoPoint", "point"), `x.Elevation = x.Elevation + 1;
+x.Easting = x.Easting + 2;
+x.RawDescription = "B";`, "x.Elevation + \"|\" + x.Easting + \"|\" + x.RawDescription + \"|\" + x.PointNumber"],
+  cogoPointsByList: [`CogoPoint x = (CogoPoint)Transaction.GetObject(Id("$point"), OpenMode.MODE);
+`, "CivilDoc.CogoPoints.SetElevation(x.ObjectId, x.Elevation + 1);", "x.Elevation"],
+  drawingScale: [`var x = CivilDoc.Settings.DrawingSettings.UnitZoneSettings;
+`, "x.DrawingScale = x.DrawingScale * 2;", "x.DrawingScale"],
+};
+for (const [name, [open, change, read]] of Object.entries(OTHERS)) {
+  const text = (mode) => ID + open.replaceAll("OpenMode.MODE", `OpenMode.${mode}`);
+  BODIES[`read-${name}`] = ["query", `${text("ForRead")}return (${read}).ToString();`];
+  BODIES[`change-${name}`] = ["write", `${text("ForWrite")}${change}
+return true;`];
+}
+// What the second half needs besides the corridor: a surface of the corridor, a feature line and a point;
+// and the smoke test's own objects by name.
+BODIES.extras = ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
+corridor.CorridorSurfaces.Add("$prefix_Datum").AddLinkCode("Top", true);
+corridor.Rebuild();
+var space = (BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(Database), OpenMode.ForWrite);
+var drawn = new Polyline3d(Poly3dType.SimplePoly, new Point3dCollection(new[] { new Point3d(1500, 2800, 100), new Point3d(1550, 2800, 103), new Point3d(1600, 2820, 104) }), false);
+var drawnId = space.AppendEntity(drawn);
+Transaction.AddNewlyCreatedDBObject(drawn, true);
+var alignments = CivilDoc.GetAlignmentIds().Cast<ObjectId>().Select(id => (Alignment)Transaction.GetObject(id, OpenMode.ForRead)).ToList();
+var smoke = alignments.First(item => item.Name == "MCP_Centerline");
+var region = corridor.Baselines[0].BaselineRegions[0];
+var group = (SampleLineGroup)Transaction.GetObject(smoke.GetSampleLineGroupIds()[0], OpenMode.ForRead);
+return new
+{
+    featureLine = FeatureLine.Create("$prefix_Edge", drawnId).Handle.ToString(), point = CivilDoc.CogoPoints.Add(new Point3d(1500, 2850, 100), "A", true).Handle.ToString(),
+    smokeAlignment = smoke.Handle.ToString(), profileView = smoke.GetProfileViewIds()[0].Handle.ToString(), sampleLine = group.GetSampleLineIds()[0].Handle.ToString(),
+    smokeProfile = smoke.GetProfileIds().Cast<ObjectId>().Select(id => (Profile)Transaction.GetObject(id, OpenMode.ForRead)).First(item => item.ProfileType == ProfileType.FG).Handle.ToString(),
+    surface = CivilDoc.GetSurfaceIds().Cast<ObjectId>().Select(id => (Autodesk.Civil.DatabaseServices.Surface)Transaction.GetObject(id, OpenMode.ForRead)).First(item => item.Name == "MCP_Ground").Handle.ToString(),
+    assembly = CivilDoc.AssemblyCollection.Cast<ObjectId>().First(id => id != region.AssemblyId).Handle.ToString(),
+    laneHandle = CivilDoc.SubassemblyCollection.Cast<ObjectId>().First(id => ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForRead)).Name == "$lane").Handle.ToString()
+};`];
+
 const options = { reopen: "yes" };
 for (let index = 2; index < process.argv.length; index += 2) {
   const [key, value] = [process.argv[index], process.argv[index + 1]];
   if (key === "--port") options.port = Number(value);
-  else if (["--drawing", "--out", "--reopen", "--bodies"].includes(key) && value) options[key.slice(2)] = value;
+  else if (["--drawing", "--out", "--only", "--reopen", "--bodies"].includes(key) && value) options[key.slice(2)] = value;
   else throw new Error(`Unknown option ${key} ${value ?? ""}`);
 }
 if (options.bodies) {
   fs.mkdirSync(options.bodies, { recursive: true });
-  const sample = { corridor: "1F", alignment: "1F", profile: "1F", line: "1F", lane: "X", prefix: "X", name: "X", text: "X", region: "X", end: "100.0",
+  const sample = { corridor: "1F", alignment: "1F", profile: "1F", line: "1F", lane: "X", laneHandle: "1F", prefix: "X", surface: "1F", assembly: "1F", profileView: "1F", sampleLine: "1F", smokeAlignment: "1F", smokeProfile: "1F", featureLine: "1F", point: "1F", name: "X", text: "X", region: "X", end: "100.0",
     tangents: "25", rule: "CurveAtIncrement", highLow: "false", midOrdinate: "0.1", midOrdinateTargets: "0.1" };
-  for (const [name, [kind, text]] of Object.entries(BODIES)) fs.writeFileSync(path.join(options.bodies, `${kind}.${name}.passes.cs`), fill(text, sample));
+  for (const [name, [kind, text]] of Object.entries(BODIES)) fs.writeFileSync(path.join(options.bodies, `${kind}.${name}.${name === "change-drawingScale" ? "note" : "passes"}.cs`), fill(text, sample));
   process.exit(0);
 }
 if (!Number.isInteger(options.port)) throw new Error("--port is required.");
@@ -206,7 +318,11 @@ const differences = (a, b) => Object.fromEntries(Object.keys(a).filter((key) => 
 async function undone(id, writes, inputs = {}) {
   const before = await state();
   const ids = [];
-  for (const [name, values] of writes) ids.push((await write(name, values, inputs)).receipt.writeId);
+  for (const [name, values] of writes) {
+    const written = await call("civil3d_execute", { code: fill(BODIES[name][1], { ...made, prefix: PREFIX, ...values }), description: `Undo leftovers: ${name}`, ...inputs });
+    if (written.isError) return print(id, { refused: `${name}: ${written.error.code}: ${written.error.message}`.slice(0, 300), undoneFirst: ids.length });
+    ids.push(written.receipt.writeId);
+  }
   const between = await state();
   const undo = [];
   for (const undoWriteId of ids.reverse()) {
@@ -216,7 +332,6 @@ async function undone(id, writes, inputs = {}) {
   }
   const after = await state();
   print(id, { changed: differences(before, between), left: differences(before, after), undo });
-  return { before, after };
 }
 async function reset(id, first) {
   await write("reset", { text: first.corridorText ?? "", region: first.regionName, end: first.end, tangents: first.tangents, rule: first.options.split("|")[0],
@@ -244,6 +359,44 @@ try {
   Object.assign(made, { corridor: road.corridor, lane: road.lane });
   const first = await state();
   print("S1 the corridor", { road, first });
+  if (options.only !== "others") await corridorCases(road, first);
+  if (options.only !== "corridor") await otherCases();
+} catch (error) {
+  report.stopped = String(error?.message ?? error);
+  print("STOPPED", report.stopped);
+} finally {
+  await client.close().catch(() => {});
+}
+fs.writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+console.log(`Report: ${reportFile}`);
+process.exitCode = report.stopped ? 1 : 0;
+
+/** One change after another, each undone before the next. A refused one is named and passed over. */
+async function otherCases() {
+  Object.assign(made, (await write("extras")).data);
+  // A reading that fails is a result too.
+  const look = async (name) => {
+    const result = await call("civil3d_query", { code: fill(BODIES[`read-${name}`][1], { ...made, prefix: PREFIX }) });
+    return result.isError ? `${result.error.code}: ${result.error.message}`.slice(0, 200) : result.data;
+  };
+  for (const name of Object.keys(OTHERS)) {
+    const id = `M ${name}`;
+    const before = await look(name);
+    const written = await call("civil3d_execute", { code: fill(BODIES[`change-${name}`][1], { ...made, prefix: PREFIX }), description: `Undo leftovers: ${name}` });
+    if (written.isError) {
+      print(id, { refused: `${written.error.code}: ${written.error.message}`.slice(0, 300), same: before === await look(name) });
+      continue;
+    }
+    const between = await look(name);
+    const reply = await call("civil3d_execute", { undoWriteId: written.receipt.writeId, description: "Undo leftovers: undo" });
+    const after = await look(name);
+    const undo = reply.isError ? `${reply.error.code}: ${reply.error.message}` : reply.receipt?.undo;
+    print(id, before === between ? { changedNothing: before, undo } : before === after ? { back: true, undo } : { back: false, before, between, after, undo });
+    if (reply.isError && before !== between && reply.error.code !== "CIVIL3D.UNDO_FAILED") throw new StopRun(`${name}: the write could not be undone and is still in the drawing.`);
+  }
+}
+
+async function corridorCases(road, first) {
   const near = { line: road.near };
   const far = { line: road.far };
 
@@ -305,12 +458,4 @@ try {
     print("K13 the saved drawing, opened again", { left: differences(first, opened), opened });
     expectedDrawing = await open2(options.drawing);
   }
-} catch (error) {
-  report.stopped = String(error?.message ?? error);
-  print("STOPPED", report.stopped);
-} finally {
-  await client.close().catch(() => {});
 }
-fs.writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-console.log(`Report: ${reportFile}`);
-process.exitCode = report.stopped ? 1 : 0;
