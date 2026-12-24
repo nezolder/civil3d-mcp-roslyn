@@ -12,6 +12,7 @@ public class Entity : DbObject
   public bool IsReferenceStale { get; set; }
   public string StyleName => "Default";
   public string Layer => "0";
+  public string Description { get; set; } = "";
   public void UpgradeOpen() { }
 }
 public enum AlignmentType { Centerline, Offset }
@@ -19,7 +20,7 @@ public enum ProfileType { EG, FG, Superimposed, CorridorFeature, OffsetProfile }
 public enum ProfileUpdateType { Static, Dynamic }
 public enum StationEquationType { Increasing, Decreasing }
 public record StationEquation(double RawStationBack, double StationBack, double StationAhead, StationEquationType EquationType);
-public class Alignment : Entity
+public partial class Alignment : Entity
 {
   public List<ObjectId> Profiles { get; } = new();
   public List<ObjectId> GetProfileIds() => Profiles;
@@ -101,9 +102,13 @@ public record AlignmentSubEntity(Point2d StartPoint, Point2d EndPoint)
 {
   public double StartStation { get; init; }
   public double EndStation { get; init; }
+  public double Length { get; init; }
 }
 public record AlignmentSubEntityLine(Point2d A, Point2d B) : AlignmentSubEntity(A, B);
-public record AlignmentSubEntityArc(Point2d A, Point2d B, Point2d CenterPoint, bool Clockwise) : AlignmentSubEntity(A, B);
+public record AlignmentSubEntityArc(Point2d A, Point2d B, Point2d CenterPoint, bool Clockwise) : AlignmentSubEntity(A, B)
+{
+  public double Radius => CenterPoint.GetDistanceTo(StartPoint);
+}
 public class AlignmentArc : AlignmentEntity
 {
   public double Radius => 320;
@@ -112,6 +117,7 @@ public class ProfileEntity
 {
   public double StartStation { get; set; } = 20;
   public double EndStation { get; set; } = 40;
+  public double Length { get; init; }
   public string EntityType => "Symmetric";
 }
 public class ProfileParabolaSymmetric : ProfileEntity
@@ -141,6 +147,9 @@ public class TinSurface : Surface
 {
   public List<TinSurfaceVertex> Vertices { get; } = new();
   public List<object> Operations { get; } = new();
+  public List<TinSurfaceTriangle> Triangles { get; } = new();
+  public List<TinSurfaceTriangle> GetTriangles(bool includeInvisible) =>
+    includeInvisible ? throw new InvalidOperationException() : Triangles;
   public (double MinimumElevation, double MaximumElevation, int NumberOfPoints) GetGeneralProperties() => (10, 20, Vertices.Count);
   // Only the square XY lookup is used by the name-selection tests.
   public IEnumerable<TinSurfaceVertex> GetVerticesInsideBorder(Point3dCollection border) => Vertices.Where(v =>
