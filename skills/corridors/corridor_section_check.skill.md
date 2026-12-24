@@ -49,7 +49,7 @@ parameters:
   - name: shortLinkCodes
     type: array
     required: false
-    description: Link codes checked for a minimum length; empty checks every coded link (default none)
+    description: Link codes checked for a minimum length, 0.30 drawing units unless minLinkLength says otherwise (default none)
   - name: exactCodes
     type: bool
     required: false
@@ -57,7 +57,7 @@ parameters:
   - name: minLinkLength
     type: double
     required: false
-    description: Links of shortLinkCodes shorter than this, in drawing units, are reported; 0 switches the check off (default 0.30)
+    description: Links shorter than this, in drawing units, are reported; without shortLinkCodes every coded link is checked. 0 switches the check off, NaN takes 0.30 with shortLinkCodes and no check without them (default double.NaN)
   - name: overlapTolerance
     type: double
     required: false
@@ -98,7 +98,7 @@ var overlapLinkCodes = new string[] { };
 var requiredShapeCodes = new string[] { };
 var shortLinkCodes = new string[] { };
 var exactCodes = false;
-var minLinkLength = 0.30;
+var minLinkLength = double.NaN;
 var overlapTolerance = 0.01;
 var stationSnapTolerance = 0.02;
 var maxStations = 500;
@@ -113,6 +113,7 @@ uniqueLinkCodes = Unique(uniqueLinkCodes);
 overlapLinkCodes = Unique(overlapLinkCodes);
 requiredShapeCodes = Unique(requiredShapeCodes);
 shortLinkCodes = Unique(shortLinkCodes);
+if (double.IsNaN(minLinkLength)) minLinkLength = shortLinkCodes.Length > 0 ? 0.30 : 0;
 stationPlan ??= Array.Empty<(string baselineGuid, string stationKey)>();
 if (stationOffset < 0 || findingOffset < 0)
     return new { success = false, error = "stationOffset and findingOffset cannot be negative." };
@@ -499,11 +500,11 @@ return new
 - Use raw stations. Select all built stations, a same-drawing sample group on its own alignment, or the `stationPlan` rows returned by the addition recipe. A plan uses baseline GUIDs and round-trip station strings, so it also selects crossings on side roads. Check the target drawing identity first. Unmatched GUIDs remain visible. Offset baselines are outside the scan.
 - `stationsEligible` counts requests in the selected ranges on readable baselines. `stationsAttempted` counts this page, including duplicates and failures. `stationsChecked` counts distinct sections fully read. Only a section with a complete read contributes any findings. Resume with `nextStationOffset` on unchanged inputs. A duplicate on a later page is not checked twice.
 - `coverage` describes the selected checks. A partial page, inaccessible input or link code missing from any checked section prevents complete coverage. Shape absence is a finding. With no evaluated sections or no active checks, coverage is unknown. A complete scan can contain findings or reflect an out-of-date corridor. `ruleCoverage` counts evaluated sections per rule. Use `nextFindingOffset` with the same station page to see more findings.
-- Checks, each switched on by its input: `uniqueLinkCodes` (links with a code, such as a curb's, that form two or more separate runs on the same side; links sharing an end point are one run: `REPEATED_CODE_ON_ONE_SIDE`), `overlapLinkCodes` (links with the code covering the same offsets, also inside one subassembly; `sameSubassembly` in the detail tells which: `OVERLAPPING_LINKS`), `requiredShapeCodes` (`MISSING_SHAPE_CODE` at a station without such a shape), `minLinkLength` with `shortLinkCodes` (`SHORT_LINK`; a short link often gives an unreadable label).
+- Checks, each switched on by its input: `uniqueLinkCodes` (links with a code, such as a curb's, that form two or more separate runs on the same side; links sharing an end point are one run: `REPEATED_CODE_ON_ONE_SIDE`), `overlapLinkCodes` (links with the code covering the same offsets, also inside one subassembly; `sameSubassembly` in the detail tells which: `OVERLAPPING_LINKS`), `requiredShapeCodes` (`MISSING_SHAPE_CODE` at a station without such a shape), `shortLinkCodes`, `minLinkLength` or both (`SHORT_LINK`; a short link often gives an unreadable label).
 - `GetAppliedAssemblyAtStation` receives the exact built station. Listed requests within `stationSnapTolerance` can snap to a unique nearest match inside the range. Equal candidates are ambiguous. Missing stations include neighbouring keys. A listed built station can still lack an applied assembly. Data references use the regions' applied station lists.
 - Side is by offset sign: negative is left. A link is placed by the middle of its offset range; length is measured along its points in the section plane (offset and elevation).
 - Parts of an offset assembly whose offset baseline follows its own alignment or feature line count their offsets from that baseline (seen live). Such links can seem to overlap or repeat those of the main assembly; check them in the drawing before calling it a fault. `corridor_applied_section` names these parts.
-- Choose `overlapLinkCodes` explicitly. The previous implicit English overlap rule is now off. `overlapEnabled` and `ruleCoverage` identify the checks actually run. Short links are still checked by default. To reproduce an older overlap check, pass its actual link code.
+- Choose `overlapLinkCodes` explicitly. The previous implicit English overlap rule is now off. `overlapEnabled` and `ruleCoverage` identify the checks actually run. Short links are checked only when `shortLinkCodes` or `minLinkLength` is given: on a real street model every coded link under 0.30 gave more than 100 000 findings, because kerbs and pavement edges are made of short links. To reproduce an older overlap check, pass its actual link code.
 - Use `corridor_code_inventory` first. Pass `exactCodes: true` for verbatim labels. `linkCodesSeen` counts links, `stationsByShapeCode` counts checked stations with each shape when the shape rule is active. Each lists at most 40 entries. `codesNotSeen` concerns links only. `shapeCodesNotSeen` concerns required shapes only. For short links use `detail.codes`, since a single label can itself contain a comma.
 - `mergedCodes` lists labels that differ only in upper and lower case and were treated as one code because `exactCodes` is false. If they are different edges or layers, repeat with `exactCodes: true`.
 - One assembly built from a single Subassembly Composer subassembly with all links (seen live: 8 to 42 links per station) is checked the same way as one built from several stock subassemblies.

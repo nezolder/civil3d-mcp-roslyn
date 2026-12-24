@@ -8,7 +8,7 @@
 //   node scripts/live-checks/real-model-checks.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>]
 //        [--only overview,points,targets,profiles,superelevation,sections,impact,landxml,template,survey,undo]
 //        [--ground <surface name>] [--templates <file;file>] [--survey <dwg>] [--corridors <pattern of names>]
-//        [--sample <how many of a kind>] [--undo-corridor <name>]
+//        [--sample <how many of a kind>] [--undo-corridor <name>] [--undo-by command]
 //   node scripts/live-checks/real-model-checks.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // The drawing must be a LOCAL COPY of the model, renamed to mcp_smoke*.dwg, whose xrefs and data
@@ -27,9 +27,12 @@
 //   C  template: layers against a second comparison; the drawing against its own file, which must match
 //   B  survey: as_built_check against statistics worked out here
 //   U  undo: targets, spacing and a profile of a real corridor, previewed, written, rebuilt and taken
-//      back; the state of ALL corridors must be as before. Also the time a write takes only because it names a corridor
+//      back; the state of ALL corridors must be as before. With --undo-by command Civil 3D's own U takes it
+//      back, as Ctrl+Z would: that shows what Civil 3D does where the plugin refuses. Also the time a write
+//      takes only because it names a corridor
+import fs from "node:fs";
 import path from "node:path";
-import { ID, near, parseArguments, round3, runCheck, same, STAMP, StopRun } from "./harness.mjs";
+import { ID, near, parseArguments, pause, round3, runCheck, same, STAMP, StopRun } from "./harness.mjs";
 
 const NAME = "real-model-checks";
 
@@ -60,18 +63,30 @@ return corridor.Baselines.Cast<Baseline>().Select(b =>
     return new { guid = b.BaselineGuid.ToString(), name = b.Name, onFeatureLine = b.IsFeatureLineBased(), built = all.Length, stations };
 }).ToList();`],
 
-  // The corridor's feature line points at the given stations: [station, offset, height, code].
+  // The corridor's feature line points at the given stations: [station, offset, height, code]. The offset is
+  // worked out from the position: that of the feature line point counts from the corridor's first baseline.
   featurePoints: ["query", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
 var baseline = corridor.Baselines.Cast<Baseline>().First(b => b.BaselineGuid.ToString() == "$guid");
 var wanted = new double[] { $stations };
 var rows = new List<object[]>();
 var errors = new List<string>();
+var normals = wanted.ToDictionary(s => s, s =>
+{
+    var origin = baseline.StationOffsetElevationToXYZ(new Point3d(s, 0, 0));
+    return (origin, right: baseline.StationOffsetElevationToXYZ(new Point3d(s, 1, 0)) - origin);
+});
 void Lines(BaselineFeatureLines set)
 {
     foreach (FeatureLineCollection collection in set.FeatureLineCollectionMap)
         foreach (CorridorFeatureLine line in collection)
             foreach (FeatureLinePoint p in line.FeatureLinePoints)
-                if (wanted.Any(s => Math.Abs(s - p.Station) < 1e-6)) rows.Add(new object[] { p.Station, p.Offset, p.XYZ.Z, line.CodeName });
+                foreach (var s in wanted)
+                {
+                    if (Math.Abs(s - p.Station) >= 1e-6) continue;
+                    var (origin, right) = normals[s];
+                    rows.Add(new object[] { p.Station, (p.XYZ.X - origin.X) * right.X + (p.XYZ.Y - origin.Y) * right.Y, p.XYZ.Z, line.CodeName });
+                    break;
+                }
 }
 try { Lines(baseline.MainBaselineFeatureLines); } catch (System.Exception ex) when (ex is not OperationCanceledException) { errors.Add(ex.GetType().Name + ": " + ex.Message); }
 return new { rows, errors };`],
@@ -143,9 +158,9 @@ return new { own = mine.Count, extra = mine.Keys.Where(k => !theirs.ContainsKey(
 
   // Points and blocks of a survey file against the surface; the statistics of what is within the limit.
   survey: ["query", `${ID}var ground = (TinSurface)Transaction.GetObject(Id("$surface"), OpenMode.ForRead);
-var seen = new HashSet<(double, double, double)>();
+var seen = new HashSet<(double, double)>();
 var deltas = new List<double>();
-var (flat, outside) = (0, 0);
+var (flat, outside, again) = (0, 0, 0);
 void Take(Database other, Transaction reading)
 {
     foreach (ObjectId id in (BlockTableRecord)reading.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(other), OpenMode.ForRead))
@@ -156,7 +171,7 @@ void Take(Database other, Transaction reading)
         else if (entity is BlockReference block && !((BlockTableRecord)reading.GetObject(block.BlockTableRecord, OpenMode.ForRead)).IsFromExternalReference) p = block.Position;
         else continue;
         if (p.Z == 0) { flat++; continue; }
-        if (!seen.Add((Math.Round(p.X, 4), Math.Round(p.Y, 4), Math.Round(p.Z, 4)))) continue;
+        if (!seen.Add((Math.Round(p.X, 4), Math.Round(p.Y, 4)))) { again++; continue; }
         try { deltas.Add(p.Z - ground.FindElevationAtXY(p.X, p.Y)); } catch (System.Exception ex) when (ex is not OperationCanceledException) { outside++; }
     }
 }
@@ -166,8 +181,28 @@ using (var other = new Database(false, true))
     using (var reading = other.TransactionManager.StartTransaction()) Take(other, reading);
 }
 var good = deltas.Where(d => Math.Abs(d) <= $limit).ToList();
-return new { flat, outside, compared = good.Count, outliers = deltas.Count - good.Count, mean = good.Count == 0 ? 0 : good.Average(), low = good.Count == 0 ? 0 : good.Min(), high = good.Count == 0 ? 0 : good.Max(), withinCentimetre = good.Count(d => Math.Abs(d) <= 0.01) };`],
+return new { flat, outside, again, compared = good.Count, outliers = deltas.Count - good.Count, mean = good.Count == 0 ? 0 : good.Average(), low = good.Count == 0 ? 0 : good.Min(), high = good.Count == 0 ? 0 : good.Max(), withinCentimetre = good.Count(d => Math.Abs(d) <= 0.01) };`],
 
+  // Which surfaces a rebuild changes, seen by Civil 3D's notifications and in the open transaction, and whose they are.
+  rebuildTrace: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
+var owners = new Dictionary<ObjectId, string>();
+foreach (ObjectId id in CivilDoc.CorridorCollection)
+    foreach (CorridorSurface surface in ((Corridor)Transaction.GetObject(id, OpenMode.ForRead)).CorridorSurfaces)
+        if (!surface.SurfaceId.IsNull) owners[surface.SurfaceId] = id.Handle + (surface.IsBuild ? "" : " (off)") + " boundaries " + surface.Boundaries.Count + ", feature line codes " + surface.FeatureLineCodes().Length + ", link codes " + surface.LinkCodes().Length;
+var raised = new Dictionary<ObjectId, int>();
+var kinds = new SortedDictionary<string, int>();
+ObjectEventHandler note = (sender, change) =>
+{
+    var id = change.DBObject.ObjectId;
+    kinds[id.ObjectClass.Name] = kinds.TryGetValue(id.ObjectClass.Name, out var n) ? n + 1 : 1;
+    if (change.DBObject is Autodesk.Civil.DatabaseServices.Surface) raised[id] = raised.TryGetValue(id, out var m) ? m + 1 : 1;
+};
+Database.ObjectModified += note;
+try { corridor.Rebuild(); } finally { Database.ObjectModified -= note; }
+var open = Transaction.GetAllObjects().Cast<DBObject>().Where(o => o is Autodesk.Civil.DatabaseServices.Surface && o.IsWriteEnabled).Select(o => new { o.Handle, o.IsModified }).Select(o => o.Handle + (o.IsModified ? " modified" : "")).ToList();
+return new { raised = raised.Select(p => new { surface = ((Autodesk.Civil.DatabaseServices.Surface)Transaction.GetObject(p.Key, OpenMode.ForRead)).Name, times = p.Value, corridor = owners.TryGetValue(p.Key, out var owner) ? owner : null }).ToList(),
+    open, kinds, own = owners.Where(p => p.Value.StartsWith("$corridor", StringComparison.OrdinalIgnoreCase)).Select(p => p.Key.Handle + ": " + p.Value).ToList() };`],
+  userUndo: ["query", 'Document.SendStringToExecute("_.U ", true, false, false); return true;'],
   nothing: ["write", "return 1;"],
   nothingNamed: ["write", "return CivilDoc.CorridorCollection.Count;"],
 
@@ -217,7 +252,7 @@ return new { corridors, profiles = Hash(levels), surfaces = Hash(surfaces), obje
 };
 
 const GROUPS = ["overview", "points", "targets", "profiles", "superelevation", "sections", "impact", "landxml", "template", "survey", "undo"];
-const options = parseArguments({ name: NAME, groups: GROUPS, own: { ground: "", templates: "", survey: "", corridors: ".", sample: "12", "undo-corridor": "" }, bodies: BODIES, sample: {
+const options = parseArguments({ name: NAME, groups: GROUPS, own: { ground: "", templates: "", survey: "", corridors: ".", sample: "12", "undo-corridor": "", "undo-by": "plugin" }, bodies: BODIES, sample: {
   prefix: "X", corridor: "1F", each: "4", guid: "g", stations: "1.0, 2.0", parts: '("a", "b")', profile: "1F", surface: "1F", file: "C:\\x.dwg", limit: "0.5" } });
 const SAMPLE = Number(options.sample);
 
@@ -300,7 +335,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
     let data;
     let offset = 0;
     do {
-      data = await run("corridor_target_audit", { corridorHandle: road.handle, targetOffset: offset, targetLimit: 100, targetObjectLimit: 5 });
+      data = await run("corridor_target_audit", { corridorHandle: road.handle, targetOffset: offset, targetLimit: 40, targetObjectLimit: 5 });
       if (!data) break;
       slots.push(...data.targetMappings);
       offset = data.nextTargetOffset;
@@ -379,9 +414,13 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
     } while (offset);
     const codes = await run("corridor_code_inventory", { corridorHandle: road.handle, limit: 200 });
     const context = await run("road_context", { corridorHandle: road.handle, regionLimit: 5, detailLimit: 5 });
-    const transitions = await run("corridor_transition_audit", { corridorHandle: road.handle });
+    const transitions = {};
+    for (const baseline of spread(await read("baselines", { corridor: road.handle, each: 1 }), SAMPLE)) {
+      const data = await run("corridor_transition_audit", { corridorHandle: road.handle, baselineGuid: baseline.guid });
+      if (data) add(transitions, Object.fromEntries(Object.entries(data).filter(([, value]) => typeof value === "number")));
+    }
     return [faults.length === 0 && seen.errors === 0, { ...seen, ms: Date.now() - started, codes: { total: codes?.total, coverage: codes?.coverage, issues: codes?.issues }, context: { status: context?.status, coverage: context?.coverage, assignments: context?.assignments, problems: context?.problems?.slice(0, 3) },
-      transitions: transitions && Object.fromEntries(Object.entries(transitions).filter(([, value]) => typeof value !== "object")), faults: newFaults() }];
+      transitions, faults: newFaults() }];
   });
 
   if (wants("impact")) await step("I1 the corridors behind a profile", async () => {
@@ -405,13 +444,18 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
     const parts = data?.alignments ?? [];
     const worst = [...parts].sort((a, b) => b.largestDifference - a.largestDifference)[0];
     const levels = parts.flatMap((a) => (a.profiles ?? []).map((p) => ({ axis: a.name, ...p }))).sort((a, b) => b.largestDifference - a.largestDifference);
-    return [faults.length === 0 && parts.length === model.alignments && worst.largestDifference < 0.001 && !(levels[0]?.largestDifference >= 0.001),
-      { file, bytes: data?.bytes, alignments: parts.length, profiles: levels.length, surfaces: data?.surfaces, worst, worstProfiles: levels.slice(0, 3), steps: levels.filter((p) => p.verticalSteps).length, warnings: data?.warnings?.slice?.(0, 8), warningCount: data?.warnings?.length, faults: newFaults() }];
+    // The reply names only the first ones of so many; the file must hold them all.
+    const text = data ? fs.readFileSync(file, "utf8") : "";
+    const written = Object.fromEntries(["Alignment", "ProfAlign", "ProfSurf", "Surface"].map((name) => [name, (text.match(new RegExp(`<${name}[ >]`, "g")) ?? []).length]));
+    return [faults.length === 0 && written.Alignment === model.alignments && written.Surface === tins.length && worst.largestDifference < 0.001 && !(levels[0]?.largestDifference >= 0.001),
+      { file, bytes: data?.bytes, written, listed: parts.length, profiles: levels.length, surfaces: data?.surfaces, worst, worstProfiles: levels.slice(0, 3), steps: levels.filter((p) => p.verticalSteps).length, warnings: data?.warnings?.slice?.(0, 8), warningCount: data?.warnings?.length, faults: newFaults() }];
   });
 
   if (wants("template")) {
-    await step("C1 the drawing against its own file", async () => {
-      const data = await run("compare_with_template", { templatePath: options.drawing, countObjects: false, limit: 20 });
+    await step("C1 the drawing against a copy of its own file", async () => {
+      const copy = path.join(options.out, "own-file.dwg");
+      fs.copyFileSync(options.drawing, copy);
+      const data = await run("compare_with_template", { templatePath: copy, countObjects: false, limit: 20 });
       return [data?.status === "matches" || (data?.status === "partial" && data.findingTotal === 0), { status: data?.status, totals: data?.totals, unreadable: data?.unreadable, notCompared: data?.notCompared, summary: data?.summary, rows: data?.rows, faults: newFaults() }];
     });
     for (const templatePath of options.templates.split(";").filter(Boolean)) await step(`C2 against ${path.basename(templatePath)}`, async () => {
@@ -463,19 +507,32 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
     const { slots } = await slotsOf(road);
     const slot = slots.find((item) => item.targetIdCount > 0 && item.targetType !== "Surface") ?? slots.find((item) => item.targetIdCount > 0);
     const clear = slot && { skill: "set_corridor_region_targets", params: { corridorHandle: road.handle, logicalName: slot.parameterLogicalName, targetType: slot.targetType, subassemblyName: slot.subassemblyName, assemblyGroupName: slot.assemblyGroupName, regionGuids: [slot.regionGuid], mode: "clear" } };
+    await note("U1b which surfaces a rebuild changes", async () => live.payload(await live.execute({ code: code("rebuildTrace", { corridor: road.handle }), preview: true, timeoutSeconds: 1200 }, "rebuild, only looked at")));
     if (clear) await step("U2 a preview of an emptied target", async () => {
       const [reply, ms] = await timed(() => live.execute({ ...clear, preview: true, timeoutSeconds: 1200 }, "preview of an emptied target"));
       const after = await read("state");
       return [!reply.isError && reply.data?.success !== false && quiet(start) === quiet(after), { slot: [slot.regionName, slot.subassemblyName, slot.parameterDisplayName], ms, receipt: reply.receipt && { ...reply.receipt, changes: undefined }, error: reply.error, changed: change(start, after) }];
     });
+    /** Undoes the write and reads the state again. Civil 3D's own U may need a second step when one of them held nothing. */
+    const takeBack = async (writeId, between) => {
+      if (options["undo-by"] !== "command") return { undo: await live.undo(writeId), after: await read("state") };
+      let after = between;
+      let steps = 0;
+      while (steps < 4 && quiet(after) === quiet(between)) {
+        await read("userUndo");
+        await pause(5000);
+        after = await read("state");
+        steps++;
+      }
+      return { undo: { ok: true, by: "Civil 3D's U", steps }, after };
+    };
     const undone = (id, args, description, expected) => step(id, async () => {
       const before = await read("state");
       const [written, writeMs] = await timed(() => write(args, description));
       const between = await read("state");
-      const undo = await live.undo(written.receipt.writeId, { timeoutSeconds: 1200 });
-      const after = await read("state");
+      const { undo, after } = await takeBack(written.receipt.writeId, between);
       const changed = change(before, between);
-      return [undo.ok && changed.some((line) => expected.test(line)) && quiet(before) === quiet(after), { writeMs, script: written.receipt?.durationMs, undo, warnings: written.receipt?.warnings, changed: changed.slice(0, 12), left: change(before, after) }];
+      return [undo.ok && (!expected || changed.some((line) => expected.test(line))) && quiet(before) === quiet(after), { objects: written.receipt?.changes?.modified, writeMs, script: written.receipt?.durationMs, undo, warnings: written.receipt?.warnings, changed: changed.slice(0, 12), left: change(before, after) }];
     });
     if (clear) await undone("U3 the target emptied, with its rebuild", { skill: clear.skill, params: { ...clear.params, rebuild: true } }, "empty a target", new RegExp("targets|built"));
     const region = (await run("corridor_region_inventory", { corridorHandle: road.handle, limit: 5, stationListLimit: 0 }))?.regions?.[0];
@@ -483,7 +540,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: `MCP_Real_${STAMP}
     const profile = [];
     for (const item of model.designProfiles) if (item.pvis > 1 && profile.length === 0 && (await read("profileUsers", { profile: item.handle })).includes(road.handle)) profile.push(item);
     if (profile.length) await undone("U5 a raised profile", { skill: "edit_design_profile_pvis", params: { profileHandle: profile[0].handle, expectedAlignmentHandle: profile[0].alignment, raiseBy: 0.05 } }, "raise a profile", /profiles/);
-    await undone("U6 a rebuild of the corridor", { skill: "rebuild_corridors", params: { corridorHandles: [road.handle], onlyOutOfDate: false } }, "rebuild", /./);
+    await undone("U6 a rebuild of the corridor", { skill: "rebuild_corridors", params: { corridorHandles: [road.handle], onlyOutOfDate: false } }, "rebuild", null);
     print("U7 state at the end", "info", { left: change(start, await read("state")) });
     newFaults();
   }

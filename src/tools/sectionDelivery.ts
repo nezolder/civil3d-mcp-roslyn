@@ -1,3 +1,21 @@
+/** Lists that a recipe pages item by item: the next page starts at the offset
+ * plus the items listed. A cut list hands out fewer than the recipe counted,
+ * so its own next offset would jump over the rest.
+ */
+interface Page { list: string; next: string; total: string; offset?: string; listed?: string; complete?: string }
+const PAGES: Record<string, Page[]> = {
+  corridor_target_audit: [{ list: "targetMappings", next: "nextTargetOffset", total: "targetMappingTotal", offset: "targetOffset", listed: "targetMappingsReturned" }],
+  corridor_transition_audit: [
+    { list: "entries", next: "nextTransitionOffset", total: "matching" },
+    { list: "overlaps", next: "nextOverlapOffset", total: "candidateOverlaps" },
+  ],
+  corridor_section_check: [{ list: "findings", next: "nextFindingOffset", total: "findingCount", listed: "findingsListed", complete: "findingsComplete" }],
+  change_impact: [{ list: "edges", next: "nextEdgeOffset", total: "edgeCount", offset: "edgeOffset" }],
+  compare_profile_to_surface: ["rows", "runs"].map((list) => ({ list, next: "nextRowOffset", total: "total", offset: "rowOffset", listed: "delivered" })),
+  compare_with_template: [{ list: "rows", next: "nextRowOffset", total: "findingTotal", offset: "rowOffset", listed: "rowsDelivered" }],
+  as_built_check: [{ list: "rows", next: "nextRowOffset", total: "rowTotal", offset: "rowOffset", listed: "rowsDelivered" }],
+};
+
 /** A serializer limit can fall inside an otherwise complete station. Keep
  * the original truncation report, full-result file and measured scan totals.
  * Only named recipe shapes opt in. Never rewrite a caller's C# result.
@@ -24,6 +42,25 @@ export function deliverSections(skill: string | undefined, reply: unknown): unkn
     }
     return rows.slice(0, keep);
   }
+
+  const shortened: Record<string, unknown> = {};
+  for (const page of PAGES[skill.toLowerCase()] ?? []) {
+    const listed = result[page.list];
+    if (!cut(page.list) || (listed !== undefined && !Array.isArray(listed))) continue;
+    const kept = whole(page.list, listed ?? []);
+    const entry = (reply.truncated as unknown[]).find((item) => record(item) && item.path === "$." + page.list);
+    const before = record(entry) && typeof entry.total === "number" ? entry.total : count(listed);
+    // The last page has no next offset; it ends at the total.
+    const start = page.offset ? result[page.offset] : Number(result[page.next] ?? result[page.total]) - before;
+    const known = typeof start === "number" && Number.isInteger(start) && start >= 0;
+    Object.assign(shortened, {
+      [page.list]: kept, [page.next]: known && kept.length > 0 ? start + kept.length : null,
+      ...(page.listed ? { [page.listed]: kept.length } : {}), ...(page.complete ? { [page.complete]: false } : {}),
+      hint: "This page was cut to fit the reply. Go on with the next offset given here, which counts the listed items only, "
+        + "or narrow the request when there is none. Totals and counts still cover what was read.",
+    });
+  }
+  if (Object.keys(shortened).length > 0) return { ...reply, result: { ...result, ...shortened } };
 
   switch (skill.toLowerCase()) {
     case "section_inventory": {
