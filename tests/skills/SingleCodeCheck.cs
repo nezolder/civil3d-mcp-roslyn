@@ -130,7 +130,7 @@ internal static class SingleCodeCheck
   /// </summary>
   public static void CheckLiveGuardScripts(string repositoryRoot, IReadOnlyList<MetadataReference> references)
   {
-    foreach (var script in new[] { "write-guard-and-plot.mjs", "blocking-window-and-undo.mjs", "profile-and-region-edits.mjs" })
+    foreach (var script in new[] { "write-guard-and-plot.mjs", "blocking-window-and-undo.mjs", "profile-and-region-edits.mjs", "file-read-leftovers.mjs", "preview-survivors.mjs" })
     {
       CheckBodiesOf(script, repositoryRoot, references);
     }

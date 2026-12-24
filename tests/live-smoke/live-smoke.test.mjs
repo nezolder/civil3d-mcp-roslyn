@@ -504,6 +504,30 @@ test("a full run against the simulated Civil 3D passes every case", async () => 
   assert.match(markdown, /\| W1 \| Preview/);
 });
 
+test("a Civil 3D that is still loading is asked again for its first read only", async () => {
+  const notStarted = failure("CIVIL3D.COMMAND_CONTEXT_TIMEOUT", "not_started");
+  for (const [refusals, firstCommandWaitMs, passes] of [[2, 60_000, true], [2, 0, false], [Infinity, 30_000, false]]) {
+    const civil = simulatedCivil();
+    let queries = 0, clock = 0;
+    const report = await run(civil, {
+      client: {
+        async callTool(req, options) {
+          if (req.name === "civil3d_query" && ++queries <= refusals) return notStarted;
+          return civil.client.callTool(req, options);
+        },
+      },
+      firstCommandWaitMs,
+      now: () => clock,
+      sleep: async (ms) => { clock += ms; },
+    });
+    const step = report.steps.find((item) => item.id === "S2");
+    assert.equal(step.status, passes ? "pass" : "fail");
+    assert.equal(report.ok, passes);
+    assert.equal(step.details.waitedForFirstCommand, passes ? 2 : firstCommandWaitMs ? 6 : undefined);
+    if (!passes) assert.ok(!civil.calls.some((item) => item.name === "civil3d_execute"), "nothing is written");
+  }
+});
+
 test("X4 reports a transient or persistent DBMOD without saving either drawing", async () => {
   for (const later of [0, 1]) {
     const civil = simulatedCivil();

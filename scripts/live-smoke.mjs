@@ -264,6 +264,7 @@ async function main() {
         return String(info.mtimeNs) + "/" + String(info.size);
       },
       timeouts: { callMs: 180_000, writeMs: 900_000 },
+      firstCommandWaitMs: options.startCivil ? options.waitMinutes * 60_000 : 0,
       log: (line) => console.log(line),
     });
   } finally {

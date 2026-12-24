@@ -308,10 +308,13 @@ export function roadCoverageText(coverage) {
  * deps.earthwork       also build and check a TIN balance with two boundaries.
  * deps.timeouts        { callMs, writeMs }.
  * deps.now             () => ms; deps.log (line) => void.
+ * deps.firstCommandWaitMs  optional; how long the first read may be asked again while Civil 3D is
+ *                      still loading and cannot start a command.
  *
  * A call whose outcome is unknown (timeout, lost connection) stops the run at
  * once. No call is ever sent twice, except the one idempotency case, which
- * sends the same save on purpose and expects the refusal.
+ * sends the same save on purpose and expects the refusal, and the first read
+ * of S2 while a Civil 3D that was just started has not run it yet.
  */
 export async function runSmoke(deps) {
   const now = deps.now ?? (() => Date.now());
@@ -523,7 +526,17 @@ export async function runSmoke(deps) {
   );
 
   await required("S2", "Target drawing identified, empty and style choices verified", async ({ problems, details }) => {
-    const result = await query({ code: script("discover") });
+    let result = await query({ code: script("discover") });
+    // A Civil 3D that was just started answers its port while it is still
+    // loading, and cannot start a command yet. This is a read whose script did
+    // not run, so asking again is safe; nothing else in the run is repeated.
+    const firstCommandUntil = now() + (deps.firstCommandWaitMs ?? 0);
+    while (result.error?.code === "CIVIL3D.COMMAND_CONTEXT_TIMEOUT" && now() < firstCommandUntil) {
+      details.waitedForFirstCommand = (details.waitedForFirstCommand ?? 0) + 1;
+      if (details.waitedForFirstCommand === 1) log("Civil 3D is still loading or waits for a click; asking again until it runs the first command.");
+      await sleep(5_000);
+      result = await query({ code: script("discover") });
+    }
     if (result.isError) throw new Error(`discover failed: ${result.text}`);
     const found = result.data;
     details.drawing = found?.databaseFilename;
