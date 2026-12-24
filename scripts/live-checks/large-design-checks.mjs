@@ -7,7 +7,7 @@
 //
 //   npm run build
 //   node scripts/live-checks/large-design-checks.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>]
-//        [--only divided,wizard,template,asbuilt,landxml,samples] [--samples <folder with .dwg files>] [--wizard-command <name>] [--action-wait <minutes>]
+//        [--only divided,wizard,template,asbuilt,landxml,samples,samplestyles] [--samples <folder with .dwg files>] [--wizard-command <name>] [--action-wait <minutes>]
 //   node scripts/live-checks/large-design-checks.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It makes its own objects, all named MCP_Large_<time>, and saves them in the throwaway drawing.
@@ -22,6 +22,7 @@
 //   L  landxml: files with every kind of element, for a check against the official schema elsewhere
 //   M  samples: Civil 3D's installed tutorial drawings, read from disk: superelevation that its wizard
 //      made, corridors with their targets, surfaces; each recipe must give an answer without an error
+//   N  samplestyles: the styles of the same drawings against this one
 import fs from "node:fs";
 import path from "node:path";
 import { groundElevation } from "../live-smoke/lib.mjs";
@@ -267,7 +268,7 @@ group.Update();
 return group.GetPointNumbers().Length;`],
 };
 
-const GROUPS = ["divided", "wizard", "template", "asbuilt", "landxml", "samples"];
+const GROUPS = ["divided", "wizard", "template", "asbuilt", "landxml", "samples", "samplestyles"];
 const options = parseArguments({ name: NAME, groups: GROUPS, own: { samples: undefined, "wizard-command": undefined, "action-wait": "15" }, bodies: BODIES, sample: {
   prefix: "X", surface: "1F", alignment: "1F", profile: "1F", file: "C:\\x.csv", road: "Divided", command: "_.REGEN", layers: "1500", each: "50", layerNumbers: "1, 2, 3, 4, 5", textNumbers: "1, 2", styleNumbers: "1, 2, 3, 4",
   rows: "(1.0, SuperelevationCriticalStationType.Manual, SuperelevationAttainmentRegionType.BeginingAttainmentRegion, new[] { 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1 })", points: '(1.0, 2.0, 0.1, 0, "A"), (1.0, 2.0, 0.1, 1, "B")' } });
@@ -514,7 +515,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
   });
 
   // --- M: Civil 3D's own drawings ------------------------------------------------------------
-  if (wants("samples")) {
+  if (wants("samples") || wants("samplestyles")) {
     const { samples } = installed();
     if (!samples) print("M1 tutorial drawings", "skip", { reason: "no folder with tutorial drawings found; give one with --samples" });
     else {
@@ -537,7 +538,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
           else look?.(data, entry);
           return data;
         };
-        await step(`M1 ${file}`, async () => {
+        if (wants("samples")) await step(`M1 ${file}`, async () => {
           const axes = (await run("list_alignments", {}))?.alignments ?? [];
           for (const axis of axes.slice(0, 40)) await run("superelevation_audit", { alignmentHandle: axis.handle, flatCrossSlopePercent: 0.5, maxCrossSlopePercent: 4, rotatedWidth: 3.5, limit: 20 }, (data, entry) => {
             if (data.status === "noSuperelevation") return;
@@ -557,8 +558,11 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
           const surfaces = ((await run("list_surfaces", {}))?.surfaces ?? []).filter((item) => /tin/i.test(item.type ?? "") && !/volume/i.test(item.type ?? ""));
           if (axes.length + surfaces.length > 0) await run("export_landxml", { outputPath: path.join(options.out, `${file.replace(/\.dwg$/i, "")}.xml`), alignmentHandles: axes.slice(0, 60).map((a) => a.handle), profiles: "all", surfaceHandles: surfaces.slice(0, 5).map((s) => s.handle), maxFaces: 400000 },
             (data, entry) => { entry.found = { alignments: data.alignments?.length, surfaces: data.surfaces?.length, worst: Math.max(0, ...(data.alignments ?? []).map((a) => a.largestDifference)), worstProfile: Math.max(0, ...(data.alignments ?? []).flatMap((a) => a.profiles.map((p) => p.largestDifference))), warnings: data.warnings }; });
-          await run("compare_with_template", { templatePath: options.drawing, limit: 1, countObjects: false }, (data, entry) => { entry.found = { totals: data.totals, unreadable: data.unreadable }; });
           return [seen.errors.length === 0, seen];
+        });
+        if (wants("samplestyles")) await step(`N1 ${file}`, async () => {
+          const data = await run("compare_with_template", { templatePath: options.drawing, limit: 1, countObjects: false });
+          return [data?.success === true && !Object.keys(data.unreadable ?? {}).length, { totals: data?.totals, unreadable: data?.unreadable, errors: seen.errors.filter((e) => e.skill === "compare_with_template") }];
         });
       }
     }
