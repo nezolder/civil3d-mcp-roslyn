@@ -202,6 +202,13 @@ namespace RecipeFixtures
           "triangles without an area at the written precision are left out and reported");
         fine.Triangles.RemoveAt(2);
         Check(((string?)model.Read()["error"])!.Contains("surfaceDecimals"), "a surface that collapses completely is refused");
+        // Nothing at all, then points without a triangle.
+        fine.Triangles.Clear();
+        var none = model.Read();
+        Check(((string?)none["error"])!.Contains("no visible triangles") && ((string?)none["detail"])!.Contains("no point"), "an empty surface is refused before its triangles are read");
+        fine.Vertices.Add(new(new(0, 0, 10)));
+        none = model.Read();
+        Check(((string?)none["error"])!.Contains("no visible triangles") && none["detail"] == null, "a surface of points alone, too");
         File.WriteAllText(path, "<Other/>");
         Check(((string?)model.Read()["error"])!.Contains("not a LandXML") && File.ReadAllText(path) == "<Other/>", "another file is never replaced");
         Check(model.Transaction.WriteOpens == 0, "nothing opened for write");

@@ -7,7 +7,7 @@
 //
 //   npm run build
 //   node scripts/live-checks/large-design-checks.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>]
-//        [--only divided,wizard,template,asbuilt,landxml,samples,samplestyles,sampleprofiles] [--samples <folder with .dwg files>] [--files <pattern of file names>] [--wizard-command <name>] [--wizard-roads Undivided,Divided] [--wizard-spiral <length, 0 for none>] [--action-wait <minutes>]
+//        [--only divided,wizard,template,asbuilt,landxml,emptysurfaces,samples,samplestyles,sampleprofiles] [--samples <folder with .dwg files>] [--files <pattern of file names>] [--wizard-command <name>] [--wizard-roads Undivided,Divided] [--wizard-spiral <length, 0 for none>] [--action-wait <minutes>]
 //   node scripts/live-checks/large-design-checks.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It makes its own objects, all named MCP_Large_<time>, and saves them in the throwaway drawing.
@@ -21,6 +21,8 @@
 //   B  asbuilt: 4000 points with known deviations on a curved surface; every number of the statistics
 //      is worked out here
 //   L  landxml: files with every kind of element, for a check against the official schema elsewhere
+//   K  emptysurfaces: export of a surface without anything, of one with two points and of one that is
+//      hidden as a whole; walking through the triangles of an empty one ended Civil 3D
 //   M  samples: Civil 3D's installed tutorial drawings, read from disk: superelevation that its wizard
 //      made, corridors with their targets, surfaces; each recipe must give an answer without an error
 //   N  samplestyles: the styles of the same drawings against this one
@@ -285,6 +287,21 @@ tin.BoundariesDefinition.AddBoundaries(new Point2dCollection(new[] { new Point2d
 tin.Rebuild();
 return new { visible = tin.GetTriangles(false).Count, all = tin.GetTriangles(true).Count };`],
 
+  // A surface without anything, one with two points, and one whose triangles are all hidden.
+  empties: ["write", `var handles = new List<string>();
+foreach (var kind in new[] { "Nothing", "TwoPoints", "Hidden" })
+{
+    var tin = (TinSurface)Transaction.GetObject(TinSurface.Create(Database, "$prefix_" + kind), OpenMode.ForWrite);
+    handles.Add(tin.Handle.ToString());
+    if (kind == "Nothing") continue;
+    var points = new Point3dCollection { new Point3d(6000, 6000, 10), new Point3d(6010, 6000, 11) };
+    if (kind == "Hidden") { points.Add(new Point3d(6010, 6010, 12)); points.Add(new Point3d(6000, 6010, 12)); }
+    tin.AddVertices(points);
+    if (kind == "Hidden") tin.BoundariesDefinition.AddBoundaries(new Point2dCollection(new[] { new Point2d(5990, 5990), new Point2d(6020, 5990), new Point2d(6020, 6020), new Point2d(5990, 6020), new Point2d(5990, 5990) }), 0.1, Autodesk.Civil.SurfaceBoundaryType.Hide, true);
+    tin.Rebuild();
+}
+return handles;`],
+
   group: ["write", `var id = CivilDoc.PointGroups.Add("$prefix_Group");
 var group = (PointGroup)Transaction.GetObject(id, OpenMode.ForWrite);
 group.SetQuery(new StandardPointGroupQuery { IncludeRawDescriptions = "$prefix_Code*" });
@@ -292,7 +309,7 @@ group.Update();
 return group.GetPointNumbers().Length;`],
 };
 
-const GROUPS = ["divided", "wizard", "template", "asbuilt", "landxml", "samples", "samplestyles", "sampleprofiles"];
+const GROUPS = ["divided", "wizard", "template", "asbuilt", "landxml", "emptysurfaces", "samples", "samplestyles", "sampleprofiles"];
 const options = parseArguments({ name: NAME, groups: GROUPS, own: { samples: undefined, files: ".", "wizard-command": undefined, "wizard-roads": "Undivided,Divided", "wizard-spiral": "40", "action-wait": "15" }, bodies: BODIES, sample: {
   prefix: "X", surface: "1F", alignment: "1F", profile: "1F", file: "C:\\x.csv", road: "Divided", command: "_.REGEN", layers: "1500", each: "50", layerNumbers: "1, 2, 3, 4, 5", textNumbers: "1, 2", styleNumbers: "1, 2, 3, 4",
   rows: "(1.0, SuperelevationCriticalStationType.Manual, SuperelevationAttainmentRegionType.BeginingAttainmentRegion, new[] { 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1 })", points: '(1.0, 2.0, 0.1, 0, "A"), (1.0, 2.0, 0.1, 1, "B")' } });
@@ -538,6 +555,16 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
     return [data.success === true && points === 2 && kinds.StaEquation >= 2 && kinds.Spiral === 2 && kinds.ParaCurve === 2 && kinds.UnsymParaCurve === 1 && kinds.CircCurve === 1 && kinds.F === hole.visible + 320
       && data.alignments.every((a) => a.largestDifference < 0.001 && a.profiles.every((p) => p.largestDifference < 0.001)), { extra, hole, kinds, data }];
   });
+
+  // --- K: surfaces without a visible triangle ------------------------------------------------
+  if (wants("emptysurfaces")) {
+    const handles = await make("empties", {}, "surfaces without a visible triangle");
+    for (const [i, kind] of ["nothing", "two points", "all hidden"].entries()) await step(`K${i + 1} export of a surface with ${kind}`, async () => {
+      const file = path.join(options.out, `empty-${i}.xml`);
+      const data = live.payload(await live.call("civil3d_query", { skill: "export_landxml", params: { outputPath: file, surfaceHandles: [handles[i]] }, timeoutSeconds: 120 }));
+      return [data?.success === false && /no visible triangles/.test(data.error) && !fs.existsSync(file), { data }];
+    });
+  }
 
   // --- M: Civil 3D's own drawings ------------------------------------------------------------
   if (["samples", "samplestyles", "sampleprofiles"].some(wants)) {

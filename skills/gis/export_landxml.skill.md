@@ -437,7 +437,15 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
             places.Add(at, index);
             return index;
         }
-        foreach (TinSurfaceTriangle triangle in surface.GetTriangles(false))
+        // Walking through the triangles of a surface that has none ended Civil 3D 2025 with an access violation.
+        // Its statistics answer with an error that a script can catch, so they are asked first.
+        string nothing = null;
+        try { surface.GetGeneralProperties(); }
+        catch (InvalidOperationException ex) { nothing = ex.Message; }
+        var triangles = nothing == null ? surface.GetTriangles(false) : null;
+        if (triangles == null || triangles.Count == 0)
+            return new { success = false, error = "The surface has no visible triangles. Nothing was written.", surface = surface.Name, detail = nothing };
+        foreach (TinSurfaceTriangle triangle in triangles)
         {
             if (++faceTotal > maxFaces) return new { success = false, error = "More than maxFaces triangles. Nothing was written; raise maxFaces or export the surfaces one by one.", maxFaces, surface = surface.Name };
             var a = triangle.Vertex1.Location;
@@ -453,8 +461,7 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
             faces.Add(face);
         }
         var area = (double)doubled / 2;
-        if (faces.Count == 0) return new { success = false, error = collapsed == 0 ? "The surface has no visible triangles. Nothing was written."
-            : "No triangle of the surface keeps an area at this precision. Nothing was written; raise surfaceDecimals.", surface = surface.Name };
+        if (faces.Count == 0) return new { success = false, error = "No triangle of the surface keeps an area at this precision. Nothing was written; raise surfaceDecimals.", surface = surface.Name };
         if (collapsed > 0) warnings.Add("Surface '" + surface.Name + "': " + collapsed.ToString(invariant) + " triangles have no area left at "
             + surfaceDecimals.ToString(invariant) + " decimals and were left out; raise surfaceDecimals to keep them.");
         var numbers = new int[corners.Count];

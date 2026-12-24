@@ -19,6 +19,9 @@ read region targets now need a plugin with `drawingFile` (November 2026 or later
 - **`compare_with_template` could end Civil 3D.** Two reads do it on some old drawings: the grid
   component `GridAtHGP` of a profile view style (seen in a style made in 2003) and the block name of a
   block in a label style. Neither is read any more; `notCompared` names them.
+- **`export_landxml` ended Civil 3D on an empty surface.** Walking through the triangles of a TIN surface
+  that has none is an access violation there. The recipe now asks for the surface's statistics first and
+  refuses it.
 - **Wrong heights for an offset assembly.** `corridor_points_by_code`, `corridor_applied_section` and
   `road_section` gave its points the height above their own baseline (-0.07 in place of 102.07), because
   Civil 3D gives the XYZ of these points in the assembly's own system. They now give the drawing

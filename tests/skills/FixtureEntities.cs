@@ -154,15 +154,21 @@ public class Surface : Entity
   public double FindElevationAtXY(double x, double y) => Elevations(x, y);
 }
 public sealed record TinSurfaceVertex(Point3d Location);
+// Civil 3D 2025 ends when a script walks through the triangles of a surface that has none.
+public sealed class TinSurfaceTriangleCollection : List<TinSurfaceTriangle>
+{
+  public new IEnumerator<TinSurfaceTriangle> GetEnumerator() =>
+    Count > 0 ? ((IEnumerable<TinSurfaceTriangle>)this).GetEnumerator() : throw new AccessViolationException("Civil 3D ends here.");
+}
 public class TinSurface : Surface
 {
   public List<TinSurfaceVertex> Vertices { get; } = new();
   public List<object> Operations { get; } = new();
-  public List<TinSurfaceTriangle> Triangles { get; } = new();
-  public List<TinSurfaceTriangle> GetTriangles(bool includeInvisible) =>
+  public TinSurfaceTriangleCollection Triangles { get; } = new();
+  public TinSurfaceTriangleCollection GetTriangles(bool includeInvisible) =>
     includeInvisible ? throw new InvalidOperationException() : Triangles;
   public (double MinimumElevation, double MaximumElevation, int NumberOfPoints) GetGeneralProperties()
-    => Vertices.Count > 0 ? (10, 20, Vertices.Count) : throw new InvalidOperationException("The surface has no point or triangle.");
+    => Vertices.Count + Triangles.Count > 0 ? (10, 20, Vertices.Count) : throw new InvalidOperationException("The surface has no point or triangle.");
   // Only the square XY lookup is used by the name-selection tests.
   public IEnumerable<TinSurfaceVertex> GetVerticesInsideBorder(Point3dCollection border) => Vertices.Where(v =>
     v.Location.X >= border.Min(p => p.X) && v.Location.X <= border.Max(p => p.X)
