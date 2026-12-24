@@ -65,6 +65,15 @@ internal static partial class Cases
     var same = model.Read();
     Check((int?)same["verification"]?["unchanged"] == 2 && (string?)same["drawing"]?["storage"] == "saved",
       "changing only detail or storage does not change ordered assignments");
+    var kept = a.Targets;
+    a.Targets = [];
+    var filed = model.Read();
+    Check((string?)filed["status"] == "partial" && (int?)filed["verification"]?["uncheckedCount"] == 1 && (int?)filed["verification"]?["changed"] == 0
+      && (string?)filed["problems"]?[0]?["reason"] == "notReadableFromFile", "an empty list read from a file is unknown, not a lost target");
+    model.DrawingFile = null;
+    Check((int?)model.Read()["verification"]?["changed"] == 1, "the same empty list in the open drawing is a change");
+    model.DrawingFile = model.Database.Filename;
+    a.Targets = kept;
     info.SameSide = false;
     Check((int?)model.Read()["verification"]?["changed"] == 1, "side selection can change without changing the assigned IDs");
     info.SameSide = true;
@@ -93,6 +102,7 @@ internal static partial class Cases
     model.Inputs.Remove("regionOffset");
     model.Inputs["baselineGuid"] = side.BaselineGuid.ToString();
     model.Inputs["includeOtherUses"] = false;
+    model.DrawingFile = null;
     result = model.Read();
     Check((string?)result["baselines"]?[0]?["featureLine"] == "22" && (string?)result["status"] == "complete"
       && result["shared"]?["otherUseCount"] == null, "feature-line branch and omitted reverse scan");

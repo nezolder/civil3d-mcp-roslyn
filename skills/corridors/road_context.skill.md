@@ -191,7 +191,13 @@ object TargetState(BaselineRegion region, Guid baselineId, Guid regionId, int ro
             count++;
         }
         if (count != mappings.Count) throw new InvalidOperationException("Incomplete mapping list.");
-        key = Road.ComparisonKey(fields);
+        if (count > 0 || DrawingFile == null) key = Road.ComparisonKey(fields);
+        else
+        {
+            // Read from a file, every region answers an empty list, also one that has targets.
+            unreadableTargets++;
+            Unknown("targets", regionId, "notReadableFromFile");
+        }
     }
     catch (System.Exception ex) when (ex is not OperationCanceledException)
     {
@@ -392,6 +398,7 @@ return new
 - The window selects overlapping main regions. Region ranges and mappings refer to each whole selected region. Built counts and first/last keys are clipped to the window. `baselineIndex` and `row` are zero-based page links. Use GUIDs to reconnect pages. A surface listed under outputs belongs to the corridor as a whole.
 - Every handle belongs to the drawing identity in this result. `storage` separates active memory from a saved-file read. Reference flags reflect what this drawing knows. `sourceAtOpen` records availability on open. The recipe does not open source drawings or check that they remain accessible.
 - Each target row is a configured assignment. Actual target hits, the applied assembly and measured slopes require separate inspection. Empty slots may be optional. Counts are for the returned region page. Use `corridor_target_audit` for full mapping detail and `corridor_region_inventory` for gaps and overlaps.
+- With `drawingFile` Civil 3D 2025 answers empty target lists, also for regions that have targets. Such a region is listed in `problems` (`notReadableFromFile`), has no `targetKey` and makes the result `partial`. Capture and compare target keys in the open drawing.
 - The selection option applies only to multiple IDs. For multiple Offset targets the key also includes `useSameSideTarget`. A null field means the option was not read. Re-capture keys after updating to this version.
 - For a before/after comparison pass `[regionGuid, mapping.targetKey]` pairs back in `expectedTargetKeys` with the same drawing, corridor and region scope. The digest covers drawing fingerprint, corridor, baseline and region identities, slot order, subassembly and group names, logical parameter, target type, selection option and ordered IDs. A difference may be a reordering. The key cannot detect changed geometry behind an unchanged handle. Unknown and out-of-scope regions cannot pass verification.
 - `shared` counts direct uses of this page's assemblies by other main regions in this drawing, including in the same corridor outside the page. A failed scan leaves a lower bound. Counts and errors are independent of sample caps. Review `status`, reference warnings, build state and `truncated` separately. No rebuild or geometry edits are made.

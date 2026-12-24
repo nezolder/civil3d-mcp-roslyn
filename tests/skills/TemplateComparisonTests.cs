@@ -50,6 +50,21 @@ namespace Autodesk.Civil.DatabaseServices.Styles
     public double MajorContourInterval { get; set; } = 2.5;
     public bool SmoothContours => false;
   }
+  public enum ProfileViewDisplayStyleType { GraphTitle, GridAtHGP, ProfileHatch }
+  public sealed class ProfileViewStyle : StyleBase
+  {
+    public DisplayStyle Hatch { get; } = new();
+    public DisplayStyle GetDisplayStylePlan(ProfileViewDisplayStyleType type) => type switch
+    {
+      ProfileViewDisplayStyleType.GridAtHGP => throw new OperationCanceledException("This read ends Civil 3D."),
+      ProfileViewDisplayStyleType.ProfileHatch => Hatch,
+      _ => new()
+    };
+    public ProfileViewStyle GraphStyle => this;
+    public double VerticalExaggeration => 10;
+    public double VerticalScale => 1;
+    public string Direction => "LeftToRight";
+  }
   public sealed record Setting<T>(T Value);
   public enum LabelStyleComponentType { Text = 1, Line = 2, Tick = 8 }
   public class LabelStyleComponent : StyleBase
@@ -75,7 +90,7 @@ namespace Autodesk.Civil.DatabaseServices.Styles
   public sealed class LabelStyleBlockComponent : LabelStyleComponent
   {
     public LabelStyleBlockComponent Block => this;
-    public Setting<string> BlockName { get; } = new("");
+    public Setting<string> BlockName => throw new OperationCanceledException("This read can end Civil 3D.");
     public Setting<double> BlockHeight { get; } = new(0);
     public Setting<Color> Color { get; } = new(new Color(ColorMethod.ByLayer));
   }
@@ -103,6 +118,7 @@ namespace Autodesk.Civil.DatabaseServices.Styles
     public static implicit operator StylesRoot(RecipeFixtures.CivilDocument document) => new(document);
     public List<ObjectId> SurfaceStyles => Document.SurfaceStyles;
     public List<ObjectId> CodeSetStyles => Document.CodeSetStyles;
+    public List<ObjectId> ProfileViewStyles => Document.ProfileViewStyles;
   }
   public sealed class LabelStylesRoot
   {
@@ -220,8 +236,8 @@ namespace RecipeFixtures
       {
         // A Windows checkout has CRLF.
         body = body.ReplaceLineEndings("\n");
-        body = Regex.Replace(body, @"        case Autodesk\.Civil\.DatabaseServices\.Styles\.(?!SurfaceStyle)\w+Style s:[\s\S]*?break;\n", "");
-        return Regex.Replace(body, @"\(""(?!(?:surface|codeSet|label\.point)"")[\w.]+"", r => [\w.]+\),?", "")
+        body = Regex.Replace(body, @"        case Autodesk\.Civil\.DatabaseServices\.Styles\.(?!SurfaceStyle|ProfileViewStyle)\w+Style s:[\s\S]*?break;\n", "");
+        return Regex.Replace(body, @"\(""(?!(?:surface|codeSet|profileView|label\.point)"")[\w.]+"", r => [\w.]+\),?", "")
           .Replace(".CodeSetStyles)\n", ".CodeSetStyles)");
       });
       var template = new Database { Filename = typeof(Model).Assembly.Location };
@@ -333,6 +349,16 @@ namespace RecipeFixtures
         CivilDocument.Saved.SurfaceStyles.Add(ObjectId.Null);
         var partial = model.Read();
         Check((string?)partial["status"] == "partial" && (int?)partial["unreadable"]!["template:surface"] == 1, "unreadable template style is reported");
+        Check(partial["notCompared"] == null, "nothing is left out without a profile view style");
+        var hatch = Put(model.Database, model.CivilDoc.ProfileViewStyles, new ProfileViewStyle { Name = "Old" });
+        Put(template, CivilDocument.Saved.ProfileViewStyles, new ProfileViewStyle { Name = "Old" });
+        hatch.Hatch.Visible = false;
+        input["families"] = new[] { "profileView" };
+        var views = model.Read();
+        Check((int?)views["findingTotal"] == 1 && (string?)views["rows"]![0]!["differences"]![0]!["setting"] == "plan.ProfileHatch" && (string?)views["notCompared"]![0] == "profileView plan.GridAtHGP",
+          "the grid at geometry points is never read, the components after it are");
+        model.CivilDoc.ProfileViewStyles.Clear();
+        CivilDocument.Saved.ProfileViewStyles.Clear();
         input["families"] = new[] { "codeSet" };
         Check((string?)model.Read()["status"] == "matches", "families limit the reading");
         input.Remove("families");
@@ -343,6 +369,7 @@ namespace RecipeFixtures
           var db = own ? model.Database : template;
           var style = Put(db, owner, new LabelStyle { Name = name });
           Put(db, style.Texts, new LabelStyleTextComponent { Name = "Pont", Contents = new(text) });
+          Put(db, style.Texts, new LabelStyleBlockComponent { Name = "Jel" });
           return style;
         }
         input["parts"] = new[] { "labelStyles" };
@@ -354,6 +381,7 @@ namespace RecipeFixtures
         Check((int?)labels["findingTotal"] == 1 && (string?)labels["rows"]![0]!["name"] == "Pontok > Magasság" &&
           (string?)labels["rows"]![0]!["differences"]![0]!["setting"] == "text.Pont.contents" &&
           (string?)labels["rows"]![0]!["differences"]![0]!["template"] == "<[Elev(P3)]>", "child label text");
+        Check((string?)labels["notCompared"]![0] == "name of the block in label styles", "a block name is never read");
 
         // Object layers, units and the remaining tables.
         model.CivilDoc.ObjectLayers[SettingsObjectLayerType.Surface] = new("0", "Suffix", "-*");

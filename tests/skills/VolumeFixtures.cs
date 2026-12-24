@@ -19,8 +19,11 @@ public sealed class Point3dCollection(params Point3d[] points) : List<Point3d>(p
 public sealed class Polyline(params Point3d[] points) : Autodesk.AutoCAD.DatabaseServices.Curve
 {
   public override double Length => points.Skip(1).Zip(points, (b, a) => a.DistanceTo(b)).Sum();
+  public override Point3d EndPoint => points[^1];
+  /// <summary>Its full length is no distance on it, as for an old-style 2D polyline in Civil 3D.</summary>
   public override Point3d GetPointAtDist(double distance)
   {
+    if (distance >= Length) throw new ArgumentOutOfRangeException(nameof(distance));
     for (var i = 1; i < points.Length; i++)
     {
       var part = points[i - 1].DistanceTo(points[i]);

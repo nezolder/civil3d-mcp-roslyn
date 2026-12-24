@@ -323,6 +323,8 @@ if (featureMode)
         return new { success = false, error = "The baseline has no feature line with this code.",
             codes = baseline.MainBaselineFeatureLines.CodeNames().Take(50).ToList(), corridorOutOfDate = corridor.IsOutOfDate };
     if (corridor.IsOutOfDate) notes.Add("The corridor is out of date: the feature line is not a fresh build.");
+    var offsetNames = baseline.BaselineRegions.Cast<BaselineRegion>().SelectMany(r => r.OffsetBaselines.Cast<OffsetBaseline>()).Select(o => o.Name).Distinct().ToList();
+    if (offsetNames.Count > 0) notes.Add("Not listed: feature lines of the offset baselines " + string.Join(", ", offsetNames) + ". This list holds those of the main baseline only.");
 }
 
 // A gap between two neighbouring feature line points is real when the first one

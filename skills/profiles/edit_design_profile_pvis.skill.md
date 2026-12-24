@@ -6,7 +6,7 @@ requires_write: true
 aliases: ["hossz-szelvény töréspontjainak szerkesztése", "tervezett hossz-szelvény módosítása", "töréspont emelése vagy süllyesztése", "lekerekítő ív hosszának vagy K-értékének átállítása", "edit profile PVIs", "raise or lower PVIs of a design profile", "move, add or remove a PVI", "change vertical curve length or K value"]
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025 on 310517e: raise, move, add, remove, curves by length and by K, a whole layout, refusals, read back from drawing and file; 20 random layouts in previews; the corridor followed after a rebuild. Project profiles and offset baselines unverified."
+validation_summary: "Live 2025.2.6: raise, move, add, remove, curves by length and by K, a whole layout, refusals, read back from drawing and file; 20 random layouts in previews; the corridor followed after a rebuild, also on an axis with spirals. Project profiles unverified."
 verify_after: "Check the returned pviData with `profile_design_check`, then rebuild the corridors listed in corridorsToRebuild."
 parameters:
   - name: profileHandle

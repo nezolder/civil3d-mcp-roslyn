@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["nyomterv targetkapcsolatok auditja", "corridor target mapping audit by baseline and region", "corridor target object mapping review", "célhozzárendelések nyomtervi régiónként", "corridor targets", "hiányzó célhozzárendelések, szélességcél és magasságcél", "missing width or elevation target assignment"]
 workflow_tags: ["audit"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025: 3D polyline targets, options, projection and a target outside its region read on 310517e; an empty corridor left DBMOD unchanged. Offline: paging beyond 100 mappings. Other target types and self-surface dependencies unverified live."
+validation_summary: "Live 2025.2.6: polylines, feature lines, alignments, profiles and surfaces as targets, options, projection; from a file Civil 3D gives no targets; an empty corridor left DBMOD unchanged. Offline: paging beyond 100 mappings. Self-surface dependencies unverified live."
 parameters:
   - name: corridorHandle
     type: string
@@ -218,7 +218,9 @@ var projected = new Dictionary<(ObjectId, ObjectId), (List<(double station, doub
         else if (obj is Autodesk.AutoCAD.DatabaseServices.Curve curve && !(obj is Autodesk.Civil.DatabaseServices.Entity))
         {
             var length = curve.GetDistanceAtParameter(curve.EndParam);
-            for (var i = 0; i <= 400; i++) line.Add(curve.GetPointAtDist(Math.Min(length, length * i / 400)));
+            // An old-style 2D polyline has no point at its own full length, so the last one is the end point.
+            for (var i = 0; i < 400; i++) line.Add(curve.GetPointAtDist(length * i / 400));
+            line.Add(curve.EndPoint);
         }
         else if (obj is FeatureLine feature)
         {
@@ -453,7 +455,7 @@ else if ((byRegion || !string.IsNullOrWhiteSpace(regionNameFilter)) && regionMat
 
 var status = regionMatched == 0 ? "noMatch"
     : targetEnumerationErrorCount > 0 || targetObjectOpenErrorCount > 0 || optionReadErrors > 0 || selfSurfaceCheckStatus != "complete" ? "partial"
-    : targetMappingTotal == 0 ? "noMappings"
+    : targetMappingTotal == 0 ? DrawingFile == null ? "noMappings" : "unknownFromFile"
     : targetIdsInspected == 0 ? "unassigned" : "complete";
 
 return new
@@ -478,6 +480,7 @@ return new
     targetObjectOpenErrorCount,
     optionReadErrors,
     status,
+    note = status == "unknownFromFile" ? "Civil 3D answers empty target lists for a corridor read from a file, also when it has targets. Open the drawing to read them." : null,
     corridorOutOfDate = corridor.IsOutOfDate,
     unassignedMappings,
     targetIdsInspected,
@@ -521,8 +524,11 @@ return new
   Use the zero-based `mappingIndex` and `objectIndex` of a warning as `targetOffset` and
   `targetObjectOffset`. Narrow by baseline and region first, then keep those filters unchanged.
   Recheck identities after an edit. Indexes refer to the current enumeration only.
+- Read targets in the open drawing. Civil 3D 2025 answers an empty list for every region of a
+  corridor read with `drawingFile`, also where the open drawing has targets. The status is then
+  `unknownFromFile`: neither proof that targets are missing nor that they were saved.
 - Read `status` with the counts. `noMatch` means no matching region, `noMappings` a matched
-  scope without mappings, `unassigned` no target IDs, `partial` incomplete inspection and
+  scope without mappings in the open drawing, `unassigned` no target IDs, `partial` incomplete inspection and
   `complete` all IDs inspected. Completion is independent of warnings and corridor freshness.
   An empty optional target is not automatically a fault. Use the actual build for geometry.
 - The read-only audit idea was informed by `DataShortcutCommands.cs` at [Joshua8-AI/Civil3D-mcp, pinned commit 8d1d19249b4245957330acd8af1af90d27b9c0a9](https://github.com/Joshua8-AI/Civil3D-mcp/tree/8d1d19249b4245957330acd8af1af90d27b9c0a9) and `CorridorEditingCommands.cs` at [Jjo37/new-acad, pinned commit 2085394be8dc15a885d97bc8572efc5745441290](https://github.com/Jjo37/new-acad/tree/2085394be8dc15a885d97bc8572efc5745441290); both are MIT-licensed. This skill independently uses the local Civil 3D 2025 API and ports only read-only audit concepts.

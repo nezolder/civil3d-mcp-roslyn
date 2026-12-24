@@ -141,6 +141,9 @@ internal static class SingleCodeCheck
       "surface-undo.mjs",
       "empty-surface-reads.mjs",
       "design-checks.mjs",
+      "corridor-target-kinds.mjs",
+      "large-design-checks.mjs",
+      "style-components.mjs",
     })
     {
       CheckBodiesOf(script, repositoryRoot, references);

@@ -16,6 +16,8 @@ Civil 3D API operations are allowed in `civil3d_execute`. What a call may *chang
 - `SampleLineGroup.GetSectionSources()` and `Point.IsHidden` (the points of a subassembly) need their owner opened for write; on one opened for read Civil 3D closes with a fatal `eNotOpenForWrite`. A query refuses them. The same script runs in `civil3d_execute`, where `preview: true` keeps nothing, unless the script opened the owner `ForRead`.
 - `IsEditable` of a profile ends Civil 3D with an access violation, however the profile is opened; every call refuses it. So does `Feature.IsEditableFeature(id)`, which is refused for every object because an id does not tell its kind. An alignment and a feature line have the same property, and there it is allowed and was read without trouble.
 
+Three more are known and not refused, because they depend on the drawing and work in most: a loop over `GetTriangles()` of a TIN surface without any triangle (`GetGeneralProperties()` throws there and can be caught, so ask it first), `GetDisplayStylePlan(ProfileViewDisplayStyleType.GridAtHGP)` of a profile view style (one from 2003 ended Civil 3D) and `Block.BlockName.Value` of a label style's block component. `compare_with_template` leaves the last two out.
+
 They came up in [live checks](validation/script-guard-671b3ec-2026-12-24.md); more such members may exist. A read through reflection is not seen by the check.
 
 The check reads what the compiler resolved, not the script text. A comment, a string or a name that only looks similar (`process.StartStation`, `styleRegistry.Add`) is therefore not refused, and a short name behind a `using` line (`File.Delete`) is. The error names the type or member and its script line.
