@@ -9,7 +9,7 @@
 //   node scripts/live-checks/write-guard-and-plot.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It runs against a plugin with the write guard and against one without it, and tells them apart
-// by the runtime field of status. With the guard, G1-G3, G5, G6 and G8 must be refused before
+// by the runtime field of status. With the guard, G1-G3, G5, G6, G8, G9, G9p and G10 must be refused before
 // anything runs (G2c is G2 through a list and a function, G2d a function called before and after
 // the upgrade, G2e a function with "yield return"; a plugin before 2026-12-23 lets G2d through, one before
 // 2026-12-24 G2e, and G8, a corridor setting that Civil 3D keeps however it is opened, somewhat
@@ -64,6 +64,7 @@ function parseArguments(argv) {
 const csharpString = (value) => JSON.stringify(value);
 const objectId = (handle) => `Database.GetObjectId(false, new Handle(System.Convert.ToInt64(${csharpString(handle)}, 16)), 0)`;
 const openProfile = (handle, mode) => `var profile = (Profile)Transaction.GetObject(${objectId(handle)}, OpenMode.${mode});\n`;
+const openSubassembly = (mode) => `var part = (Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(CivilDoc.SubassemblyCollection.Cast<ObjectId>().First(), OpenMode.${mode});\n`;
 const loop = (salt) => `long sum = ${salt};
 Func<int, long> part = value => value % 7;
 for (var i = 0; i < ${LOOP_STEPS}; i++)
@@ -137,6 +138,20 @@ return setting.MODAlongCurves;`],
 var setting = corridor.Baselines[0].BaselineRegions[0].AppliedAssemblySetting;
 setting.FrequencyAlongTangents += 0.5;
 return setting.FrequencyAlongTangents;`],
+  // Two reads that ended Civil 3D. They stand behind a condition that is never met: the guard refuses the
+  // script anyway, and a plugin that does not know them runs past them.
+  hiddenPoint: ["query", () => `${openSubassembly("ForRead")}var never = false;
+if (never) return part.Points[0].IsHidden;
+return "ran";`],
+  hiddenPointForRead: ["preview", () => `${openSubassembly("ForRead")}var never = false;
+if (never) return part.Points[0].IsHidden;
+return "ran";`],
+  hiddenPointForWrite: ["preview", () => `${openSubassembly("ForWrite")}return part.Points[0].IsHidden;`],
+  editableProfile: ["query", (handle = "1F") => `${openProfile(handle, "ForRead")}var never = false;
+if (never) return profile.IsEditable;
+return "ran";`],
+  editableAlignment: ["query", () => `var alignment = (Alignment)Transaction.GetObject(CivilDoc.GetAlignmentIds()[0], OpenMode.ForRead);
+return alignment.IsEditable;`],
   removeAdded: ["write", (handle = "1F", station = 50) => `${openProfile(handle, "ForWrite")}for (var i = profile.PVIs.Count - 1; i >= 0; i--)
     if (System.Math.Abs(profile.PVIs[i].Station - ${station}) < 0.001) profile.PVIs.RemoveAt(i);
 return profile.PVIs.Count;`],
@@ -204,7 +219,7 @@ return new { on, views };`],
 };
 const body = (name, ...args) => BODIES[name][1](...args);
 // What the write guard refuses; it passes the others without a note. tests/skills checks both.
-const REFUSED = new Set(["heightThroughRead", "addThroughRead", "addThroughList", "addBeforeAndAfter", "addToHandedOut", "ownTransaction", "commit", "setKept"]);
+const REFUSED = new Set(["heightThroughRead", "addThroughRead", "addThroughList", "addBeforeAndAfter", "addToHandedOut", "ownTransaction", "commit", "setKept", "hiddenPoint", "hiddenPointForRead", "editableProfile"]);
 
 const options = parseArguments(process.argv.slice(2));
 if (options.bodies) {
@@ -340,6 +355,13 @@ try {
     const settings = async () => JSON.stringify((await query({ code: body("keptSettings") })).data);
     await probe("G8 preview, a setting that Civil 3D keeps", "civil3d_execute", { code: body("setKept"), preview: true }, { read: settings });
     await probe("G8w preview, a setting that it takes back", "civil3d_execute", { code: body("setTakenBack"), preview: true }, { mustRun: true, read: settings });
+
+    // G9 and G10: reads that ended Civil 3D are refused; the same through an owner open for write, or of an alignment, runs.
+    await probe("G9 query, hidden point of a subassembly", "civil3d_query", { code: body("hiddenPoint"), description: undefined });
+    await probe("G9p preview, hidden point through a read owner", "civil3d_execute", { code: body("hiddenPointForRead"), preview: true });
+    await probe("G9w preview, hidden point through a write owner", "civil3d_execute", { code: body("hiddenPointForWrite"), preview: true }, { mustRun: true });
+    await probe("G10 query, whether a profile can be edited", "civil3d_query", { code: body("editableProfile", handle), description: undefined });
+    await probe("G10w query, whether an alignment can be edited", "civil3d_query", { code: body("editableAlignment"), description: undefined }, { mustRun: true });
 
     // G7: the same change as a real write, read back, and taken out again.
     const count = async () => JSON.parse(await state()).pvis.length;

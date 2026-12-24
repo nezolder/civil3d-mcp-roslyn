@@ -74,9 +74,25 @@ public static class ScriptSandbox
     [("System.AppDomain", "Load")] = LoadReason,
   };
 
+  /// <summary>
+  /// Properties refused for one kind of object, in every call, because reading
+  /// them has ended Civil 3D; other kinds share the property and may have it read.
+  /// </summary>
+  private static readonly Dictionary<(string Type, string Member), (string Kind, string Reason)> KindBlockedMembers = new()
+  {
+    [("Autodesk.Civil.DatabaseServices.Feature", "IsEditable")] = ("Autodesk.Civil.DatabaseServices.Profile",
+      "Reading IsEditable of a profile has ended Civil 3D 2025 with an access violation. IsReferenceObject tells " +
+      "whether the profile is a data reference"),
+  };
+
   private const string SectionSourcesReason =
     "SampleLineGroup.GetSectionSources needs the group opened for write; in a read-only call it has " +
     "closed Civil 3D 2025 with a fatal eNotOpenForWrite. Read the list in civil3d_execute with the group " +
+    "opened ForWrite; with preview: true nothing is kept";
+
+  private const string HiddenPointReason =
+    "Point.IsHidden of a subassembly needs the subassembly opened for write; in a read-only call it has " +
+    "closed Civil 3D 2025 with a fatal eNotOpenForWrite. Read it in civil3d_execute with the subassembly " +
     "opened ForWrite; with preview: true nothing is kept";
 
   /// <summary>
@@ -87,7 +103,11 @@ public static class ScriptSandbox
   private static readonly Dictionary<(string Type, string Member), string> QueryBlockedMembers = new()
   {
     [("Autodesk.Civil.DatabaseServices.SampleLineGroup", "GetSectionSources")] = SectionSourcesReason,
+    [("Autodesk.Civil.DatabaseServices.Point", "IsHidden")] = HiddenPointReason,
   };
+
+  /// <summary>Every refused Civil 3D member, for the check against the Civil 3D 2025 metadata.</summary>
+  internal static IEnumerable<(string Type, string Member)> CivilMembers => QueryBlockedMembers.Keys.Concat(KindBlockedMembers.Keys);
 
   /// <summary>
   /// The check that needs no compiler: there must be code at all.
@@ -126,7 +146,7 @@ public static class ScriptSandbox
   public static void ValidateForQuery(string code, Compilation compilation)
   {
     if (!QueryBlockedMembers.Keys.Any(key => code.Contains(key.Member, StringComparison.Ordinal))) return;
-    if (FindViolation(compilation, QueryReasonFor) is not { } violation) return;
+    if (FindQueryViolation(compilation) is not { } violation) return;
     throw new JsonRpcDispatchException(
       "CIVIL3D.SANDBOX_VIOLATION",
       $"Script blocked in civil3d_query: {violation.Reason}. '{violation.Name}' at script line {violation.Line}. Nothing was run."
@@ -137,20 +157,43 @@ public static class ScriptSandbox
   internal static Violation? FindViolation(Compilation compilation)
     => FindViolation(compilation, ReasonFor);
 
-  private static Violation? FindViolation(Compilation compilation, Func<ISymbol, string?> reasonFor)
+  /// <summary>The first name that only a query is refused, or null.</summary>
+  internal static Violation? FindQueryViolation(Compilation compilation)
+    => FindViolation(compilation, QueryReasonFor);
+
+  private static Violation? FindViolation(Compilation compilation, Func<ISymbol, Use, string?> reasonFor)
   {
-    foreach (var (symbol, line) in ResolvedSymbols(compilation))
+    foreach (var (symbol, use) in ResolvedSymbols(compilation))
     {
-      if (reasonFor(symbol) is { } reason) return new Violation(reason, DisplayName(symbol), line);
+      if (reasonFor(symbol, use) is { } reason) return new Violation(reason, DisplayName(symbol), use.Line);
     }
     return null;
   }
 
+  /// <summary>Where a script names something: the script line, and what a member there is read from.</summary>
+  internal readonly record struct Use(SyntaxNode Node, SemanticModel Model)
+  {
+    // Loop checkpoints never add a line break, so the line is the caller's own.
+    public int Line => Node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+
+    /// <summary>The type of "a" in a.Name, a?.Name and a is { Name: ... }; null when it is not told.</summary>
+    public ITypeSymbol? Receiver => Node.Parent switch
+    {
+      MemberAccessExpressionSyntax access when access.Name == Node => Model.GetTypeInfo(access.Expression).Type,
+      MemberBindingExpressionSyntax binding => binding.Ancestors().OfType<ConditionalAccessExpressionSyntax>()
+        .FirstOrDefault(conditional => conditional.WhenNotNull.Span.Contains(binding.Span)) is { } conditional
+          ? Model.GetTypeInfo(conditional.Expression).Type
+          : null,
+      NameColonSyntax { Parent: SubpatternSyntax { Parent.Parent: RecursivePatternSyntax pattern } } => Model.GetTypeInfo(pattern).ConvertedType,
+      _ => null,
+    };
+  }
+
   /// <summary>
   /// Every type and member the script names, as the compiler resolved it,
-  /// with its script line, in reading order. Also used for the API notes.
+  /// with its place in the script, in reading order. Also used for the API notes.
   /// </summary>
-  internal static IEnumerable<(ISymbol Symbol, int Line)> ResolvedSymbols(Compilation compilation)
+  internal static IEnumerable<(ISymbol Symbol, Use Use)> ResolvedSymbols(Compilation compilation)
   {
     foreach (var tree in compilation.SyntaxTrees)
     {
@@ -166,14 +209,12 @@ public static class ScriptSandbox
           ? new[] { info.Symbol }
           : info.CandidateSymbols.ToArray();
         if (symbols.Length == 0) continue;
-        // Loop checkpoints never add a line break, so the line is the caller's own.
-        var line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-        foreach (var symbol in symbols) yield return (symbol, line);
+        foreach (var symbol in symbols) yield return (symbol, new Use(node, model));
       }
     }
   }
 
-  private static string? ReasonFor(ISymbol symbol)
+  private static string? ReasonFor(ISymbol symbol, Use use)
   {
     if (symbol is INamespaceSymbol or ILocalSymbol or IParameterSymbol or ILabelSymbol or IRangeVariableSymbol)
     {
@@ -190,6 +231,7 @@ public static class ScriptSandbox
       for (var owner = type; owner is not null; owner = owner.BaseType)
       {
         if (BlockedMembers.TryGetValue((FullName(owner), symbol.Name), out var memberReason)) return memberReason;
+        if (KindBlockedMembers.TryGetValue((FullName(owner), symbol.Name), out var kind) && MayBe(use.Receiver, kind.Kind, owner)) return kind.Reason;
       }
     }
 
@@ -209,7 +251,18 @@ public static class ScriptSandbox
     return null;
   }
 
-  private static string? QueryReasonFor(ISymbol symbol)
+  /// <summary>Whether an object held as a type may be of a kind: it is that type, a base of it that declares the member, or not told.</summary>
+  private static bool MayBe(ITypeSymbol? held, string kind, INamedTypeSymbol declaring)
+  {
+    if (held is not INamedTypeSymbol type || SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, declaring.OriginalDefinition)) return true;
+    for (var current = type; current is not null; current = current.BaseType)
+    {
+      if (FullName(current) == kind) return true;
+    }
+    return false;
+  }
+
+  private static string? QueryReasonFor(ISymbol symbol, Use use)
   {
     if (symbol is not (IMethodSymbol or IPropertySymbol) || symbol.ContainingType is null) return null;
     for (var owner = symbol.ContainingType; owner is not null; owner = owner.BaseType)

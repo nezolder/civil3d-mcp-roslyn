@@ -46,6 +46,7 @@ var tests = new (string Name, Func<Task> Run)[]
   ("the guard lets look-alike names, comments and strings through", SandboxAllowsLookAlikesAsync),
   ("a refused script runs nothing and is not cached", SandboxRefusalRunsNothingAsync),
   ("a query may not read section sources; a write may, cached or not", QueryRefusesSectionSourcesAsync),
+  ("reads that ended Civil 3D are refused before anything runs", FatalReadsRefusedAsync),
   ("the query-only guard lets look-alike names through", QueryGuardAllowsLookAlikesAsync),
   ("a change that could outlive the call is refused by how the script was sent", WriteGuardAsync),
   ("scripts are compiled as optimized code and keep their line numbers", OptimizedScriptsAsync),
@@ -746,6 +747,43 @@ static async Task QueryRefusesSectionSourcesAsync()
   // A compile error is still reported as a compile error.
   error = await FailQueryAsync("return new SampleLineGroup().GetSectionSources().Count + missingName;", context);
   Assert(error.Code == "CIVIL3D.COMPILATION_ERROR", $"compile error: unexpected code {error.Code}");
+}
+
+// Two properties that ended Civil 3D when they were read: one in a query, one of a profile in any call.
+static async Task FatalReadsRefusedAsync()
+{
+  var context = Context();
+  var error = await FailQueryAsync("Value = 99;\nreturn new Autodesk.Civil.DatabaseServices.Point().IsHidden;", context);
+  Assert(error.Message.StartsWith("Script blocked in civil3d_query: Point.IsHidden", StringComparison.Ordinal)
+    && error.Message.Contains("at script line 2.", StringComparison.Ordinal), $"unexpected message: {error.Message}");
+  Assert(Equals(await RoslynExecutor.ExecuteAsync("return new Autodesk.Civil.DatabaseServices.Point().IsHidden;", Context()), true), "a write may read it");
+
+  foreach (var code in new[]
+  {
+    "Value = 99;\nreturn new Profile().IsEditable;",
+    "Value = 99;\nreturn ((Feature)new Profile()).IsEditable;",
+    "Value = 99;\nProfile profile = new();\nreturn profile?.IsEditable;",
+    "Value = 99;\nreturn new Profile() is { IsEditable: true };",
+    "Value = 99;\nreturn new[] { new Profile() }.Count(item => item.IsEditable);",
+  })
+  {
+    error = await FailQueryAsync(code, context);
+    Assert(error.Code == "CIVIL3D.SANDBOX_VIOLATION" && error.Message.Contains("IsReferenceObject", StringComparison.Ordinal), $"{code}: {error.Code} {error.Message}");
+    try
+    {
+      await RoslynExecutor.ExecuteAsync(code, context);
+      throw new InvalidOperationException($"the write was expected to be refused: {code}");
+    }
+    catch (JsonRpcDispatchException refused)
+    {
+      Assert(refused.Code == "CIVIL3D.SANDBOX_VIOLATION", $"{code} as a write: {refused.Code}");
+    }
+  }
+  Assert(context.Value == 41, "no statement of a refused script may run");
+
+  // Another kind of object has the same property, and may have it read.
+  Assert(Equals(await RoslynExecutor.ExecuteAsync("var item = new Surveyed();\nreturn item.IsEditable && new Surveyed() is { IsEditable: true };", Context(), null, readOnly: true), true),
+    "the property of another object is allowed");
 }
 
 static async Task QueryGuardAllowsLookAlikesAsync()

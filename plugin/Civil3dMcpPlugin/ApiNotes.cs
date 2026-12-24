@@ -121,7 +121,7 @@ internal static class ApiNotes
       if (!MemberNames.Any(name => code.Contains(name, StringComparison.Ordinal))) return Array.Empty<ApiNote>();
       var found = new List<ApiNote>();
       var seen = new HashSet<string>(StringComparer.Ordinal);
-      foreach (var (symbol, line) in ScriptSandbox.ResolvedSymbols(compilation))
+      foreach (var (symbol, use) in ScriptSandbox.ResolvedSymbols(compilation))
       {
         if (symbol is not (IMethodSymbol or IPropertySymbol) || symbol.ContainingType is null) continue;
         // An extension method called as doc.Method() resolves to its reduced form.
@@ -130,7 +130,7 @@ internal static class ApiNotes
         {
           var ownerName = ScriptSandbox.FullName(owner);
           if (!Notes.TryGetValue((ownerName, member.Name), out var note)) continue;
-          if (seen.Add(note.Id)) found.Add(new ApiNote(note.Id, ownerName + "." + member.Name, line, note.Source, note.Text, note.Topic));
+          if (seen.Add(note.Id)) found.Add(new ApiNote(note.Id, ownerName + "." + member.Name, use.Line, note.Source, note.Text, note.Topic));
           break;
         }
         if (found.Count >= MaxNotesPerScript) break;

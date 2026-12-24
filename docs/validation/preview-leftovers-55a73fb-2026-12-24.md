@@ -36,8 +36,8 @@ The last four rows are of a second run, `c62f724`. Two things came up on the way
   runs. In the second one nothing had been changed yet: the journal holds no preview of the subassembly,
   only the query before it had been sent. So **reading** the properties of a subassembly opened for read,
   one after another through reflection, ends Civil 3D, and the scan says nothing about what stays there.
-  Which property it is is not known; `--reads yes` reads them one per query to find it. The Windows event
-  log has no entry for such an end.
+  Which property it is was found [later that night](crashing-reads-222cbb4-2026-12-24.md). The Windows
+  event log has no entry for such an end.
 
 ## What a file read leaves behind (`scripts/live-checks/file-read-leftovers.mjs`)
 

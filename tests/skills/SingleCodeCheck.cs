@@ -156,9 +156,14 @@ internal static class SingleCodeCheck
       foreach (var file in files)
       {
         var parts = file.Name.Split('.');
-        var compilation = CompileBody(File.ReadAllText(file.FullName), file.Name, references);
-        var report = Civil3DMcpPlugin.CivilWriteGuard.Inspect(compilation, Enum.Parse<Civil3DMcpPlugin.ScriptCallKind>(parts[0], ignoreCase: true));
-        var verdict = report.Failure ?? (report.Refused is not null ? "refused" : report.Unsure.Count > 0 ? "note" : "passes");
+        // The script guard may refuse one as well; only a body that does not compile is an error here.
+        Check(File.ReadAllText(file.FullName), file.Name, references, out var message, out var compilation, null);
+        if (compilation is null) throw new InvalidOperationException(message);
+        var sentAs = Enum.Parse<Civil3DMcpPlugin.ScriptCallKind>(parts[0], ignoreCase: true);
+        var violation = Civil3DMcpPlugin.ScriptSandbox.FindViolation(compilation)
+          ?? (sentAs == Civil3DMcpPlugin.ScriptCallKind.Query ? Civil3DMcpPlugin.ScriptSandbox.FindQueryViolation(compilation) : null);
+        var report = Civil3DMcpPlugin.CivilWriteGuard.Inspect(compilation, sentAs);
+        var verdict = report.Failure ?? (violation is not null || report.Refused is not null ? "refused" : report.Unsure.Count > 0 ? "note" : "passes");
         if (verdict != parts[2]) throw new InvalidOperationException($"The write guard misjudged a script of {script}, {file.Name}: {verdict}");
       }
       Console.WriteLine($"The {files.Length} scripts of {script} are judged as the live check expects.");
@@ -241,9 +246,15 @@ internal static class SingleCodeCheck
       var diagnostics = compilation.GetDiagnostics();
       if (!HasErrors(diagnostics))
       {
+        compiled = compilation;
         if (Civil3DMcpPlugin.ScriptSandbox.FindViolation(compilation) is { } violation)
         {
           message = $"{path}({violation.Line}): the script guard refuses '{violation.Name}': {violation.Reason}.";
+          return 1;
+        }
+        if (kind == Civil3DMcpPlugin.ScriptCallKind.Query && Civil3DMcpPlugin.ScriptSandbox.FindQueryViolation(compilation) is { } inQuery)
+        {
+          message = $"{path}({inQuery.Line}): the script guard refuses '{inQuery.Name}' in a query: {inQuery.Reason}.";
           return 1;
         }
         if (kind is { } sentAs)
@@ -268,7 +279,6 @@ internal static class SingleCodeCheck
             return 1;
           }
         }
-        compiled = compilation;
         message = $"Civil 3D single C# code-body compilation passed: {path}";
         return 0;
       }
