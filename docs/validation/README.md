@@ -29,6 +29,7 @@ date, and a newer record replaces its conclusions where the code changed.
 
 | Date | Record | Tested commit |
 | --- | --- | --- |
+| 2026-12-24 | [Design profiles, corridor targets and frequency: live checks, with two failed runs before](profile-and-region-edits-310517e-2026-12-24.md) | `310517e` |
 | 2026-12-24 | [The window that blocks Civil 3D, undo of the last write](blocking-window-undo-2d12926-2026-12-24.md) | `2d12926` |
 | 2026-12-24 | [Write guard, objects a function hands out: live check](write-guard-e7e2940-2026-12-24.md) | `e7e2940` |
 | 2026-12-24 | [Write guard, last builds of PR #70: live checks, with a failed build in between](write-guard-bbe6760-2026-12-24.md) | `bbe6760`, `97ef1c4` |

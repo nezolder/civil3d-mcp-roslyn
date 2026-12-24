@@ -8,7 +8,12 @@ public sealed partial class CivilDocument
   public readonly List<ObjectId> AssemblyCollection = new();
 }
 
-public sealed class ObjectIdCollection : List<ObjectId> { }
+public sealed class ObjectIdCollection : List<ObjectId>
+{
+  public ObjectIdCollection() { }
+  /// <summary>AutoCAD's own constructor takes the address of the first item, so an empty array throws.</summary>
+  public ObjectIdCollection(ObjectId[] ids) : base(ids) => _ = ids[0];
+}
 public sealed class SubassemblyTargetInfoCollection : List<SubassemblyTargetInfo> { }
 public sealed class SubassemblyTargetInfo
 {
@@ -17,14 +22,27 @@ public sealed class SubassemblyTargetInfo
   public string TargetType { get; set; } = "Offset";
   public bool SameSide { get; set; } = true;
   public bool FailOptions { get; set; }
-  public string TargetToOption => TargetIds?.Count >= 2 && !FailOptions ? "Nearest" :
-    throw new InvalidOperationException("Multiple-target policy unavailable");
-  public bool UseSameSideTarget => TargetIds?.Count >= 2 && TargetType == "Offset" && !FailOptions ? SameSide :
-    throw new InvalidOperationException("Only offset with multiple targets");
-  public string SubassemblyName => "Lane";
-  public string AssemblyGroupName => "Right";
+  public SubassemblyTargetToOption Option { get; set; } = SubassemblyTargetToOption.Nearest;
+  public SubassemblyTargetToOption TargetToOption
+  {
+    get => TargetIds?.Count >= 2 && !FailOptions ? Option : throw new InvalidOperationException("Multiple-target policy unavailable");
+    set => Option = TargetIds?.Count >= 2 ? value : throw new InvalidOperationException("Fewer than two targets");
+  }
+  public bool UseSameSideTarget
+  {
+    get => TargetIds?.Count >= 2 && TargetType == "Offset" && !FailOptions ? SameSide : throw new InvalidOperationException("Only offset with multiple targets");
+    set => SameSide = TargetIds?.Count >= 2 && TargetType == "Offset" ? value : throw new InvalidOperationException("Only offset with multiple targets");
+  }
+  public string SubassemblyName { get; set; } = "Lane";
+  public string AssemblyGroupName { get; set; } = "Right";
   public ObjectIdCollection? TargetIds { get; set; } = new();
+  internal SubassemblyTargetInfo Copy() => new()
+  {
+    LogicalName = LogicalName, TargetType = TargetType, SameSide = SameSide, FailOptions = FailOptions, Option = Option,
+    SubassemblyName = SubassemblyName, AssemblyGroupName = AssemblyGroupName, TargetIds = TargetIds == null ? null : [.. TargetIds]
+  };
 }
+public enum SubassemblyTargetToOption { Nearest = 1, Farthest, Flattest, Steepest }
 public sealed partial class Corridor : Entity
 {
   public List<Baseline> Baselines { get; } = new();
@@ -39,7 +57,14 @@ public sealed partial class Corridor : Entity
   public string[] GetLinkCodes() => LinkLabels;
   public string[] GetShapeCodes() => ShapeCodeError == null ? ShapeLabels : throw ShapeCodeError;
   public SubassemblyTargetInfoCollection GetTargets() => new();
-  public void Rebuild() => IsOutOfDate = false;
+  public Action? OnRebuild { get; set; }
+  public int Rebuilds { get; private set; }
+  public void Rebuild()
+  {
+    Rebuilds++;
+    IsOutOfDate = false;
+    OnRebuild?.Invoke();
+  }
 }
 public sealed class CorridorSurfaces : List<CorridorSurface>
 {
@@ -89,14 +114,29 @@ public sealed partial class BaselineRegion
   public AppliedAssemblyCollection AppliedAssemblies { get; } = new();
   public double[] SortedStations() => AppliedAssemblies.Stations().ToArray();
   public SubassemblyTargetInfoCollection? Targets { get; set; } = new();
-  public SubassemblyTargetInfoCollection GetTargets() => Targets ?? throw new InvalidOperationException("Not available");
+  /// <summary>A copy, as in Civil 3D: a change of it reaches the region only through SetTargets.</summary>
+  public SubassemblyTargetInfoCollection GetTargets()
+  {
+    var copy = new SubassemblyTargetInfoCollection();
+    copy.AddRange((Targets ?? throw new InvalidOperationException("Not available")).Select(t => t.Copy()));
+    return copy;
+  }
+  public Action<SubassemblyTargetInfoCollection>? OnSetTargets { get; set; }
+  public int TargetWrites { get; private set; }
+  public void SetTargets(SubassemblyTargetInfoCollection targets)
+  {
+    TargetWrites++;
+    Targets = targets;
+    OnSetTargets?.Invoke(targets);
+  }
 }
 public sealed record OffsetBaseline(string Name, bool FeatureBased, ObjectId Axis)
 {
   public Guid OffsetGUID { get; } = Guid.NewGuid();
   public ObjectId FeatureLineId => FeatureBased ? Axis : throw new InvalidOperationException("No offset line");
   public ObjectId FeatureLineIdVertical => FeatureLineId;
-  public ObjectId ProfileId => FeatureBased ? throw new InvalidOperationException("No offset profile") : ObjectId.Null;
+  public ObjectId ProfileId => FeatureBased ? throw new InvalidOperationException("No offset profile") : Profile;
+  public ObjectId Profile { get; init; }
   public bool IsFeatureLineBased() => FeatureBased;
   public ObjectId AlignmentId => FeatureBased ? throw new InvalidOperationException("No offset axis") : Axis;
 }
@@ -105,13 +145,32 @@ public sealed class AppliedAssemblyCollection
   public List<double> Values { get; } = new();
   public List<double> Stations() => Values;
 }
+public enum CorridorAlongCurveOption { CurveAtIncrement, CurveByCurvature, CurveBoth }
+public enum CorridorAlongOffsetTargetCurveOption { TargetCurveNone, TargetCurveAtIncrement, TargetCurveByCurvature }
 public sealed record AdditionalAppliedAssemblyInfo(double Station, string Description);
 public sealed class AssemblySettings
 {
   public List<AdditionalAppliedAssemblyInfo> AdditionalAppliedAssemblies { get; } = new();
   public double FrequencyAlongTangents, FrequencyAlongCurves, FrequencyAlongSpirals,
-    FrequencyAlongProfileCurves, FrequencyAlongTargetCurves, MODAlongCurves;
-  public string CorridorAlongCurvesOption = "Other";
+    FrequencyAlongProfileCurves, FrequencyAlongTargetCurves, MODAlongTargetCurves;
+  /// <summary>What a save keeps. In Civil 3D it can differ from what a new corridor shows, and the distance that is already shown is not written.</summary>
+  public (CorridorAlongCurveOption Rule, double Distance) Saved { get; private set; }
+  public Action? OnRuleSet { get; set; }
+  private CorridorAlongCurveOption _rule;
+  private double _distance;
+  public CorridorAlongCurveOption CorridorAlongCurvesOption
+  {
+    get => _rule;
+    set { _rule = value; Saved = (value, Saved.Distance); OnRuleSet?.Invoke(); }
+  }
+  public double MODAlongCurves
+  {
+    get => _distance;
+    set { if (value != _distance) Saved = (Saved.Rule, value); _distance = value; }
+  }
+  /// <summary>As a corridor made in this session: shown, not yet in what is saved.</summary>
+  public void Show(CorridorAlongCurveOption rule, double distance) => (_rule, _distance) = (rule, distance);
+  public CorridorAlongOffsetTargetCurveOption TargetCurveOption;
   public bool AppliedAtHorizontalGeometryPoints, AppliedAtSuperelevationCriticalPoints,
     AppliedAtProfileGeometryPoints, AppliedAtProfileHighLowPoints, AppliedAtOffsetTargetGeometryPoints,
     AppliedAdjacentToOffsetTargetStartEnd;
@@ -207,6 +266,18 @@ internal static partial class Cases
     var rebuilt = rebuild.Read()["corridors"]![0]!;
     Check(rebuilt["builtStationsBefore"] == null && rebuilt["builtStationsAfter"] == null
       && (int?)rebuilt["stationReadErrorsAfter"] == 1, "an unreadable branch cannot report zero or a partial sum as total");
+    var aimed = new BaselineRegion { Targets = [new() { TargetIds = new([rebuild.Database.Add(0x30, new Polyline3d())]) }] };
+    road.Baselines[1].BaselineRegions.AddRange([aimed, new() { Name = "Open", Targets = [new()] }]);
+    rebuild.Inputs["rereadTargets"] = true;
+    aimed.AppliedAssemblySetting.OnRuleSet = () => road.IsOutOfDate = true;
+    Check(((string?)rebuild.Read()["error"])!.Contains("onlyOutOfDate") && road.Rebuilds == 1, "targets read again only on request for every corridor");
+    rebuild.Inputs["onlyOutOfDate"] = false;
+    rebuilt = rebuild.Read()["corridors"]![0]!;
+    Check((bool?)rebuilt["wasOutOfDate"] == false && (int?)rebuilt["regionsReread"] == 1 && aimed.TargetWrites == 0
+      && road.Rebuilds == 2, "a region with targets is built anew, one without is not marked: " + rebuilt.ToJsonString());
+    aimed.AppliedAssemblySetting.OnRuleSet = null;
+    try { rebuild.Read(); Check(false, "a corridor that stayed up to date passed"); }
+    catch (InvalidOperationException ex) { Check(ex.Message.Contains("kept the corridor up to date"), "a corridor that would not be built anew: " + ex.Message); }
     Console.WriteLine("PASS mixed baselines, nested regions, full finding and usage counts, unknown station totals");
   }
 

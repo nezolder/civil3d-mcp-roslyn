@@ -43,6 +43,51 @@ LandXML elements follow the published schema documentation; the file was not val
 official schema file. Not run in Civil 3D yet: raw units of superelevation slopes, reading a real
 template, spiral radii as the API gives them, and the import of the file are **unverified**.
 
+## 2026-12-24 · Editing design profiles, corridor targets and frequency
+
+- **`edit_design_profile_pvis` (write).** Raises, moves, adds and removes the PVIs of an existing
+  design profile and sets its curves by length or by K, or takes a complete new layout. The profile
+  object stays, with its handle, labels, views and corridors. The whole layout is checked first. A
+  probe in Civil 3D had shown three things that happen without an error: a PVI added inside a
+  vertical curve is not added, a PVI moved past its neighbour changes the order, and a K value set
+  on a curve defined by length does not change what the curve keeps. The recipe takes affected
+  curves out first, makes them again, and reads every PVI, curve and height back.
+- **`compare_profile_to_surface` (read).** A design profile against a TIN surface, also at offsets
+  from the axis, or against a ground profile: fill and cut stretches, where they change, the largest
+  differences and stretches without ground data.
+- **`set_corridor_region_targets` (write).** Replaces, adds, removes or clears the target objects of
+  one target slot in chosen regions. Every other slot has to read back unchanged.
+- **`set_corridor_region_frequency` (write).** Assembly spacing, curve rule and sections at geometry
+  points of chosen regions. Two live findings shaped it. A corridor made in the session shows a
+  curve rule and mid-ordinate distance that its file does not hold, so a given rule is written also
+  when it already reads so. And a mid-ordinate distance set in a preview stays in the open drawing
+  after the preview is taken back, so the recipe has `checkOnly` and refuses `preview`.
+- **Recipes can refuse a preview.** A write recipe may state in `no_preview` why it cannot be
+  previewed and what to use instead; the server then refuses `preview` for a run by name.
+- **`corridor_elevation_check` (read).** The built height of a coded edge against its elevation
+  target at every built station; finds sections that still hold the height of a target that moved.
+- **Existing recipes.** `corridor_region_inventory` reports `ZERO_LENGTH_REGION` and
+  `DUPLICATE_BASELINE`. `corridor_target_audit` can project offset and elevation targets onto the
+  baseline (`projectTargets`, off by default) and warns about a target that is listed twice or does
+  not reach the region. `rebuild_corridors` has `rereadTargets` (off by default): after a script had
+  moved a target line, Civil 3D kept the corridor marked up to date and a rebuild changed nothing.
+  With it the recipe sets each region's curve rule to itself first, and the rebuild follows the line.
+  The recipes that match codes without case (`corridor_points_by_code`,
+  `corridor_applied_section`, `corridor_section_check`, `road_section`, `corridor_offset_check`)
+  name the labels they took together in `mergedCodes`. No name, required parameter or default of an
+  existing recipe changed.
+
+**Evidence boundaries.** Offline: every recipe compiles against the Civil 3D 2025 metadata and
+passes the write guard as the call it is sent as; the edits, refusals, readbacks and findings run on
+test doubles, 661 random profile edits among them. Live on `310517e`, Civil 3D 2025.2.6
+([record](docs/validation/profile-and-region-edits-310517e-2026-12-24.md)): 43 checks passed, none
+failed. Two runs before it had failed 6 and 2 checks and changed the recipes: a rebuild that did not
+follow a moved target, the mid-ordinate distance that outlives a preview, clearing a target slot, and
+a projection that stopped short. Offline only: these recipes under the newest write guard (the plugin
+of the last run did not have it), `mergedCodes` and the finding about a target listed twice. Not tried
+live: feature lines, surfaces, alignments and profiles as targets, offset baselines, spirals, the undo
+of these writes, and any project corridor.
+
 ## 2026-12-24 · The window that blocks Civil 3D, undo of the last write
 
 - **What Civil 3D waits for.** A dialog or an unfinished command in Civil 3D stops every call, and

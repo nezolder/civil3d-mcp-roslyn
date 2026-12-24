@@ -192,6 +192,9 @@ var notBuilt = new List<object>();
 var notApplied = new List<double>();
 var issues = new List<object>();
 var codesFound = new HashSet<string>(codeComparer);
+// Verbatim labels of the matched items: without exactCodes, labels that differ only in case are one code here.
+var labels = new HashSet<string>(StringComparer.Ordinal);
+bool Asked(string code, string[] filter) => filter.Length == 0 || filter.Any(f => codeComparer.Equals(f, code));
 var matchedCodes = new Dictionary<string, int>(codeComparer);
 var matchedShapes = new Dictionary<string, int>(codeComparer);
 void Count(Dictionary<string, int> counts, HashSet<string> present)
@@ -259,6 +262,7 @@ for (; position < end; position++)
                 var z = point.XYZ.Z;
                 if (!double.IsFinite(z) || !double.IsFinite(soe.Z)) throw new InvalidOperationException("Non-finite point elevation.");
                 pointMatches.UnionWith(codes);
+                labels.UnionWith(codes.Where(c => Asked(c, pointCodes)));
                 if (summary) continue;
                 var offset = Math.Round(soe.Y, 4);
                 var elevation = Math.Round(z, 4);
@@ -280,6 +284,7 @@ for (; position < end; position++)
                 var area = Math.Round(shape.Area, 4);
                 if (!double.IsFinite(area)) throw new InvalidOperationException("Non-finite shape area.");
                 shapeMatches.UnionWith(codes);
+                labels.UnionWith(codes.Where(c => Asked(c, shapeCodes)));
                 if (summary) continue;
                 if (archive) { pending.Add((codes, handle, null, null, null, null, area)); continue; }
                 shapes.Add(table ? new object[] { codes, area, handle } : new { codes, area, subassemblyHandle = handle });
@@ -374,7 +379,7 @@ return new
     nextStationOffset = hasMore && !oversized ? position : (int?)null,
     retryStationOffset = oversized ? position : (int?)null,
     hint = oversized ? "One station exceeds maxItems. Narrow the codes or raise maxItems before retrying." : null,
-    pointCodes, exactCodes, side = sideKey, stationsWithoutMatchingPoints = noPointMatch,
+    pointCodes, exactCodes, mergedCodes = exactCodes ? null : labels.GroupBy(c => c, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.OrderBy(c => c, StringComparer.Ordinal).ToArray()).ToArray(), side = sideKey, stationsWithoutMatchingPoints = noPointMatch,
     stationsWithoutMatchingShapes = includeShapes ? noShapeMatch : (int?)null,
     stationsNotBuilt = notBuilt, ambiguousStations = ambiguous,
     stationsWithoutAssembly = notApplied, issues,
@@ -399,6 +404,7 @@ return new
 
 - Discover the project's point, link and shape labels in `corridor_code_inventory`. Use `exactCodes: true` to reuse them verbatim. `pointCodes` and `shapeCodes` are independent. Matching one label returns the whole physical item with all its labels. A shape with two codes contributes its area once. A nonempty `shapeCodes` enables shape reads.
 
+- `mergedCodes` lists labels that differ only in upper and lower case and were treated as one code because `exactCodes` is false. If they are different edges or layers, repeat with `exactCodes: true`.
 - `view: "archive"` stores this page with one `kind: "station"` row per processed request, including misses, followed by its matching `point` and `shape` records. Check `archive.complete` and `nextStationOffset`. The table has `stationsProcessed + itemsListed` rows when complete. Use `civil3d_skills` action `result` with `archive.resultRef`. Filter on `kind`, `stationKey`, `codes` or `side` (left, right, axis for points). Use `requestIndex` for repeated requests. The page respects `maxStations` and `maxItems`. Each file stores the rows measured in that call.
 - `rows` preserves named fields. `table` returns the same station geometry in arrays with column headers. `summary` scans the page for code presence without listing points and ignores the item budget. Use a short range or a small page when exploring.
 - The range includes its exact endpoints. Snap tolerance applies only to explicit requests. Each listed request keeps its position even if two snap to the same station. An ambiguity has both neighbours and no returned geometry. Use `stationKey` for later precision. Only one baseline may match. `baselineGuid` resolves duplicate names.

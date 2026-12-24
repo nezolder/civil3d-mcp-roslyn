@@ -55,6 +55,7 @@ Pagination fields remain. `list` and `search` pages are compact by default: `nam
 | `tested_civil_version` | Civil version covered by the recorded checks, including offline API compilation. It is not a live certification. | `get` (also the card); `list` and `search` with `view: "full"`. |
 | `validation_summary` | Short scoped evidence and remaining limitations. Read the body for the full evidence. | `get` (also the card); `list` and `search` with `view: "full"`. |
 | `verify_after` | Optional check after an applied write. Backticked recipe names identify available reads. | `get`, including cards, and the leading card in `search` with `view: "card"`. |
+| `no_preview` | Why a run by name refuses `preview`, and what to use instead. For a write whose effect partly stays in the open drawing after it is taken back. | `get`, including cards. |
 | `run_by_name` | Whether the recipe can run by name with bound parameters (see below). | `list`, `search`, `get`. |
 | `guides` | URIs of the MCP skills (`skill://<name>/SKILL.md`, see [task guides](#task-guides-mcp-skills-extension)) that name this recipe: the order of work and the reading of the answers for its task. Read as a resource, or with `action: "guide"` and `<name>` as `topic`. Present only when a skill names the recipe. | `list`, `search`, `get` (also the card). |
 

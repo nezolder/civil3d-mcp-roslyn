@@ -255,7 +255,7 @@ test("pages expose scoped evidence and write flags, with aliases only in get", a
     assert.match(profile.validation_summary, /live.*unverified/i);
     const targets = (await call({ action: "get", skillName: "corridor_target_audit" }));
     assert.match(targets.validation_summary, /empty corridor/i);
-    assert.match(targets.validation_summary, /populated.*unverified/i);
+    assert.match(targets.validation_summary, /self-surface.*unverified/i);
     const sections = (await call({ action: "get", skillName: "create_section_views" }));
     assert.match(sections.validation_summary, /reopen.*unverified/i);
   });

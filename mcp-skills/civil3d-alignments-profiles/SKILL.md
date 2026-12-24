@@ -1,6 +1,6 @@
 ---
 name: civil3d-alignments-profiles
-description: Create, read and convert Civil 3D alignments and profiles through this server - alignments from PI coordinates or a polyline, dynamic offset alignments, station and offset of points, the lines, arcs and spirals of an alignment, design profiles from PVIs, ground profiles with a profile view, profile elevations at stations, superelevation, LandXML export.
+description: Create, read and convert Civil 3D alignments and profiles through this server - alignments from PI coordinates or a polyline, dynamic offset alignments, station and offset of points, the lines, arcs and spirals of an alignment, design profiles from PVIs and their editing, design against ground, ground profiles with a profile view, profile elevations at stations, superelevation, LandXML export.
 ---
 
 # Alignments and profiles
@@ -35,7 +35,9 @@ nearest template or write C# only when no recipe fits.
 | Profiles of an alignment, their station and elevation range | `list_profiles` | `civil3d_query` |
 | Profile elevation at one station | `profile_elevation_at_station` | `civil3d_query` |
 | Inspect or verify a design profile and actual heights | `profile_design_check` | `civil3d_query` |
+| Fill and cut along a design profile, heights above or below the ground | `compare_profile_to_surface` | `civil3d_query` |
 | A new design profile from PVIs | `create_design_profile_from_pvis` | `civil3d_execute` |
+| Raise, move, add or remove PVIs, change vertical curves, or replace the whole layout | `edit_design_profile_pvis` | `civil3d_execute` |
 | Ground profile from a TIN surface, with a profile view | `create_surface_profile_view` | `civil3d_execute` |
 
 ## Reading the answers
@@ -68,8 +70,9 @@ before sending anything again.
   Check heights on the actual profile too. Read the saved file separately after saving.
 - Changing an alignment or a profile leaves the corridors built on it out of date. Rebuild them
   only on the user's request (`rebuild_corridors`).
-- There is no recipe yet for editing the PVIs of an existing profile; adapting one means a write
-  with a preview and a readback of every PVI.
+- To change an existing design profile use `edit_design_profile_pvis`; do not delete and create it
+  again, which cuts its labels, views and corridors off. Civil 3D ignores a PVI added inside a
+  vertical curve without a word; the recipe takes the curve out first and reads every PVI back.
 
 ## When no recipe fits
 
