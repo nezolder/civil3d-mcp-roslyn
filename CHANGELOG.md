@@ -43,6 +43,58 @@ test doubles, 661 random profile edits among them, whose behaviour follows the p
 as two previews on Civil 3D 2025.2.6. The live check of the finished recipes
 (`scripts/live-checks/profile-and-region-edits.mjs`) has not run yet.
 
+## 2026-12-23 · Write guard: every call of a function, filtered lists, reused variables
+
+- **Known gaps closed.** The guard of 2026-12-21 took a list as upgraded as a whole when it was
+  filtered (`OfType`) or mapped to other objects (`Select`) before the upgrade, and a function that
+  changes an object as right when any one of its calls came after the upgrade (`Cut(); Up(); Cut();`).
+  Both ran in a preview without the note. The guard now looks at a change once for each way its
+  function is called, with what is handed over there, and keeps apart which items a list surely
+  holds. A certain mistake in one of the calls is refused, an unclear one gets the note
+  `preview-open-mode`.
+- **Refused by mistake.** Some right scripts were refused: a function that upgrades again after its
+  own change, a function passed on by its name (`ForEach(Cut)`), a delegate that is stored before
+  the upgrade and run after it, `Array.ForEach`. They run now.
+- **More shapes.** Also covered: items put into or taken out of a list around the upgrade, one part
+  of a tuple, a variable or parameter that is set to another object, an object opened twice by the
+  same id, a downgrade in an earlier round of a loop, an argument that changes what the call then
+  upgrades, functions with `yield`, extension functions. Further, functions that call themselves,
+  variables that change places (`(p, q) = (q, p)`) or are set through `ref` and `out`, functions
+  handed to a function of the script or kept for later, a list known under two names or kept in a
+  dictionary, two lists handed to one function, fields of classes the script declares, a downgrade
+  of an object that cannot be told, list operations that take several lists (`Zip`, `Concat`,
+  `Join`) or write into one (`Array.Fill`), and an argument or the called function itself setting
+  the variable the call upgrades (`Up(p, p = other)`, or `p = other` in `Up`).
+- **Classes in a script.** Accessors, operators, constructors and the methods that only the
+  framework calls (`Dispose`, `Compare` for a sort) run where their name does not stand. When such a
+  member changes more than its own variables, nothing in that script counts as surely upgraded: a
+  change gets the note instead of passing without one. An upgrade through a field, in a method of
+  its class, leaves the same doubt; a right script was refused before.
+- **The live check's scripts are tested offline too.** `npm run test:skills` judges every script of
+  `scripts/live-checks/write-guard-and-plot.mjs` the way the live run expects it.
+
+**Evidence boundaries.** Live on `97ef1c4` and `bbe6760`, Civil 3D 2025.2.6
+([record](docs/validation/write-guard-bbe6760-2026-12-24.md)), and before on `1226934`
+([record](docs/validation/write-guard-1226934-2026-12-23.md)): the smoke test (60 passed, the known
+X4 warning) and all 21 cases of `scripts/live-checks/write-guard-and-plot.mjs`, among them the two
+new ones: the function called before and after the upgrade is refused (G2d), the right script with
+functions runs and leaves nothing (G4d). A build in between, `acd2cfe`, failed G2d live although
+every offline check had passed: a function named `Add` got a note instead of a refusal, and the
+change stayed in the drawing. Arguments and called functions that set the upgraded variable, the
+parts of tuples and the classes in a script are proven offline only.
+
+Offline: 208 script shapes (83 before), each as query, preview and write, against the Civil 3D 2025
+metadata, and all 70 recipes, on Roslyn 4.12 and 4.0.1. A throwaway tool, not part of the
+repository, also made random scripts, really ran them on stand-in types that record whether an
+object was open for write, and compared that with the verdict of the guard. It found many of the
+shapes above; nine came from the review of the pull request. On the finished code, 3300 such scripts
+showed no wrong change that passed without a refusal or a note, and no right one that was refused;
+about a third got a note although nothing was wrong with them. Such a run covers only the kinds
+of script the tool can write. The guard stays a check of the script's text, not a proof. **Known
+and still open:** a change passes without a note when a function hands the object out with
+`yield return`, when a `goto` jumps over the upgrade, and when the upgrade happens in an `Aggregate`
+without a start value; these come next.
+
 ## 2026-12-21 · Write guard for queries and previews, readiness for .NET 10
 
 - **What a call may not change.** A query and a preview take changes back by abandoning the

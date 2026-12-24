@@ -3,7 +3,7 @@
 An MCP server that lets an AI assistant work inside **Autodesk Civil 3D 2025**. Instead of a long
 list of fixed tools, the assistant sends C#: either a reviewed recipe from the built-in catalogue,
 run by name with parameters, or code it writes for the task. A plugin inside Civil 3D compiles the
-code with Roslyn and runs it with full access to the Civil 3D and AutoCAD .NET API.
+code with Roslyn and runs it with full access to the Civil 3D and AutoCAD .NET APIs.
 
 - **Three tools only:** read, write, and a recipe catalogue with API lookup.
 - **75 reviewed recipes** for surfaces, alignments, profiles, sample lines and section views,
@@ -62,7 +62,7 @@ You need Windows, Civil 3D 2025 and [Node.js](https://nodejs.org/) 20 or later.
 
 1. Download `civil3d-mcp-<commit>.zip` from the
    [newest release](https://github.com/nezolder/civil3d-mcp-roslyn/releases/latest) and unpack it.
-2. Close Civil 3D and the AI client, then run in the unpacked folder:
+2. Close Civil 3D and the AI client, then run this command in the unpacked folder:
 
    ```powershell
    node install.mjs --server --plugin
@@ -75,7 +75,7 @@ You need Windows, Civil 3D 2025 and [Node.js](https://nodejs.org/) 20 or later.
    claude mcp add civil3d --scope user -- node "$env:LOCALAPPDATA\Civil3dMcpRoslyn\server\build\index.js"
    ```
 
-4. Start Civil 3D and allow it to load the plugin when it asks. Open a drawing and ask the
+4. Start Civil 3D and allow the plugin to load when prompted. Open a drawing and ask the
    assistant what is in it.
 
 Other clients, updating, building from source, settings and several Civil 3D instances at once:
@@ -119,7 +119,7 @@ checks it immediately before it touches the drawing. On top of that `civil3d_exe
 - return a **receipt**: committed or not, saved or not, the backup path, and the objects added,
   modified and erased, counted by the plugin itself and not by the script.
 
-After a timeout or an unknown outcome the server never sends a write again by itself. Every write
+After a timeout or an unknown outcome, the server never retries a write automatically. Every write
 request is also noted in a local journal. Details: [docs/WRITE_SAFETY.md](docs/WRITE_SAFETY.md) and
 [docs/ERRORS.md](docs/ERRORS.md).
 
@@ -133,7 +133,7 @@ Whatever was cut is reported in the reply. Details: [docs/SCRIPTING.md](docs/SCR
 The plugin listens on the local loopback address only and runs a request only when it presents the
 session's random token, which the server reads from the user's own profile folder. A script guard
 refuses processes, file deletion, network, registry, assembly loading and native calls. The guard is
-a guard rail, not a trust boundary: both code tools run real C# inside Civil 3D, so use them only
+a guardrail, not a trust boundary: both code tools run real C# inside Civil 3D, so use them only
 with code and assistants you trust, and keep the client's approval prompt on for writes. Details:
 [docs/SECURITY.md](docs/SECURITY.md).
 
