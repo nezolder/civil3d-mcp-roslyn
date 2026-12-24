@@ -413,7 +413,7 @@ internal static class CivilWriteGuard
       }
       var owners = change.Holders.Keys.OfType<IParameterSymbol>().Select(parameter => (Parameter: parameter, Function: OwnFunctionOf(parameter))).ToList();
       var function = change.Call.Ancestors().FirstOrDefault(node => owners.Any(owner => owner.Function == node));
-      var open = change.Open || UnseenAround(change.Call) is not null || owners.Any(owner => owner.Function is null && ValuesOf(owner.Parameter).Count == 0)
+      var open = change.Open || UnseenAround(change.Call) is not null || change.Holders.Keys.Any(IsOwnMember) || owners.Any(owner => owner.Function is null && ValuesOf(owner.Parameter).Count == 0)
         || change.Holders.Keys.Any(holder => ValuesOf(holder).Any(value => value.Part == Elsewhere && value.Expression is not InvocationExpressionSyntax))
         || change.Held.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
           .Any(call => _model.GetSymbolInfo(call).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke });
@@ -465,6 +465,8 @@ internal static class CivilWriteGuard
       foreach (var name in expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
       {
         var symbol = _model.GetSymbolInfo(name).Symbol;
+        // "Line.UpgradeOpen()" in a method of a class: the object is known, its variable is not.
+        if (symbol is not null && IsOwnMember(symbol) && StandsAlone(name)) into.TryAdd(symbol, false);
         if (symbol is null || !IsVariable(symbol)) continue;
         // "b = a; a = other; b.UpgradeOpen()": what a stands for by then is another object.
         // "Up(p, p = other)": the call got the object p stood for before.
@@ -1208,6 +1210,16 @@ internal static class CivilWriteGuard
     private bool IsOwnMember(ISymbol symbol) => symbol is IFieldSymbol or IPropertySymbol && !IsVariable(symbol)
       && symbol.DeclaringSyntaxReferences.Any(reference => reference.SyntaxTree == _root.SyntaxTree);
 
+    /// <summary>Whether a member of a class is named without a variable for its object: "Line" or "this.Line" in its own class, "Row.Last".</summary>
+    private bool StandsAlone(IdentifierNameSyntax name) => name.Parent switch
+    {
+      MemberAccessExpressionSyntax access when access.Name == name => access.Expression is ThisExpressionSyntax or BaseExpressionSyntax
+        || _model.GetSymbolInfo(access.Expression).Symbol is ITypeSymbol,
+      MemberBindingExpressionSyntax or NameColonSyntax or NameEqualsSyntax => false,
+      AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax } set => set.Left != name,
+      _ => true,
+    };
+
     /// <summary>A list that is a part of another one: pair.Value of a dictionary of lists.</summary>
     private bool IsListPart(MemberAccessExpressionSyntax access)
       => access.Parent is not InvocationExpressionSyntax && _model.GetSymbolInfo(access).Symbol is IPropertySymbol && IsList(_model.GetTypeInfo(access).Type);
@@ -1584,7 +1596,10 @@ internal static class CivilWriteGuard
       AccessorDeclarationSyntax accessor => accessor.Body is not null || accessor.ExpressionBody is not null,
       PropertyDeclarationSyntax property => property.ExpressionBody is not null,
       IndexerDeclarationSyntax indexer => indexer.ExpressionBody is not null,
+      // A function of the script itself is a method here too, and only one with "this" can run without being named.
       MethodDeclarationSyntax method => RunsByItself.Contains(method.Identifier.ValueText)
+          && (method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true
+            || method.Parent is BaseTypeDeclarationSyntax && !method.Modifiers.Any(SyntaxKind.StaticKeyword))
         || method.Parent is BaseTypeDeclarationSyntax && (UsesOf(method).Count == 0 || _model.GetDeclaredSymbol(method) is { } own
           && (own.IsOverride || own.ContainingType.AllInterfaces.SelectMany(contract => contract.GetMembers())
             .Any(member => SymbolEqualityComparer.Default.Equals(own.ContainingType.FindImplementationForInterfaceMember(member), own)))),

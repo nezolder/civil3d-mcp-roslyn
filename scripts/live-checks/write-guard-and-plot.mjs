@@ -6,7 +6,7 @@
 //   npm run build
 //   node scripts/live-checks/write-guard-and-plot.mjs --port <port> --drawing <mcp_smoke*.dwg>
 //        [--out <folder>] [--sheets 10] [--rounds 2] [--only plot]
-//   node scripts/live-checks/write-guard-and-plot.mjs --bodies <folder>   (only writes the C# bodies, for a compile check)
+//   node scripts/live-checks/write-guard-and-plot.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It runs against a plugin with the write guard and against one without it, and tells them apart
 // by the runtime field of status. With the guard, G1-G3, G5 and G6 must be refused before
@@ -183,11 +183,15 @@ finally { manager.CurrentLayout = start; }
 return new { on, views };`],
 };
 const body = (name, ...args) => BODIES[name][1](...args);
+// What the write guard refuses; it passes the others without a note. tests/skills checks both.
+const REFUSED = new Set(["heightThroughRead", "addThroughRead", "addThroughList", "addBeforeAndAfter", "ownTransaction", "commit"]);
 
 const options = parseArguments(process.argv.slice(2));
 if (options.bodies) {
   fs.mkdirSync(options.bodies, { recursive: true });
-  for (const [name, [kind, make]] of Object.entries(BODIES)) fs.writeFileSync(path.join(options.bodies, `${kind}.${name}.cs`), make());
+  for (const [name, [kind, make]] of Object.entries(BODIES)) {
+    fs.writeFileSync(path.join(options.bodies, `${kind}.${name}.${REFUSED.has(name) ? "refused" : "passes"}.cs`), make());
+  }
   console.log(`${Object.keys(BODIES).length} bodies written to ${options.bodies}`);
   process.exit(0);
 }
@@ -294,7 +298,7 @@ try {
       const detail = { ran: !result.isError, error: result.error?.code, message: result.error?.message?.slice(0, 300), result: result.data,
         notes: result.notes, kept: before !== after, rolledBack: result.receipt?.changes?.rolledBack, leftTypes: result.receipt?.changes?.leftTypes,
         before: before === after ? undefined : JSON.parse(before), after: before === after ? undefined : JSON.parse(after), dbmod: await readDbmod() };
-      if (mustRun) record(id, !result.isError && before === after, detail);
+      if (mustRun) record(id, !result.isError && before === after && !result.notes?.includes("preview-open-mode"), detail);
       else if (guarded) record(id, result.error?.code === "CIVIL3D.SANDBOX_VIOLATION" && before === after, detail);
       else print(id, "info", detail);
       await settle(`${id.split(" ")[0]}b clean after`);
