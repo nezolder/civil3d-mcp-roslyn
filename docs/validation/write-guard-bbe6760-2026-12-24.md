@@ -1,6 +1,6 @@
-# Write guard, final build of PR #70: live check (bbe6760, 2026-12-24)
+# Write guard, last builds of PR #70: live checks (bbe6760 and 97ef1c4, 2026-12-24)
 
-Tested on the branch of PR #70, server and plugin built from `bbe6760`, on a Windows development PC
+Tested on the branch of PR #70, server and plugin built from `bbe6760` and later from `97ef1c4`, on a Windows development PC
 with Civil 3D 2025.2.6 (13.7.1458.0) on .NET 8.0.34, with the generated drawing of the
 [live smoke test](../LIVE_SMOKE.md). No work drawing was opened. The plugin was installed with
 Civil 3D closed. It follows the [check on `1226934`](write-guard-1226934-2026-12-23.md), where
@@ -24,6 +24,20 @@ All 21 cases of the script passed, and no reply carried a note.
 - P1 to P4, ten new sheets plotted to PDF in one call, twice: 10 and 10 files, 3 s each. The files
   of this run were not looked at.
 
+## Again on `97ef1c4`
+
+The review of the pull request found one more pattern that passed without a note (a called function
+that sets the variable it was called with) and one right script that was refused (the source of
+`Array.Copy`). Both are fixed in `97ef1c4`, the last commit that changes code, and proven offline.
+The live checks were repeated on it in full:
+
+- Smoke test: 60 passed, 1 warning (`X4`), 0 failed; road checks 23 of 23. The first try stopped at
+  `S2` with "the modal command did not start within 15 seconds; the script did not run": Civil 3D
+  was still loading after its second start. Nothing had been written; the whole test was run again
+  on the same, still empty drawing once Civil 3D was idle.
+- Write guard: 21 of 21, the refused and the allowed cases as above, again without a note. G7: 3, 4,
+  3 grade points. L1: 2148, 1534 and 1473 ms. Plots: 10 and 10 files, not looked at.
+
 ## A build in between failed
 
 `acd2cfe`, two commits after `1226934`, passed the smoke test but failed G2d. The preview ran with
@@ -46,5 +60,5 @@ needed.
 
 - Civil 3D 2025.2.7 and .NET 10: not installed on the test PC.
 - Civil objects other than a profile and its grade points; the other refusals, among them tuple
-  parts, an argument that sets the upgraded variable and classes a script declares, rest on the
-  offline script shapes.
+  parts, an argument or a called function that sets the upgraded variable, and classes a script
+  declares, rest on the offline script shapes.

@@ -469,7 +469,7 @@ internal static class CivilWriteGuard
         if (symbol is not null && IsOwnMember(symbol) && StandsAlone(name)) into.TryAdd(symbol, false);
         if (symbol is null || !IsVariable(symbol)) continue;
         // "b = a; a = other; b.UpgradeOpen()": what a stands for by then is another object.
-        // "Up(p, p = other)": the call got the object p stood for before.
+        // "Up(p, p = other)", or "p = other" in Up: the call got the object p stood for before.
         var all = whole && MeansAllOf(name, expression) && !(depth > 0 ? IsReplacedBetween(symbol, name, at) : IsReplacedInCall(symbol, name, at));
         if (into.TryGetValue(symbol, out var known) && (known || !all)) continue;
         into[symbol] = all;
@@ -524,21 +524,29 @@ internal static class CivilWriteGuard
       return ways.Count < MaxWays && ways.All(way => Compare(firsts, PlacesOnWay(at, way), null) == Earlier.Yes);
     }
 
-    /// <summary>Whether a variable may be set to something else after it is read at one place and before the other place.</summary>
+    /// <summary>
+    /// Whether a variable may be set to something else after it is read at one
+    /// place and before the other place, or by the function that is called there.
+    /// </summary>
     private bool IsReplacedBetween(ISymbol symbol, SyntaxNode read, SyntaxNode then)
       => _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText == symbol.Name
         && SetHere(name) is not null
         && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, symbol)
         && PlacesOf(name) is var places
         && Compare(PlacesOf(read), places, null) != Earlier.No
-        && Compare(places, PlacesOf(then), null) != Earlier.No);
+        && (places.Any(place => place.Node == then) || Compare(places, PlacesOf(then), null) != Earlier.No));
 
-    /// <summary>Whether a variable that is an argument of a call may be set to something else by an argument after it.</summary>
+    /// <summary>
+    /// Whether a variable that is an argument of a call may be set to something
+    /// else by an argument after it, or by the called function: that one got the
+    /// object the variable stood for before.
+    /// </summary>
     private bool IsReplacedInCall(ISymbol symbol, SyntaxNode argument, SyntaxNode call)
       => call.Span.Contains(argument.Span) && _root.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText == symbol.Name
         && IsSetAt(name)
         && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, symbol)
-        && PlacesOf(name).Any(place => call.Span.Contains(place.Node.Span) && place.Node.SpanStart > argument.SpanStart));
+        && (PlacesOf(name).Any(place => place.Node == call || call.Span.Contains(place.Node.Span) && place.Node.SpanStart > argument.SpanStart)
+          || name.FirstAncestorOrSelf<ArgumentSyntax>() is { } passed && passed.Parent?.Parent == call && !passed.RefKindKeyword.IsKind(SyntaxKind.None)));
 
     /// <summary>
     /// Whether a variable stands for another object at another time: it is set
@@ -565,8 +573,14 @@ internal static class CivilWriteGuard
     };
 
     /// <summary>The call that writes into a list it is handed.</summary>
-    private static InvocationExpressionSyntax? WriterOf(ExpressionSyntax list)
-      => list.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call } && NameOf(call.Expression) is { } name && WritesInto.Contains(name.Identifier.ValueText) ? call : null;
+    private InvocationExpressionSyntax? WriterOf(ExpressionSyntax list)
+      => list.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call } argument && NameOf(call.Expression) is { } name
+        && WritesInto.Contains(name.Identifier.ValueText) && !IsCopiedFrom(argument, call) ? call : null;
+
+    /// <summary>Whether an argument is what Array.Copy only reads: its first one, or sourceArray by name.</summary>
+    private bool IsCopiedFrom(ArgumentSyntax argument, InvocationExpressionSyntax call)
+      => _model.GetSymbolInfo(call).Symbol is IMethodSymbol { ContainingType.SpecialType: SpecialType.System_Array } method
+        && (argument.NameColon?.Name.Identifier.ValueText ?? method.Parameters.ElementAtOrDefault(call.ArgumentList.Arguments.IndexOf(argument))?.Name) == "sourceArray";
 
     /// <summary>Whether something is taken out of a list or put in the place of another item anywhere.</summary>
     private bool LosesItems(ISymbol list)
