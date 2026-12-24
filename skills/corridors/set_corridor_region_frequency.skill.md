@@ -7,6 +7,7 @@ aliases: ["mintakeresztszelvény gyakoriság beállítása", "korridorrégió sz
 workflow_tags: ["modeling"]
 tested_civil_version: "2025"
 validation_summary: "Offline only: compiled against Civil 3D 2025 metadata; selection, kept settings, readback and refusals checked on test doubles. Live behaviour unverified."
+no_preview: "Civil 3D keeps a new mid-ordinate distance in the open drawing after the preview is taken back. Use checkOnly: true instead."
 verify_after: "Rebuild the corridor, then read `corridor_region_inventory`: frequency, builtStationCount and largestStationSpacing."
 parameters:
   - name: corridorHandle
@@ -65,6 +66,10 @@ parameters:
     type: array
     required: false
     description: Rows of point (horizontalGeometry, superelevation, profileGeometry, profileHighLow, targetGeometry, targetStartEnd) and on (true or false)
+  - name: checkOnly
+    type: bool
+    required: false
+    description: Only report what would change; use this instead of preview (default false)
   - name: rebuild
     type: bool
     required: false
@@ -88,6 +93,7 @@ var midOrdinate = double.NaN;
 var targetCurveRule = "";
 var targetMidOrdinate = double.NaN;
 var atPoints = new (string point, bool on)[] { };
+var checkOnly = false;
 var rebuild = false;
 
 var names = StringComparer.OrdinalIgnoreCase;
@@ -189,8 +195,11 @@ var mostSections = plan.Sum(p => p.length) / spacing;
 if (mostSections > 20000) return RejectWrite("The spacing could make more than 20000 sections in the chosen regions.", new { mostSections = Math.Round(mostSections) });
 
 var changes = plan.Where(p => Differences(p.before, p.after).Count > 0).ToList();
-var writtenBack = new List<object>();
-if (changes.Count > 0)
+// Civil 3D can show another curve rule than it saves, for a corridor that was made in this session. A rule or distance
+// that is given is therefore written also when it already reads so, and any write takes the shown curve settings along.
+var curveSettings = new[] { "curveRule", "midOrdinate", "targetCurveRule", "targetMidOrdinate" };
+var writes = curveSettings.Any(wanted.ContainsKey) ? plan : changes;
+if (writes.Count > 0 && !checkOnly)
 {
     var writable = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForWrite);
     BaselineRegion RegionOf(Guid guid)
@@ -209,8 +218,9 @@ if (changes.Count > 0)
             case "alongSpirals": s.FrequencyAlongSpirals = (double)value; break;
             case "alongProfileCurves": s.FrequencyAlongProfileCurves = (double)value; break;
             case "alongTargetCurves": s.FrequencyAlongTargetCurves = (double)value; break;
-            case "midOrdinate": s.MODAlongCurves = (double)value; break;
-            case "targetMidOrdinate": s.MODAlongTargetCurves = (double)value; break;
+            // The same distance again is not saved, so another one goes first.
+            case "midOrdinate" when (double)value > 0: s.MODAlongCurves = (double)value * 2; s.MODAlongCurves = (double)value; break;
+            case "targetMidOrdinate" when (double)value > 0: s.MODAlongTargetCurves = (double)value * 2; s.MODAlongTargetCurves = (double)value; break;
             case "curveRule": s.CorridorAlongCurvesOption = (CorridorAlongCurveOption)value; break;
             case "targetCurveRule": s.TargetCurveOption = (CorridorAlongOffsetTargetCurveOption)value; break;
             case "horizontalGeometry": s.AppliedAtHorizontalGeometryPoints = (bool)value; break;
@@ -221,31 +231,25 @@ if (changes.Count > 0)
             case "targetStartEnd": s.AppliedAdjacentToOffsetTargetStartEnd = (bool)value; break;
         }
     }
-    // Civil 3D has been seen to change settings that nobody touched, so what differs from the plan is set again and read back.
-    void Settle(Guid guid, string when)
+    void CheckSettings(string when)
     {
-        var item = plan.First(p => p.guid == guid);
-        for (var round = 0; round < 2; round++)
+        foreach (var item in writes)
         {
-            var region = RegionOf(guid);
-            var now = Read(region);
-            var off = Differences(now, item.after);
-            if (off.Count == 0) return;
-            foreach (var name in off)
-            {
-                if (when != "set" || !wanted.ContainsKey(name))
-                    writtenBack.Add(new { region = item.region, setting = name, when, found = Shown(now[name]), restored = Shown(item.after[name]) });
-                Write(region, name, item.after[name]);
-            }
+            var off = Differences(Read(RegionOf(item.guid)), item.after);
+            if (off.Count > 0) throw new InvalidOperationException($"Region {item.region} does not keep {string.Join(", ", off)} {when}; nothing was changed.");
         }
-        var left = Differences(Read(RegionOf(guid)), item.after);
-        if (left.Count > 0) throw new InvalidOperationException($"Region {item.region} does not keep {string.Join(", ", left)}; nothing was changed.");
     }
-    foreach (var item in changes) Settle(item.guid, "set");
+    foreach (var item in writes)
+    {
+        var shown = object.Equals(item.after["targetCurveRule"], CorridorAlongOffsetTargetCurveOption.TargetCurveNone) ? curveSettings.Take(2) : curveSettings;
+        foreach (var name in Differences(item.before, item.after).Union(curveSettings.Where(wanted.ContainsKey)).Union(shown))
+            Write(RegionOf(item.guid), name, item.after[name]);
+    }
+    CheckSettings("after the edit");
     if (rebuild)
     {
         writable.Rebuild();
-        foreach (var item in changes) Settle(item.guid, "afterRebuild");
+        CheckSettings("after the rebuild");
     }
 }
 
@@ -255,10 +259,9 @@ foreach (Baseline b in result.Baselines)
     foreach (BaselineRegion r in b.BaselineRegions) if (plan.Any(p => p.guid == r.RegionGUID)) stationsAfter[r.RegionGUID] = r.SortedStations().Length;
 return new
 {
-    success = true, corridor = result.Name, corridorHandle = result.Handle.ToString(),
-    regionsMatched = plan.Count, regionsChanged = changes.Count,
-    rebuilt = rebuild && changes.Count > 0, corridorOutOfDate = result.IsOutOfDate,
-    settingsWrittenBack = writtenBack,
+    success = true, checkOnly, corridor = result.Name, corridorHandle = result.Handle.ToString(),
+    regionsMatched = plan.Count, regionsChanged = changes.Count, regionsWritten = checkOnly ? 0 : writes.Count,
+    rebuilt = rebuild && !checkOnly && writes.Count > 0, corridorOutOfDate = result.IsOutOfDate,
     regions = plan.Take(100).Select(p => new
     {
         baseline = p.baseline, region = p.region, regionGuid = p.guid,
@@ -274,6 +277,7 @@ return new
 - `builtStationsAfter` changes only with a rebuild. Without `rebuild: true` the corridor is out of date after this call; run `rebuild_corridors` next, with a `timeoutSeconds` that fits the size.
 - The curve spacing applies when the rule on curves is `increment` or `both`, the mid-ordinate distance when it is `curvature` or `both`. The recipe sets what is given and does not switch the rule by itself.
 - Sections at single stations (driveways, structures) are added with `add_sample_line_stations_to_corridor` or in Civil 3D; this recipe does not touch added stations.
-- `settingsWrittenBack` lists settings that Civil 3D had changed on its own while the regions were edited or rebuilt and that were set back. Report them; an empty list is the normal case.
+- Check first with `checkOnly: true`, not with `preview`: in a live test the mid-ordinate distance of a preview stayed in the open drawing after it was taken back, and the next save could have written it. A run by name refuses `preview`; do not preview an adapted copy either.
+- A corridor made in this session can show another curve rule and mid-ordinate distance than the file holds, and falls back to the file's values when it is opened again or an edit is taken back. After making a corridor, give `curveRule` and `midOrdinate` explicitly: they are written even when they already read so (`regionsWritten`). `corridor_region_inventory` with `drawingFile` shows what was saved.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`.
 - A spacing that could give more than 20000 sections in the chosen regions is refused. Denser sections make every rebuild, surface and section view slower; use the smallest range of regions that needs them.

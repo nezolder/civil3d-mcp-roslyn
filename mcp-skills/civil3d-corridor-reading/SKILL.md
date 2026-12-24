@@ -106,7 +106,8 @@ Use `civil3d_execute` to rebuild with `rebuild_corridors` or to add sample cross
 server's guide (`civil3d_skills` `action: "guide"`, topic `writing`): run with `preview: true`
 first where appropriate, allow time for large corridors and reconcile any timeout.
 For chosen regions `set_corridor_region_targets` assigns, adds, removes or clears the objects of
-one target slot, and `set_corridor_region_frequency` sets the section spacing. Both read back every
+one target slot, and `set_corridor_region_frequency` sets the section spacing (check it with its
+`checkOnly`, it cannot be previewed). Both read back every
 setting that was not meant to change. Rebuild in the next call, then run `corridor_offset_check`
 or `corridor_elevation_check` on the slot.
 To keep a reviewed crossing plan, use `planOnly` in preview and pass its `planKey` as

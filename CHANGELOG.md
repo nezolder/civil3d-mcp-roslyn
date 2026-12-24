@@ -25,14 +25,20 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 - **`set_corridor_region_targets` (write).** Replaces, adds, removes or clears the target objects of
   one target slot in chosen regions. Every other slot has to read back unchanged.
 - **`set_corridor_region_frequency` (write).** Assembly spacing, curve rule and sections at geometry
-  points of chosen regions. In the probe Civil 3D changed frequency settings that nobody had
-  touched, so both corridor recipes read them back, restore what drifted and report it.
+  points of chosen regions. Two live findings shaped it. A corridor made in the session shows a
+  curve rule and mid-ordinate distance that its file does not hold, so a given rule is written also
+  when it already reads so. And a mid-ordinate distance set in a preview stays in the open drawing
+  after the preview is taken back, so the recipe has `checkOnly` and refuses `preview`.
+- **Recipes can refuse a preview.** A write recipe may state in `no_preview` why it cannot be
+  previewed and what to use instead; the server then refuses `preview` for a run by name.
 - **`corridor_elevation_check` (read).** The built height of a coded edge against its elevation
   target at every built station; finds sections that still hold the height of a target that moved.
 - **Existing recipes.** `corridor_region_inventory` reports `ZERO_LENGTH_REGION` and
   `DUPLICATE_BASELINE`. `corridor_target_audit` can project offset and elevation targets onto the
   baseline (`projectTargets`, off by default) and warns about a target that is listed twice or does
-  not reach the region. The recipes that match codes without case (`corridor_points_by_code`,
+  not reach the region. `rebuild_corridors` has `rereadTargets` (off by default): after a script had
+  moved a target line, Civil 3D kept the corridor marked up to date and a rebuild changed nothing.
+  The recipes that match codes without case (`corridor_points_by_code`,
   `corridor_applied_section`, `corridor_section_check`, `road_section`, `corridor_offset_check`)
   name the labels they took together in `mergedCodes`. No name, required parameter or default of an
   existing recipe changed.

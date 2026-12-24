@@ -151,22 +151,16 @@ internal static partial class Cases
     input["targetToOption"] = "farthest";
     input["useSameSideTarget"] = "false";
     input["expectedMappings"] = 2;
-    a.AppliedAssemblySetting.FrequencyAlongTangents = 5;
     var data = model.Read();
     Check((bool?)data["success"] == true && (int?)data["mappingsChanged"] == 2 && Slots(a) == "33|30,31||33" && Slots(b) == "33|30,31||33" && Slots(other) == "33|||33"
-      && a.Targets![1].Option == SubassemblyTargetToOption.Farthest && !a.Targets[1].SameSide && data["frequencyRestored"]!.AsArray().Count == 0
+      && a.Targets![1].Option == SubassemblyTargetToOption.Farthest && !a.Targets[1].SameSide
       && (int?)data["otherMappingsKept"] == 6 && corridor.Rebuilds == 0, "one side of two regions, everything else kept: " + data.ToJsonString());
     foreach (var name in new[] { "subassemblyName", "targetToOption", "useSameSideTarget", "expectedMappings" }) input.Remove(name);
     input["mode"] = "remove";
     input["targetHandles"] = new[] { "31" };
-    // Rebuilding changed the assembly frequency of a region in a live probe.
-    corridor.OnRebuild = () => (a.AppliedAssemblySetting.FrequencyAlongTangents, a.AppliedAssemblySetting.CorridorAlongCurvesOption) = (25, CorridorAlongCurveOption.CurveByCurvature);
     input["rebuild"] = true;
     data = model.Read();
-    Check(Slots(a) == "33|30||33" && (bool?)data["rebuilt"] == true && corridor.Rebuilds == 1 && a.AppliedAssemblySetting.FrequencyAlongTangents == 5
-      && a.AppliedAssemblySetting.CorridorAlongCurvesOption == CorridorAlongCurveOption.CurveAtIncrement
-      && (string?)data["frequencyRestored"]![0]!["when"] == "rebuild" && data["frequencyRestored"]!.AsArray().Count == 1,
-      "a removed target and the frequency that the rebuild had changed: " + data.ToJsonString());
+    Check(Slots(a) == "33|30||33" && (bool?)data["rebuilt"] == true && corridor.Rebuilds == 1, "a removed target with a rebuild: " + data.ToJsonString());
     input["mode"] = "clear";
     input["logicalName"] = "SurfaceTarget";
     input["targetHandles"] = Array.Empty<string>();
@@ -187,7 +181,7 @@ internal static partial class Cases
     if (a.Targets[3].TargetIds!.Count == 0) a.Targets[3].TargetIds!.Add(ground);
     data = model.Read();
     Check((bool?)data["success"] == true && a.Targets[3].TargetIds!.Count == 0 && a.Targets[1].TargetIds!.Count == 1, "a cleared slot: " + data.ToJsonString());
-    Console.WriteLine("PASS region targets: selection, types, modes, kept mappings, restored frequency, lost mappings");
+    Console.WriteLine("PASS region targets: selection, types, modes, kept mappings, lost mappings");
   }
 
   private static void RegionFrequency(Recipes recipes)
@@ -214,22 +208,38 @@ internal static partial class Cases
     input["curveRule"] = "both";
     input["regionNamePattern"] = "b";
     b.AppliedAssemblies.Values.AddRange([100, 125]);
-    corridor.OnRebuild = () =>
-    {
-      b.AppliedAssemblies.Values.Add(105);
-      b.AppliedAssemblySetting.MODAlongCurves = 0.2;
-    };
+    corridor.OnRebuild = () => b.AppliedAssemblies.Values.Add(105);
     input["rebuild"] = true;
-    var data = model.Read();
+    input["checkOnly"] = true;
     var set = b.AppliedAssemblySetting;
+    var data = model.Read();
+    Check((bool?)data["checkOnly"] == true && (int?)data["regionsChanged"] == 1 && (int?)data["regionsWritten"] == 0 && data["regions"]![0]!["changes"]!.AsArray().Count == 3
+      && set.FrequencyAlongTangents == 25 && corridor.Rebuilds == 0 && model.Transaction.WriteOpens == 0, "a check only plans: " + data.ToJsonString());
+    input["checkOnly"] = false;
+    data = model.Read();
     Check((bool?)data["success"] == true && set.FrequencyAlongTangents == 5 && set.FrequencyAlongCurves == 10 && set.MODAlongCurves == 0.1 && set.AppliedAtProfileHighLowPoints
       && set.CorridorAlongCurvesOption == CorridorAlongCurveOption.CurveBoth && a.AppliedAssemblySetting.FrequencyAlongTangents == 25
-      && data["regions"]![0]!["changes"]!.AsArray().Count == 3 && (int?)data["regions"]![0]!["builtStationsAfter"] == 3
-      && (string?)data["settingsWrittenBack"]![0]!["setting"] == "midOrdinate" && (string?)data["settingsWrittenBack"]![0]!["when"] == "afterRebuild",
-      "only the given settings change, and one that the rebuild changed is set back: " + data.ToJsonString());
-    var again = model.Read();
-    Check((int?)again["regionsChanged"] == 0 && corridor.Rebuilds == 1, "a second identical call changes nothing");
-    Console.WriteLine("PASS region frequency: kept settings, refusals, restored drift");
+      && data["regions"]![0]!["changes"]!.AsArray().Count == 3 && (int?)data["regions"]![0]!["builtStationsAfter"] == 3, "only the given settings change: " + data.ToJsonString());
+    input.Remove("curveRule");
+    data = model.Read();
+    Check((int?)data["regionsChanged"] == 0 && (int?)data["regionsWritten"] == 0 && corridor.Rebuilds == 1, "a second identical call writes nothing: " + data.ToJsonString());
+    // A new corridor shows a rule and a distance that the file does not hold.
+    set.Show(CorridorAlongCurveOption.CurveByCurvature, 0.2);
+    foreach (var name in new[] { "atPoints", "rebuild", "alongTangents" }) input.Remove(name);
+    input["curveRule"] = "curvature";
+    input["midOrdinate"] = 0.2;
+    data = model.Read();
+    Check((int?)data["regionsChanged"] == 0 && (int?)data["regionsWritten"] == 1 && set.Saved == (CorridorAlongCurveOption.CurveByCurvature, 0.2), "a given rule is written although it is already shown: " + data.ToJsonString());
+    set.Show(CorridorAlongCurveOption.CurveByCurvature, 0.3);
+    foreach (var name in new[] { "curveRule", "midOrdinate" }) input.Remove(name);
+    input["alongCurves"] = 4.0;
+    Check((int?)model.Read()["regionsChanged"] == 1 && set.Saved.Distance == 0.3, "any write takes the shown curve settings along");
+    corridor.OnRebuild = () => set.FrequencyAlongCurves = 25;
+    input["alongCurves"] = 3.0;
+    input["rebuild"] = true;
+    try { model.Read(); Check(false, "a setting lost in the rebuild passed"); }
+    catch (InvalidOperationException ex) { Check(ex.Message.Contains("alongCurves after the rebuild"), "a setting that the rebuild changed is found: " + ex.Message); }
+    Console.WriteLine("PASS region frequency: kept settings, refusals, check only, saved curve rule");
   }
 
   private static void RegionFindings(Recipes recipes)

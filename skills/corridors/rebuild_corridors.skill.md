@@ -24,7 +24,7 @@ parameters:
   - name: rereadTargets
     type: bool
     required: false
-    description: Give every region its present targets again before the rebuild, for a target line that was edited while Civil 3D kept the corridor up to date; needs onlyOutOfDate false (default false)
+    description: Build every region that has targets anew, for a target line that was edited while Civil 3D kept the corridor up to date; needs onlyOutOfDate false (default false)
   - name: rebuildOutOfDateSurfaces
     type: bool
     required: false
@@ -99,22 +99,21 @@ if (plan.Count > maxCorridors)
     return (errors == 0 ? count : (int?)null, errors);
 }
 
-// Civil 3D builds only what it takes as changed; targets that are set again count as changed.
-int RereadTargets(Corridor corridor)
+// Civil 3D builds only regions that it takes as changed, and a moved target line does not always count. Targets that are set
+// again do not count either; the curve rule of the frequency does, also with the value it has.
+int MarkRegionsWithTargets(Corridor corridor)
 {
-    static string Text(SubassemblyTargetInfoCollection infos) => string.Join("|", infos.Cast<SubassemblyTargetInfo>()
-        .Select(t => t.LogicalName + ":" + string.Join(",", t.TargetIds.Cast<ObjectId>().Select(id => id.Handle.ToString()))));
     var regions = 0;
     foreach (Baseline baseline in corridor.Baselines)
         foreach (BaselineRegion region in baseline.BaselineRegions)
         {
-            var infos = region.GetTargets();
-            if (!infos.Cast<SubassemblyTargetInfo>().Any(t => t.TargetIds.Count > 0)) continue;
-            var before = Text(infos);
-            region.SetTargets(infos);
-            if (Text(region.GetTargets()) != before) throw new InvalidOperationException($"The targets of region '{region.Name}' did not stay the same.");
+            if (!region.GetTargets().Cast<SubassemblyTargetInfo>().Any(t => t.TargetIds.Count > 0)) continue;
+            var setting = region.AppliedAssemblySetting;
+            var rule = setting.CorridorAlongCurvesOption;
+            setting.CorridorAlongCurvesOption = rule;
             regions++;
         }
+    if (regions > 0 && !corridor.IsOutOfDate) throw new InvalidOperationException("Civil 3D kept the corridor up to date, so its targets would not be read again.");
     return regions;
 }
 
@@ -128,7 +127,7 @@ foreach (var corridor in plan)
     var regionsReread = 0;
     try
     {
-        if (rereadTargets && !corridor.IsReferenceObject) regionsReread = RereadTargets(corridor);
+        if (rereadTargets && !corridor.IsReferenceObject) regionsReread = MarkRegionsWithTargets(corridor);
         corridor.Rebuild();
     }
     catch (System.Exception ex)
@@ -194,6 +193,7 @@ return new
 ## Usage Notes
 
 - Selection: `corridorHandles` when given, otherwise every corridor of the drawing, narrowed by `nameContains`. With `onlyOutOfDate` (the default) a corridor that Civil 3D does not mark out of date is left alone and named in `skippedUpToDate`. Run it with `preview: true` first to see what would be rebuilt. Decide from the out-of-date mark, not from point elevations: a corridor left out of date by a profile change can already show its points at the new profile's elevation.
+- A rebuild builds only what Civil 3D takes as changed. After a script had moved the vertices of a 3D polyline that a region targets, the corridor stayed marked up to date and a rebuild kept the old heights, also with `onlyOutOfDate: false`. `rereadTargets: true` (together with `onlyOutOfDate: false`) builds those regions anew. `corridor_elevation_check` and `corridor_offset_check` tell whether the built edge is at its target.
 - Corridors are rebuilt in the order given, or in drawing order. For shared dependencies, inspect `change_impact` first. Review incomplete links, cycles and manual inputs before choosing an order. Read back `corridorsStillOutOfDate` and the dependent objects after a stage. Rebuilding a producer can invalidate a previously rebuilt consumer.
 - A rebuild can take long on a big corridor; give the call a `timeoutSeconds` that fits, and after a timeout find out what happened before sending anything again.
 - A failed rebuild throws before commit. `builtStationsBefore` and `builtStationsAfter` count

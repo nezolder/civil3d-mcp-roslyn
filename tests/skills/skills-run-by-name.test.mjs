@@ -443,6 +443,8 @@ test("query and execute send the bound template; invalid sources never reach the
         /requires parameters 'profileStyleName', 'profileViewStyleName'/],
       ["civil3d_query", { skill: "create_alignment_from_polyline", params: { sourceHandle: "3C", alignmentName: "A" } },
         /writes to the drawing; run it with civil3d_execute/],
+      ["civil3d_execute", { skill: "set_corridor_region_frequency", params: { corridorHandle: "1A", regionNamePattern: "*", midOrdinate: 0.1 }, preview: true, expectedDrawing },
+        /'set_corridor_region_frequency' cannot be previewed\. .*checkOnly/],
       ["civil3d_query", { code: "return 1;", skill: "drawing_info" }, /either 'code' or 'skill', not both/],
       ["civil3d_query", {}, /Provide either 'code' or 'skill'/],
       ["civil3d_query", { code: "return 1;", params: {} }, /only valid together with 'skill'/],

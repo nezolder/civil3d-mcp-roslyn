@@ -59,6 +59,8 @@ interface SkillMetadata {
   tested_civil_version: string | null;
   validation_summary: string | null;
   verify_after?: string;
+  /** Why a run by name refuses preview, and what to use instead. */
+  no_preview?: string;
   parameters: SkillParameter[];
 }
 
@@ -116,6 +118,7 @@ function parseSkillFile(filePath: string, scan: Map<string, ParsedFile>): SkillF
     const content = frontmatterMatch[2].trim();
     const write = extractYamlValue(yamlBlock, "requires_write") === "true";
     const verify = write ? extractDiscoveryString(yamlBlock, "verify_after", 160) : null;
+    const noPreview = write ? extractDiscoveryString(yamlBlock, "no_preview", 200) : null;
 
     // Simple YAML parsing (no dependency needed for our format)
     const metadata: SkillMetadata = {
@@ -128,6 +131,7 @@ function parseSkillFile(filePath: string, scan: Map<string, ParsedFile>): SkillF
       tested_civil_version: extractDiscoveryString(yamlBlock, "tested_civil_version", 40),
       validation_summary: extractDiscoveryString(yamlBlock, "validation_summary", 280),
       ...(verify ? { verify_after: verify } : {}),
+      ...(noPreview ? { no_preview: noPreview } : {}),
       parameters: extractYamlParameters(yamlBlock),
     };
 
@@ -217,6 +221,7 @@ function parameterCard(skill: SkillFile) {
     tested_civil_version: metadata.tested_civil_version,
     validation_summary: metadata.validation_summary,
     ...(metadata.verify_after ? { verify_after: metadata.verify_after } : {}),
+    ...(metadata.no_preview ? { no_preview: metadata.no_preview } : {}),
     parameters: describeParameters(skill.content, metadata.parameters),
     next: runByName
       ? `Pass skill and params to ${metadata.requires_write ? "civil3d_execute" : "civil3d_query"}. ` +

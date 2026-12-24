@@ -151,8 +151,24 @@ public sealed class AssemblySettings
 {
   public List<AdditionalAppliedAssemblyInfo> AdditionalAppliedAssemblies { get; } = new();
   public double FrequencyAlongTangents, FrequencyAlongCurves, FrequencyAlongSpirals,
-    FrequencyAlongProfileCurves, FrequencyAlongTargetCurves, MODAlongCurves, MODAlongTargetCurves;
-  public CorridorAlongCurveOption CorridorAlongCurvesOption;
+    FrequencyAlongProfileCurves, FrequencyAlongTargetCurves, MODAlongTargetCurves;
+  /// <summary>What a save keeps. In Civil 3D it can differ from what a new corridor shows, and the distance that is already shown is not written.</summary>
+  public (CorridorAlongCurveOption Rule, double Distance) Saved { get; private set; }
+  public Action? OnRuleSet { get; set; }
+  private CorridorAlongCurveOption _rule;
+  private double _distance;
+  public CorridorAlongCurveOption CorridorAlongCurvesOption
+  {
+    get => _rule;
+    set { _rule = value; Saved = (value, Saved.Distance); OnRuleSet?.Invoke(); }
+  }
+  public double MODAlongCurves
+  {
+    get => _distance;
+    set { if (value != _distance) Saved = (Saved.Rule, value); _distance = value; }
+  }
+  /// <summary>As a corridor made in this session: shown, not yet in what is saved.</summary>
+  public void Show(CorridorAlongCurveOption rule, double distance) => (_rule, _distance) = (rule, distance);
   public CorridorAlongOffsetTargetCurveOption TargetCurveOption;
   public bool AppliedAtHorizontalGeometryPoints, AppliedAtSuperelevationCriticalPoints,
     AppliedAtProfileGeometryPoints, AppliedAtProfileHighLowPoints, AppliedAtOffsetTargetGeometryPoints,
@@ -252,14 +268,15 @@ internal static partial class Cases
     var aimed = new BaselineRegion { Targets = [new() { TargetIds = new([rebuild.Database.Add(0x30, new Polyline3d())]) }] };
     road.Baselines[1].BaselineRegions.AddRange([aimed, new() { Name = "Open", Targets = [new()] }]);
     rebuild.Inputs["rereadTargets"] = true;
-    Check(((string?)rebuild.Read()["error"])!.Contains("onlyOutOfDate") && aimed.TargetWrites == 0, "targets read again only on request for every corridor");
+    aimed.AppliedAssemblySetting.OnRuleSet = () => road.IsOutOfDate = true;
+    Check(((string?)rebuild.Read()["error"])!.Contains("onlyOutOfDate") && road.Rebuilds == 1, "targets read again only on request for every corridor");
     rebuild.Inputs["onlyOutOfDate"] = false;
     rebuilt = rebuild.Read()["corridors"]![0]!;
-    Check((bool?)rebuilt["wasOutOfDate"] == false && (int?)rebuilt["regionsReread"] == 1 && aimed.TargetWrites == 1 && aimed.Targets![0].TargetIds!.Count == 1
-      && road.Baselines[1].BaselineRegions[1].TargetWrites == 0 && road.Rebuilds == 2, "the same targets set again before the rebuild: " + rebuilt.ToJsonString());
-    aimed.OnSetTargets = targets => targets[0].TargetIds!.Clear();
-    try { rebuild.Read(); Check(false, "a lost target passed"); }
-    catch (InvalidOperationException ex) { Check(ex.Message.Contains("did not stay the same"), "a target lost while it is set again: " + ex.Message); }
+    Check((bool?)rebuilt["wasOutOfDate"] == false && (int?)rebuilt["regionsReread"] == 1 && aimed.TargetWrites == 0
+      && road.Rebuilds == 2, "a region with targets is built anew, one without is not marked: " + rebuilt.ToJsonString());
+    aimed.AppliedAssemblySetting.OnRuleSet = null;
+    try { rebuild.Read(); Check(false, "a corridor that stayed up to date passed"); }
+    catch (InvalidOperationException ex) { Check(ex.Message.Contains("kept the corridor up to date"), "a corridor that would not be built anew: " + ex.Message); }
     Console.WriteLine("PASS mixed baselines, nested regions, full finding and usage counts, unknown station totals");
   }
 

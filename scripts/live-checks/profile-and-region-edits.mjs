@@ -16,7 +16,7 @@
 //   T  set_corridor_region_targets: one slot of one region, readback, rebuild, corridor_offset_check,
 //      corridor_elevation_check (also after the 3D polyline has moved), two targets, refusals,
 //      corridor_target_audit with projectTargets
-//   F  set_corridor_region_frequency: open drawing and saved file alike, previews leave nothing
+//   F  set_corridor_region_frequency: open drawing and saved file alike, a check leaves nothing, a preview is refused
 //   E  edit_design_profile_pvis: by length, by K, touching curves, refusals, previews of random layouts,
 //      each read back independently and from the saved file; the corridor follows after its rebuild
 //   I  corridor_region_inventory findings DUPLICATE_BASELINE and ZERO_LENGTH_REGION
@@ -180,29 +180,8 @@ foreach (ObjectId id in line)
     vertex.Position += new Vector3d(0, 0, $by);
     n++;
 }
-if ($touch) line.RecordGraphicsModified(true);
 var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
 return new { vertices = n, corridorOutOfDate = corridor.IsOutOfDate };`],
-
-  // Another way to make Civil 3D build a region again, for the case that setting its targets again is not enough.
-  renew: ["write", `${REGION}var baseline = corridor.Baselines[0];
-switch ("$method")
-{
-    case "axis": baseline.SetAlignmentAndProfile(baseline.AlignmentId, baseline.ProfileId); break;
-    case "station": foreach (BaselineRegion region in baseline.BaselineRegions) { var end = region.EndStation; region.EndStation = end - 0.01; region.EndStation = end; } break;
-}
-return new { corridorOutOfDate = corridor.IsOutOfDate };`],
-
-  // The curve rule of one region written as it already reads, so that it is set and not only shown.
-  sameRule: ["write", `${REGION}foreach (BaselineRegion region in corridor.Baselines[0].BaselineRegions)
-{
-    if (region.RegionGUID.ToString() != "$region") continue;
-    var setting = region.AppliedAssemblySetting;
-    var (rule, distance) = (setting.CorridorAlongCurvesOption, setting.MODAlongCurves);
-    (setting.CorridorAlongCurvesOption, setting.MODAlongCurves) = (rule, distance);
-    return new { success = true, rule = rule.ToString(), distance, corridorOutOfDate = corridor.IsOutOfDate };
-}
-return new { success = false, rule = "", distance = 0.0, corridorOutOfDate = false };`],
 
   // A second corridor with a doubled baseline and a leftover region, not rebuilt.
   leftovers: ["write", `${ID}var source = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
@@ -240,7 +219,7 @@ return points;`],
 const options = parseArguments(process.argv.slice(2));
 if (options.bodies) {
   fs.mkdirSync(options.bodies, { recursive: true });
-  const sample = { corridor: "1F", alignment: "1F", profile: "1F", line: "1F", surface: "X", prefix: "X", splitShare: "0.5", station: "1.0", by: "0.25", touch: "true", method: "axis", region: "X", stations: "1.0, 2.0" };
+  const sample = { corridor: "1F", alignment: "1F", profile: "1F", line: "1F", surface: "X", prefix: "X", splitShare: "0.5", station: "1.0", by: "0.25", stations: "1.0, 2.0" };
   for (const [name, [kind, text]] of Object.entries(BODIES)) fs.writeFileSync(path.join(options.bodies, `${kind}.${name}.passes.cs`), fill(text, sample));
   console.log(`${Object.keys(BODIES).length} bodies written to ${options.bodies}`);
   process.exit(0);
@@ -444,6 +423,7 @@ try {
   const settings = (rows) => Object.fromEntries(Object.entries(rows).map(([guid, { built, largest, ...rest }]) => [guid, rest]));
   const memoryAndFile = async () => ({ memory: settings(await frequencies()), file: settings(await frequencies({ drawingFile: options.drawing })) });
   const audit = (extra = {}) => query({ skill: "corridor_target_audit", params: { corridorHandle: handles.corridor, ...extra } });
+  const setFrequency = (params) => ({ skill: "set_corridor_region_frequency", params: { corridorHandle: handles.corridor, ...params } });
   const setTargets = (params) => ({ skill: "set_corridor_region_targets", params: { corridorHandle: handles.corridor, ...params } });
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -461,9 +441,14 @@ try {
   const width = slotOf(first, "Offset");
   const height = slotOf(first, "Elevation");
   const assigned = async () => Object.fromEntries((await audit()).targetMappings.map((slot) => [slot.mappingIndex, slot.targets.map((target) => target.handle)]));
-  await step("T1d the curve rule of one region set as it already reads", async () => {
-    const written = await write({ code: code("sameRule", { ...handles, region: second.guid }) }, "the same curve rule");
-    return [true, { written, first: first.guid, second: second.guid, ...(await memoryAndFile()) }];
+  await step("T1d a curve rule given as it already reads reaches the file", async () => {
+    // A new corridor shows another rule than it saves: "curvature, 0.2" in the open drawing, "increment, 0.1" in the file.
+    const before = await memoryAndFile();
+    const shown = before.memory[second.guid];
+    const written = await write(setFrequency({ regionGuids: [second.guid], curveRule: "curvature", midOrdinate: shown.midOrdinateAlongCurves }), "the curve rule as shown");
+    const after = await memoryAndFile();
+    return [shown.curveOption === "CurveByCurvature" && written.regionsChanged === 0 && written.regionsWritten === 1 && same(after.memory[second.guid], after.file[second.guid]) && same(after.file[second.guid], shown),
+      { second: second.guid, before, after }];
   });
   await step("T2 one width target of one region", async () => {
     const before = await assigned();
@@ -471,14 +456,14 @@ try {
     const after = await assigned();
     const changed = Object.keys(after).filter((key) => !same(before[key], after[key]));
     return [written.mappingsChanged === 1 && changed.length === 1 && Number(changed[0]) === width.mappingIndex && same(after[changed[0]], [handles.right]),
-      { changed, after: after[changed[0]], kept: written.otherMappingsKept, frequencyRestored: written.frequencyRestored, outOfDate: written.corridorOutOfDate }];
+      { changed, after: after[changed[0]], kept: written.otherMappingsKept, outOfDate: written.corridorOutOfDate }];
   });
   await step("T3 elevation target with a rebuild", async () => {
     const before = await frequencies();
     const written = await write(setTargets({ logicalName: height.parameterLogicalName, targetType: "Elevation", subassemblyName: laneName, regionGuids: [first.guid], targetHandles: [handles.right], rebuild: true }), "elevation target");
     const after = await frequencies();
     return [written.mappingsChanged === 1 && written.rebuilt === true && same(settings(before), settings(after)),
-      { frequencyRestored: written.frequencyRestored, outOfDate: written.corridorOutOfDate, before, after }];
+      { outOfDate: written.corridorOutOfDate, before, after }];
   });
   print("T3b section with targets", "info", await read("section", { ...handles, station: "100.0" }).catch((error) => String(error)));
   const offsets = () => query({ skill: "corridor_offset_check", params: { corridorHandle: handles.corridor, regionGuid: first.guid, regionSlot: width.regionSlot, expectedLogicalName: width.parameterLogicalName, edgeCode: "ETW" } });
@@ -495,36 +480,25 @@ try {
     const data = await heights();
     return [data.success === true && data.inspected > 5 && (data.counts?.agrees ?? 0) >= data.inspected - 1 && !data.counts?.differs, brief(data)];
   });
-  const lift = (by, touch) => write({ code: code("liftLine", { line: handles.right, corridor: handles.corridor, by, touch }) }, `3D polyline ${by} higher`);
   const rebuild = (extra = {}) => write({ skill: "rebuild_corridors", params: { corridorHandles: [handles.corridor], onlyOutOfDate: false, ...extra } }, "rebuild");
   const agrees = (data) => data.success === true && data.inspected > 5 && !data.counts?.differs && (data.counts?.agrees ?? 0) >= data.inspected - 1;
   await step("T6 target line moved, corridor not rebuilt", async () => {
-    const moved = await lift("0.25", "false");
+    const moved = await write({ code: code("liftLine", { line: handles.right, corridor: handles.corridor, by: "0.25" }) }, "3D polyline 0.25 higher");
     const data = await heights();
     return [data.success === true && data.status !== "agrees" && near(Math.abs(data.worstDifference ?? 0), 0.25, 0.001), { moved, ...brief(data) }];
   });
   await step("T7 a rebuild alone", async () => {
-    // First run on ebdef77: Civil 3D did not mark the corridor out of date and the rebuild changed nothing.
+    // In the runs on ebdef77 and bf8a6f1 the corridor was not marked out of date and the rebuild changed nothing. Setting the
+    // targets again, the baseline's alignment and profile again, or marking the line as changed did not help.
     const rebuilt = await rebuild();
     const data = await heights();
     return [data.success === true, { follows: agrees(data), rebuilt: rebuilt.corridors, ...brief(data) }];
   });
-  const reread = await step("T7b a rebuild with the targets read again", async () => {
+  await step("T7b a rebuild with the targets read again", async () => {
     const rebuilt = await rebuild({ rereadTargets: true });
     const data = await heights();
     return [agrees(data) && same((await assigned())[height.mappingIndex], [handles.right]), { rebuilt: rebuilt.corridors, ...brief(data) }];
   });
-  // Whether a script that also marks the moved line itself as changed is enough, and what else helps if T7b failed.
-  for (const method of reread ? ["line"] : ["line", "axis", "station"]) {
-    await step(`T7c line moved, then: ${method}`, async () => {
-      const moved = await lift("0.1", String(method === "line"));
-      const renewed = method === "line" ? null : await write({ code: code("renew", { ...handles, method }) }, method);
-      const rebuilt = await rebuild();
-      const data = await heights();
-      if (reread && !agrees(data)) await rebuild({ rereadTargets: true });
-      return [data.success === true, { follows: agrees(data), moved, renewed, rebuilt: rebuilt.corridors, ...brief(data) }];
-    });
-  }
   await step("T8 two targets with options", async () => {
     const written = await write(setTargets({ logicalName: width.parameterLogicalName, targetType: "Offset", subassemblyName: laneName, regionNamePattern: "Sec*", targetHandles: [handles.right, handles.far],
       targetToOption: "Farthest", useSameSideTarget: "true" }), "two width targets");
@@ -567,13 +541,12 @@ try {
   });
 
   // --- F: frequency ------------------------------------------------------------
-  const setFrequency = (params) => ({ skill: "set_corridor_region_frequency", params: { corridorHandle: handles.corridor, ...params } });
   await step("F1 the curve rule of every region is in the file", async () => {
     const before = await memoryAndFile();
     const written = await write(setFrequency({ regionNamePattern: "*", curveRule: "curvature", midOrdinate: 0.15 }), "curve rule of every region");
     const after = await memoryAndFile();
     return [written.regionsChanged === 2 && same(after.memory, after.file) && regions.every((region) => after.file[region.guid].curveOption === "CurveByCurvature" && near(after.file[region.guid].midOrdinateAlongCurves, 0.15, 1e-9)),
-      { writtenBack: written.settingsWrittenBack, before, after }];
+      { before, after }];
   });
   await step("F2 spacing of one region with a rebuild", async () => {
     const before = await frequencies();
@@ -583,28 +556,31 @@ try {
     const now = after[first.guid];
     return [written.regionsChanged === 1 && now.tangents === 10 && now.curves === 5 && now.profileCurves === 4 && now.curveOption === "CurveAtIncrement" && now.atHorizontalGeometryPoints === true
       && now.atProfileHighLowPoints === true && now.largest <= 10.001 && now.built > before[first.guid].built && same(before[second.guid], after[second.guid]),
-      { writtenBack: written.settingsWrittenBack, before, after }];
+      { before, after }];
   });
   await step("F2b the same in the saved file", async () => {
     const both = await memoryAndFile();
     return [same(both.memory, both.file) && both.file[first.guid].tangents === 10, both];
   });
-  await step("F2c a preview leaves the frequency", async () => {
+  await step("F2c a check leaves the frequency, a preview is refused", async () => {
+    // In the run on bf8a6f1 the mid-ordinate distance of a preview stayed in the open drawing.
+    const edit = { regionNamePattern: "*", alongTangents: 7, curveRule: "both", midOrdinate: 0.07, rebuild: true };
     const before = await memoryAndFile();
-    const reply = await execute({ ...setFrequency({ regionNamePattern: "*", alongTangents: 7, curveRule: "both", midOrdinate: 0.07, rebuild: true }), preview: true, description: "Profile and region check: frequency (preview)" });
-    const planned = payload(reply);
+    const planned = payload(await execute({ ...setFrequency({ ...edit, checkOnly: true }), description: "Profile and region check: frequency (check only)" }));
+    const preview = await execute({ ...setFrequency(edit), preview: true, description: "Profile and region check: frequency (preview)" });
     const after = await memoryAndFile();
-    return [planned.regionsChanged === 2 && reply.receipt?.changes?.rolledBack === true && same(before, after), { changes: planned.regions, before, after }];
+    return [planned.regionsChanged === 2 && planned.regionsWritten === 0 && preview.isError && /cannot be previewed/.test(preview.error?.message ?? "") && same(before, after),
+      { changes: planned.regions, refused: preview.error?.message, before, after }];
   });
   await step("F3 the same again changes nothing", async () => {
     const reply = await execute(setFrequency({ regionGuids: [first.guid], alongTangents: 10, alongCurves: 5 }));
-    return [reply.data?.success !== true || reply.data.regionsChanged === 0, reply.data ?? reply.error];
+    return [reply.data?.success !== true || reply.data.regionsWritten === 0, reply.data ?? reply.error];
   });
   await step("F4 curvature rule on every region", async () => {
     const written = await write(setFrequency({ regionNamePattern: "*", curveRule: "curvature", midOrdinate: 0.05, rebuild: true }), "curvature rule");
     const { memory: after, file } = await memoryAndFile();
     return [written.regionsChanged === 2 && regions.every((region) => after[region.guid].curveOption === "CurveByCurvature" && near(after[region.guid].midOrdinateAlongCurves, 0.05, 1e-9))
-      && after[first.guid].tangents === 10 && same(after, file), { writtenBack: written.settingsWrittenBack, after }];
+      && after[first.guid].tangents === 10 && same(after, file), { after }];
   });
 
   // --- E: profile edits ----------------------------------------------------------

@@ -151,15 +151,6 @@ bool NameFits(string name) => regionNamePattern.Length > 0
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant
             | System.Text.RegularExpressions.RegexOptions.Singleline);
 
-// Assembly frequency of a region: Civil 3D has been seen to change it on its own around target edits and rebuilds.
-object[] Frequency(BaselineRegion region)
-{
-    var s = region.AppliedAssemblySetting;
-    return new object[] { s.FrequencyAlongTangents, s.FrequencyAlongCurves, s.FrequencyAlongSpirals, s.FrequencyAlongProfileCurves, s.FrequencyAlongTargetCurves,
-        s.CorridorAlongCurvesOption, s.MODAlongCurves, s.TargetCurveOption, s.MODAlongTargetCurves };
-}
-var frequency = new Dictionary<Guid, object[]>();
-
 // Read every mapping of the chosen regions first; nothing is written before the whole plan holds.
 var plan = new List<(Guid baseline, Guid region, string baselineName, string regionName, int slot, string type,
     string subassembly, string group, List<ObjectId> before, List<ObjectId> after)>();
@@ -208,7 +199,6 @@ foreach (Baseline baseline in corridor.Baselines)
                 info.SubassemblyName, info.AssemblyGroupName, before, after));
         }
         state[region.RegionGUID] = mappings;
-        frequency[region.RegionGUID] = Frequency(region);
     }
 }
 if (regionsMatched == 0 || (wantedGuids.Count > 0 && wantedGuids.Count != regionsMatched))
@@ -223,7 +213,6 @@ if (plan.Select(p => p.type).Distinct().Count() > 1)
 
 var writeOptions = targetToOption.Length > 0 || useSameSideTarget.Length > 0;
 var changes = plan.Where(p => writeOptions || !p.before.SequenceEqual(p.after)).ToList();
-var frequencyRestored = new List<object>();
 if (changes.Count > 0)
 {
     var writable = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForWrite);
@@ -235,24 +224,6 @@ if (changes.Count > 0)
             foreach (BaselineRegion r in b.BaselineRegions) if (r.RegionGUID == regionGuid) return r;
         }
         throw new InvalidOperationException($"Region {regionGuid} is no longer in the corridor.");
-    }
-    void KeepFrequency(string when)
-    {
-        foreach (var group in changes.GroupBy(p => (p.baseline, p.region)))
-        {
-            var region = RegionOf(group.Key.baseline, group.Key.region);
-            var planned = frequency[group.Key.region];
-            var now = Frequency(region);
-            if (now.SequenceEqual(planned)) continue;
-            frequencyRestored.Add(new { region = region.Name, when, found = now.Select(v => v is Enum ? v.ToString() : v).ToList(), restored = planned.Select(v => v is Enum ? v.ToString() : v).ToList() });
-            var s = region.AppliedAssemblySetting;
-            s.FrequencyAlongTangents = (double)planned[0]; s.FrequencyAlongCurves = (double)planned[1]; s.FrequencyAlongSpirals = (double)planned[2];
-            s.FrequencyAlongProfileCurves = (double)planned[3]; s.FrequencyAlongTargetCurves = (double)planned[4];
-            s.CorridorAlongCurvesOption = (CorridorAlongCurveOption)planned[5]; s.MODAlongCurves = (double)planned[6];
-            s.TargetCurveOption = (CorridorAlongOffsetTargetCurveOption)planned[7]; s.MODAlongTargetCurves = (double)planned[8];
-            if (!Frequency(RegionOf(group.Key.baseline, group.Key.region)).SequenceEqual(planned))
-                throw new InvalidOperationException($"The assembly frequency of region {region.Name} changed with its targets and could not be set back; nothing was changed.");
-        }
     }
     foreach (var group in changes.GroupBy(p => (p.baseline, p.region)))
     {
@@ -290,12 +261,10 @@ if (changes.Count > 0)
         }
     }
     CheckTargets("after the edit");
-    KeepFrequency("targets");
     if (rebuild)
     {
         writable.Rebuild();
         CheckTargets("after the rebuild");
-        KeepFrequency("rebuild");
     }
 }
 
@@ -306,7 +275,7 @@ return new
     regionsMatched, mappingsMatched = plan.Count, mappingsChanged = changes.Count,
     otherMappingsKept = state.Values.Sum(v => v.Count) - plan.Count,
     targets = given.Select(g => new { handle = Hex(g.id), g.type }).ToList(),
-    rebuilt = rebuild && changes.Count > 0, corridorOutOfDate = result.IsOutOfDate, frequencyRestored,
+    rebuilt = rebuild && changes.Count > 0, corridorOutOfDate = result.IsOutOfDate,
     mappingsListed = Math.Min(plan.Count, 100),
     mappings = plan.Take(100).Select(p => new
     {
@@ -324,7 +293,6 @@ return new
 - Accepted objects: Offset takes alignments, feature lines, survey figures and 2D or 3D polylines; Elevation takes profiles, feature lines, survey figures and 3D polylines; Surface takes one TIN or grid surface. Pipe targets are not supported. A surface of the same corridor is refused, because the corridor would depend on its own result.
 - With several targets in a slot Civil 3D chooses at each station. `targetToOption` and `useSameSideTarget` set the rule; the API allows them only with at least two targets.
 - The recipe reads all slots of a changed region back and fails, keeping nothing, when any other slot lost its objects. With `rebuild: true` it reads them once more after the rebuild. In field use target mappings came back empty after other corridor changes, so compare `corridor_target_audit` again when the rebuild is a call of its own.
-- The assembly frequency of a changed region is compared before and after. `frequencyRestored` lists regions where Civil 3D had changed it on its own and it was set back (order: tangents, curves, spirals, profile curves, target curves, curve rule, mid-ordinate, target curve rule, target mid-ordinate); normally the list is empty.
 - The corridor stays out of date until it is rebuilt. Leave `rebuild` false for a large corridor and run `rebuild_corridors` in the next call. Then check the built edge with `corridor_offset_check`, or heights with `corridor_elevation_check`.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`.
 - Targets belong to a region. Splitting a region, adding one or exchanging its assembly needs a new check of its targets.
