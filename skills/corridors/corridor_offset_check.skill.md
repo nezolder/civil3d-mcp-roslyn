@@ -113,6 +113,8 @@ if (regions.Count != 1)
 var baseline = regions[0].b;
 var region = regions[0].r;
 var mappings = region.GetTargets();
+if (mappings.Count == 0 && DrawingFile != null)
+    return new { success = false, error = "The targets of a region cannot be read from a file. Run this check in the open drawing." };
 if (regionSlot >= mappings.Count)
     return new { success = false, error = "The slot is outside this region.", slots = mappings.Count };
 var info = mappings[regionSlot];

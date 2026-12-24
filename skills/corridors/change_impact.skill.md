@@ -131,6 +131,8 @@ void Region(BaselineRegion region, ObjectId corridor, Guid baseline)
             }
             slot++;
         }
+        // Read from a file, every region answers an empty list, also one that has targets.
+        if (slot == 0 && DrawingFile != null) Problem("targets", guid.ToString(), "notReadableFromFile");
     }
     catch (System.Exception ex) when (ex is not OperationCanceledException)
     { Problem("targets", guid.ToString(), ex.GetType().Name); }
@@ -280,6 +282,7 @@ return new
 ## Usage Notes
 
 - Select objects in one drawing. Link direction is source to potential dependent. The scan starts from registered corridors, their baseline and offset sources, profiles, assemblies, subassemblies, assigned targets and output surfaces. With includeVolumes it also inspects TIN volume inputs. It follows profile sources and offset parents found along these links. Static profile sources describe provenance and may need manual recreation.
+- Run it in the open drawing. With `drawingFile` Civil 3D 2025 answers empty target lists, also for regions that have targets; each such region is a problem (`notReadableFromFile`) and the result `partial`.
 - This is a conservative drawing-local impact estimate. It does not open other drawings, traverse all possible profile or surface operations, or inspect labels, sample sources, networks, view dependencies, solids or custom code. Absence of a known consumer is scoped to these links.
 - A cycle lists the members of a strongly connected component. Blocked objects lie downstream of cycles. The suggested order includes only reachable, schedulable local corridors. It does not rebuild them. Review references, other stale inputs and partial scans first. Recheck status between stages. Multiple branches in one layer need no specific relative order for the observed links.
 - Use the dependency key with the same drawing, input handles and includeVolumes setting. It compares observed downstream links only. It excludes drawing geometry and unrelated layer changes. Unavailable links make comparison unknown. Use `road_context` for exact region assignments and `road_section` for independent measurements.

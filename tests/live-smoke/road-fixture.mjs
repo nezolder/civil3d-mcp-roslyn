@@ -141,10 +141,12 @@ export function roadData(civil, args) {
       assert.equal(params.corridorHandle, corridor);
       if (params.expectedTargetKeys) assert.deepEqual(params.expectedTargetKeys, [[region, targetKey]]);
       return make({
-        status: "complete", corridor: { handle: corridor, outOfDate: true },
+        status: args.drawingFile ? "partial" : "complete", corridor: { handle: corridor, outOfDate: true },
         baselines: [{ baselineGuid: baseline, alignment, profile: design }],
-        regions: [{ assembly, built: { count: 15 }, regionGuid: region, mapping: { targetKey } }],
-        verification: params.expectedTargetKeys ? { unchanged: 1, uncheckedCount: 0 } : null,
+        regions: [{ assembly, built: { count: 15 }, regionGuid: region, mapping: { targetKey: args.drawingFile ? null : targetKey } }],
+        coverage: { readErrors: args.drawingFile ? 1 : 0 },
+        problems: args.drawingFile ? [{ field: "targets", key: region, reason: "notReadableFromFile" }] : [],
+        verification: params.expectedTargetKeys ? { unchanged: 0, uncheckedCount: 1 } : null,
       });
 
     case "change_impact":

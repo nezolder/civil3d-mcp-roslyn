@@ -24,6 +24,11 @@ internal static partial class Cases
     input["edgeCode"] = "etw";
     input["expectedLogicalName"] = "TargetElevation";
     Check((string?)model.Read()["status"] == "unassigned", "an empty optional elevation target");
+    region.Targets.Clear();
+    model.DrawingFile = model.Database.Filename;
+    Check(((string?)model.Read()["error"])?.Contains("cannot be read from a file") == true, "no slot in a file read: the reason, not a wrong slot");
+    model.DrawingFile = null;
+    region.Targets.Add(mapping);
     // The built edge lies 3 to the right of the axis (y = 3) at 90 + station / 100.
     double[] stations = [10, 20, 30, 40, 50];
     region.AppliedAssemblies.Values.AddRange(stations);

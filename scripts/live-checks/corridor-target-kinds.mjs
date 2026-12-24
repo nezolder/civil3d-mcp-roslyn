@@ -283,21 +283,43 @@ var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection.Add("
 Try("rebuild", () => corridor.Rebuild());
 return new { success = true, corridor = corridor.Handle.ToString(), region = corridor.Baselines[0].BaselineRegions[0].RegionGUID.ToString(), log };`],
 
-  // The slots that are neither surface, width nor elevation, set without a recipe.
-  offsetTargets: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
-var region = corridor.Baselines[0].BaselineRegions[0];
-var infos = region.GetTargets();
+  // Alignment and profile of the offset baseline. The API guide knows no call that makes a variable offset
+  // baseline; this one is inherited from the main baseline.
+  offsetSource: ["write", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForWrite);
 var log = new List<string>();
-foreach (SubassemblyTargetInfo info in infos)
+foreach (OffsetBaseline offset in corridor.Baselines[0].BaselineRegions[0].OffsetBaselines)
 {
-    var id = info.TargetType == SubassemblyLogicalNameType.Alignment ? Id("$other") : info.TargetType == SubassemblyLogicalNameType.Profile ? Id("$levels") : ObjectId.Null;
-    if (id.IsNull) continue;
-    try { info.TargetIds = new ObjectIdCollection(new[] { id }); log.Add(info.TargetType + " " + info.LogicalName + ": set"); }
-    catch (System.Exception ex) when (ex is not OperationCanceledException) { log.Add(info.TargetType + " " + info.LogicalName + ": " + ex.GetType().Name + " " + ex.Message); }
+    try { offset.SetAlignmentAndProfile(Id("$other"), Id("$levels")); log.Add("set"); }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { log.Add(ex.GetType().Name + ": " + ex.Message); }
 }
-if (log.Count > 0) region.SetTargets(infos);
-corridor.Rebuild();
+if (log.Contains("set")) corridor.Rebuild();
 return new { log };`],
+
+  // Heights of the offset assembly by four ways: applied points, feature lines, conversion by the offset baseline, extents.
+  offsetHeights: ["query", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
+var main = corridor.Baselines[0];
+var station = main.SortedStations().OrderBy(s => Math.Abs(s - 100)).First();
+object Read(Func<object> value) { try { return value(); } catch (System.Exception ex) when (ex is not OperationCanceledException) { return ex.GetType().Name + ": " + ex.Message; } }
+var points = new List<object>();
+foreach (AppliedSubassembly part in main.GetAppliedAssemblyAtStation(station).GetAppliedSubassemblies())
+    foreach (CalculatedPoint p in part.Points)
+        points.Add(new { part = part.SubassemblyId.Handle.ToString(), codes = string.Join("+", p.CorridorCodes.Cast<string>()), soe = p.StationOffsetElevationToBaseline.ToString(), xyz = p.XYZ.ToString() });
+var lines = new List<object>();
+void Lines(string source, BaselineFeatureLines set)
+{
+    foreach (FeatureLineCollection collection in set.FeatureLineCollectionMap)
+        foreach (CorridorFeatureLine line in collection)
+            foreach (FeatureLinePoint p in line.FeatureLinePoints)
+                if (Math.Abs(p.Station - station) < 0.001) lines.Add(new { source, code = line.CodeName, p.Station, p.Offset, xyz = p.XYZ.ToString() });
+}
+var errors = new List<string>();
+try { Lines("main", main.MainBaselineFeatureLines); } catch (System.Exception ex) when (ex is not OperationCanceledException) { errors.Add("main: " + ex.Message); }
+try { foreach (BaselineFeatureLines set in main.OffsetBaselineFeatureLinesCol) Lines("offset " + set.HardcodedOffsetBaselineName, set); }
+catch (System.Exception ex) when (ex is not OperationCanceledException) { errors.Add("offset: " + ex.Message); }
+var converted = corridor.Baselines[0].BaselineRegions[0].OffsetBaselines.Cast<OffsetBaseline>()
+    .Select(o => new { o.Name, xyz = Read(() => o.StationOffsetElevationToXYZ(new Point3d(station, 0, 0)).ToString()), offset = Read(() => o.GetOffsetElevationFromMainBaselineStation(station).ToString()) }).ToList();
+var profile = (Profile)Transaction.GetObject(main.ProfileId, OpenMode.ForRead);
+return new { station, profile = profile.ElevationAt(station), points, lines, errors, converted, extents = Read(() => corridor.GeometricExtents.ToString()) };`],
 
   // Slots, offset baselines and what is built on them.
   offsetState: ["query", `${ID}var corridor = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
@@ -480,7 +502,9 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       const handles = (data) => data.targetMappings.map((slot) => slot.targets.map((target) => target.handle));
       await write(setTarget(road, height, [lines.arcs], { rebuild: true }), "a height target for the reading of the file");
       const [open, saved] = [await audit(road.corridor), live.payload(await live.call("civil3d_query", { drawingFile: options.drawing, skill: "corridor_target_audit", params: { corridorHandle: road.corridor } }))];
-      const passed = same(handles(open), handles(saved)) && handles(saved).flat().length === 2;
+      // Civil 3D gives no targets from a file; the recipe has to say so and not that there are none.
+      const passed = open.status === "complete" && handles(open).flat().length === 2 &&
+        (saved.status === "unknownFromFile" || (same(handles(open), handles(saved)) && saved.status === "complete"));
       await write(setTarget(road, height, [], { rebuild: true }), "no height target");
       return [passed, { open: handles(open), saved: handles(saved), status: [open.status, saved.status], warnings: saved.warningCounts, total: saved.targetMappingTotal }];
     });
@@ -623,11 +647,8 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
       path15.alignment = await offsetAlignment("Path", axis.alignment, 20);
       const { to: end } = (await read("axisParts", path15)).parts.at(-1);
       path15.profile = await profile("PathLevels", path15.alignment, [[0, 101, 0], [150, 103, 40], [round3(end - 0.001), 105.2, 0]]);
-      await step("O2 its alignment and profile set by the API", async () => {
-        const set = await make("offsetTargets", { ...road, other: path15.alignment, levels: path15.profile }, "offset alignment and profile");
-        const now = await state();
-        return [now.offsets.some((item) => item.alignment === path15.alignment && item.profile === path15.profile), { set, now }];
-      });
+      const heights = async () => read("offsetHeights", { corridor: road.corridor });
+      await note("O2 heights of the offset assembly", heights);
       await note("O3 the recipes on this corridor", async () => ({
         inventory: await recipe("corridor_region_inventory", { corridorHandle: road.corridor }),
         audit: await audit(road.corridor, { projectTargets: true }),
@@ -639,22 +660,32 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
         const now = await state();
         const lane = now.parts.find((part) => part.name === `${PREFIX}_PathLane`);
         const check = await recipe("corridor_offset_check", { corridorHandle: road.corridor, regionGuid: road.region, regionSlot: slot.regionSlot, edgeCode: "ETW" });
-        return [set.mappingsChanged === 1 && Boolean(lane?.points.some((p) => near(p.offset, 25, 0.001))) && check.success === true && !check.edgeCounts?.noAgreement, { lane, slots: now.slots, offsets: now.offsets, check: brief(check), note: check.note }];
+        return [set.mappingsChanged === 1 && Boolean(lane?.points.some((p) => near(p.offset, 25, 0.001))) && check.success === true && check.status === "unresolvedPart", { lane, slots: now.slots, offsets: now.offsets, check: brief(check), note: check.note }];
       });
-      await step("O5 a profile edit names the offset baseline", async () => {
+      await note("O5 heights with the width target", heights);
+      await note("O6 the section recipes on this corridor", async () => {
+        const params = { corridorHandle: road.corridor };
+        const tried = {};
+        for (const [name, extra] of [["corridor_points_by_code", { ...params, pointCodes: ["ETW"], stations: [100], stationSnapTolerance: 10 }],
+          ["corridor_applied_section", { ...params, station: 100, stationSnapTolerance: 10, kind: "point" }],
+          ["road_section", { ...params, innerCode: "Crown", outerCode: "ETW", stations: [100], stationSnapTolerance: 10, view: "detail" }],
+          ["stakeout_points", { alignmentName: `${PREFIX}_Axis`, corridorHandle: road.corridor, featureCode: "ETW", tangentInterval: 50, curveInterval: 50 }],
+          ["corridor_section_check", { ...params, startStation: 90, endStation: 110 }], ["corridor_summary", { corridorName: `${PREFIX}_Side` }]])
+          tried[name] = JSON.stringify(await recipe(name, extra).catch((error) => String(error?.message ?? error))).slice(0, 3000);
+        return tried;
+      });
+      await note("O7 its own alignment and profile set by the API", async () => {
+        const set = await make("offsetSource", { ...road, other: path15.alignment, levels: path15.profile }, "offset alignment and profile");
+        const now = await state();
+        path15.set = now.offsets.some((item) => item.alignment === path15.alignment && item.profile === path15.profile);
+        return { reached: path15.set, set, now, heights: await heights() };
+      });
+      if (path15.set) await step("O8 a profile edit names the offset baseline", async () => {
         const edited = await write({ skill: "edit_design_profile_pvis", params: { profileHandle: path15.profile, expectedAlignmentHandle: path15.alignment, raiseBy: 0.2 } }, "raise the profile of the offset baseline");
         const before = await state();
         await rebuild(road.corridor);
         const after = await state();
         return [edited.corridorsToRebuild.some((item) => item.handle === road.corridor), { corridors: edited.corridorsToRebuild, before: before.parts.at(-1), after: after.parts.at(-1), outOfDate: before.isOutOfDate }];
-      });
-      await note("O6 the section recipes on this corridor", async () => {
-        const params = { corridorHandle: road.corridor };
-        const tried = {};
-        for (const [name, extra] of [["corridor_points_by_code", { ...params, pointCodes: ["ETW"], stations: [100], stationSnapTolerance: 15 }],
-          ["corridor_applied_section", { ...params, station: 100, stationSnapTolerance: 15 }], ["road_section", { ...params, stations: [100], stationSnapTolerance: 15 }], ["corridor_summary", { corridorName: `${PREFIX}_Side` }]])
-          tried[name] = JSON.stringify(await recipe(name, extra).catch((error) => String(error?.message ?? error))).slice(0, 3000);
-        return tried;
       });
     }
   }

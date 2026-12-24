@@ -105,6 +105,8 @@ foreach (Baseline b in corridor.Baselines)
 if (found.Count != 1) return new { success = false, error = "Expected exactly one matching region.", matches = found.Count };
 var (baseline, region) = found[0];
 var mappings = region.GetTargets();
+if (mappings.Count == 0 && DrawingFile != null)
+    return new { success = false, error = "The targets of a region cannot be read from a file. Run this check in the open drawing." };
 if (regionSlot >= mappings.Count) return new { success = false, error = "The slot is outside this region.", slots = mappings.Count };
 var info = mappings[regionSlot];
 var type = info.TargetType.ToString();

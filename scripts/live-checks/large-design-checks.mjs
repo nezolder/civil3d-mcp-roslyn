@@ -7,14 +7,15 @@
 //
 //   npm run build
 //   node scripts/live-checks/large-design-checks.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>]
-//        [--only divided,wizard,template,asbuilt,landxml,samples,samplestyles] [--samples <folder with .dwg files>] [--wizard-command <name>] [--action-wait <minutes>]
+//        [--only divided,wizard,template,asbuilt,landxml,samples,samplestyles] [--samples <folder with .dwg files>] [--wizard-command <name>] [--wizard-roads Undivided,Divided] [--wizard-spiral <length, 0 for none>] [--action-wait <minutes>]
 //   node scripts/live-checks/large-design-checks.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It makes its own objects, all named MCP_Large_<time>, and saves them in the throwaway drawing.
 //
 //   E  divided: slopes of all eight lanes and shoulders at known stations, and the import of a CSV file
 //   W  wizard: starts Civil 3D's own superelevation command (--wizard-command) for an undivided and a
-//      divided road, prints a line that starts with ACTION and waits until somebody has gone through it
+//      divided road, prints a line that starts with ACTION and waits for the file it names there; it
+//      sends nothing to Civil 3D in between
 //   T  template: some 1500 layers and 1000 styles, a known random part of them changed, removed or
 //      renamed; exactly those must be found. Then every installed template is compared
 //   B  asbuilt: 4000 points with known deviations on a curved surface; every number of the statistics
@@ -26,7 +27,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { groundElevation } from "../live-smoke/lib.mjs";
-import { doubles, ID, near, parseArguments, pause, randomNumbers, round3, runCheck, same, STAMP, STYLES, tuples } from "./harness.mjs";
+import { doubles, ID, near, parseArguments, pause, randomNumbers, round3, runCheck, same, STAMP, StopRun, STYLES, tuples } from "./harness.mjs";
 
 const NAME = "large-design-checks";
 const PREFIX = `MCP_Large_${STAMP}`;
@@ -271,7 +272,7 @@ return group.GetPointNumbers().Length;`],
 };
 
 const GROUPS = ["divided", "wizard", "template", "asbuilt", "landxml", "samples", "samplestyles"];
-const options = parseArguments({ name: NAME, groups: GROUPS, own: { samples: undefined, "wizard-command": undefined, "action-wait": "15" }, bodies: BODIES, sample: {
+const options = parseArguments({ name: NAME, groups: GROUPS, own: { samples: undefined, "wizard-command": undefined, "wizard-roads": "Undivided,Divided", "wizard-spiral": "40", "action-wait": "15" }, bodies: BODIES, sample: {
   prefix: "X", surface: "1F", alignment: "1F", profile: "1F", file: "C:\\x.csv", road: "Divided", command: "_.REGEN", layers: "1500", each: "50", layerNumbers: "1, 2, 3, 4, 5", textNumbers: "1, 2", styleNumbers: "1, 2, 3, 4",
   rows: "(1.0, SuperelevationCriticalStationType.Manual, SuperelevationAttainmentRegionType.BeginingAttainmentRegion, new[] { 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1 })", points: '(1.0, 2.0, 0.1, 0, "A"), (1.0, 2.0, 0.1, 1, "B")' } });
 
@@ -369,19 +370,20 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
   // --- W: the wizard -------------------------------------------------------------------
   if (wants("wizard")) {
     if (!options["wizard-command"]) print("W1 the wizard", "skip", { reason: "give its command with --wizard-command" });
-    else for (const roadType of ["Undivided", "Divided"]) await step(`W1 the wizard, ${roadType.toLowerCase()} road`, async () => {
-      const made = await alignment(`Wizard${roadType}`, [[1030, 1950, 0, 0, 0], [1300, 2150, 150, 40, 40], [1600, 1950, 180, 40, 40], [1900, 2100, 0, 0, 0]]);
+    else for (const roadType of options["wizard-roads"].split(",")) await step(`W1 the wizard, ${roadType.toLowerCase()} road`, async () => {
+      const spiral = Number(options["wizard-spiral"]);
+      const made = await alignment(`Wizard${roadType}`, [[1030, 1950, 0, 0, 0], [1300, 2150, 150, spiral, spiral], [1600, 1950, 180, spiral, spiral], [1900, 2100, 0, 0, 0]]);
       const prepared = await make("prepareWizard", { alignment: made.handle, road: roadType }, `${roadType} road for the wizard`);
       const before = (await read("slopes", { alignment: made.handle })).length;
       await read("startWizard", { alignment: made.handle, command: options["wizard-command"] });
-      console.log(`ACTION: go through the superelevation wizard in Civil 3D for ${PREFIX}_Wizard${roadType} (${roadType} road), keep its defaults, choose Finish and close the table it opens.`);
+      // Nothing is sent to Civil 3D while the wizard is open or works: it ended once 12 s after Finish,
+      // when this script still asked every 15 s. A file says that the wizard is done.
+      const signal = path.join(options.out, `wizard-done-${roadType}.txt`);
+      console.log(`ACTION: go through the superelevation wizard in Civil 3D for ${PREFIX}_Wizard${roadType} (${roadType} road), keep its defaults, choose Finish and close the table it opens. Then create the file ${signal}; until then nothing is sent to Civil 3D.`);
       const until = Date.now() + Number(options["action-wait"]) * 60000;
-      let after = before;
-      while (after <= before && Date.now() < until) {
-        await pause(15000);
-        // The wizard blocks the call while it is open; that refusal is expected.
-        after = (await read("slopes", { alignment: made.handle }).catch(() => ({ length: before }))).length;
-      }
+      while (!fs.existsSync(signal) && Date.now() < until) await pause(1000);
+      if (!fs.existsSync(signal)) throw new StopRun(`The file ${signal} did not appear; the wizard may still be open, so nothing more is sent.`);
+      const after = (await read("slopes", { alignment: made.handle })).length;
       if (after <= before) return [false, { prepared, before, after, reason: "no critical stations came from the wizard" }];
       const result = await auditAgrees(made.handle, { flatCrossSlopePercent: 0.5, rotatedWidth: 3.5 });
       return [result.ok, { prepared, ...result.detail, raw: result.raw }];

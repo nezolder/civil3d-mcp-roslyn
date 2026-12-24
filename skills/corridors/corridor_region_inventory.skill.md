@@ -90,6 +90,7 @@ var findings = new List<object>();
 var findingCount = 0;
 var baselinesMatched = 0;
 var baselinesWithUnknownRanges = 0;
+var regionsWithUnknownTargets = 0;
 var corridorsOut = new List<object>();
 foreach (var corridorId in corridorIds)
 {
@@ -140,6 +141,9 @@ foreach (var corridorId in corridorIds)
                 var targets = new List<object>();
                 var targetsWithoutObject = 0;
                 var targetInfos = region.GetTargets();
+                // Read from a file, every region answers an empty list, also one that has targets.
+                var targetsKnown = DrawingFile == null || targetInfos.Count > 0;
+                if (!targetsKnown) regionsWithUnknownTargets++;
                 foreach (SubassemblyTargetInfo target in targetInfos)
                 {
                     var targetNames = new List<string>();
@@ -203,8 +207,8 @@ foreach (var corridorId in corridorIds)
                     addedStationsTruncated = added.Count > stationListLimit,
                     addedStations = added.Take(stationListLimit)
                         .Select(a => new { station = Math.Round(a.Station, 4), raw = Raw(a.Station), description = a.Description }).ToList(),
-                    targetCount = targetInfos.Count,
-                    targetsWithoutObject,
+                    targetCount = targetsKnown ? targetInfos.Count : (int?)null,
+                    targetsWithoutObject = targetsKnown ? targetsWithoutObject : (int?)null,
                     targetsTruncated = targetInfos.Count > targets.Count,
                     targets,
                     offsetBaselines
@@ -359,6 +363,7 @@ return new
     readErrors,
     complete = baselinesMatched > 0 && readErrors == 0 && regionTotal == rows.Count && findingCount == findings.Count,
     baselinesWithUnknownRanges,
+    regionsWithUnknownTargets,
     findingCount,
     findingsListed = findings.Count,
     findingsTruncated = findingCount > findings.Count,
@@ -375,6 +380,7 @@ return new
 - `frequency` holds the region's Frequency to Apply Assemblies settings: spacing along tangents, curves, spirals and profile curves (drawing units), the curve option and mid-ordinate distance, and whether stations are added at geometry, superelevation and profile points. `builtStationCount` and `largestStationSpacing` come from the stations the region was built at; a spacing far above the tangent frequency points to a region that was not rebuilt or a setting that differs from what was intended.
 - `addedStations` are the stations added by hand or by a recipe such as `add_sample_line_stations_to_corridor`, with their descriptions.
 - `targets` lists each target of the region with the objects it points to (first 30); `targetsWithoutObject` counts targets with no object set, which is often intended (an optional target) and is not reported as an error. `corridor_target_audit` goes deeper.
+- With `drawingFile` Civil 3D 2025 answers empty target lists, also for regions that have targets. `targetCount` is then null and `regionsWithUnknownTargets` counts these regions; read targets in the open drawing.
 - `findings` reports neighbouring regions of a baseline that do not meet within `gapTolerance`: `GAP_BETWEEN_REGIONS` (no assembly applied between them) or `OVERLAPPING_REGIONS`. Whether a gap is intended, for example at a junction, is the designer's decision.
 - `REGION_ORDER`: a region is listed before a region that starts earlier on the same baseline
   (`listPosition` is the region's place in the baseline's list). New regions go to the end of the

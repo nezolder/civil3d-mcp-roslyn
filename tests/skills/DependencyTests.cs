@@ -99,6 +99,11 @@ internal static partial class Cases
     Check(result["edges"]!.AsArray().Any(e => (string?)e?["dependent"] == "34" && (string?)e?["role"] == "volumeComparison"),
       "volume dependency on the comparison surface");
     var original = (string)result["dependencyKey"]!;
+    model.DrawingFile = model.Database.Filename;
+    result = model.Read();
+    Check((string?)result["status"] == "partial" && result["dependencyKey"] == null
+      && result["problems"]!.AsArray().Any(p => (string?)p?["reason"] == "notReadableFromFile"), "a file read cannot rule out target links");
+    model.DrawingFile = null;
     input["expectedDependencyKey"] = original;
     input["limit"] = 1;
     profile.Name = "Unrelated label";

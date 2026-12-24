@@ -234,6 +234,15 @@ internal static partial class Cases
       Check((string?)rows[0]!["featureLineHandle"] == "B0" && (string?)rows[1]!["alignmentHandle"] == "A1"
         && (string?)rows[1]!["profileHandle"] == "A2" && (string?)rows[1]!["baselineGuid"] == main.BaselineGuid.ToString(),
         recipe + " keeps both feature-line and alignment identities");
+      model.DrawingFile = model.Database.Filename;
+      var filed = model.Read();
+      model.DrawingFile = null;
+      Check(recipe == "corridor_summary"
+        ? (int?)result["corridors"]![0]!["targetGroupCount"] == 0 && filed["corridors"]![0]!["targetGroupCount"] == null && (int?)filed["readErrors"] == 0
+        : (int?)result["regions"]![0]!["targetCount"] == 0 && (int?)result["regionsWithUnknownTargets"] == 0
+          && filed["regions"]![0]!["targetCount"] == null && filed["regions"]![0]!["targetsWithoutObject"] == null
+          && (int?)filed["regionsWithUnknownTargets"] == 3 && (int?)filed["findingCount"] == 1,
+        recipe + " does not count the targets of a corridor read from a file as zero");
       if (recipe == "corridor_summary") continue;
       Check((int?)result["findingCount"] == 1 && (double?)result["findings"]![0]!["length"] == 10,
         "a nested region overlaps by its own length and creates no artificial gap");
@@ -369,6 +378,11 @@ internal static partial class Cases
     var empty = model.Read();
     Check((string?)empty["status"] == "noMappings" && (bool?)empty["allMatchedTargetsInspected"] == false,
       "a matched empty region is distinguishable");
+    model.DrawingFile = model.Database.Filename;
+    empty = model.Read();
+    Check((string?)empty["status"] == "unknownFromFile" && (bool?)empty["allMatchedTargetsInspected"] == false && empty["note"] != null,
+      "an empty list read from a file does not say that targets are missing");
+    model.DrawingFile = null;
     targets.Add(new());
     var noId = model.Read();
     Check((int?)noId["unassignedMappings"] == 1 && (string?)noId["status"] == "unassigned"

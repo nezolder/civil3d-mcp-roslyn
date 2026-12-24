@@ -105,7 +105,8 @@ foreach (ObjectId corridorId in CivilDoc.CorridorCollection)
         .Take(baselineLimit)
         .ToList();
     int? targetGroupCount = null;
-    try { targetGroupCount = corridor.GetTargets().Count; }
+    // Read from a file, every corridor answers an empty list, also one that has targets.
+    try { targetGroupCount = corridor.GetTargets().Count; if (targetGroupCount == 0 && DrawingFile != null) targetGroupCount = null; }
     catch (System.Exception ex) when (ex is not OperationCanceledException) { readErrors++; }
 
     corridors.Add(new {
@@ -148,4 +149,5 @@ return new {
 - Use the baseline GUID and the appropriate source handles. A feature-line baseline has no
   alignment or profile handle. `startRaw` and `endRaw` preserve full station precision.
 - A failed baseline read leaves a marked row. An unreadable count is null. Check `readErrors`.
+- With `drawingFile` a null `targetGroupCount` is no read error: Civil 3D answers empty target lists for a corridor read from a file. Read targets in the open drawing.
 - Target count is an inventory value, not proof that every target assignment is valid

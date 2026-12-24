@@ -265,13 +265,17 @@ export async function inspectRoad({
       outOfDate: data.corridor?.outOfDate, baselineSelected: baseline?.needsProcessing,
       regionSelected: region?.needsProcessing, rebuildEnabled: region?.rebuildEnabled,
       verification: data.verification, assignments: data.assignments });
-    requireValue(data.status === "complete" && data.corridor?.handle === corridor &&
+    // Civil 3D answers empty target lists for a corridor read from a file; the recipe says so and gives no key.
+    const targetsUnread = saved && data.status === "partial" && data.coverage?.readErrors === 1 && data.problems?.length === 1 &&
+      data.problems[0].field === "targets" && data.problems[0].reason === "notReadableFromFile" && region?.mapping?.targetKey === null;
+    details.targetsUnread = targetsUnread;
+    requireValue((targetsUnread || data.status === "complete") && data.corridor?.handle === corridor &&
       data.baselines?.length === 1 && data.regions?.length === 1 && baseline.alignment === alignment &&
       baseline.profile === designProfile && region.assembly === assembly && assembly && region.built?.count > 0,
       "The fixture corridor depends on a different source or has incomplete observations");
-    requireValue(baseline.baselineGuid && region.regionGuid && validKey(region.mapping?.targetKey), "No region or target key");
-    if (saved) requireValue(data.verification?.unchanged === 1 && data.verification?.uncheckedCount === 0 &&
-      state.baseline === baseline.baselineGuid, "Backup baseline or assignments differ from the original");
+    requireValue(baseline.baselineGuid && region.regionGuid && (targetsUnread || validKey(region.mapping?.targetKey)), "No region or target key");
+    if (saved) requireValue(state.baseline === baseline.baselineGuid && (targetsUnread ? region.regionGuid === state.target?.[0] :
+      data.verification?.unchanged === 1 && data.verification?.uncheckedCount === 0), "Backup baseline or assignments differ from the original");
     else {
       state.baseline = baseline.baselineGuid;
       state.target = [region.regionGuid, region.mapping.targetKey];
