@@ -163,8 +163,7 @@ when one fails or its outcome is unknown, and report which ones were changed and
 Every write that reached the drawing returns a receipt as a second text block,
 `{"receipt": {...}}`, failed and refused ones too, also in `structuredContent.receipt`.
 Fields: `dbmodBefore`, `dbmodAfter`, `preview`, `committed`, `saved`, `fileLastWriteUtc`,
-`backupPath`, `changes`, `saveSettle`, and `drawing` when it is not the `expectedDrawing`. Fields
-that do not apply are left out.
+`backupPath`, `changes`, `saveSettle`, and `drawing` when it is not the `expectedDrawing`.
 
 - `committed` says whether the change is in the open drawing, `saved` whether this call wrote the
   file. Take the save state (`saved: true`, `dbmodAfter: 0`) and the backup location from the
@@ -181,11 +180,12 @@ that do not apply are left out.
   `rolledBack: false` stop and report what `leftTypes` names; `(moved)` there is an object left
   in another block or space (`AssumeOwnershipOf`). Civil 3D can update dependent objects after a
   real commit. Check `dbmodAfter`; keep `requireClean` and `backup` on the real call.
-- Each write and each preview is one Undo step in Civil 3D; a query adds none.
-- To take back your own mistaken last write, send `undoWriteId` with its `writeId` (receipt, or
+- Each write and each preview is one Undo step; a query adds none.
+- To take back your own last write, send `undoWriteId` with its `writeId` (receipt, or
   `lastWrite` in `status`) and `expectedDrawing`, with `saveDrawing: true` if the write was saved.
-  It is refused (`CIVIL3D.UNDO_REFUSED`) once anything else happened in the drawing. Check `undo`
-  in the receipt: `removed`, `restored`, `reverted`, `complete`.
+  It is refused (`CIVIL3D.UNDO_REFUSED`) once anything else happened in the drawing. On
+  `complete: false` see `notRestored` in the receipt's `undo`: Undo leaves corridor targets and
+  a few settings changed. Set `before` back with a new write, then rebuild.
 - The receipt and a clean state do not prove that the geometry is right. Read the result back
   with a targeted query: the requested objects, their values and extents. If not possible,
   report the check as missing.

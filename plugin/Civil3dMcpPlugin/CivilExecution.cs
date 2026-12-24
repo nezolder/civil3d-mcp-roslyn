@@ -298,6 +298,9 @@ public static class CivilExecution
       UndoWatch.RecordStep(document, unknown == null && record.Committed
         ? new UndoableWrite(
           record.WriteId!, ExecutionRecord.ToSingleLine(record.Description, 120), DateTimeOffset.UtcNow, footprint!)
+        {
+          KeptBefore = record.KeptBefore,
+        }
         : null, unknown);
       UndoWatch.Publish();
     }

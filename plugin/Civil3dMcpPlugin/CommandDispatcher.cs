@@ -125,6 +125,11 @@ public static class CommandDispatcher
           // A missing provenance field disables the optional snapshot only.
         }
       }
+      if (!readOnly && record is { Preview: false } && KeptValues.KindsIn(code) is var kept and not KeptKinds.None)
+      {
+        // Only an Undo of this write needs them, and then nobody can tell them any more.
+        record.KeptBefore = KeptValueReader.Read(context.Database, context.CivilDoc, kept);
+      }
       try { return ExecuteAndSerialize(context); }
       finally { context.RegisterImages(); }
     }

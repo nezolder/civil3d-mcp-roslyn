@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
@@ -115,10 +116,11 @@ internal static partial class PluginCoreTests
   }
 
   /// <summary>Sends one write whose script does what the step says; gives back its receipt.</summary>
-  private static async Task<JsonObject> WriteStepAsync(Func<WriteFootprint?> step, string description = "Trial write")
+  private static async Task<JsonObject> WriteStepAsync(
+    Func<WriteFootprint?> step, string description = "Trial write", string code = "body")
   {
     DrawingChangeTracker.NextFootprint = step;
-    var request = JsonNode.Parse(CreateGuardedWriteRequest("undo-write", "body"))!;
+    var request = JsonNode.Parse(CreateGuardedWriteRequest("undo-write", code))!;
     request["params"]!["description"] = description;
     var answer = JsonNode.Parse(await SendAsync(request.ToJsonString()))!;
     DrawingChangeTracker.NextFootprint = null;
@@ -232,6 +234,68 @@ internal static partial class PluginCoreTests
     Assert(saved["receipt"]!["saved"]!.GetValue<bool>() && saved["receipt"]!["dbmodAfter"]!.GetValue<int>() == 0
       && CurrentDatabase.SaveAsCallCount == 1, $"saveDrawing saves after the undo, got {saved.ToJsonString()}");
     Assert(drawing.Present.SetEquals([1L, 2, 3, 4, 5]), "both writes are gone");
+  }
+
+  /// <summary>Seen live: after the Undo of a new corridor target the corridor is the old one and its target is not.</summary>
+  private static async Task UndoKeptValuesAsync()
+  {
+    KeptValue Targets(params string[] handles)
+      => new("70FD", "Road", "baseline 1, region 1 (Main), slot 2 (Lane, Offset)", "targets", handles, IsList: true);
+    KeptValue Spacing(string value) => new("70FD", "Road", "baseline 1, region 1 (Main)", "MODAlongCurves", [value]);
+    KeptValues All(params KeptValue[] items) => new(KeptKinds.CorridorRegions, items, Complete: true);
+
+    // before the write, after its Undo -> notRestored, valuesUnread
+    var gone = new KeptValue("70FE", "New", "baseline 1, region 1 (Main)", "MODAlongCurves", ["1"]);
+    foreach (var (before, after, left, unread) in new[]
+    {
+      (All(Targets(), Spacing("0.2")), All(Targets("7101"), Spacing("0.2")), 1, false),
+      (All(Targets("7101", "7142"), Spacing("0.2")), All(Targets("7142"), Spacing("0.5")), 2, false),
+      (All(Targets("7101"), Spacing("0.2")), All(Targets("7101"), Spacing("0.2")), 0, false),
+      (All(gone, Spacing("0.2")), All(Spacing("0.2")), 0, false),
+      (All(Spacing("0.2")) with { Complete = false }, All(Spacing("0.2")), 0, true),
+      (All(Spacing("0.2")), All(Spacing("0.5")) with { Complete = false }, 1, true),
+    })
+    {
+      var drawing = StartUndoTest();
+      KeptValueReader.Asked.Clear();
+      KeptValueReader.Values = () => before;
+      var id = (await WriteStepAsync(() => drawing.Step(modify: [4]), code: "region.SetTargets(infos);"))["writeId"]!.GetValue<string>();
+      KeptValueReader.Values = () => after;
+      var answer = await UndoAsync(id);
+      var undo = answer["receipt"]!["undo"]!;
+      var complete = left == 0 && !unread;
+      Assert(undo["complete"]!.GetValue<bool>() == complete && answer["result"]!["undone"]!.GetValue<bool>() == complete
+        && (undo["notRestored"]?.AsArray().Count ?? 0) == left && (undo["valuesUnread"] != null) == unread
+        && undo["reverted"]!.GetValue<int>() == 1, $"what stays is named, got {undo.ToJsonString()}");
+      Assert(KeptValueReader.Asked.SequenceEqual([KeptKinds.CorridorRegions, KeptKinds.CorridorRegions]), "read before the write and after the Undo");
+      if (left != 1 || unread) continue;
+      Assert(undo["notRestored"]![0]!.ToJsonString() == """
+        {"handle":"70FD","name":"Road","place":"baseline 1, region 1 (Main), slot 2 (Lane, Offset)","setting":"targets","before":[],"now":["7101"]}
+        """.Trim(), $"both values are given, got {undo.ToJsonString()}");
+    }
+
+    // A long list is cut and counted.
+    var many = Enumerable.Range(0, 30).Select(i => Spacing("1") with { Handle = i.ToString("X", CultureInfo.InvariantCulture) }).ToArray();
+    var report = new UndoReport
+    {
+      WriteId = "1", NotRestored = KeptValues.Differences(All(many), All(many.Select(item => item with { Value = ["2"] }).ToArray())),
+    }.ToJson();
+    Assert(report["notRestored"]!.AsArray().Count == KeptValues.MaxListed && report["notRestoredCount"]!.GetValue<int>() == 30
+      && report["notRestored"]![0]!["before"]!.GetValue<string>() == "1", "a long list is cut and counted");
+
+    // No other write pays for the reading, and a preview has no Undo.
+    var plain = StartUndoTest();
+    KeptValueReader.Asked.Clear();
+    await WriteStepAsync(() => plain.Step(modify: [4]));
+    var preview = JsonNode.Parse(CreateGuardedWriteRequest("undo-preview", "region.SetTargets(infos);"))!;
+    preview["params"]!["preview"] = true;
+    AssertResult(await SendAsync(preview.ToJsonString()), "ok");
+    AssertResult(await SendAsync(CreateRequest("undo-query", readOnly: true, code: "region.SetTargets(infos);")), "ok");
+    Assert(KeptValueReader.Asked.Count == 0, "nothing was read");
+    Assert(KeptValues.KindsIn("line.LockToStation = true; p.CurveGroupIndex = \"1\";") == (KeptKinds.SampleLines | KeptKinds.AlignmentEntities)
+      && KeptValues.KindsIn("s.MODAlongCurves = 1;") == KeptKinds.CorridorRegions && KeptValues.KindsIn("corridor.Rebuild();") == KeptKinds.None,
+      "the script's text says what may be changed");
+    KeptValueReader.Values = null;
   }
 
   private static async Task UndoSaveFailureAsync()

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Autodesk.AutoCAD.ApplicationServices;
+using Autodesk.Civil.ApplicationServices;
 using App = Autodesk.AutoCAD.ApplicationServices.Application;
 
 namespace Civil3DMcpPlugin;
@@ -19,8 +20,12 @@ internal sealed class UndoReport
   internal int LeftErased { get; init; }
   internal IReadOnlyDictionary<string, int>? LeftByType { get; init; }
   internal int Steps { get; init; }
+  /// <summary>Values that are still as the write set them, with what they were.</summary>
+  internal IReadOnlyList<(KeptValue Before, KeptValue Now)> NotRestored { get; init; } = Array.Empty<(KeptValue, KeptValue)>();
+  /// <summary>The write may have changed such a value, and not all could be read to compare them.</summary>
+  internal bool ValuesUnread { get; init; }
 
-  internal bool Complete => LeftAdded == 0 && LeftErased == 0;
+  internal bool Complete => LeftAdded == 0 && LeftErased == 0 && NotRestored.Count == 0 && !ValuesUnread;
 
   internal JsonObject ToJson()
   {
@@ -44,6 +49,12 @@ internal sealed class UndoReport
       }
       json["stillPresentTypes"] = types;
     }
+    if (NotRestored.Count > 0)
+    {
+      json["notRestored"] = KeptValues.ToJson(NotRestored);
+      if (NotRestored.Count > KeptValues.MaxListed) json["notRestoredCount"] = NotRestored.Count;
+    }
+    if (ValuesUnread) json["valuesUnread"] = true;
     return json;
   }
 }
@@ -156,6 +167,7 @@ internal static class WriteUndo
             "Read the state back before anything else.");
     }
 
+    var keptNow = write.KeptBefore is { } keptBefore ? await ReadKeptAsync(document, keptBefore.Kinds).ConfigureAwait(false) : null;
     record.Undo = new UndoReport
     {
       WriteId = write.WriteId,
@@ -167,6 +179,10 @@ internal static class WriteUndo
       LeftErased = run.Left.ErasedMissing,
       LeftByType = run.Left.AddedByType,
       Steps = run.Steps,
+      NotRestored = keptNow == null
+        ? Array.Empty<(KeptValue, KeptValue)>()
+        : KeptValues.Differences(write.KeptBefore!, keptNow),
+      ValuesUnread = write.KeptBefore is { } read && !(read.Complete && keptNow is { Complete: true }),
     };
     if (saveDrawing) await SaveAsync(document, progress, record).ConfigureAwait(false);
     else await ReadStateAfterAsync(record, namedPath).ConfigureAwait(false);
@@ -180,6 +196,27 @@ internal static class WriteUndo
     var control = Convert.ToInt32(App.GetSystemVariable("UNDOCTL"), System.Globalization.CultureInfo.InvariantCulture);
     if ((control & 1) == 0) throw UndoLedger.Refuse("Undo is switched off in Civil 3D.");
     if ((control & 8) != 0) throw UndoLedger.Refuse("an Undo group is open in Civil 3D.");
+  }
+
+  /// <summary>The values that Undo leaves alone, as they are now; null when they could not be read.</summary>
+  private static async Task<KeptValues?> ReadKeptAsync(Document document, KeptKinds kinds)
+  {
+    KeptValues? values = null;
+    try
+    {
+      await CivilExecution.RunOnMainThreadAsync(() =>
+      {
+        if (ReferenceEquals(App.DocumentManager.MdiActiveDocument, document) && CivilApplication.ActiveDocument is { } civilDocument)
+        {
+          values = KeptValueReader.Read(document.Database, civilDocument, kinds);
+        }
+      }).ConfigureAwait(false);
+    }
+    catch (Exception)
+    {
+      // The Undo is over; the receipt says that they were not compared.
+    }
+    return values;
   }
 
   private static async Task ReadStateAfterAsync(ExecutionRecord record, string? namedPath)

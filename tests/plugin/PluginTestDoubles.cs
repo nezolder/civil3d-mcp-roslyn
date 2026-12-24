@@ -30,6 +30,20 @@ public sealed class RpcTcpServer
   public void Stop() { }
 }
 
+/// <summary>Stands in for the reader of corridor targets and the like; a test says what the drawing holds.</summary>
+internal static class KeptValueReader
+{
+  public static Func<KeptValues>? Values { get; set; }
+  public static List<KeptKinds> Asked { get; } = new();
+
+  internal static KeptValues Read(
+    Autodesk.AutoCAD.DatabaseServices.Database database, Autodesk.Civil.ApplicationServices.CivilDocument civilDocument, KeptKinds kinds)
+  {
+    Asked.Add(kinds);
+    return Values!();
+  }
+}
+
 /// <summary>
 /// Stands in for the tracker that reads the drawing through the Autodesk API.
 /// A test says what the "script" changed; the double records how it was used.

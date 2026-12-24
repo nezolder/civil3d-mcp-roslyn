@@ -143,6 +143,7 @@ internal static partial class PluginCoreTests
       ("a failed save after an undo reports both", UndoSaveFailureAsync),
       ("an undo is refused once anything else happened in the drawing", UndoRefusedAfterOtherWorkAsync),
       ("an undo that does not find the write changes nothing", UndoNotFoundAsync),
+      ("an undo names the values that Civil 3D does not take back", UndoKeptValuesAsync),
       ("another add-in's step on the same object is never taken for the write", UndoSharedObjectAsync),
       ("an undo refused at its start leaves the watch on", UndoRefusedAtStartAsync),
       ("a renamed block is a step of its own for an undo", UndoContainerStepsAsync),

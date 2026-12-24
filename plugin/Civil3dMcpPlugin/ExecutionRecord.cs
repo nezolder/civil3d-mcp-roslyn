@@ -68,6 +68,9 @@ internal sealed class ExecutionRecord
   /// <summary>What the Undo did; null when none ran.</summary>
   internal UndoReport? Undo { get; set; }
 
+  /// <summary>What an Undo of this write would not bring back, as it was before it; null when the script changes none of it.</summary>
+  internal KeptValues? KeptBefore { get; set; }
+
   /// <summary>Notes on API members the script uses; sent next to the result, never journaled.</summary>
   internal List<ApiNote> Notes { get; } = new();
 

@@ -116,9 +116,13 @@ The Undo is checked afterwards. The step counts as the write when objects the wr
 | Field | Meaning |
 | --- | --- |
 | `removed`, `restored` | Objects the write had added that are gone, and objects it had erased that are back. |
-| `reverted` | Objects the write had modified that changed during the Undo. That they changed is seen, not that every value is the old one: read it back. One value to look at is a corridor region's mid-ordinate along curves (`MODAlongCurves`): it was seen to keep its new value in the open drawing after a preview was taken back; an Undo has not been tried with it. |
-| `complete` | False when an added object is still there (`stillPresent`, `stillPresentTypes`) or an erased one still missing (`stillErased`). |
+| `reverted` | Objects the write had modified that changed during the Undo. That they changed is seen, not that every value is the old one: read it back. |
+| `notRestored` | Values that Civil 3D's Undo left as the write had set them, each with `handle`, `name`, `place` (baseline, region, slot), `setting`, `before` and `now`; at most 20, `notRestoredCount` has them all. See below. |
+| `valuesUnread` | True when not all of those values could be read, so they were not all compared. |
+| `complete` | False when an added object is still there (`stillPresent`, `stillPresentTypes`), an erased one is still missing (`stillErased`), or `notRestored` or `valuesUnread` is there. |
 | `steps` | Undo steps used. Steps that change neither an object nor a setting of the drawing, such as a preview's or a zoom's, are passed over, a few unannounced ones included. |
+
+Civil 3D's Undo does not take everything back (seen on 2025.2.6). The built corridor, its name and its out-of-date mark are the old ones again, but the **targets of a region** stay as the undone write set them, and the next rebuild uses them. A region's two mid-ordinate distances (`MODAlongCurves`, `MODAlongTargetCurves`), a sample line's `LockToStation` and the curve group names of alignment entities stay as well. When the script's text names one of these, the plugin reads their values before the write and again after its Undo, and lists the differences in `notRestored`. Set them back with a write of their own, such as `set_corridor_region_targets` with the handles from `before`, then rebuild the corridor.
 
 If the step turns out to be another one, `REDO` puts it back at once and the call ends with `CIVIL3D.UNDO_FAILED`: the write is still there. This also happens above a write that changed only a setting of the drawing, such as `LTSCALE`: it is a step, but no object shows whose it is. If Civil 3D does not report how the Undo ended, the outcome is `CIVIL3D.COMMIT_UNCERTAIN` (`unknown`). The file on disk changes only with `saveDrawing: true`, also when the write itself had been saved. What a write did outside the drawing (files, system variables, other drawings) stays. `REDO` in Civil 3D brings an undone write back as long as nothing else was done.
 

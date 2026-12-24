@@ -54,6 +54,7 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\UndoLedger.cs" Link="UndoLedger.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\UndoWatch.cs" Link="UndoWatch.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\WriteUndo.cs" Link="WriteUndo.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\KeptValues.cs" Link="KeptValues.cs" />
     <Compile Include="AutodeskStubs.cs" />
     <Compile Include="PluginTestDoubles.cs" />
     <Compile Include="PluginCoreTests.cs" />
