@@ -405,7 +405,8 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
         var corners = new List<(decimal x, decimal y, double z, string text)>();
         var faces = new List<(int a, int b, int c)>();
         var collapsed = 0;
-        double area = 0;
+        double drawingArea = 0;
+        decimal doubled = 0;
         int Corner(Point3d at)
         {
             if (places.TryGetValue(at, out var index)) return index;
@@ -427,12 +428,15 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
             var b = triangle.Vertex2.Location;
             var c = triangle.Vertex3.Location;
             var twice = (b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y);
-            area += Math.Abs(twice) / 2;
+            drawingArea += Math.Abs(twice) / 2;
             var face = twice >= 0 ? (a: Corner(a), b: Corner(b), c: Corner(c)) : (a: Corner(a), b: Corner(c), c: Corner(b));
             var (p, q, r) = (corners[face.a], corners[face.b], corners[face.c]);
-            if ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y) > 0) faces.Add(face);
-            else collapsed++;
+            var placed = (q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y);
+            if (placed <= 0) { collapsed++; continue; }
+            doubled += placed;
+            faces.Add(face);
         }
+        var area = (double)doubled / 2;
         if (faces.Count == 0) return new { success = false, error = collapsed == 0 ? "The surface has no visible triangles. Nothing was written."
             : "No triangle of the surface keeps an area at this precision. Nothing was written; raise surfaceDecimals.", surface = surface.Name };
         if (collapsed > 0) warnings.Add("Surface '" + surface.Name + "': " + collapsed.ToString(invariant) + " triangles have no area left at "
@@ -454,7 +458,7 @@ using (var xml = System.Xml.XmlWriter.Create(buffer, new System.Xml.XmlWriterSet
         Close();
         Close();
         surfaceReports.Add(new { name = surface.Name, handle = surface.Handle.ToString(), points = kept.Count, triangles = faces.Count, collapsedTriangles = collapsed,
-            area2D = Math.Round(area, 3), minElevation = lowest, maxElevation = highest });
+            area2D = Math.Round(area, 3), areaDifference = Math.Round(area - drawingArea, 3), minElevation = lowest, maxElevation = highest });
     }
     if (surfaces.Count > 0) Close();
     xml.WriteEndDocument();
@@ -485,6 +489,6 @@ return new
 - `largestDifference` compares the written points of an alignment with the position that Civil 3D gives for the same station (ends of the elements and the middle of the arcs), and the written profile with the profile height at the PVIs, vertical curves included. More than 1 mm or 5 mm gives a warning.
 - An offset alignment of a spiral has no LandXML spiral type. Such a spiral is written as short lines within about 1 mm (`spiralLinesBeside`), with a warning. Inside an offset spiral Civil 3D does not count the stations along the curve but in proportion to the parent spiral, so a receiver that counts them from the file gets other stations there, by `spiralStationShift` at most (15 cm in the middle of a 40 m spiral to radius 120 at an offset of 3.5 m). The position of the curve and the stations at the ends of the spiral agree.
 - `profiles: "design"` writes layout, offset and curb return profiles with their PVIs and vertical curves. `"all"` adds surface, superimposed and corridor feature profiles as station and elevation lists.
-- Surfaces are written with their visible triangles. Breaklines, boundaries and contours are not written, only the triangles that they led to. Invisible triangles are left out, so a hidden area stays a hole. Corners that are the same at `surfaceDecimals` become one point; triangles that keep no area there are left out, counted in `collapsedTriangles` and named in a warning.
+- Surfaces are written with their visible triangles. Breaklines, boundaries and contours are not written, only the triangles that they led to. Invisible triangles are left out, so a hidden area stays a hole. Corners that are the same at `surfaceDecimals` become one point; triangles that keep no area there are left out, counted in `collapsedTriangles` and named in a warning. `area2D` is the plan area of the triangles in the file, `areaDifference` that area less the one in the drawing.
 - Not in the file: superelevation, corridors, cross sections, parcels and pipe networks. The .NET API has no LandXML export; for these use the LandXML export command of Civil 3D.
 - Without `epsg` only the drawing's own coordinate system code is written. Give the receiver the coordinate system and the height datum in words too.
