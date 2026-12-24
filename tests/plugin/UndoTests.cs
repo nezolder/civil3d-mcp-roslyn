@@ -403,6 +403,7 @@ internal static partial class PluginCoreTests
     CurrentDatabase.RaiseModified(Entity(5, block));
     var answer = await UndoAsync(line);
     Assert(answer["error"]?["code"]?.GetValue<string>() == "CIVIL3D.UNDO_FAILED" && drawing.UndoCount == 1 && drawing.RedoCount == 1
+      && answer["error"]!["message"]!.GetValue<string>().Contains("it changed AcDbBlockTableRecord 5. It was put back with REDO")
       && drawing.Present.Contains(100), $"a foreign rename is put back, got {answer.ToJsonString()}");
 
     // Something drawn into the renamed block later leaves no proof of the rename.
@@ -422,7 +423,7 @@ internal static partial class PluginCoreTests
     drawing.EmptyStep();
     var answer = await UndoAsync(line);
     Assert(answer["error"]?["code"]?.GetValue<string>() == "CIVIL3D.UNDO_FAILED"
-      && answer["error"]!["message"]!.GetValue<string>().Contains("put back with REDO")
+      && answer["error"]!["message"]!.GetValue<string>().Contains("it changed the setting CLAYER. It was put back with REDO")
       && drawing.UndoCount == 2 && drawing.RedoCount == 1 && drawing.Setting == "Road" && drawing.Present.Contains(100),
       $"a later change of a setting is not lost, got {answer.ToJsonString()}");
   }

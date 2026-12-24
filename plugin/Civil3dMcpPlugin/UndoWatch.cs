@@ -291,7 +291,7 @@ internal static class UndoWatch
     /// A setting kept in the drawing, such as the current layer. Civil 3D
     /// changes some on its own, so outside an Undo it is no sign of work.
     /// </summary>
-    private void OnSettingChanged(object? sender, SettingChangedEventArgs args) => ActiveRun?.SettingChanged();
+    private void OnSettingChanged(object? sender, SettingChangedEventArgs args) => ActiveRun?.SettingChanged(args?.Name);
 
     /// <summary>Runs inside Civil 3D's own notifications, possibly very often: decide at once and touch little.</summary>
     private void Changed(AcDbObject? changed)
@@ -307,7 +307,7 @@ internal static class UndoWatch
         if (WriteFootprint.IsView(className)) return;
         if (run != null)
         {
-          run.ObjectTouched(id.Handle.Value);
+          run.ObjectTouched(id.Handle.Value, className);
         }
         else
         {
@@ -373,7 +373,9 @@ internal sealed class UndoRun
   private readonly HashSet<long> _touched = new();
   private readonly TaskCompletionSource<UndoOutcome> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
   private WriteTraces _before;
-  private bool _settingChanged;
+  /// <summary>The first few things the step changed, for the message when it was not the write.</summary>
+  private readonly List<string> _changed = new();
+  private const int MaxNamed = 3;
   private bool _redoing;
 
   internal UndoRun(Document document, UndoableWrite write, UndoLedger ledger)
@@ -418,17 +420,26 @@ internal sealed class UndoRun
     ? Left.AddedPresent < _before.AddedPresent || Left.ErasedMissing < _before.ErasedMissing
     : _write.Proof.Overlaps(_touched);
 
-  internal void ObjectTouched(long handle) => _touched.Add(handle);
+  internal void ObjectTouched(long handle, string className)
+  {
+    if (_touched.Add(handle)) Name($"{className} {new Handle(handle)}");
+  }
 
   /// <summary>The step held a setting of the drawing, so it is not an empty one that may be passed over.</summary>
-  internal void SettingChanged() => _settingChanged = true;
+  internal void SettingChanged(string? name) => Name($"the setting {name}");
 
-  private bool ChangedSomething => _touched.Count > 0 || _settingChanged;
+  private void Name(string what)
+  {
+    if (_changed.Count < MaxNamed && !_changed.Contains(what)) _changed.Add(what);
+  }
+
+  /// <summary>What the foreign step changed, for example: AcDbLine 2F, the setting CLAYER.</summary>
+  internal string ForeignStep { get; private set; } = string.Empty;
 
   private void StartStep()
   {
     _touched.Clear();
-    _settingChanged = false;
+    _changed.Clear();
   }
 
   internal void CommandEnded(string name)
@@ -453,13 +464,14 @@ internal sealed class UndoRun
       Finish(UndoOutcome.Undone);
       return;
     }
-    if (!ChangedSomething)
+    if (_changed.Count == 0)
     {
       if (Steps < StepLimit) SendUndo();
       else Finish(UndoOutcome.NothingFound);
       return;
     }
     _redoing = true;
+    ForeignStep = string.Join(", ", _changed);
     StartStep();
     Send("_.REDO");
   }
@@ -475,7 +487,7 @@ internal sealed class UndoRun
   /// <summary>The wait ended; a command that still arrives changes the answer no more.</summary>
   internal void GiveUp() => Finish(UndoOutcome.Uncertain);
 
-  private void FinishRedo() => Finish(ChangedSomething ? UndoOutcome.PutBack : UndoOutcome.Uncertain);
+  private void FinishRedo() => Finish(_changed.Count > 0 ? UndoOutcome.PutBack : UndoOutcome.Uncertain);
 
   private void Finish(UndoOutcome outcome)
   {
