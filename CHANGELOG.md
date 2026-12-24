@@ -28,8 +28,8 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 ([record](docs/validation/preview-leftovers-55a73fb-2026-12-24.md)): five properties stay in the open
 drawing after a preview, also when their owner was open for write: `MODAlongCurves` and
 `MODAlongTargetCurves` of a corridor region, `LockToStation` of a sample line, `CurveGroupIndex` and
-`CurveGroupSubEntityIndex` of an alignment's entities. Nothing refuses them yet. Ten other
-kinds kept nothing, or nothing else. The subassembly could not be scanned: reading its properties one after
+`CurveGroupSubEntityIndex` of an alignment's entities. Nothing refuses them yet. Eight other
+kinds kept nothing. The subassembly could not be scanned: reading its properties one after
 another through reflection ended Civil 3D twice, and which one does it is not known. The recipes that read
 subassemblies are not affected as far as their live tests go. The file reads left nothing behind. The
 waiting of the smoke test was needed and worked in one of three real starts. No change of the server, the
