@@ -20,12 +20,10 @@ internal sealed class UndoReport
   internal int LeftErased { get; init; }
   internal IReadOnlyDictionary<string, int>? LeftByType { get; init; }
   internal int Steps { get; init; }
-  /// <summary>Values that are still as the write set them, with what they were.</summary>
-  internal IReadOnlyList<(KeptValue Before, KeptValue Now)> NotRestored { get; init; } = Array.Empty<(KeptValue, KeptValue)>();
-  /// <summary>The write may have changed such a value, and not all could be read to compare them.</summary>
-  internal bool ValuesUnread { get; init; }
+  /// <summary>What Civil 3D's Undo leaves alone, set back by the plugin; null when the write could change none of it.</summary>
+  internal KeptOutcome? Kept { get; init; }
 
-  internal bool Complete => LeftAdded == 0 && LeftErased == 0 && NotRestored.Count == 0 && !ValuesUnread;
+  internal bool Complete => LeftAdded == 0 && LeftErased == 0 && Kept is not { Clean: false };
 
   internal JsonObject ToJson()
   {
@@ -49,12 +47,7 @@ internal sealed class UndoReport
       }
       json["stillPresentTypes"] = types;
     }
-    if (NotRestored.Count > 0)
-    {
-      json["notRestored"] = KeptValues.ToJson(NotRestored);
-      if (NotRestored.Count > KeptValues.MaxListed) json["notRestoredCount"] = NotRestored.Count;
-    }
-    if (ValuesUnread) json["valuesUnread"] = true;
+    Kept?.AddTo(json);
     return json;
   }
 }
@@ -167,7 +160,7 @@ internal static class WriteUndo
             "Read the state back before anything else.");
     }
 
-    var keptNow = write.KeptBefore is { } keptBefore ? await ReadKeptAsync(document, keptBefore.Kinds).ConfigureAwait(false) : null;
+    var kept = write.KeptBefore is { } before ? await SetBackKeptAsync(document, before).ConfigureAwait(false) : null;
     record.Undo = new UndoReport
     {
       WriteId = write.WriteId,
@@ -179,10 +172,7 @@ internal static class WriteUndo
       LeftErased = run.Left.ErasedMissing,
       LeftByType = run.Left.AddedByType,
       Steps = run.Steps,
-      NotRestored = keptNow == null
-        ? Array.Empty<(KeptValue, KeptValue)>()
-        : KeptValues.Differences(write.KeptBefore!, keptNow),
-      ValuesUnread = write.KeptBefore is { } read && !(read.Complete && keptNow is { Complete: true }),
+      Kept = kept,
     };
     if (saveDrawing) await SaveAsync(document, progress, record).ConfigureAwait(false);
     else await ReadStateAfterAsync(record, namedPath).ConfigureAwait(false);
@@ -198,25 +188,28 @@ internal static class WriteUndo
     if ((control & 8) != 0) throw UndoLedger.Refuse("an Undo group is open in Civil 3D.");
   }
 
-  /// <summary>The values that Undo leaves alone, as they are now; null when they could not be read.</summary>
-  private static async Task<KeptValues?> ReadKeptAsync(Document document, KeptKinds kinds)
+  /// <summary>
+  /// The rest of the Undo: what Civil 3D left as the write had set it. Runs
+  /// in the read command, so it adds no Undo step above the writes before.
+  /// </summary>
+  private static async Task<KeptOutcome> SetBackKeptAsync(Document document, KeptValues before)
   {
-    KeptValues? values = null;
+    KeptOutcome? outcome = null;
     try
     {
-      await CivilExecution.RunOnMainThreadAsync(() =>
+      await ModalCommandAdmission.ExecuteAsync(() =>
       {
-        if (ReferenceEquals(App.DocumentManager.MdiActiveDocument, document) && CivilApplication.ActiveDocument is { } civilDocument)
-        {
-          values = KeptValueReader.Read(document.Database, civilDocument, kinds);
-        }
-      }).ConfigureAwait(false);
+        if (!ReferenceEquals(App.DocumentManager.MdiActiveDocument, document)
+          || CivilApplication.ActiveDocument is not { } civilDocument) return;
+        using (document.LockDocument()) outcome = KeptValueReader.SetBack(document.Database, civilDocument, before);
+        UndoWatch.ExpectFollowUp();
+      }, CancellationToken.None, () => false, readOnly: true).ConfigureAwait(false);
     }
     catch (Exception)
     {
-      // The Undo is over; the receipt says that they were not compared.
+      // The Undo itself is over; the receipt says that these values were not looked at.
     }
-    return values;
+    return outcome ?? new KeptOutcome(0, Array.Empty<(KeptValue, KeptValue)>(), Unread: true);
   }
 
   private static async Task ReadStateAfterAsync(ExecutionRecord record, string? namedPath)

@@ -1,20 +1,22 @@
 #!/usr/bin/env node
-// Live check: which parts of a corridor does Civil 3D's Undo leave as the undone write set them?
+// Live check: does an Undo, a preview and a failed script leave a corridor as it was?
 //
 // On 2026-12-24 a write that set a region's target and rebuilt the corridor was taken back with
 // undoWriteId. The built sections were the old ones again, the target was not, and the receipt said
-// "complete". This run finds out when that happens (with a rebuild in the same write, in a write of
-// its own, without one), which settings stay as well, whether the next rebuild builds the undone
-// target, and what a drawing saved after the undo holds when it is opened again.
+// "complete". A preview left its target as well, and the next save wrote it to the file. Since then
+// the plugin sets these values back itself and says so (valuesSetBack, notRestored). The K cases set a
+// target in several ways, with and without a rebuild, the spacing and the extent, undo them, and open a
+// copy of the saved drawing; the P cases are previews and scripts that fail after the change. "left"
+// should be {} in all of them.
 //
 //   npm run build
-//   node scripts/live-checks/undo-leftovers.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only corridor|others] [--reopen no]
+//   node scripts/live-checks/undo-leftovers.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only corridor|others] [--cases breakline,boundary] [--reopen no]
 //   node scripts/live-checks/undo-leftovers.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // The second half (--only others) does the same with one change after another of other kinds, mostly
 // made by a method and not by a property: a design speed, a PVI, bands, breaklines, a corridor surface,
 // a region split in two, a subassembly parameter, a style, a feature line, a point. For each it says
-// whether everything read is as before ("back"), or what is left.
+// whether everything read is as before ("back"), or what is left. --cases runs only the named ones.
 //
 // The simple properties of other objects are looked at by preview-survivors.mjs --undo yes.
 //
@@ -57,8 +59,10 @@ ${owner}.SetTargets(infos);
 const REBUILD = `corridor.Rebuild();
 return corridor.IsOutOfDate;`;
 const DONE = `return corridor.IsOutOfDate;`;
+const FAIL = `throw new InvalidOperationException("on purpose, after the change");`;
 
 const BODIES = {
+  collect: ["query", "for (var i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); } return GC.CollectionCount(2);"],
   styles: ["query", `string First(IEnumerable<ObjectId> ids) => ids.Select(id => Transaction.GetObject(id, OpenMode.ForRead)).OfType<Autodesk.Civil.DatabaseServices.Styles.StyleBase>().Select(s => s.Name).FirstOrDefault();
 var styles = CivilDoc.Styles;
 return new
@@ -97,6 +101,7 @@ var corridorId = CivilDoc.CorridorCollection.Add("$prefix_Corridor", "Axis", Id(
 var corridor = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForWrite);
 corridor.Rebuild();
 return new { corridor = corridor.Handle.ToString(), lane = lane.Name, near = Line(5.0), far = Line(6.0),
+    slot = corridor.Baselines[0].BaselineRegions[0].GetTargets().Cast<SubassemblyTargetInfo>().First(t => t.TargetType.ToString() == "Offset" && t.SubassemblyName == lane.Name).LogicalName,
     slots = corridor.Baselines[0].BaselineRegions[0].GetTargets().Cast<SubassemblyTargetInfo>().Select(t => t.SubassemblyName + "|" + t.TargetType).ToList() };`],
 
   // Found by name, so that it also works in a copy of the drawing.
@@ -141,6 +146,11 @@ ${REBUILD}`],
   endAndRebuild: ["write", `${OPEN}region.EndStation = region.EndStation - 20;
 region.AddStation(region.StartStation + 7.5, "MCP");
 ${REBUILD}`],
+  targetAndFail: ["write", `${OPEN}${TARGET('Id("$line")')}corridor.Rebuild();
+${FAIL}`],
+  midOrdinateAndFail: ["write", `${OPEN}setting.MODAlongCurves += 0.05;
+setting.MODAlongTargetCurves += 0.05;
+${FAIL}`],
   // Back to the first state of all cases.
   reset: ["write", `${OPEN}${TARGET("")}corridor.Description = @"$text";
 region.Name = "$region";
@@ -264,7 +274,7 @@ const options = { reopen: "yes" };
 for (let index = 2; index < process.argv.length; index += 2) {
   const [key, value] = [process.argv[index], process.argv[index + 1]];
   if (key === "--port") options.port = Number(value);
-  else if (["--drawing", "--out", "--only", "--reopen", "--bodies"].includes(key) && value) options[key.slice(2)] = value;
+  else if (["--drawing", "--out", "--only", "--cases", "--reopen", "--bodies"].includes(key) && value) options[key.slice(2)] = value;
   else throw new Error(`Unknown option ${key} ${value ?? ""}`);
 }
 if (options.bodies) {
@@ -275,6 +285,8 @@ if (options.bodies) {
   process.exit(0);
 }
 if (!Number.isInteger(options.port)) throw new Error("--port is required.");
+const unknown = (options.cases?.split(",") ?? []).filter((name) => !OTHERS[name]);
+if (unknown.length > 0) throw new Error(`Unknown case ${unknown.join(", ")}; known: ${Object.keys(OTHERS).join(", ")}`);
 if (!options.drawing || !isFixturePath(options.drawing)) throw new Error("--drawing must be a mcp_smoke*.dwg file.");
 options.out ??= path.join(os.tmpdir(), "c3dmcp-undo-leftovers", STAMP);
 fs.mkdirSync(options.out, { recursive: true });
@@ -333,6 +345,16 @@ async function undone(id, writes, inputs = {}) {
   const after = await state();
   print(id, { changed: differences(before, between), left: differences(before, after), undo });
 }
+/** A preview, or a script that fails: the drawing should be as before, and the receipt should say what was done for it. */
+async function rolledBack(id, args) {
+  const before = await state();
+  const started = Date.now();
+  const reply = await call("civil3d_execute", { ...args, description: `Undo leftovers: ${id}` });
+  const ms = Date.now() - started;
+  const { valuesSetBack, notRestored, valuesUnread, changes, dbmodBefore, dbmodAfter } = reply.receipt ?? {};
+  print(id, { left: differences(before, await state()), ...(reply.isError ? { error: `${reply.error.code}: ${reply.error.message}`.slice(0, 200) } : {}),
+    valuesSetBack, notRestored, valuesUnread, rolledBack: changes?.rolledBack, dbmod: [dbmodBefore, dbmodAfter], ms });
+}
 async function reset(id, first) {
   await write("reset", { text: first.corridorText ?? "", region: first.regionName, end: first.end, tangents: first.tangents, rule: first.options.split("|")[0],
     highLow: first.points.split("|")[3].toLowerCase(), midOrdinate: first.midOrdinate, midOrdinateTargets: first.midOrdinateTargets });
@@ -379,7 +401,8 @@ async function otherCases() {
     const result = await call("civil3d_query", { code: fill(BODIES[`read-${name}`][1], { ...made, prefix: PREFIX }) });
     return result.isError ? `${result.error.code}: ${result.error.message}`.slice(0, 200) : result.data;
   };
-  for (const name of Object.keys(OTHERS)) {
+  for (const name of options.cases?.split(",") ?? Object.keys(OTHERS)) {
+    console.log(`... ${name}`);
     const id = `M ${name}`;
     const before = await look(name);
     const written = await call("civil3d_execute", { code: fill(BODIES[`change-${name}`][1], { ...made, prefix: PREFIX }), description: `Undo leftovers: ${name}` });
@@ -392,6 +415,9 @@ async function otherCases() {
     const after = await look(name);
     const undo = reply.isError ? `${reply.error.code}: ${reply.error.message}` : reply.receipt?.undo;
     print(id, before === between ? { changedNothing: before, undo } : before === after ? { back: true, undo } : { back: false, before, between, after, undo });
+    // Civil 3D ended here once while .NET cleaned up an object that was gone. Cleaning up after every
+    // case shows which one leaves such an object behind.
+    await query("collect");
     if (reply.isError && before !== between && reply.error.code !== "CIVIL3D.UNDO_FAILED") throw new StopRun(`${name}: the write could not be undone and is still in the drawing.`);
   }
 }
@@ -432,10 +458,22 @@ async function corridorCases(road, first) {
   await undone("K10 a rebuild alone", [["rebuild"]]);
   await reset("K10", first);
 
-  // A preview of the same write, for comparison.
-  const beforePreview = await state();
-  await write("targetAndRebuild", near, { preview: true });
-  print("K11 a preview of a target with its rebuild", { left: differences(beforePreview, await state()) });
+  // Previews, and scripts that fail after the change.
+  const slot = { corridorHandle: road.corridor, logicalName: road.slot, targetType: "Offset", subassemblyName: road.lane, regionNamePattern: "*", rebuild: true };
+  const body = (name, values) => ({ code: fill(BODIES[name][1], { ...made, prefix: PREFIX, ...values }) });
+  const preview = (skill, params) => ({ ...(typeof skill === "string" ? { skill, params } : skill), preview: true });
+  await rolledBack("P1 preview: a target with its rebuild", preview(body("targetAndRebuild", near)));
+  await rolledBack("P2 preview: a target, no rebuild", preview(body("target", near)));
+  await rolledBack("P3 preview: the recipe sets a target", preview("set_corridor_region_targets", { ...slot, targetHandles: [road.near] }));
+  await rolledBack("P4 failed script: a target with its rebuild", body("targetAndFail", near));
+  await rolledBack("P5 failed script: both mid-ordinate distances", body("midOrdinateAndFail"));
+  await reset("P5", first);
+  await write("targetAndRebuild", near);
+  await rolledBack("P6 preview: a target taken away", preview(body("clearAndRebuild")));
+  await rolledBack("P7 preview: another target in place of one", preview(body("targetAndRebuild", far)));
+  await rolledBack("P8 preview: the recipe takes the target away", preview("set_corridor_region_targets", { ...slot, mode: "clear" }));
+  await rolledBack("P9 preview: a second target beside it", preview("set_corridor_region_targets", { ...slot, mode: "add", targetHandles: [road.far], targetToOption: "Farthest" }));
+  await reset("P9", first);
 
   // Saved with the undone write in it, then undone and saved again; a copy is opened to see what the file holds.
   await pause(4000);

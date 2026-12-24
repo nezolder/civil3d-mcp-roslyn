@@ -30,17 +30,29 @@ public sealed class RpcTcpServer
   public void Stop() { }
 }
 
-/// <summary>Stands in for the reader of corridor targets and the like; a test says what the drawing holds.</summary>
+/// <summary>
+/// Stands in for the reader of corridor targets and the like. A test says
+/// what the drawing holds at each reading: before the call, after it was
+/// taken back, and after the values were set back.
+/// </summary>
 internal static class KeptValueReader
 {
-  public static Func<KeptValues>? Values { get; set; }
-  public static List<KeptKinds> Asked { get; } = new();
+  public static Queue<KeptValues> Readings { get; } = new();
+  public static List<string> Calls { get; } = new();
 
   internal static KeptValues Read(
     Autodesk.AutoCAD.DatabaseServices.Database database, Autodesk.Civil.ApplicationServices.CivilDocument civilDocument, KeptKinds kinds)
   {
-    Asked.Add(kinds);
-    return Values!();
+    Calls.Add($"read {kinds}, transactions {database.TransactionManager.ActiveCount}");
+    return Readings.Dequeue();
+  }
+
+  internal static KeptOutcome SetBack(
+    Autodesk.AutoCAD.DatabaseServices.Database database, Autodesk.Civil.ApplicationServices.CivilDocument civilDocument, KeptValues before)
+  {
+    Calls.Add($"set back {before.Kinds}, transactions {database.TransactionManager.ActiveCount}, "
+      + $"locks {Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument!.ActiveLockCount}");
+    return KeptValues.Outcome(before, Readings.Dequeue(), Readings.Dequeue());
   }
 }
 

@@ -236,66 +236,109 @@ internal static partial class PluginCoreTests
     Assert(drawing.Present.SetEquals([1L, 2, 3, 4, 5]), "both writes are gone");
   }
 
+  private static KeptValue KeptTargets(params string[] handles)
+    => new("70FD", "Road", "guid/2/Lane/Offset", "baseline 1, region 1 (Main), slot 2 (Lane, Offset)", "targets", handles, IsList: true);
+
+  private static KeptValue KeptSpacing(string value) => new("70FD", "Road", "guid", "baseline 1, region 1 (Main)", "MODAlongCurves", [value]);
+
+  private static KeptValues Kept(params KeptValue[] items) => new(KeptKinds.CorridorRegions, items, Complete: true);
+
+  private static void SetKeptReadings(params KeptValues[] readings)
+  {
+    KeptValueReader.Calls.Clear();
+    KeptValueReader.Readings.Clear();
+    foreach (var reading in readings) KeptValueReader.Readings.Enqueue(reading);
+  }
+
+  private const string TargetScript = "region.SetTargets(infos);";
+
   /// <summary>Seen live: after the Undo of a new corridor target the corridor is the old one and its target is not.</summary>
   private static async Task UndoKeptValuesAsync()
   {
-    KeptValue Targets(params string[] handles)
-      => new("70FD", "Road", "baseline 1, region 1 (Main), slot 2 (Lane, Offset)", "targets", handles, IsList: true);
-    KeptValue Spacing(string value) => new("70FD", "Road", "baseline 1, region 1 (Main)", "MODAlongCurves", [value]);
-    KeptValues All(params KeptValue[] items) => new(KeptKinds.CorridorRegions, items, Complete: true);
-
-    // before the write, after its Undo -> notRestored, valuesUnread
-    var gone = new KeptValue("70FE", "New", "baseline 1, region 1 (Main)", "MODAlongCurves", ["1"]);
-    foreach (var (before, after, left, unread) in new[]
+    var gone = new KeptValue("70FE", "New", "guid", "baseline 1, region 1 (Main)", "MODAlongCurves", ["1"]);
+    // before the write, after its Undo, after setting back -> valuesSetBack, notRestored, valuesUnread
+    foreach (var (before, found, now, setBack, left, unread) in new[]
     {
-      (All(Targets(), Spacing("0.2")), All(Targets("7101"), Spacing("0.2")), 1, false),
-      (All(Targets("7101", "7142"), Spacing("0.2")), All(Targets("7142"), Spacing("0.5")), 2, false),
-      (All(Targets("7101"), Spacing("0.2")), All(Targets("7101"), Spacing("0.2")), 0, false),
-      (All(gone, Spacing("0.2")), All(Spacing("0.2")), 0, false),
-      (All(Spacing("0.2")) with { Complete = false }, All(Spacing("0.2")), 0, true),
-      (All(Spacing("0.2")), All(Spacing("0.5")) with { Complete = false }, 1, true),
+      (Kept(KeptTargets(), KeptSpacing("0.2")), Kept(KeptTargets("7101"), KeptSpacing("0.2")), Kept(KeptTargets(), KeptSpacing("0.2")), 1, 0, false),
+      (Kept(KeptTargets(), KeptSpacing("0.2")), Kept(KeptTargets("7101"), KeptSpacing("0.5")), Kept(KeptTargets("7101"), KeptSpacing("0.2")), 1, 1, false),
+      (Kept(KeptTargets("7101", "7142")), Kept(KeptTargets("7142")), Kept(KeptTargets("7142")), 0, 1, false),
+      (Kept(KeptTargets("7101")), Kept(KeptTargets("7101")), Kept(KeptTargets("7101")), 0, 0, false),
+      (Kept(gone, KeptSpacing("0.2")), Kept(KeptSpacing("0.2")), Kept(KeptSpacing("0.2")), 0, 0, false),
+      (Kept(KeptSpacing("0.2")) with { Complete = false }, Kept(KeptSpacing("0.2")), Kept(KeptSpacing("0.2")), 0, 0, true),
+      (Kept(KeptSpacing("0.2")), Kept(KeptSpacing("0.5")), Kept(KeptSpacing("0.2")) with { Complete = false }, 1, 0, true),
     })
     {
       var drawing = StartUndoTest();
-      KeptValueReader.Asked.Clear();
-      KeptValueReader.Values = () => before;
-      var id = (await WriteStepAsync(() => drawing.Step(modify: [4]), code: "region.SetTargets(infos);"))["writeId"]!.GetValue<string>();
-      KeptValueReader.Values = () => after;
+      SetKeptReadings(before, found, now);
+      var id = (await WriteStepAsync(() => drawing.Step(modify: [4]), code: TargetScript))["writeId"]!.GetValue<string>();
       var answer = await UndoAsync(id);
       var undo = answer["receipt"]!["undo"]!;
       var complete = left == 0 && !unread;
       Assert(undo["complete"]!.GetValue<bool>() == complete && answer["result"]!["undone"]!.GetValue<bool>() == complete
-        && (undo["notRestored"]?.AsArray().Count ?? 0) == left && (undo["valuesUnread"] != null) == unread
-        && undo["reverted"]!.GetValue<int>() == 1, $"what stays is named, got {undo.ToJsonString()}");
-      Assert(KeptValueReader.Asked.SequenceEqual([KeptKinds.CorridorRegions, KeptKinds.CorridorRegions]), "read before the write and after the Undo");
-      if (left != 1 || unread) continue;
+        && (undo["valuesSetBack"]?.GetValue<int>() ?? 0) == setBack && (undo["notRestored"]?.AsArray().Count ?? 0) == left
+        && (undo["valuesUnread"] != null) == unread && undo["reverted"]!.GetValue<int>() == 1, $"what stays is named, got {undo.ToJsonString()}");
+      Assert(KeptValueReader.Calls.SequenceEqual(["read CorridorRegions, transactions 1", "set back CorridorRegions, transactions 0, locks 1"]),
+        $"read before the script and set back after the Undo, got {string.Join("; ", KeptValueReader.Calls)}");
+      if (left == 0 || setBack == 0) continue;
       Assert(undo["notRestored"]![0]!.ToJsonString() == """
         {"handle":"70FD","name":"Road","place":"baseline 1, region 1 (Main), slot 2 (Lane, Offset)","setting":"targets","before":[],"now":["7101"]}
         """.Trim(), $"both values are given, got {undo.ToJsonString()}");
     }
 
-    // A long list is cut and counted.
-    var many = Enumerable.Range(0, 30).Select(i => Spacing("1") with { Handle = i.ToString("X", CultureInfo.InvariantCulture) }).ToArray();
-    var report = new UndoReport
-    {
-      WriteId = "1", NotRestored = KeptValues.Differences(All(many), All(many.Select(item => item with { Value = ["2"] }).ToArray())),
-    }.ToJson();
-    Assert(report["notRestored"]!.AsArray().Count == KeptValues.MaxListed && report["notRestoredCount"]!.GetValue<int>() == 30
-      && report["notRestored"]![0]!["before"]!.GetValue<string>() == "1", "a long list is cut and counted");
+    // The write below it can still be undone: setting values back is no step of its own.
+    var two = StartUndoTest();
+    var first = (await WriteStepAsync(() => two.Step(add: 1)))["writeId"]!.GetValue<string>();
+    SetKeptReadings(Kept(KeptTargets()), Kept(KeptTargets("7101")), Kept(KeptTargets()));
+    var second = (await WriteStepAsync(() => two.Step(modify: [5]), code: TargetScript))["writeId"]!.GetValue<string>();
+    Assert((await UndoAsync(second))["result"]!["undone"]!.GetValue<bool>() && (await UndoAsync(first))["result"]!["undone"]!.GetValue<bool>(),
+      "both writes are undone");
 
-    // No other write pays for the reading, and a preview has no Undo.
-    var plain = StartUndoTest();
-    KeptValueReader.Asked.Clear();
-    await WriteStepAsync(() => plain.Step(modify: [4]));
-    var preview = JsonNode.Parse(CreateGuardedWriteRequest("undo-preview", "region.SetTargets(infos);"))!;
-    preview["params"]!["preview"] = true;
-    AssertResult(await SendAsync(preview.ToJsonString()), "ok");
-    AssertResult(await SendAsync(CreateRequest("undo-query", readOnly: true, code: "region.SetTargets(infos);")), "ok");
-    Assert(KeptValueReader.Asked.Count == 0, "nothing was read");
+    // A long list is cut and counted.
+    var many = Enumerable.Range(0, 30).Select(i => KeptSpacing("1") with { Handle = i.ToString("X", CultureInfo.InvariantCulture) }).ToArray();
+    var changed = Kept(many.Select(item => item with { Value = ["2"] }).ToArray());
+    var report = new UndoReport { WriteId = "1", Kept = KeptValues.Outcome(Kept(many), changed, changed) }.ToJson();
+    Assert(report["notRestored"]!.AsArray().Count == KeptOutcome.MaxListed && report["notRestoredCount"]!.GetValue<int>() == 30
+      && report["notRestored"]![0]!["before"]!.GetValue<string>() == "1", "a long list is cut and counted");
+    KeptValueReader.Readings.Clear();
+  }
+
+  /// <summary>Seen live: a corridor target set in a preview stayed in the open drawing and went into the next save.</summary>
+  private static async Task KeptValuesAfterRollbackAsync()
+  {
+    var clean = Kept(KeptTargets());
+    var changed = Kept(KeptTargets("7101"));
+    foreach (var (preview, now) in new[] { (true, clean), (true, changed), (false, clean), (false, changed) })
+    {
+      ResetEnvironment();
+      ClearSafetyFiles();
+      // The write marks the drawing as modified; the mark goes only when nothing was left.
+      SetKeptReadings(clean, changed, now);
+      var request = JsonNode.Parse(CreateGuardedWriteRequest("kept", TargetScript))!;
+      request["params"]!["preview"] = preview;
+      if (!preview) RoslynExecutor.Handler = (_, _) => throw new InvalidOperationException("the script failed after SetTargets");
+      var answer = JsonNode.Parse(await SendAsync(request.ToJsonString()))!;
+      Assert((answer["error"] == null) == preview, $"only the failed script is an error, got {answer.ToJsonString()}");
+      var receipt = answer["receipt"] ?? answer["error"]!["data"]!["receipt"]!;
+      var left = ReferenceEquals(now, changed);
+      Assert((receipt["valuesSetBack"] != null) == !left && (receipt["notRestored"] != null) == left
+        && receipt["changes"]!["rolledBack"]!.GetValue<bool>() == !left, $"a rollback says what stayed, got {receipt.ToJsonString()}");
+      Assert(KeptValueReader.Calls.SequenceEqual(["read CorridorRegions, transactions 1", "set back CorridorRegions, transactions 0, locks 1"]),
+        $"set back after the transaction is gone and under the lock, got {string.Join("; ", KeptValueReader.Calls)}");
+    }
+
+    // No other call pays for the reading, nor does a committed write set anything back.
+    ResetEnvironment();
+    SetKeptReadings(clean);
+    AssertResult(await SendAsync(CreateGuardedWriteRequest("kept-write", TargetScript)), "ok");
+    Assert(KeptValueReader.Calls.Count == 1, "a committed write only reads");
+    KeptValueReader.Calls.Clear();
+    AssertResult(await SendAsync(CreateGuardedWriteRequest("kept-plain", "body")), "ok");
+    AssertResult(await SendAsync(CreateRequest("kept-query", readOnly: true, code: TargetScript)), "ok");
+    Assert(KeptValueReader.Calls.Count == 0, "nothing was read");
     Assert(KeptValues.KindsIn("line.LockToStation = true; p.CurveGroupIndex = \"1\";") == (KeptKinds.SampleLines | KeptKinds.AlignmentEntities)
-      && KeptValues.KindsIn("s.MODAlongCurves = 1;") == KeptKinds.CorridorRegions && KeptValues.KindsIn("corridor.Rebuild();") == KeptKinds.None,
+      && KeptValues.KindsIn("s.MODAlongCurves = 1;") == KeptKinds.CorridorRegions
+      && KeptValues.KindsIn("((Corridor)x).Rebuild();") == KeptKinds.CorridorRegions && KeptValues.KindsIn("surface.Rebuild();") == KeptKinds.None,
       "the script's text says what may be changed");
-    KeptValueReader.Values = null;
   }
 
   private static async Task UndoSaveFailureAsync()
