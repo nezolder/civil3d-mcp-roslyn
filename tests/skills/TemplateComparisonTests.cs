@@ -90,7 +90,7 @@ namespace Autodesk.Civil.DatabaseServices.Styles
   public sealed class LabelStyleBlockComponent : LabelStyleComponent
   {
     public LabelStyleBlockComponent Block => this;
-    public Setting<string> BlockName { get; } = new("");
+    public Setting<string> BlockName => throw new OperationCanceledException("This read can end Civil 3D.");
     public Setting<double> BlockHeight { get; } = new(0);
     public Setting<Color> Color { get; } = new(new Color(ColorMethod.ByLayer));
   }
@@ -369,6 +369,7 @@ namespace RecipeFixtures
           var db = own ? model.Database : template;
           var style = Put(db, owner, new LabelStyle { Name = name });
           Put(db, style.Texts, new LabelStyleTextComponent { Name = "Pont", Contents = new(text) });
+          Put(db, style.Texts, new LabelStyleBlockComponent { Name = "Jel" });
           return style;
         }
         input["parts"] = new[] { "labelStyles" };
@@ -380,6 +381,7 @@ namespace RecipeFixtures
         Check((int?)labels["findingTotal"] == 1 && (string?)labels["rows"]![0]!["name"] == "Pontok > Magasság" &&
           (string?)labels["rows"]![0]!["differences"]![0]!["setting"] == "text.Pont.contents" &&
           (string?)labels["rows"]![0]!["differences"]![0]!["template"] == "<[Elev(P3)]>", "child label text");
+        Check((string?)labels["notCompared"]![0] == "name of the block in label styles", "a block name is never read");
 
         // Object layers, units and the remaining tables.
         model.CivilDoc.ObjectLayers[SettingsObjectLayerType.Surface] = new("0", "Suffix", "-*");

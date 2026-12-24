@@ -16,7 +16,7 @@ Civil 3D API operations are allowed in `civil3d_execute`. What a call may *chang
 - `SampleLineGroup.GetSectionSources()` and `Point.IsHidden` (the points of a subassembly) need their owner opened for write; on one opened for read Civil 3D closes with a fatal `eNotOpenForWrite`. A query refuses them. The same script runs in `civil3d_execute`, where `preview: true` keeps nothing, unless the script opened the owner `ForRead`.
 - `IsEditable` of a profile ends Civil 3D with an access violation, however the profile is opened; every call refuses it. So does `Feature.IsEditableFeature(id)`, which is refused for every object because an id does not tell its kind. An alignment and a feature line have the same property, and there it is allowed and was read without trouble.
 
-One more is known and not refused, because it depends on the drawing: a display component that a very old style does not have yet (`GetDisplayStylePlan(ProfileViewDisplayStyleType.GridAtHGP)` of a profile view style from 2003). `compare_with_template` leaves it out.
+Two more are known and not refused, because they depend on the drawing and work in most: `GetDisplayStylePlan(ProfileViewDisplayStyleType.GridAtHGP)` of a profile view style (one from 2003 ended Civil 3D) and `Block.BlockName.Value` of a label style's block component. `compare_with_template` leaves both out.
 
 They came up in [live checks](validation/script-guard-671b3ec-2026-12-24.md); more such members may exist. A read through reflection is not seen by the check.
 

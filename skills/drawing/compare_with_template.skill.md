@@ -264,8 +264,7 @@ void LabelSettings(Autodesk.Civil.DatabaseServices.Styles.LabelStyle style, Sort
                     Setting(v, key + ".visible", () => line.General.Visible.Value);
                     break;
                 case Autodesk.Civil.DatabaseServices.Styles.LabelStyleBlockComponent block:
-                    nameSettings.Add(key + ".block");
-                    Setting(v, key + ".block", () => block.Block.BlockName.Value);
+                    // Not BlockName: where a component has no block, reading the name can end Civil 3D; no error can be caught.
                     Setting(v, key + ".height", () => block.Block.BlockHeight.Value);
                     Setting(v, key + ".color", () => ColorText(block.Block.Color.Value));
                     Setting(v, key + ".visible", () => block.General.Visible.Value);
@@ -505,6 +504,9 @@ var drawing = Read(Database, CivilDoc, Transaction, "drawing");
 
 var found = new List<(string family, string kind, string name, List<object> differences)>();
 var summary = new List<object>();
+var notCompared = new List<string>();
+if (compareContents && drawing.TryGetValue("profileView", out var views) && views.Count > 0) notCompared.Add("profileView plan.GridAtHGP");
+if (compareContents && drawing.Any(f => f.Key.StartsWith("label.", StringComparison.Ordinal) && f.Value.Count > 0)) notCompared.Add("name of the block in label styles");
 foreach (var family in drawing.Keys)
 {
     var mine = drawing[family];
@@ -566,7 +568,7 @@ return new
     success = true, status = unreadable.Count > 0 ? "partial" : found.Count > 0 ? "differences" : "matches",
     drawing = new { databaseFilename = Database.Filename, fingerprintGuid = Database.FingerprintGuid, storage = DrawingFile == null ? "active" : "saved" },
     template = new { path = file.FullName, lastWriteUtc = file.LastWriteTimeUtc.ToString("o"), fingerprintGuid = templateFingerprint },
-    parts, contentsCompared = compareContents, notCompared = compareContents && drawing.TryGetValue("profileView", out var views) && views.Count > 0 ? new[] { "profileView plan.GridAtHGP" } : null, totals, summary, unreadable = unreadable.Count > 0 ? unreadable : null,
+    parts, contentsCompared = compareContents, notCompared = notCompared.Count > 0 ? notCompared : null, totals, summary, unreadable = unreadable.Count > 0 ? unreadable : null,
     layerUse = used == null ? null : new { objectsRead, complete = countComplete },
     findingTotal = selected.Count, rowOffset, rowsDelivered = rows.Count,
     nextRowOffset = rowOffset < selected.Count - rows.Count ? rowOffset + rows.Count : (int?)null, rows
@@ -578,7 +580,8 @@ return new
 - Start with `parts: ["layers"]` or one or two `families`; the whole comparison of a large template reads thousands of settings. `summary` gives the counts for every family, `rows` the findings in pages. `kinds: ["different"]` leaves out names that exist on one side only.
 - `extra` is only in the drawing, `missing` is only in the template. Neither is an error by itself: a drawing may have its own layers, and unused styles may have been purged. For an extra layer `objects` counts what lies on it in model space and on the sheets (not inside block definitions). Layers and styles that come from xrefs are left out.
 - `different` lists the settings with both values, at most 12 per item (`differenceCount` has them all). For a Civil 3D style each display component is one setting, such as `plan.MajorContour`, with its visibility, layer, color, linetype and lineweight. For a label style each component is listed with its contents, text height, color and visibility.
-- Not every setting is covered. Of a dimension style the main sizes, units, text position and colors are compared. Styles outside the families with display components (band sets, code sets, parts lists, quantity criteria and the like) are compared by name only, so an equal name there does not prove equal contents. `notCompared` names the one display component that is left out, the grid at horizontal geometry points of a profile view style: in a style older than that component, reading it ended Civil 3D 2025. Another component could be missing in the same way from a very old template that was not tried yet, so save open work before the first comparison with one. Use `code_set_style_inventory` for the entries of a code set style.
+- Not every setting is covered. Of a dimension style the main sizes, units, text position and colors are compared. Styles outside the families with display components (band sets, code sets, parts lists, quantity criteria and the like) are compared by name only, so an equal name there does not prove equal contents. Use `code_set_style_inventory` for the entries of a code set style.
 - Label and band style names follow the language of the template. Civil 3D style names are compared exactly, layers and other AutoCAD names without regard to case, also where a setting names one. A child label style is listed as `Parent > Child`.
+- `notCompared` names two settings that are never read, because reading them ended Civil 3D 2025 on Autodesk's own old tutorial drawings: the grid at horizontal geometry points of a profile view style, and the name of the block in a label style (its height, color and visibility are compared). A very old template could hold another gap of this kind, so save open work before the first comparison with one.
 - `partial` means that some items could not be read; `unreadable` counts them by side and family. A missing name of such a family is then not proven.
 - Nothing is changed: the template is read into a separate database with shared access. To bring a style over, a write of its own is needed.
