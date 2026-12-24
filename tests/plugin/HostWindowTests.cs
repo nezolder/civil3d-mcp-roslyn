@@ -51,6 +51,44 @@ internal static partial class PluginCoreTests
     return Task.CompletedTask;
   }
 
+  private static Task WindowQuestionsAsync()
+  {
+    var (first, second) = (new IntPtr(1), new IntPtr(2));
+    var asked = 0;
+    Func<WindowContent?> answer = () => new WindowContent("Step 1", ["Next"]);
+    using var release = new ManualResetEventSlim();
+    WindowQuestions Asking(TimeSpan wait, TimeSpan fresh) => new(_ =>
+    {
+      Interlocked.Increment(ref asked);
+      return answer();
+    }, wait, fresh);
+
+    var kept = Asking(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(5));
+    Assert(kept.Ask(first, "Setup")?.Text == "Step 1" && kept.Ask(first, "Setup")?.Text == "Step 1" && asked == 1,
+      "an answer serves again for a moment");
+    Assert(kept.Ask(second, "Setup")?.Text == "Step 1" && asked == 2, "another window is asked for itself");
+
+    var again = Asking(TimeSpan.FromSeconds(10), TimeSpan.Zero);
+    answer = () => throw new InvalidOperationException("not ready");
+    Assert(again.Ask(first, "Setup") == null, "a failed question has no answer");
+    answer = () => new WindowContent("Step 1", ["Next"]);
+    Assert(again.Ask(first, "Setup")?.Text == "Step 1", "and is asked again");
+    answer = () => new WindowContent("Step 2", ["Finish"]);
+    Assert(again.Ask(first, "Setup") is { Text: "Step 2" } changed && changed.Buttons.SequenceEqual(["Finish"]),
+      "a dialog that changed its text and buttons is read anew");
+
+    var stuck = Asking(TimeSpan.FromMilliseconds(50), TimeSpan.Zero);
+    answer = () => new WindowContent("Step 1", ["Next"]);
+    for (var i = 0; i < 100 && stuck.Ask(first, "Setup") == null; i++) Thread.Sleep(20);
+    answer = () => { release.Wait(); return null; };
+    asked = 0;
+    Assert(stuck.Ask(first, "Setup")?.Text == "Step 1" && stuck.Ask(first, "Setup")?.Text == "Step 1",
+      "a window that does not answer still shows what it said before");
+    Assert(stuck.Ask(second, "Other") == null && asked <= 1, "no second question starts while one is open");
+    release.Set();
+    return Task.CompletedTask;
+  }
+
   private static async Task BlockingWindowInRepliesAsync()
   {
     ResetEnvironment();

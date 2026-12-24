@@ -78,6 +78,7 @@ internal static partial class PluginCoreTests
       ("idempotency survives a native completion fault after commit and save", PostCommitFailureKeepsKeyAsync),
       ("idempotency blocks replay after an uncertain commit", UncertainCommitKeepsKeyAsync),
       ("the window that waits for the user is told from palettes and helpers", HostWindowChoiceAsync),
+      ("an open window is asked again for its text, one question at a time", WindowQuestionsAsync),
       ("health and the start timeout name the window or the question that holds Civil 3D", BlockingWindowInRepliesAsync),
       ("explicit rejection prevents commit, save, switch and key consumption", RejectWriteAsync),
       ("keyed write status outside the Civil queue", KeyedWriteStatusAsync),
