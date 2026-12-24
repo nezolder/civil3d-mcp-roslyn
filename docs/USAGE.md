@@ -47,8 +47,8 @@ of `action: "guide"`: `drawing`, `csharp` (before new C#), `civil`, `corridors`,
   it does not match), `operationInProgress` and `queueDepth`. It runs no command in Civil 3D, so
   it does not disturb an instance somebody else is working in.
 - `activeDrawing` includes cached `dbmod` (0 means clean at `observedAtUtc`; `dbmodMeaning` names
-  bits other than 1, objects, such as `view`), `activeCommand` (`null` when idle or unknown) and the
-  `commandPrompt` it waits with. Use `requireClean: true` to check again in a write that needs a clean drawing.
+  bits other than 1, objects, such as `view`), `activeCommand` (`null` when idle or unknown).
+  Use `requireClean: true` to check again in a write that needs a clean drawing.
 - `blockingWindow` (title, text, buttons) is a dialog that stops Civil 3D; see topic `errors`.
 - `otherOpenDrawings` lists the other drawings open in that instance (`databaseFilename`,
   `fingerprintGuid`), as of the same look; missing from an older build. `isReadOnly: true` marks
@@ -218,7 +218,7 @@ server never repeats a call by itself.
   `CIVIL3D.CANCELLED` after sending and the MCP client's own timeout mean `unknown`. The operation
   may still be running or committed.
 - `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` means nothing started within 15 seconds. The message, and
-  `blockingWindow` in `status`, name the dialog or command in the way. Tell the user what it asks;
+  `blockingWindow` in `status`, name the dialog or command in the way. Tell the user which it is;
   the answer is theirs, so never press its buttons yourself.
 
 ### Uncertain outcome

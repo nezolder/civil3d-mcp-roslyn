@@ -229,17 +229,16 @@ test("status names the window Civil 3D waits in and the last write, and stays si
     undoable: true, reason: null,
   };
   const window = { title: "Options", text: null, buttons: ["OK", "Cancel"], certain: true };
-  const drawing = { databaseFilename: "C:\\Projects\\First.dwg", fingerprintGuid: "{A}", dbmod: 0, activeCommand: null, commandPrompt: null };
+  const drawing = { databaseFilename: "C:\\Projects\\First.dwg", fingerprintGuid: "{A}", dbmod: 0, activeCommand: null };
   const read = async (fields) =>
     JSON.parse((await readStatus(async () => [instance({ pluginBuild: { ...SERVER_BUILD, dirty: false }, ...fields })])).content[0].text);
 
   const blocked = await read({
-    activeDrawing: { ...drawing, activeCommand: "OPTIONS", commandPrompt: "Command:" }, blockingWindow: window, notResponding: false, lastWrite,
+    activeDrawing: { ...drawing, activeCommand: "OPTIONS" }, blockingWindow: window, notResponding: false, lastWrite,
   });
   const [shown] = blocked.instances;
   assert.deepEqual(shown.blockingWindow, window);
   assert.equal("notResponding" in shown, false);
-  assert.equal(shown.activeDrawing.commandPrompt, "Command:");
   assert.deepEqual(shown.lastWrite, { writeId: lastWrite.writeId, description: "Add lines", undoable: true });
   const warning = blocked.warnings.find((text) => text.includes('"Options"'));
   assert.match(warning, /is stopped by "Options" \(buttons: OK, Cancel\)/);
@@ -254,7 +253,6 @@ test("status names the window Civil 3D waits in and the last write, and stays si
 
   const quiet = await read({ activeDrawing: drawing, blockingWindow: null, notResponding: false, lastWrite: null });
   for (const field of ["blockingWindow", "notResponding", "lastWrite"]) assert.equal(field in quiet.instances[0], false);
-  assert.equal("commandPrompt" in quiet.instances[0].activeDrawing, false);
 });
 
 test("the default status is compact and keeps what a call is decided on", async () => {

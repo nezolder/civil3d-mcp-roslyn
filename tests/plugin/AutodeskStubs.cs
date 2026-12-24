@@ -457,7 +457,6 @@ namespace Autodesk.AutoCAD.ApplicationServices
     /// <summary>The commands holding the command line, as the CMDNAMES variable gives them.</summary>
     public static string CmdNames { get; set; } = string.Empty;
     /// <summary>The last line on the command line.</summary>
-    public static string LastPrompt { get; set; } = string.Empty;
     /// <summary>1: Undo is on; 8: a group is open.</summary>
     public static int UndoCtl { get; set; } = 1 | 4;
     public static Window MainWindow { get; } = new();
@@ -468,7 +467,6 @@ namespace Autodesk.AutoCAD.ApplicationServices
         "DWGTITLED" => DwgTitled,
         "DBMOD" => DbMod,
         "CMDNAMES" => CmdNames,
-        "LASTPROMPT" => LastPrompt,
         "UNDOCTL" => UndoCtl,
         _ => throw new InvalidOperationException($"Unsupported test system variable: {name}"),
       };

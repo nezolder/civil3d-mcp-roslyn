@@ -7,16 +7,14 @@ namespace Civil3DMcpPlugin;
 /// Identity of the drawing that was active when it was last looked at, with
 /// its modified mark (DBMOD) and the command that held the command line then.
 /// Dbmod is null when it could not be read; ActiveCommand is null when no
-/// command was active. CommandPrompt is what that command last wrote to the
-/// command line, normally the question it waits with.
+/// command was active.
 /// </summary>
 internal sealed record ActiveDrawingSnapshot(
   string DatabaseFilename,
   string FingerprintGuid,
   DateTimeOffset ObservedAtUtc,
   int? Dbmod = null,
-  string? ActiveCommand = null,
-  string? CommandPrompt = null);
+  string? ActiveCommand = null);
 
 /// <summary>A drawing open in this Civil 3D, as seen in the same look.</summary>
 internal sealed record OpenDrawingSnapshot(
@@ -117,15 +115,13 @@ internal static class ActiveDrawingTracker
         var fingerprint = database.FingerprintGuid?.ToString() ?? string.Empty;
         var dbmod = ReadDbmod();
         var activeCommand = ReadActiveCommand();
-        var commandPrompt = activeCommand == null ? null : ReadCommandPrompt();
         drawing = previous?.Drawing != null
           && string.Equals(previous.Drawing.DatabaseFilename, filename, StringComparison.Ordinal)
           && string.Equals(previous.Drawing.FingerprintGuid, fingerprint, StringComparison.Ordinal)
           && previous.Drawing.Dbmod == dbmod
           && string.Equals(previous.Drawing.ActiveCommand, activeCommand, StringComparison.Ordinal)
-          && string.Equals(previous.Drawing.CommandPrompt, commandPrompt, StringComparison.Ordinal)
             ? previous.Drawing
-            : new ActiveDrawingSnapshot(filename, fingerprint, DateTimeOffset.UtcNow, dbmod, activeCommand, commandPrompt);
+            : new ActiveDrawingSnapshot(filename, fingerprint, DateTimeOffset.UtcNow, dbmod, activeCommand);
       }
       // Keep the object when nothing changed: Idle fires very often.
       if (previous != null
@@ -204,22 +200,6 @@ internal static class ActiveDrawingTracker
       var names = ExecutionRecord.ToSingleLine(App.GetSystemVariable("CMDNAMES") as string, 80);
       if (string.IsNullOrEmpty(names)) return null;
       return names.StartsWith("C3DMCP", StringComparison.OrdinalIgnoreCase) ? null : names;
-    }
-    catch (Exception)
-    {
-      return null;
-    }
-  }
-
-  /// <summary>
-  /// The last line a command wrote to the command line (LASTPROMPT), for
-  /// example "Specify first point:". Main thread only; null when unreadable.
-  /// </summary>
-  internal static string? ReadCommandPrompt()
-  {
-    try
-    {
-      return ExecutionRecord.ToSingleLine(App.GetSystemVariable("LASTPROMPT") as string, 160);
     }
     catch (Exception)
     {

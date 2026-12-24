@@ -100,15 +100,13 @@ internal static partial class PluginCoreTests
     var window = new BlockingWindow("Security - Unsigned File", "Load once?", ["Load Once", "Do Not Load"], Certain: true);
     HostWindows.LookOverrideForTests = () => new HostWindowState(window, NotResponding: true);
     Application.CmdNames = "PLINE";
-    Application.LastPrompt = "Specify start point: ";
     ActiveDrawingTracker.Refresh();
     var health = await GetHealthAsync();
     var named = health["blockingWindow"]!;
     Assert(named["title"]!.GetValue<string>() == window.Title && named["text"]!.GetValue<string>() == "Load once?"
       && named["buttons"]!.AsArray().Count == 2 && named["certain"]!.GetValue<bool>()
       && health["notResponding"]!.GetValue<bool>(), $"health names the window, got {health.ToJsonString()}");
-    Assert(health["activeDrawing"]!["commandPrompt"]!.GetValue<string>() == "Specify start point:",
-      "health repeats what the running command asks for");
+    Assert(health["activeDrawing"]!["activeCommand"]!.GetValue<string>() == "PLINE", "health names the running command");
 
     ModalCommandAdmission.Initialize();
     CivilExecution.UseNativeBackendOverrideForTests = false;
@@ -127,9 +125,9 @@ internal static partial class PluginCoreTests
       await Task.Delay(5);
       Application.RaiseIdle();
       var message = JsonNode.Parse(await asking)!["error"]!["message"]!.GetValue<string>();
-      Assert(message.Contains("active command: PLINE; it asks: Specify start point:")
+      Assert(message.Contains("(active command: PLINE)")
         && message.Contains("Also open there: the window \"Security - Unsigned File\""),
-        $"a waiting command is named with its question, a doubtful window only beside it, got {message}");
+        $"a waiting command is named, a doubtful window only beside it, got {message}");
     }
     finally
     {
@@ -138,7 +136,6 @@ internal static partial class PluginCoreTests
       ModalCommandAdmission.Terminate();
       HostWindows.LookOverrideForTests = null;
       Application.CmdNames = string.Empty;
-      Application.LastPrompt = string.Empty;
     }
   }
 }

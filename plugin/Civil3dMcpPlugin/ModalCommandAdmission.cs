@@ -61,11 +61,7 @@ internal static class ModalCommandAdmission
       if (!request.CanQueue) continue;
       var doc = App.DocumentManager.MdiActiveDocument;
       if (doc == null) { request.Abandon(new JsonRpcDispatchException("CIVIL3D.NO_DRAWING", "No active drawing.")); continue; }
-      if (!doc.Editor.IsQuiescent)
-      {
-        request.NoteBusyHost(ReadActiveCommandNames(), ActiveDrawingTracker.ReadCommandPrompt());
-        continue;
-      }
+      if (!doc.Editor.IsQuiescent) { request.NoteBusyHost(ReadActiveCommandNames()); continue; }
       try { request.Queue(doc); }
       catch (Exception ex) { request.Abandon(ex); }
     }
@@ -143,7 +139,6 @@ internal static class ModalCommandAdmission
     private Exception? _error;
     private bool _hostWasBusy;
     private string? _busyCommandNames;
-    private string? _busyPrompt;
     internal string Token { get; } = Guid.NewGuid().ToString("N");
     internal string CommandName { get; }
     internal TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -154,13 +149,12 @@ internal static class ModalCommandAdmission
       CommandName = commandName;
     }
     internal bool CanQueue { get { lock (_sync) return !_queued && !_abandoned; } }
-    internal void NoteBusyHost(string? commandNames, string? prompt)
+    internal void NoteBusyHost(string? commandNames)
     {
       lock (_sync)
       {
         _hostWasBusy = true;
         if (commandNames != null) _busyCommandNames = commandNames;
-        if (prompt != null) _busyPrompt = prompt;
       }
     }
 
@@ -195,7 +189,7 @@ internal static class ModalCommandAdmission
         if (_hostWasBusy)
         {
           return "A command or prompt was waiting for input in Civil 3D" +
-            DescribeBusyCommand() +
+            (_busyCommandNames == null ? string.Empty : $" (active command: {_busyCommandNames})") +
             ": finish it there, then try again.";
         }
         // No idle moment at all. A running command gives none either (seen
@@ -203,14 +197,6 @@ internal static class ModalCommandAdmission
         return "Civil 3D did not become idle in that time. If a command is running there, let it finish; " +
           "if nothing is running, click once into its window. Then try again.";
       }
-    }
-
-    private string DescribeBusyCommand()
-    {
-      var parts = new List<string>();
-      if (_busyCommandNames != null) parts.Add($"active command: {_busyCommandNames}");
-      if (_busyPrompt != null) parts.Add($"it asks: {_busyPrompt}");
-      return parts.Count == 0 ? string.Empty : $" ({string.Join("; ", parts)})";
     }
 
     internal void Queue(Document doc)

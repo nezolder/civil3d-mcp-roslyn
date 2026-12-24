@@ -367,7 +367,7 @@ async function checkWindow(id, name, command, expected, action, { mustAppear = t
   const shown = await readStatus();
   const window = shown.blockingWindow;
   const detail = { error: refused.error?.code, message: refused.error?.message?.slice(0, 500), blockingWindow: window,
-    activeDrawing: { activeCommand: shown.activeDrawing?.activeCommand, commandPrompt: shown.activeDrawing?.commandPrompt }, warnings: shown.warnings };
+    activeDrawing: { activeCommand: shown.activeDrawing?.activeCommand }, warnings: shown.warnings };
   if (!refused.isError && !mustAppear) {
     print(`${id} ${name}: no window came up`, "info", detail);
     return;
@@ -405,10 +405,10 @@ async function checkWindows() {
   await pause(1500);
   const waiting = await call("civil3d_query", { expectedDrawing, code: body("dbmod") });
   const asked = await readStatus();
-  const { activeCommand, commandPrompt } = asked.activeDrawing ?? {};
-  record("W5 a waiting command is named with its question", waiting.error?.code === "CIVIL3D.COMMAND_CONTEXT_TIMEOUT"
-    && activeCommand === "PLINE" && Boolean(commandPrompt) && waiting.error.message.includes("active command: PLINE")
-    && !asked.blockingWindow, { message: waiting.error?.message?.slice(0, 500), activeCommand, commandPrompt, blockingWindow: asked.blockingWindow });
+  const { activeCommand } = asked.activeDrawing ?? {};
+  record("W5 a waiting command is named", waiting.error?.code === "CIVIL3D.COMMAND_CONTEXT_TIMEOUT"
+    && activeCommand === "PLINE" && waiting.error.message.includes("active command: PLINE")
+    && !asked.blockingWindow, { message: waiting.error?.message?.slice(0, 500), activeCommand, blockingWindow: asked.blockingWindow });
   const ended = await waitForAction("W5", "press Esc in the drawing window", (status) => !status.activeDrawing?.activeCommand);
   print("W5b the command was ended", "info", { ended });
 }

@@ -259,7 +259,6 @@ test("the instance list shows each plugin build and whether it matches the serve
         observedAtUtc: "2026-11-11T09:00:00Z",
         dbmod: null,
         activeCommand: null,
-        commandPrompt: null,
       });
       assert.equal(other.blockingWindow, null, "an older plugin does not look at the windows");
       assert.equal(other.notResponding, false);
@@ -321,7 +320,7 @@ test("the instance list passes on the blocking window and the last write, checke
     [{
       ...instance,
       health: {
-        activeDrawing: { ...FIRST_DRAWING, activeCommand: "PLINE", commandPrompt: "Specify start point:" },
+        activeDrawing: { ...FIRST_DRAWING, activeCommand: "PLINE" },
         blockingWindow: DIALOG,
         notResponding: true,
         lastWrite: { writeId, description: "Add\n lines", finishedAtUtc: "2026-12-24T00:00:00Z", undoable: false, reason: "the command LINE ran" },
@@ -336,7 +335,7 @@ test("the instance list passes on the blocking window and the last write, checke
         title: DIALOG.title, text: "Load once? Publisher unknown", buttons: ["Load Once", "Do Not Load"], certain: true,
       });
       assert.equal(listed.notResponding, true);
-      assert.equal(listed.activeDrawing.commandPrompt, "Specify start point:");
+      assert.equal(listed.activeDrawing.activeCommand, "PLINE");
       assert.deepEqual(listed.lastWrite, {
         writeId, description: "Add lines", finishedAtUtc: "2026-12-24T00:00:00Z", undoable: false, reason: "the command LINE ran",
       });

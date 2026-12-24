@@ -98,7 +98,6 @@ interface EndpointHealth {
     /** The command that held the command line at that look; null when none, or when the plugin does not say. */
     activeCommand: string | null;
     /** What that command asks for on the command line; null when unknown. */
-    commandPrompt: string | null;
   } | null;
   /** The dialog that keeps Civil 3D from taking a command, seen at the moment of the reply. */
   blockingWindow: BlockingWindow | null;
@@ -750,7 +749,6 @@ function readEndpointHealth(payload: Record<string, unknown>): EndpointHealth {
             typeof (drawing as Record<string, unknown>).activeCommand === "string"
               ? ((drawing as Record<string, unknown>).activeCommand as string)
               : null,
-          commandPrompt: readText((drawing as Record<string, unknown>).commandPrompt),
         }
       : null;
   const build = payload.build;

@@ -73,7 +73,7 @@ function compactInstance(instance: InstanceStatus): Record<string, unknown> {
   const activeMeaning = active ? unusualDbmod(active.dbmod) : undefined;
   compact.activeDrawing = active
     ? {
-        ...withoutEmptyPrompt(active),
+        ...active,
         ...(activeMeaning ? { dbmodMeaning: activeMeaning } : {}),
         ...(activeEntry?.isReadOnly === true ? { isReadOnly: true } : {}),
       }
@@ -97,11 +97,6 @@ function compactInstance(instance: InstanceStatus): Record<string, unknown> {
   if (instance.writeStatus) compact.writeStatus = instance.writeStatus;
   compact.features = instance.features;
   return compact;
-}
-
-function withoutEmptyPrompt(drawing: NonNullable<InstanceStatus["activeDrawing"]>): Record<string, unknown> {
-  const { commandPrompt, ...rest } = drawing;
-  return commandPrompt ? { ...rest, commandPrompt } : rest;
 }
 
 /** What undoWriteId needs, and the reason only when the write cannot be undone any more. */

@@ -16,9 +16,8 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
   the reply said only that Civil 3D was busy. The plugin now finds the window that has locked Civil
   3D's main window and reads its title, text and buttons, on its own threads, so it works while the
   main thread stands still (`HostWindows.cs`, `DialogTextReader.cs`). The refusal after 15 seconds
-  names it, or the active command with the question it asks; `status` shows `blockingWindow`,
-  `notResponding` and `activeDrawing.commandPrompt` with a warning; a call that gets no answer in time
-  adds it to its message. Nothing is ever pressed: the answer is the user's.
+  names it, or the active command; `status` shows `blockingWindow` and `notResponding` with a warning;
+  a call that gets no answer in time adds it to its message. Nothing is ever pressed: the answer is the user's.
   Details: [docs/ERRORS.md](docs/ERRORS.md#a-call-that-cannot-start).
 - **Undo of the last write.** `civil3d_execute` takes `undoWriteId` instead of a script and takes back
   that write with Civil 3D's own Undo. The plugin follows the drawing after each write and refuses

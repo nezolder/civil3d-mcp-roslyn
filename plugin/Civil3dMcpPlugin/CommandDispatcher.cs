@@ -331,7 +331,6 @@ public static class CommandDispatcher
           // and the command that held the command line, null when none.
           dbmod = drawing.Dbmod,
           activeCommand = drawing.ActiveCommand,
-          commandPrompt = drawing.CommandPrompt,
         },
       // The dialog that keeps Civil 3D from taking a command, as of now and
       // not as of the last look. Null when none was found.
