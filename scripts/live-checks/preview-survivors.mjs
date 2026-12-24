@@ -269,6 +269,9 @@ async function changeAndUndo(kind, which) {
   if (undone.isError && !(undone.error?.code === "CIVIL3D.UNDO_REFUSED" && (written.receipt.changes?.modified ?? 0) === 0)) {
     throw new Error(`the undo of ${kind} ${which} failed, so the change is still there: ${undone.error?.code}: ${undone.error?.message}`);
   }
+  // What the plugin set back itself after Civil 3D's Undo, and what it could not.
+  const { complete, valuesSetBack, notRestored, valuesUnread } = undone.receipt?.undo ?? {};
+  if (valuesSetBack || notRestored || valuesUnread) console.log(`UNDO ${kind} ${which}: ${JSON.stringify({ complete, valuesSetBack, notRestored, valuesUnread })}`);
   return written.data;
 }
 const differences = (before, after) => Object.keys(before).filter((key) => key in after && before[key] !== after[key]).map((key) => ({ path: key, before: before[key], after: after[key] }));

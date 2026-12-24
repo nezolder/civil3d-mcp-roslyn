@@ -330,12 +330,13 @@ const recipe = async (skill, params) => (await must("civil3d_execute", { skill, 
 const state = () => query("state");
 const differences = (a, b) => Object.fromEntries(Object.keys(a).filter((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key])).map((key) => [key, [a[key], b[key]]]));
 
-/** Writes, takes them back in reverse order, and says what is still different. */
+/** Writes (a body or a recipe by name), takes them back in reverse order, and says what is still different. */
 async function undone(id, writes, inputs = {}) {
   const before = await state();
   const ids = [];
   for (const [name, values] of writes) {
-    const written = await call("civil3d_execute", { code: fill(BODIES[name][1], { ...made, prefix: PREFIX, ...values }), description: `Undo leftovers: ${name}`, ...inputs });
+    const work = BODIES[name] ? { code: fill(BODIES[name][1], { ...made, prefix: PREFIX, ...values }) } : { skill: name, params: values };
+    const written = await call("civil3d_execute", { ...work, description: `Undo leftovers: ${name}`, ...inputs });
     if (written.isError) return print(id, { refused: `${name}: ${written.error.code}: ${written.error.message}`.slice(0, 300), undoneFirst: ids.length });
     ids.push(written.receipt.writeId);
   }
@@ -469,6 +470,10 @@ async function corridorCases(road, first) {
   await undone("K9 the end of the region and a station with a rebuild", [["endAndRebuild"]]);
   await rebuiltAfter("K9b a rebuild after that undo", first);
   await reset("K9", first);
+  await undone("K15 the recipe sets spacing, curve rule and mid-ordinate distance", [["set_corridor_region_frequency", { corridorHandle: road.corridor, regionNamePattern: "*",
+    alongTangents: 10, curveRule: first.options.startsWith("CurveByCurvature") ? "increment" : "curvature", midOrdinate: 0.05, targetMidOrdinate: 0.05, rebuild: true }]]);
+  await rebuiltAfter("K15b a rebuild after that undo", first);
+  await reset("K15", first);
   await undone("K10 a rebuild alone", [["rebuild"]]);
   await reset("K10", first);
 

@@ -34,6 +34,8 @@ if (string.IsNullOrWhiteSpace(surfaceName) || surfaceName != surfaceName.Trim() 
     return RejectWrite("surfaceName must be a name without leading or trailing spaces.");
 if (points == null || points.Length > 5000)
     return RejectWrite("points must hold at most 5000 rows.");
+if (points.Length == 1 || points.Length == 2)
+    return RejectWrite("Give at least 3 points, or none for an empty surface.");
 for (var index = 0; index < points.Length; index++)
 {
     var point = points[index];
@@ -61,13 +63,15 @@ if (points.Length > 0)
     surface.AddVertices(vertices);
 }
 
-int? pointCount = null;
-string statistics = null;
-try { pointCount = surface.GetGeneralProperties().NumberOfPoints; }
-catch (InvalidOperationException error)
+var pointCount = 0;
+if (points.Length > 0)
 {
-    // Civil 3D has no statistics for a surface without points or triangles; the surface itself is fine.
-    statistics = error.Message;
+    // Civil 3D has no statistics for a surface without triangles, and keeps none of the points either.
+    try { pointCount = surface.GetGeneralProperties().NumberOfPoints; }
+    catch (InvalidOperationException error)
+    {
+        throw new InvalidOperationException("The points make no triangle, so no surface was created: " + error.Message);
+    }
 }
 
 return new {
@@ -75,13 +79,12 @@ return new {
     name = surface.Name,
     handle = surface.Handle.ToString(),
     style = surface.StyleName,
-    pointCount,
-    statistics
+    pointCount
 };
 ```
 
 ## Usage Notes
 - Surface name must be unique in the drawing
 - Points should be in the drawing's coordinate system
-- Minimum 3 non-collinear points needed for a valid TIN surface
+- Give at least 3 points that are not on one line, or none for an empty surface; with fewer nothing is created
 - The surface gets the drawing's default surface style; another style can be set afterwards via surface.StyleId
