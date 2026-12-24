@@ -13,7 +13,12 @@ declares, in a query of its own, through an object opened for read; its name was
 | `Feature.IsEditable`, of a layout profile | `AccessViolationException` in `AeccFeatureUtils.isEditableDbFeature` (event 1026). The process does not end: it hangs without a window until it is stopped, and the call runs into its time limit. |
 
 `IsHidden` of a link and of a shape, and the other properties of the point, read without trouble. So did
-`IsEditable` of an alignment, an assembly and a subassembly.
+`IsEditable` of an alignment.
+
+*Corrected on 2026-12-24:* this record first said the same of an assembly and a subassembly, and listed
+five other kinds as read "without `IsEditable`". Only `Feature` and the types derived from it have the property
+(alignment, profile, feature line, parcel segment, survey figure); none of those kinds does. The ground
+profile was tried [later](script-guard-671b3ec-2026-12-24.md) and ends Civil 3D as well.
 
 ## All other properties could be read
 
@@ -24,11 +29,11 @@ declares, in a query of its own, through an object opened for read; its name was
 | Alignment | 118 | 7 |
 | Layout profile, without `IsEditable` | 76 | 15 |
 | Ground profile, without `IsEditable` | 76 | 13 |
-| Profile view, without `IsEditable` | 59 | 1 |
-| Sample line group, without `IsEditable` | 37 | 2 |
-| Sample line, without `IsEditable` | 28 | 1 |
-| Corridor, without `IsEditable` | 113 | 3 |
-| Surface, without `IsEditable` | 564 | 1 |
+| Profile view | 59 | 1 |
+| Sample line group | 37 | 2 |
+| Sample line | 28 | 1 |
+| Corridor | 113 | 3 |
+| Surface | 564 | 1 |
 
 The errors are ones a script can catch ("It is not a reference entity", "No support for this ProfileType
 of profile" and the like). Of a list only the first item was read.

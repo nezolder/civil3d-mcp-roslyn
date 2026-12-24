@@ -345,5 +345,5 @@ try {
   await client.close().catch(() => {});
 }
 for (const item of report.stays) console.log(`STAYS ${item.kind} ${item.path}: ${item.before} -> set ${item.set}, after the preview ${item.after}`);
-console.log(`${options.reads ? "Nothing was changed." : `${report.stays.length} properties stay after a preview of their own.`} Report: ${reportFile}`);
+console.log(`${options.reads ? (options.make ? `The ${options.make} was drawn, nothing else was changed.` : "Nothing was changed.") : `${report.stays.length} properties stay after a preview of their own.`} Report: ${reportFile}`);
 process.exitCode = report.stopped ? 1 : 0;
