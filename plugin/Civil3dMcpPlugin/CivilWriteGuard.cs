@@ -565,8 +565,14 @@ internal static class CivilWriteGuard
     };
 
     /// <summary>The call that writes into a list it is handed.</summary>
-    private static InvocationExpressionSyntax? WriterOf(ExpressionSyntax list)
-      => list.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call } && NameOf(call.Expression) is { } name && WritesInto.Contains(name.Identifier.ValueText) ? call : null;
+    private InvocationExpressionSyntax? WriterOf(ExpressionSyntax list)
+      => list.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call } argument && NameOf(call.Expression) is { } name
+        && WritesInto.Contains(name.Identifier.ValueText) && !IsCopiedFrom(argument, call) ? call : null;
+
+    /// <summary>Whether an argument is what Array.Copy only reads: its first one, or sourceArray by name.</summary>
+    private bool IsCopiedFrom(ArgumentSyntax argument, InvocationExpressionSyntax call)
+      => _model.GetSymbolInfo(call).Symbol is IMethodSymbol { ContainingType.SpecialType: SpecialType.System_Array } method
+        && (argument.NameColon?.Name.Identifier.ValueText ?? method.Parameters.ElementAtOrDefault(call.ArgumentList.Arguments.IndexOf(argument))?.Name) == "sourceArray";
 
     /// <summary>Whether something is taken out of a list or put in the place of another item anywhere.</summary>
     private bool LosesItems(ISymbol list)
