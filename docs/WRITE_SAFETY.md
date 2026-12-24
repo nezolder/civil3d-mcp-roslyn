@@ -116,7 +116,7 @@ The Undo is checked afterwards. The step counts as the write when objects the wr
 | Field | Meaning |
 | --- | --- |
 | `removed`, `restored` | Objects the write had added that are gone, and objects it had erased that are back. |
-| `reverted` | Objects the write had modified that changed during the Undo. That they changed is seen, not that every value is the old one: read it back. |
+| `reverted` | Objects the write had modified that changed during the Undo. That they changed is seen, not that every value is the old one: read it back. One value to look at is a corridor region's mid-ordinate along curves (`MODAlongCurves`): it was seen to keep its new value in the open drawing after a preview was taken back; an Undo has not been tried with it. |
 | `complete` | False when an added object is still there (`stillPresent`, `stillPresentTypes`) or an erased one still missing (`stillErased`). |
 | `steps` | Undo steps used. Steps that change neither an object nor a setting of the drawing, such as a preview's or a zoom's, are passed over, a few unannounced ones included. |
 
