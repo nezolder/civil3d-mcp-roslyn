@@ -402,6 +402,8 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
   access violation, also with the profile open for write, and are refused in every call;
   `IsReferenceObject` tells whether the profile is a data reference. Do not read all
   properties of a Civil object in a loop through reflection: the refusals cannot see that.
+- Not refused, but it ended Civil 3D too: `GetDisplayStylePlan(ProfileViewDisplayStyleType.GridAtHGP)`
+  of a profile view style from 2003, at the first property read. Leave it out of a loop over all types.
 
 ### Data shortcuts
 

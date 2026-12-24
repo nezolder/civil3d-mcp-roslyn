@@ -368,7 +368,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
   if (wants("wizard")) {
     if (!options["wizard-command"]) print("W1 the wizard", "skip", { reason: "give its command with --wizard-command" });
     else for (const roadType of ["Undivided", "Divided"]) await step(`W1 the wizard, ${roadType.toLowerCase()} road`, async () => {
-      const made = await alignment(`Wizard${roadType}`, [[1030, 1950, 0, 0, 0], [1300, 2150, 250, 50, 50], [1600, 1950, 300, 50, 50], [1900, 2100, 0, 0, 0]]);
+      const made = await alignment(`Wizard${roadType}`, [[1030, 1950, 0, 0, 0], [1300, 2150, 150, 40, 40], [1600, 1950, 180, 40, 40], [1900, 2100, 0, 0, 0]]);
       const prepared = await make("prepareWizard", { alignment: made.handle, road: roadType }, `${roadType} road for the wizard`);
       const before = (await read("slopes", { alignment: made.handle })).length;
       await read("startWizard", { alignment: made.handle, command: options["wizard-command"] });
