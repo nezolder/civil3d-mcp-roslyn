@@ -117,11 +117,15 @@ checks it immediately before it touches the drawing. On top of that `civil3d_exe
 - copy the saved file first (`backup`) and save after the change (`saveDrawing`),
 - run as a `preview` that abandons its transaction and checks the observed rollback,
 - return a **receipt**: committed or not, saved or not, the backup path, and the objects added,
-  modified and erased, counted by the plugin itself and not by the script.
+  modified and erased, counted by the plugin itself and not by the script,
+- **undo** its own last write (`undoWriteId`) while nothing else has happened in the drawing.
 
 After a timeout or an unknown outcome, the server never retries a write automatically. Every write
 request is also noted in a local journal. Details: [docs/WRITE_SAFETY.md](docs/WRITE_SAFETY.md) and
 [docs/ERRORS.md](docs/ERRORS.md).
+
+When a dialog or a waiting command keeps Civil 3D from working, the error and `status` name it, with
+its text and buttons. The answer stays with the user: no button is ever pressed for them.
 
 The inline script value is limited to 40000 characters of JSON before metadata such as
 truncation notices, file references and receipts. A `double` is rounded to 10 significant digits, a collection keeps its first 1000 items
@@ -147,7 +151,7 @@ with code and assistants you trust, and keep the client's approval prompt on for
 | [docs/SKILL_CATALOG.md](docs/SKILL_CATALOG.md) | Search, the parameter card, running by name, recipe metadata, task guides, API lookup |
 | [docs/ENGINEERING_SKILLS.md](docs/ENGINEERING_SKILLS.md) | Six engineering recipes in detail, with their limits and upstream attribution |
 | [docs/SCRIPTING.md](docs/SCRIPTING.md) | Script globals, type names, return values and limits, pictures, reading another drawing, offline compile check |
-| [docs/WRITE_SAFETY.md](docs/WRITE_SAFETY.md) | Write inputs, receipt, backup copies, change list, preview, journal, idempotency key |
+| [docs/WRITE_SAFETY.md](docs/WRITE_SAFETY.md) | Write inputs, receipt, backup copies, change list, preview, undo of the last write, journal, idempotency key |
 | [docs/ERRORS.md](docs/ERRORS.md) | Structured errors, time limit and cancelling, a call that cannot start, a stuck operation |
 | [docs/SECURITY.md](docs/SECURITY.md) | Script guard, session token, the local connection, audit log |
 | [docs/LIVE_SMOKE.md](docs/LIVE_SMOKE.md) | The one-command live test on a generated drawing |

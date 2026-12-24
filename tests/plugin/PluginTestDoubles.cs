@@ -52,6 +52,17 @@ internal sealed class DrawingChangeTracker : IDisposable
   /// <summary>Transactions still open when the result was read back; must be zero.</summary>
   public static int? ActiveTransactionsAtFinish { get; private set; }
 
+  internal const string EventsEnvironmentVariable = "CIVIL3D_MCP_CHANGE_EVENTS";
+  /// <summary>What the next committed writes left; null as when it could not be read.</summary>
+  public static Func<WriteFootprint?>? NextFootprint { get; set; }
+  /// <summary>What of a write the drawing still shows.</summary>
+  public static Func<WriteFootprint, WriteTraces>? Traces { get; set; }
+  internal WriteFootprint? Footprint { get; private set; }
+
+  internal static WriteTraces FindTraces(
+    Autodesk.AutoCAD.DatabaseServices.Database database, WriteFootprint footprint)
+    => Traces!(footprint);
+
   private readonly Autodesk.AutoCAD.DatabaseServices.Database _database;
   private readonly int _itemLimit;
 
@@ -81,6 +92,7 @@ internal sealed class DrawingChangeTracker : IDisposable
     LastCommitted = committed;
     ActiveTransactionsAtFinish = _database.TransactionManager.ActiveCount;
     if (!committed && !preview) return null;
+    if (committed) Footprint = NextFootprint?.Invoke();
     var list = new ChangeList(_itemLimit) { Preview = preview };
     Changes?.Invoke(list);
     if (preview) list.LeftAfterPreview ??= 0;
@@ -99,6 +111,8 @@ internal sealed class DrawingChangeTracker : IDisposable
   public static void Reset()
   {
     LeftAfterFailure = 0;
+    NextFootprint = null;
+    Traces = null;
     FailedCount = 0;
     Changes = null;
     FailToStart = false;
@@ -134,6 +148,12 @@ internal static class DrawingModifiedFlag
     ClearCount = 0;
     Fail = false;
   }
+}
+
+/// <summary>Stands in for the accessibility reader, which exists on Windows only.</summary>
+internal static class DialogTextReader
+{
+  internal static WindowContent? Read(IntPtr handle, string? title) => null;
 }
 
 public static class RoslynExecutor

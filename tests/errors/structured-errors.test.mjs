@@ -183,6 +183,17 @@ test("known Civil 3D situations add a hint to the plugin message", () => {
   assert.match(busy.message, /until the user answers it/);
   assert.equal(busy.outcome, "not_started");
 
+  // The plugin has named the window: the general list of causes would only hide it.
+  const dialog = civil3dErrorFromPlugin({
+    code: "CIVIL3D.COMMAND_CONTEXT_TIMEOUT",
+    message: "The script did not run. Civil 3D shows the window \"Options\" (buttons: OK) and takes no command until it is closed: " +
+      "it has to be answered in Civil 3D, then try again.",
+  });
+  assert.match(dialog.message, /Tell the user which window it is/);
+  assert.match(dialog.message, /do not press its buttons yourself/);
+  assert.doesNotMatch(dialog.message, /Civil 3D was busy/);
+  assert.equal(dialog.outcome, "not_started");
+
   const released = civil3dErrorFromPlugin({
     code: "CIVIL3D.COMMAND_CONTEXT_TIMEOUT",
     message: "The waiting request was released in Civil 3D with C3DMCPRESET before it started; the script did not run.",

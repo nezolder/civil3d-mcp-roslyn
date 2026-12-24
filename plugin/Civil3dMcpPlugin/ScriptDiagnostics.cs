@@ -195,7 +195,7 @@ internal static class ScriptDiagnostics
 
     return types
       .SelectMany(t => t.GetMembers())
-      .Where(member => member.DeclaredAccessibility == Accessibility.Public && member.CanBeReferencedByName)
+      .Where(member => member.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public && member.CanBeReferencedByName)
       .Where(member => member is IPropertySymbol or IFieldSymbol or IEventSymbol
         || member is IMethodSymbol { MethodKind: MethodKind.Ordinary })
       .Select(member => member.Name)
