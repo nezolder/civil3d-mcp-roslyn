@@ -10,6 +10,35 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-24 · The window that blocks Civil 3D, undo of the last write
+
+- **What Civil 3D waits for.** A dialog or an unfinished command in Civil 3D stops every call, and
+  the reply said only that Civil 3D was busy. The plugin now finds the window that has locked Civil
+  3D's main window and reads its title, text and buttons, on its own threads, so it works while the
+  main thread stands still (`HostWindows.cs`, `DialogTextReader.cs`). The refusal after 15 seconds
+  names it, or the active command; `status` shows `blockingWindow` and `notResponding` with a warning;
+  a call that gets no answer in time adds it to its message. Nothing is ever pressed: the answer is the user's.
+  Details: [docs/ERRORS.md](docs/ERRORS.md#a-call-that-cannot-start).
+- **Undo of the last write.** `civil3d_execute` takes `undoWriteId` instead of a script and takes back
+  that write with Civil 3D's own Undo. The plugin follows the drawing after each write and refuses
+  (`CIVIL3D.UNDO_REFUSED`) as soon as another command, a palette or anything else changed it
+  (`UndoLedger.cs`, `UndoWatch.cs`). Afterwards it compares the drawing with what the write had left,
+  and a step that was not the write is put back with `REDO`; an object that something else changed
+  just after the write does not count as a sign of it. Every committed write now has a `writeId`
+  in its receipt and in the journal. Details:
+  [docs/WRITE_SAFETY.md](docs/WRITE_SAFETY.md#undoing-the-last-write).
+- New live check `scripts/live-checks/blocking-window-and-undo.mjs`. New plugin features
+  `blockingWindow` and `undoWrite`; the server refuses `undoWriteId` for an older plugin.
+
+**Evidence boundaries.** Live on `2d12926`, Civil 3D 2025.2.6 ([record](docs/validation/blocking-window-undo-2d12926-2026-12-24.md)):
+the smoke test (60 passed, the known X4 warning), the undo with added, changed and erased objects, a
+saved write, a new alignment, a changed profile height, and with zooms, a renamed block, a changed
+setting or a foreign command in between (16 of 16), and dialogs of AutoCAD, of Civil 3D and of a
+script as well as an unfinished command (11 of 11). Offline only: the case that Windows reports Civil
+3D as not responding, objects that something else changes just after the write, and this change
+together with the write guard below. Not tried: the undo of large corridor writes and of data
+shortcuts.
+
 ## 2026-12-24 · Write guard: objects a function hands out, jumps, ids read twice
 
 - **Objects handed out with `yield return`.** `foreach (var p in Profiles()) p.PVIs.AddPVI(...)`,

@@ -68,6 +68,16 @@ internal static class ActiveDrawingTracker
   /// <summary>Null until the application has been looked at once.</summary>
   internal static ActiveDrawingObservation? Current => Volatile.Read(ref _observation);
 
+  /// <summary>How long ago the main thread last came here, normally from an idle moment; null before the first time.</summary>
+  internal static TimeSpan? SinceLastLook
+  {
+    get
+    {
+      var last = Volatile.Read(ref _lastRefreshTimestamp);
+      return last == 0 ? null : Stopwatch.GetElapsedTime(last);
+    }
+  }
+
   /// <summary>
   /// Whether the file was open in this Civil 3D at the last look; null when
   /// that is not known.
@@ -90,6 +100,7 @@ internal static class ActiveDrawingTracker
   internal static void Refresh()
   {
     Volatile.Write(ref _lastRefreshTimestamp, Stopwatch.GetTimestamp());
+    RememberMainWindow();
     try
     {
       var manager = App.DocumentManager;
@@ -193,6 +204,19 @@ internal static class ActiveDrawingTracker
     catch (Exception)
     {
       return null;
+    }
+  }
+
+  private static void RememberMainWindow()
+  {
+    if (HostWindows.KnowsMainWindow) return;
+    try
+    {
+      HostWindows.RememberMainWindow(App.MainWindow.Handle);
+    }
+    catch (Exception)
+    {
+      // Not there yet while Civil 3D is starting; the next look asks again.
     }
   }
 

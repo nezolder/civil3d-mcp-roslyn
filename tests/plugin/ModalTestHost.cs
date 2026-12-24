@@ -20,6 +20,9 @@ internal sealed class ModalTestHost : IDisposable
     _thread.Start();
   }
 
+  /// <summary>What AutoCAD's own commands do in a test that sends them.</summary>
+  internal Dictionary<string, Func<Document, bool>> HostCommands { get; } = new(StringComparer.OrdinalIgnoreCase);
+
   internal void Attach(Document document)
     => document.CommandQueued = (doc, token) => _commands.Enqueue((doc, token, doc.LastQueuedCommand));
 
@@ -33,6 +36,15 @@ internal sealed class ModalTestHost : IDisposable
         while (_commands.TryDequeue(out var command))
         {
           command.Document.Editor.CommandToken = command.Token;
+          var name = command.Name.TrimStart('_', '.');
+          command.Document.StartCommand(name);
+          if (HostCommands.TryGetValue(name, out var run))
+          {
+            // One of AutoCAD's own commands, such as U; false stands for a cancelled one.
+            if (run(command.Document)) command.Document.EndCommand(name);
+            else command.Document.CancelCommand(name);
+            continue;
+          }
           // The host runs the command that was typed, as AutoCAD would.
           if (command.Name == ModalCommandAdmission.ReadCommandName) new PluginEntry().RunModalReadCommand();
           else new PluginEntry().RunModalCommand();

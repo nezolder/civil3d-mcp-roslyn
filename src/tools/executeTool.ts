@@ -39,6 +39,7 @@ import {
 import { imageContentBlocks, readResultImages, type ResultImage } from "./resultImages.js";
 import { apiNotesContentBlocks, readApiNotes, type ApiNote } from "./apiNotes.js";
 import { compactReceipt } from "./compactReplies.js";
+import { UNDO_FEATURE, checkUndoInputs, undoWriteIdSchema } from "./undoWrite.js";
 import { RESULT_FILES_FEATURE, resultFilesEnabled, usesSaveTable } from "./resultFiles.js";
 
 const log = createLogger("ExecuteTool");
@@ -77,6 +78,9 @@ const SAVE_COMMAND_TIMEOUT_MS = readTimeoutEnvironment("CIVIL3D_SAVE_TIMEOUT", 6
  *
  * The script can use all Civil 3D and AutoCAD namespaces (auto-imported).
  * Return a value to send it back as JSON to the AI.
+ *
+ * With undoWriteId it runs no script: the plugin takes back its own last write
+ * with Civil 3D's Undo, or refuses when anything else happened after it.
  */
 export function registerExecuteTool(server: McpServer, options: ScriptSourceOptions = {}) {
   const resultFiles = resultFilesEnabled();
@@ -90,7 +94,8 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         "backup=true on the first write to a drawing in a session and before a large or risky change. " +
         "Consider preview=true for unfamiliar edits. " +
         "Check receipt for committed, saved and changes (added, modified and erased). Verify geometry by query. " +
-        "Check outcome on error. Never repeat an unknown write. To change drawings use switch_drawing.",
+        "Check outcome on error. Never repeat an unknown write. undoWriteId takes back the last write. " +
+        "To change drawings use switch_drawing.",
         "A successful script commits after result serialization. A plain success=false value does not prevent commit. " +
         "Preview abandons the transaction but leaves external effects possible. A commit can succeed even if saving fails. " +
         "The receipt can include dbmodAfter, fileLastWriteUtc, backupPath, saveSettle and drawingSwitch. " +
@@ -105,6 +110,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
       description: z.string().optional().describe(
         "One-line change summary shown in Civil 3D and logged locally."
       ),
+      undoWriteId: undoWriteIdSchema,
       expectedDrawing: expectedDrawingSchema,
       instanceId: instanceIdSchema,
       idempotencyKey: idempotencyKeySchema.describe(
@@ -163,9 +169,13 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         );
       }
       const benchmarkFallbackStartedAt = benchmarkTrace ? performance.now() : undefined;
+      const undo = args.undoWriteId !== undefined;
       let script: ResolvedScript;
       try {
-        script = resolveScript(args, "civil3d_execute", options);
+        if (undo) checkUndoInputs(args);
+        script = undo
+          ? { code: "", source: "", recipeFeatures: [UNDO_FEATURE] }
+          : resolveScript(args, "civil3d_execute", options);
       } catch (error) {
         return createStructuredToolErrorResult(error, "Execution failed: ");
       }
@@ -190,10 +200,9 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
         const commandResult = await withApplicationConnection(
           async (client) =>
             await client.sendCommand(
-              "executeCode",
+              undo ? "undoWrite" : "executeCode",
               {
-                code,
-                readOnly: false,
+                ...(undo ? { writeId: args.undoWriteId } : { code, readOnly: false }),
                 description: args.description,
                 expectedDrawing: args.expectedDrawing,
                 idempotencyKey: args.idempotencyKey,
@@ -204,11 +213,12 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
                 backupDirectory: args.backupDirectory,
                 preview: args.preview,
                 changeItems: args.changeItems,
-                ...(resultFiles ? { resultFiles: true } : {}),
+                ...(resultFiles && !undo ? { resultFiles: true } : {}),
               },
               benchmarkTrace,
               commandWaitMs(
-                args.saveDrawing ? SAVE_COMMAND_TIMEOUT_MS : COMMAND_TIMEOUT_MS,
+                // Civil 3D recomputes what depended on the write, which can take as long as a save.
+                args.saveDrawing || undo ? SAVE_COMMAND_TIMEOUT_MS : COMMAND_TIMEOUT_MS,
                 args.timeoutSeconds
               ),
               ctx.mcpReq.signal,

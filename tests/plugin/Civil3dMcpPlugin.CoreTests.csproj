@@ -49,10 +49,17 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\SlopeSchedule.cs" Link="SlopeSchedule.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\OffsetPath.cs" Link="OffsetPath.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\SerializedOperationGate.cs" Link="SerializedOperationGate.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\HostWindows.cs" Link="HostWindows.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\WindowQuestions.cs" Link="WindowQuestions.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\UndoLedger.cs" Link="UndoLedger.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\UndoWatch.cs" Link="UndoWatch.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\WriteUndo.cs" Link="WriteUndo.cs" />
     <Compile Include="AutodeskStubs.cs" />
     <Compile Include="PluginTestDoubles.cs" />
     <Compile Include="PluginCoreTests.cs" />
     <Compile Include="WriteOutcomeTests.cs" />
+    <Compile Include="UndoTests.cs" />
+    <Compile Include="HostWindowTests.cs" />
     <Compile Include="ResultPageTests.cs" />
     <Compile Include="ResultSerializerTests.cs" />
     <Compile Include="ApiLookupRankingTests.cs" />

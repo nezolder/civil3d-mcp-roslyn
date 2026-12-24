@@ -81,6 +81,9 @@ function classifyPluginCode(code: string): {
     case "CIVIL3D.DRAWING_NOT_CLEAN":
     case "CIVIL3D.DRAWING_FILE_UNREADABLE":
       return { category: "drawing", outcome: "not_started" };
+    case "CIVIL3D.UNDO_REFUSED":
+      // Something else happened after the write, so Undo was not started.
+      return { category: "drawing", outcome: "not_started" };
     case "CIVIL3D.BACKUP_FAILED":
       // Raised before the document lock: the script never ran.
       return { category: "execution", outcome: "not_started" };
@@ -121,6 +124,18 @@ function classifyPluginCode(code: string): {
  * situation. Kept on the server, so it also reaches older plugins.
  */
 export function pluginErrorHint(code: string, message: string): string | undefined {
+  if (code === "CIVIL3D.COMMAND_CONTEXT_TIMEOUT" && message.includes("takes no command until it is closed")) {
+    return (
+      "Hint: nothing was run. Tell the user which window it is and what it asks; they have to answer it in " +
+      "Civil 3D, do not press its buttons yourself. Then send the call again once."
+    );
+  }
+  if (code === "CIVIL3D.UNDO_REFUSED") {
+    return (
+      "Hint: nothing was undone. Change the drawing back with a new write, or ask the user, who can use Undo " +
+      "or the backup copy in Civil 3D."
+    );
+  }
   if (code === "CIVIL3D.COMMAND_CONTEXT_TIMEOUT" && !message.includes("C3DMCPRESET")) {
     return (
       "Hint: Civil 3D was busy: a running command, an open dialog, a data shortcut sync, or the moment " +

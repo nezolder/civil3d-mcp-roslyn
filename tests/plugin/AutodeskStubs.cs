@@ -47,11 +47,14 @@ namespace Autodesk.AutoCAD.DatabaseServices
     private readonly bool _hasValue;
     private readonly Handle _handle;
 
-    public ObjectId(Handle handle)
+    public ObjectId(Handle handle, string className = "AcDbLine")
     {
       _hasValue = true;
       _handle = handle;
+      ObjectClass = new Autodesk.AutoCAD.Runtime.RXClass(className);
     }
+
+    public Autodesk.AutoCAD.Runtime.RXClass? ObjectClass { get; }
 
     public static ObjectId Null => default;
     public bool IsNull => !_hasValue;
@@ -61,7 +64,14 @@ namespace Autodesk.AutoCAD.DatabaseServices
       : throw new InvalidOperationException("Null ObjectId has no handle.");
   }
 
-  public class DBObject { }
+  public class DBObject
+  {
+    public ObjectId ObjectId { get; init; }
+  }
+
+  public class ObjectEventArgs(DBObject changed) : EventArgs { public DBObject DBObject => changed; }
+  public sealed class SystemVariableChangedEventArgs(string name) : EventArgs { public string Name => name; }
+  public sealed class ObjectErasedEventArgs(DBObject changed) : EventArgs { public DBObject DBObject => changed; }
 
   public sealed class Database
   {
@@ -76,6 +86,23 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public string? LastSavedFilename { get; private set; }
     public Action? BeforeSaveAs { get; set; }
     public Exception? SaveAsException { get; set; }
+
+    public event EventHandler<ObjectEventArgs>? ObjectAppended;
+    public event EventHandler<ObjectEventArgs>? ObjectModified;
+    public event EventHandler<ObjectErasedEventArgs>? ObjectErased;
+    public event EventHandler<ObjectEventArgs>? ObjectUnappended;
+    public event EventHandler<ObjectEventArgs>? ObjectReappended;
+    public event EventHandler<SystemVariableChangedEventArgs>? SystemVariableChanged;
+    public void RaiseSettingChanged(string name) => SystemVariableChanged?.Invoke(this, new(name));
+    public int ObjectHandlerCount => new Delegate?[]
+      { ObjectAppended, ObjectModified, ObjectErased, ObjectUnappended, ObjectReappended, SystemVariableChanged }
+      .Sum(handlers => handlers?.GetInvocationList().Length ?? 0);
+
+    public void RaiseAppended(DBObject changed) => ObjectAppended?.Invoke(this, new(changed));
+    public void RaiseModified(DBObject changed) => ObjectModified?.Invoke(this, new(changed));
+    public void RaiseErased(DBObject changed) => ObjectErased?.Invoke(this, new(changed));
+    public void RaiseUnappended(DBObject changed) => ObjectUnappended?.Invoke(this, new(changed));
+    public void RaiseReappended(DBObject changed) => ObjectReappended?.Invoke(this, new(changed));
 
     public void SaveAs(
       string fileName,
@@ -153,6 +180,9 @@ namespace Autodesk.AutoCAD.ApplicationServices
   public sealed class TestAutodeskNamespaceSynchronizationContext : SynchronizationContext { }
 
   public sealed class CommandEventArgs(string name) : EventArgs { public string GlobalCommandName => name; }
+  public sealed class ModelessOperationEventArgs(string context) : EventArgs { public string Context => context; }
+  public sealed class DocumentCollectionEventArgs(Document document) : EventArgs { public Document Document => document; }
+  public sealed class Window { public IntPtr Handle { get; set; } }
 
   public sealed class Document
   {
@@ -170,11 +200,15 @@ namespace Autodesk.AutoCAD.ApplicationServices
     public bool IsReadOnly { get; set; }
     public int ActiveLockCount => Volatile.Read(ref _activeLockCount);
     public int LockCount => Volatile.Read(ref _lockCount);
+    public event EventHandler<CommandEventArgs>? CommandWillStart;
+    public event EventHandler<ModelessOperationEventArgs>? ModelessOperationWillStart;
     public event EventHandler<CommandEventArgs>? CommandEnded;
     public event EventHandler<CommandEventArgs>? CommandCancelled;
     public event EventHandler<CommandEventArgs>? CommandFailed;
     public int CommandHandlerCount => (CommandEnded?.GetInvocationList().Length ?? 0)
-      + (CommandCancelled?.GetInvocationList().Length ?? 0) + (CommandFailed?.GetInvocationList().Length ?? 0);
+      + (CommandCancelled?.GetInvocationList().Length ?? 0) + (CommandFailed?.GetInvocationList().Length ?? 0)
+      + (CommandWillStart?.GetInvocationList().Length ?? 0)
+      + (ModelessOperationWillStart?.GetInvocationList().Length ?? 0);
     public Action<Document, string>? CommandQueued { get; set; }
     /// <summary>The command name of the last string sent to the command line.</summary>
     public string LastQueuedCommand { get; private set; } = string.Empty;
@@ -182,9 +216,11 @@ namespace Autodesk.AutoCAD.ApplicationServices
     {
       var parts = command.Trim().Split(' ');
       LastQueuedCommand = parts[0];
-      Editor.CommandToken = parts[1];
+      Editor.CommandToken = parts.Length > 1 ? parts[1] : string.Empty;
       CommandQueued?.Invoke(this, Editor.CommandToken);
     }
+    public void StartCommand(string name) => CommandWillStart?.Invoke(this, new(name));
+    public void StartModelessOperation(string context) => ModelessOperationWillStart?.Invoke(this, new(context));
     public void EndCommand(string name) => CommandEnded?.Invoke(this, new(name));
     public void CancelCommand(string name) => CommandCancelled?.Invoke(this, new(name));
     public void FailCommand(string name) => CommandFailed?.Invoke(this, new(name));
@@ -218,6 +254,8 @@ namespace Autodesk.AutoCAD.ApplicationServices
     private int _commandContextCallCount;
 
     public Document? MdiActiveDocument { get; set; }
+    public event EventHandler<DocumentCollectionEventArgs>? DocumentToBeDestroyed;
+    public void Destroy(Document document) => DocumentToBeDestroyed?.Invoke(this, new(document));
     /// <summary>The open drawings; when empty, the active drawing alone counts as open.</summary>
     public List<Document> OpenDocuments { get; } = new();
     public bool DocumentActivationEnabled { get; set; } = true;
@@ -418,6 +456,10 @@ namespace Autodesk.AutoCAD.ApplicationServices
     public static int DbMod { get; set; }
     /// <summary>The commands holding the command line, as the CMDNAMES variable gives them.</summary>
     public static string CmdNames { get; set; } = string.Empty;
+    /// <summary>The last line on the command line.</summary>
+    /// <summary>1: Undo is on; 8: a group is open.</summary>
+    public static int UndoCtl { get; set; } = 1 | 4;
+    public static Window MainWindow { get; } = new();
 
     public static object GetSystemVariable(string name)
       => name switch
@@ -425,6 +467,7 @@ namespace Autodesk.AutoCAD.ApplicationServices
         "DWGTITLED" => DwgTitled,
         "DBMOD" => DbMod,
         "CMDNAMES" => CmdNames,
+        "UNDOCTL" => UndoCtl,
         _ => throw new InvalidOperationException($"Unsupported test system variable: {name}"),
       };
   }
@@ -448,6 +491,7 @@ namespace Autodesk.AutoCAD.Runtime
   public sealed class ExtensionApplicationAttribute(Type type) : Attribute { public Type Type { get; } = type; }
   [AttributeUsage(AttributeTargets.Assembly)]
   public sealed class CommandClassAttribute(Type type) : Attribute { public Type Type { get; } = type; }
+  public sealed class RXClass(string name) { public string Name => name; }
   public interface IExtensionApplication { void Initialize(); void Terminate(); }
 
   public sealed class SynchronizationContext : global::System.Threading.SynchronizationContext
