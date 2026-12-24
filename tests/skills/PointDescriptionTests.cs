@@ -2,7 +2,9 @@ namespace RecipeFixtures;
 
 public sealed class CogoPoint : DbObject
 {
-  public int PointNumber { get; set; }
+  public uint PointNumber { get; set; }
+  public string Layer { get; set; } = "0";
+  public string PointName { get; set; } = "";
   public double Easting { get; set; }
   public double Northing { get; set; }
   public double Elevation { get; set; }
@@ -18,7 +20,7 @@ public sealed class PointList : List<ObjectId>
   public ObjectId Add(Point3d p, bool _)
   {
     var id = Database.Add(0x30 + Count, new CogoPoint {
-      PointNumber = Count + 1, Easting = p.X, Northing = p.Y, Elevation = p.Z
+      PointNumber = (uint)Count + 1, Easting = p.X, Northing = p.Y, Elevation = p.Z
     });
     base.Add(id);
     return id;

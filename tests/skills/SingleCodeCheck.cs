@@ -128,9 +128,17 @@ internal static class SingleCodeCheck
   /// refused by the write guard, or passes without a note, as its file name
   /// says. So a rule that a live run would find broken fails here first.
   /// </summary>
-  public static void CheckLiveGuardScripts(string repositoryRoot, IReadOnlyList<MetadataReference> references)
+  public static void CheckLiveScripts(string repositoryRoot, IReadOnlyList<MetadataReference> references)
   {
-    foreach (var script in new[] { "write-guard-and-plot.mjs", "blocking-window-and-undo.mjs", "profile-and-region-edits.mjs", "file-read-leftovers.mjs", "preview-survivors.mjs" })
+    foreach (var script in new[]
+    {
+      "write-guard-and-plot.mjs",
+      "blocking-window-and-undo.mjs",
+      "profile-and-region-edits.mjs",
+      "file-read-leftovers.mjs",
+      "preview-survivors.mjs",
+      "design-checks.mjs",
+    })
     {
       CheckBodiesOf(script, repositoryRoot, references);
     }

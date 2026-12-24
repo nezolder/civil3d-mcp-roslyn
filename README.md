@@ -6,7 +6,7 @@ run by name with parameters, or code it writes for the task. A plugin inside Civ
 code with Roslyn and runs it with full access to the Civil 3D and AutoCAD .NET APIs.
 
 - **Three tools only:** read, write, and a recipe catalogue with API lookup.
-- **75 reviewed recipes** for surfaces, alignments, profiles, sample lines and section views,
+- **79 reviewed recipes** for surfaces, alignments, profiles, sample lines and section views,
   corridors, data shortcuts, plotting, GIS file exchange and more.
 - **Writes are guarded:** the target drawing is checked by path and fingerprint, a write can be
   previewed, backed up and saved, and every write returns a receipt of what it changed.
@@ -83,8 +83,8 @@ Other clients, updating, building from source, settings and several Civil 3D ins
 
 ## Recipes
 
-The catalog contains **75 skills**. A recipe ("skill") is a reviewed, documented C# template in
-`skills/<category>/`. Recipes marked `run_by_name` (75 of 75, every recipe) can run directly with
+The catalog contains **79 skills**. A recipe ("skill") is a reviewed, documented C# template in
+`skills/<category>/`. Recipes marked `run_by_name` (79 of 79, every recipe) can run directly with
 `skill` and `params` instead of `code`, so the template is not sent back and forth; an assistant can
 also fetch a recipe and adapt its code. The full list is in **[docs/RECIPES.md](docs/RECIPES.md)**.
 For a different language, country kit or office standard, see

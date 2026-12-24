@@ -10,6 +10,47 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-24 · Four recipes that check a design and hand it over
+
+All four only read the drawing; server side only, the plugin does not change. No existing recipe
+changed.
+
+- **`superelevation_audit`.** The critical stations of an alignment with the slope of each lane and
+  shoulder, the transitions between them with the station where a lane passes through level, and
+  optional checks: steepest cross slope, length of flat stretches, slope of the pavement edge against
+  the axis, and the resultant of cross slope and profile grade. Without limits it only lists. Every
+  new alignment has superelevation entries with slope 0: the answer for these is `noSuperelevation`, and
+  lanes that nobody set are named in `zeroSegments` and not checked.
+- **`compare_with_template`.** Layers, text, dimension and line styles, Civil 3D styles, label
+  styles, object layers and units of the drawing against a template or any other DWG, which is read
+  from disk and never opened. It lists what differs with both values, what the template does not
+  know (for a layer also how many objects lie on it) and what is missing. Style families without
+  display components are compared by name only.
+- **`as_built_check`.** Surveyed points (AutoCAD points, blocks with attributes, xrefs, a separate
+  survey DWG, COGO points) against a design surface: height deviations with tolerances, outliers
+  apart, statistics by code, layer or station range, and optionally the offset of an edge from its
+  alignment. The tolerances are inputs; none is built in.
+- **`export_landxml`.** Chosen alignments (lines, arcs, spirals, station equations), their profiles,
+  TIN surfaces and COGO point groups as a LandXML 1.2 file, because the .NET API can only import
+  LandXML. The written numbers are compared with the drawing at each element, the file is read back,
+  and an existing file stays unless replacing it is asked for. Superelevation, corridors and cross
+  sections are not in the file. Inside a spiral of an offset alignment Civil 3D counts the stations in
+  proportion to the parent spiral, so a station lies a little further along the written curve;
+  `spiralStationShift` gives the largest shift.
+- **Live check.** `scripts/live-checks/design-checks.mjs` runs the four recipes on the throwaway
+  smoke drawing against values that it works out itself. `npm run test:skills` now also judges its
+  scripts with the write guard, as it does for `write-guard-and-plot.mjs`.
+
+**Evidence boundaries.** Offline: all recipes compile against the Civil 3D 2025 metadata and pass the
+write guard on Roslyn 4.12 and 4.0.1; the new ones ran on stand-in objects with known answers. The
+LandXML elements follow the published schema documentation; the file was not validated against the
+official schema file. Live on `eec4fd4` ([record](docs/validation/design-checks-eec4fd4-2026-12-24.md)):
+all 25 cases on Civil 3D 2025.2.6, after three runs whose failures changed the recipes and the script.
+Slopes are ratios and equal to those of built corridor lanes; planted deviations and differences were
+found; the plan and profile in the file agree with the drawing and Civil 3D imported the surface
+unchanged. **Unverified**: superelevation from the wizard and divided roads, office templates and project
+surveys, the import of alignments, and other software.
+
 ## 2026-12-24 · Write guard: settings that Civil 3D keeps after a preview
 
 - **Refused in a preview.** A new value of `MODAlongCurves` or `MODAlongTargetCurves` of a corridor

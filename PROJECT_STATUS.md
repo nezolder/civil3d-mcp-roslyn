@@ -8,6 +8,13 @@ tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
 
+The [check on `eec4fd4`](docs/validation/design-checks-eec4fd4-2026-12-24.md) ran the four recipes for
+superelevation, template comparison, as-built check and LandXML export on Civil 3D 2025.2.6 against
+values that its script works out itself. All 25 cases passed, among them a corridor whose built lanes
+have the slopes that the recipe reads. Two runs before it had failed and changed the recipes: a new
+alignment already has superelevation entries with slope 0, and lanes that were never set answer 0, not
+an error.
+
 The [check on `310517e`](docs/validation/profile-and-region-edits-310517e-2026-12-24.md) passed all 43
 cases for editing design profiles, corridor targets and frequency on Civil 3D 2025.2.6. Two runs before
 it had failed and showed two traps: a rebuild does not follow a target line that a script moved (use
@@ -64,7 +71,7 @@ style selection, sheet units, GIS field handling and plotting changes.
 
 ## Current catalogue
 
-The catalogue contains **75 skills** with **75 C# templates**; **75** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **79 skills** with **79 C# templates**; **79** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.
@@ -115,6 +122,10 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Target selection | Live on 310517e, two 3D polylines in one offset slot with their options. Offline, including throwing getters, same-side changes, GUID filters and counts beyond the displayed page | Several elevation targets and mixed target types in Civil 3D |
 | `corridor_offset_check` | Live on 310517e, a lane edge at a 3D polyline. Offline, including 2000 circular controls, 10000 indexed line crossings, measured edges, same-side interpretation and missing geometry | Native paths, subassembly identity and application in a populated drawing |
 | Before and after section comparisons | Live v3 comparison on 174834f, two unchanged sides with one deliberate deviation and no unknown rows. Offline plan shifts, stale and excluded geometry | Real edits, old capture compatibility across hosts and partially covered drawings |
+| `superelevation_audit` | Live on eec4fd4, a test alignment with superelevation set by script: slopes, transitions, level and flat stretches, limits; slopes between the stations as Civil 3D gives them, and equal to the slopes of lanes that a corridor built | Superelevation from the wizard, divided roads, shoulders and axis of rotation live |
+| `compare_with_template` | Live on eec4fd4: a copy without difference, five planted changes, the metric template that Civil 3D installs | Office templates with thousands of styles; style families without display components are compared by name only |
+| `as_built_check` | Live on eec4fd4: planted deviations from a TIN plane for points, blocks, COGO points, a closed drawing and a moved xref, within 0.2 mm | Real surveys, curved surfaces |
+| `export_landxml` | Live on eec4fd4: plan within 0.001 mm and profile within 0.0001 mm of the drawing at 121 points, spirals included; Civil 3D's import returned the same surface | Import of the alignments, other software, the official schema file; station equations and feet live |
 | Extended [generated smoke run](docs/LIVE_SMOKE.md#engineering-controls) | Live 20428f9 and 174834f, 23/23 road controls each. Two extra 29/29 runs with earthwork on 174834f | Cause of X4, intermittent V2 and V3 failures on d67e5bc, other templates |
 | `road_samples` | Live active and saved grid at three stations by two offsets. Offline 300 station equation sequences, interval grids and incomplete coverage | Native equation fields, ambiguous XY projection and grade conventions in project data |
 | Change list, preview, session token | Live: the right objects for plain entities, layers, alignments, profiles and TIN surfaces; a preview that leaves nothing, also after 3D polylines; requests without the token refused | Corridors and sample lines in the list; Undo after a preview; a failed commit; the two switches that turn the token and the notifications off |

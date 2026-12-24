@@ -51,13 +51,17 @@ test("a catalogue query using DrawingFile requires the feature even for an activ
   assert.ok(using.length > 0);
   for (const { name } of using) {
     const params = {
+      as_built_check: { designSurfaceHandle: "AC" },
       change_impact: { sourceHandles: ["AC"] },
+      compare_with_template: { templatePath: "C:\\template.dwt" },
       compare_profile_to_surface: { profileHandle: "AC", surfaceHandle: "AD" },
       corridor_elevation_check: { corridorHandle: "AC", regionGuid: "12345678-2222-3333-4444-123456789012", regionSlot: 0, edgeCode: "Edge" },
       corridor_offset_check: { corridorHandle: "AC", regionGuid: "12345678-2222-3333-4444-123456789012", regionSlot: 0 },
+      export_landxml: { outputPath: "C:\\road.xml" },
       profile_design_check: { profileHandle: "AC" },
       road_locator: { x: 100, y: 200, radius: 5 },
       road_samples: { alignmentHandle: "AC" },
+      superelevation_audit: { alignmentHandle: "AC" },
     }[name] ?? { corridorHandle: "AC" };
     const script = resolveScript({ skill: name, params }, "civil3d_query");
     assert.ok(script.recipeFeatures.includes("drawingFile"), name);
