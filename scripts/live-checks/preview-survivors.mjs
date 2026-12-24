@@ -10,7 +10,7 @@
 // own, to tell the property that stays from one that only follows it.
 //
 //   npm run build
-//   node scripts/live-checks/preview-survivors.mjs --port <port> --drawing <mcp_smoke*.dwg> [--only corridor,profile] [--each yes [--skip .Side,.HelpFile]] [--out <folder>]
+//   node scripts/live-checks/preview-survivors.mjs --port <port> --drawing <mcp_smoke*.dwg> [--only corridor,profile] [--each yes [--skip .Side,.HelpFile]] [--undo yes] [--out <folder>]
 //   node scripts/live-checks/preview-survivors.mjs --port <port> --drawing <mcp_smoke*.dwg> --only subassembly --reads yes [--skip .Name] [--member Points[0].IsHidden] [--open write] [--make featureLine]
 //   node scripts/live-checks/preview-survivors.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
@@ -24,6 +24,9 @@
 // stays and hangs). --member reads only the named ones, --open write reads them in a preview through an
 // object open for write. The generated drawing has no feature line; --make featureLine draws one first, a
 // change that is not saved.
+//
+// With --undo yes each change is a real write, not saved, and is taken back with undoWriteId, Civil 3D's own
+// Undo: it takes other things back than the end of a preview does. A write that cannot be undone stops the run.
 //
 // THROWAWAY DRAWING ONLY, the one the live smoke test made: what stays is not put back, and odd values
 // can end Civil 3D or make it open a warning that waits for a click (`status` names it). Nothing is saved.
@@ -193,6 +196,7 @@ for (let index = 2; index < process.argv.length; index += 2) {
   else if (key === "--only") options.only = value.split(",");
   else if (key === "--out") options.out = value;
   else if (key === "--each") options.each = value === "yes";
+  else if (key === "--undo") options.undo = value === "yes";
   else if (key === "--reads") options.reads = value === "yes";
   else if (key === "--member") options.members = value.split(",");
   else if (key === "--open") options.write = value === "write";
@@ -248,7 +252,25 @@ const read = async (kind) => {
     if (received !== (page + 1) * PAGE) throw new Error(`the reply for ${kind} is cut: ${data.count} values, ${received} received`);
   }
 };
-const change = (kind, which) => call("civil3d_execute", { code: body(kind, which), preview: true, changeItems: 1, description: `Preview check: ${kind}` });
+const change = (kind, which) => options.undo ? changeAndUndo(kind, which)
+  : call("civil3d_execute", { code: body(kind, which), preview: true, changeItems: 1, description: `Preview check: ${kind}` });
+/** A committed change, taken back at once. Only a change that was refused as a whole lets the run go on. */
+async function changeAndUndo(kind, which) {
+  const send = async (args) => readToolResult(await client.callTool({ name: "civil3d_execute", arguments: { expectedDrawing, ...args } }, { timeout: 300_000, maxTotalTimeout: 300_000 }));
+  const written = await send({ code: body(kind, which), changeItems: 1, description: `Undo check: ${kind}` });
+  if (written.isError) {
+    const error = new Error(`${written.error?.code} (${written.error?.outcome}): ${written.error?.message ?? written.text}`);
+    error.known = ["reported_error", "not_started"].includes(written.error?.outcome) && written.receipt?.committed !== true;
+    throw error;
+  }
+  if (!written.receipt?.writeId) throw new Error(`no writeId in the receipt: ${JSON.stringify(written.receipt).slice(0, 300)}`);
+  const undone = await send({ undoWriteId: written.receipt.writeId, description: `Undo check: undo ${kind}` });
+  // A write that changed no object has nothing to undo.
+  if (undone.isError && !(undone.error?.code === "CIVIL3D.UNDO_REFUSED" && (written.receipt.changes?.modified ?? 0) === 0)) {
+    throw new Error(`the undo of ${kind} ${which} failed, so the change is still there: ${undone.error?.code}: ${undone.error?.message}`);
+  }
+  return written.data;
+}
 const differences = (before, after) => Object.keys(before).filter((key) => key in after && before[key] !== after[key]).map((key) => ({ path: key, before: before[key], after: after[key] }));
 
 const skipped = (name) => (options.skip ?? []).some((part) => `.${name}`.endsWith(part));
@@ -344,6 +366,6 @@ try {
   save();
   await client.close().catch(() => {});
 }
-for (const item of report.stays) console.log(`STAYS ${item.kind} ${item.path}: ${item.before} -> set ${item.set}, after the preview ${item.after}`);
-console.log(`${options.reads ? (options.make ? `The ${options.make} was drawn, nothing else was changed.` : "Nothing was changed.") : `${report.stays.length} properties stay after a preview of their own.`} Report: ${reportFile}`);
+for (const item of report.stays) console.log(`STAYS ${item.kind} ${item.path}: ${item.before} -> set ${item.set}, after the ${options.undo ? "undo" : "preview"} ${item.after}`);
+console.log(`${options.reads ? (options.make ? `The ${options.make} was drawn, nothing else was changed.` : "Nothing was changed.") : `${report.stays.length} properties stay after ${options.undo ? "an undo" : "a preview"} of their own.`} Report: ${reportFile}`);
 process.exitCode = report.stopped ? 1 : 0;

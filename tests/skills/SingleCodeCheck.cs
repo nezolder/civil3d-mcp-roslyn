@@ -137,6 +137,7 @@ internal static class SingleCodeCheck
       "profile-and-region-edits.mjs",
       "file-read-leftovers.mjs",
       "preview-survivors.mjs",
+      "undo-leftovers.mjs",
       "design-checks.mjs",
     })
     {
