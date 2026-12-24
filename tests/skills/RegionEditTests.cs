@@ -49,6 +49,10 @@ internal static partial class Cases
     mapping.TargetIds[0] = db.Add(0x41, profile);
     data = model.Read();
     Check((int?)data["counts"]!["agrees"] == 4 && (int?)data["counts"]!["noTarget"] == 1, "a profile is read at the station of its own alignment: " + data.ToJsonString());
+    db.Objects.Values.OfType<Alignment>().Single(a => a.Name == "Edge line").Components[0].Parts.Add(new AlignmentSubEntityLine(new(10, 5), new(10, 8)));
+    data = model.Read();
+    Check((int?)data["counts"]!["targetAlongSection"] == 1 && data["counts"]!["noTarget"] == null && (int?)data["counts"]!["agrees"] == 4,
+      "a profile whose alignment runs along the section line stays open there: " + data.ToJsonString());
     profile.AlignmentId = axis;
     (profile.StartingStation, profile.EndingStation, profile.Elevations) = (0, 100, s => 90 + s / 100);
     Check((string?)model.Read()["status"] == "agrees", "a profile on the baseline's own alignment");

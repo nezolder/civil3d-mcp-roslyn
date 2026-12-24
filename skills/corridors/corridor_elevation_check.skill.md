@@ -206,7 +206,10 @@ List<(int source, double? offset, double height)> Heights(double raw, double x, 
                     list.Add((s, null, source.profile.ElevationAt(Math.Min(Math.Max(raw, source.profile.StartingStation), source.profile.EndingStation))));
                 continue;
             }
-            foreach (var offset in source.path.Intersect(x, y, dx, dy).Offsets)
+            var hits = source.path.Intersect(x, y, dx, dy);
+            // A piece of the target's alignment lies on the section line: its heights there stay open.
+            if (hits.Overlap) along.Add((double.NegativeInfinity, double.PositiveInfinity));
+            foreach (var offset in hits.Offsets)
             {
                 double station = 0, off = 0;
                 source.other.StationOffset(x + offset * dx, y + offset * dy, ref station, ref off);
@@ -305,7 +308,7 @@ for (var i = first; i < last; i++)
         var along = new List<(double low, double high)>();
         var heights = Heights(raw, x, y, rx - x, ry - y, along);
         if (heights.Any(h => !double.IsFinite(h.height))) throw new InvalidOperationException("Non-finite target height.");
-        if (heights.Count == 0) { Report(i, unreadable > 0 ? "incompleteTargets" : "noTarget", offset, height, null, null, 0); continue; }
+        if (heights.Count == 0) { Report(i, unreadable > 0 ? "incompleteTargets" : along.Count > 0 ? "targetAlongSection" : "noTarget", offset, height, null, null, 0); continue; }
         var nearest = heights.OrderBy(h => Math.Abs(h.height - height)).First();
         var agrees = Math.Abs(nearest.height - height) <= tolerance;
         var between = along.Any(range => height > range.low && height < range.high);
@@ -341,5 +344,5 @@ return new
 - `differs` means that the edge was built at another height than the target has now. Typical reasons: the target line was changed after the last rebuild without the corridor being marked out of date, the subassembly holds a slope or width instead of the target, or another subassembly drives this code. Rebuild with `rebuild_corridors`, then run the check again.
 - Heights come from: a profile on the baseline's own alignment at the same station; a profile on another alignment where the cross-section line meets that alignment (lines and arcs); straight 3D polylines and feature lines where they cross the section line. Feature lines with arcs, spirals and stale references are listed with an `error` and never lead to `differs`.
 - With several targets a station agrees when any of them has the built height. The check does not know which one Civil 3D chose.
-- `noTarget`: no target reaches this station, so the subassembly used its own default there. `sharedStation` is a region boundary where the applied assembly belongs to either region. `targetAlongSection`: the target runs along the cross-section line there and the built height lies between its two ends, so no single target height can be named.
+- `noTarget`: no target reaches this station, so the subassembly used its own default there. `sharedStation` is a region boundary where the applied assembly belongs to either region. `targetAlongSection`: the target runs along the cross-section line there, so no single target height can be named. For a 3D polyline or feature line it is reported only when the built height lies between the two ends of that side.
 - The recipe only reads. `status` is `partial` when a station could not be judged or the page ended before the window did; continue with `nextStationOffset`.
