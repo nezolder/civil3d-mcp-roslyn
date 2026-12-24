@@ -11,10 +11,15 @@
 //
 //   npm run build
 //   node scripts/live-checks/preview-survivors.mjs --port <port> --drawing <mcp_smoke*.dwg> [--only corridor,profile] [--each yes [--skip .Side,.HelpFile]] [--out <folder>]
+//   node scripts/live-checks/preview-survivors.mjs --port <port> --drawing <mcp_smoke*.dwg> --only subassembly --reads yes [--skip .Name]
 //   node scripts/live-checks/preview-survivors.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // With --each every property is set in a preview of its own from the start, and its name is printed
 // first: that finds the one that ends Civil 3D or makes it wait. --skip leaves names with these endings out.
+//
+// With --reads nothing is changed. Every property that Civil 3D declares, the read-only ones too, is read
+// in a query of its own, its name printed first. On 2026-12-24 the reads of a subassembly ended Civil 3D
+// twice ("!dbobji.cpp@8703: eNotOpenForWrite"), so the common read of the other modes cannot be used there.
 //
 // THROWAWAY DRAWING ONLY, the one the live smoke test made: what stays is not put back, and odd values
 // can end Civil 3D or make it open a warning that waits for a click (`status` names it). Nothing is saved.
@@ -29,6 +34,7 @@ import { isFixturePath, readToolResult, samePath } from "../live-smoke/lib.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MOST_SINGLE = 40;
+const MOST_READS = 600;
 const PAGE = 250; // values per reply; a reply holds 40000 characters
 
 // Kind of object -> C# that gives the id of one of them, or ObjectId.Null.
@@ -126,6 +132,40 @@ Walk(owner, owner.GetType().Name + ".", 0);
 var shown = change == null ? values.Skip(${page * PAGE}).Take(${PAGE}).ToDictionary(pair => pair.Key, pair => pair.Value) : new Dictionary<string, string>();
 return new { missing = false, count = values.Count, values = shown, changed, set };`;
 
+/** Reads one property, reached step by step ("Points[0].Codes"), and names the properties below it without reading them. */
+const readBody = (kind, member) => `IEnumerable<T> Every<T>(ObjectIdCollection ids) where T : Autodesk.AutoCAD.DatabaseServices.DBObject
+    => ids.Cast<ObjectId>().Select(id => (T)Transaction.GetObject(id, OpenMode.ForRead)).ToList();
+ObjectId ProfileOf(bool layout) => Every<Alignment>(CivilDoc.GetAlignmentIds()).SelectMany(item => Every<Profile>(item.GetProfileIds()))
+    .Where(item => (item.ProfileType == ProfileType.FG) == layout).Select(item => item.ObjectId).FirstOrDefault();
+string member = ${JSON.stringify(member)};
+var id = ${OBJECTS[kind]};
+if (id.IsNull) return new { missing = true, value = "", below = new List<string>() };
+object item = Transaction.GetObject(id, OpenMode.ForRead);
+string failed = null;
+foreach (var step in member.Split('.', StringSplitOptions.RemoveEmptyEntries))
+{
+    var first = step.EndsWith("[0]", StringComparison.Ordinal);
+    try
+    {
+        item = item.GetType().GetProperty(first ? step.Substring(0, step.Length - 3) : step).GetValue(item);
+        if (first) item = ((System.Collections.IEnumerable)item).Cast<object>().FirstOrDefault();
+    }
+    catch (System.Exception error) { failed = (error.InnerException ?? error).Message; }
+    if (failed != null || item == null) break;
+}
+var below = new List<string>();
+bool IsCivil(Type type) => type != null && type.Namespace != null && type.Namespace.StartsWith("Autodesk.Civil", StringComparison.Ordinal);
+if (failed == null && item != null && IsCivil(item.GetType()) && !item.GetType().IsEnum && (member == "" || !(item is Autodesk.AutoCAD.DatabaseServices.DBObject)))
+{
+    foreach (var property in item.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance).OrderBy(p => p.Name, StringComparer.Ordinal))
+    {
+        if (property.CanRead && property.GetIndexParameters().Length == 0 && IsCivil(property.DeclaringType)) below.Add(property.Name);
+    }
+    if (item is System.Collections.IEnumerable) below.Add("[0]");
+}
+var value = failed != null ? "error: " + failed : item == null ? "null" : Convert.ToString(item, System.Globalization.CultureInfo.InvariantCulture);
+return new { missing = false, value = value.Length > 200 ? value.Substring(0, 200) : value, below };`;
+
 const options = {};
 for (let index = 2; index < process.argv.length; index += 2) {
   const key = process.argv[index];
@@ -135,6 +175,7 @@ for (let index = 2; index < process.argv.length; index += 2) {
   else if (key === "--only") options.only = value.split(",");
   else if (key === "--out") options.out = value;
   else if (key === "--each") options.each = value === "yes";
+  else if (key === "--reads") options.reads = value === "yes";
   else if (key === "--skip") options.skip = value.split(",");
   else if (key === "--bodies") options.bodies = value;
   else throw new Error(`Unknown option ${key} ${value ?? ""}`);
@@ -144,6 +185,7 @@ if (options.bodies) {
   for (const kind of Object.keys(OBJECTS)) {
     fs.writeFileSync(path.join(options.bodies, `query.${kind}.passes.cs`), body(kind, null));
     fs.writeFileSync(path.join(options.bodies, `preview.${kind}.passes.cs`), body(kind, ""));
+    fs.writeFileSync(path.join(options.bodies, `query.${kind}-one.passes.cs`), readBody(kind, "Points[0].Codes"));
   }
   process.exit(0);
 }
@@ -185,6 +227,32 @@ const read = async (kind) => {
 const change = (kind, which) => call("civil3d_execute", { code: body(kind, which), preview: true, changeItems: 1, description: `Preview check: ${kind}` });
 const differences = (before, after) => Object.keys(before).filter((key) => key in after && before[key] !== after[key]).map((key) => ({ path: key, before: before[key], after: after[key] }));
 
+const skipped = (name) => (options.skip ?? []).some((part) => name.endsWith(part));
+
+/** Reads the properties of one object one by one, each before the ones below it. */
+async function readEach(kind) {
+  const entry = report.kinds[kind] = { reads: {}, reading: null };
+  const waiting = [""];
+  while (waiting.length > 0 && Object.keys(entry.reads).length < MOST_READS) {
+    const member = waiting.shift();
+    entry.reading = member;
+    save();
+    console.log(`... ${kind}.${member}`);
+    const one = await call("civil3d_query", { code: readBody(kind, member) });
+    if (one.missing) return console.log(`SKIP ${kind}: none in the drawing`);
+    entry.reads[member] = one.value;
+    if (member.split(/[.[]/).length > 5) continue;
+    for (const name of one.below) {
+      const next = name === "[0]" ? `${member}[0]` : member === "" ? name : `${member}.${name}`;
+      // The first of a first would need a second index in one step; no Civil 3D list needs it.
+      if (!next.includes("][") && !skipped(next)) waiting.push(next);
+    }
+  }
+  entry.reading = null;
+  const refused = Object.values(entry.reads).filter((value) => value.startsWith("error: ")).length;
+  console.log(`DONE ${kind}: ${Object.keys(entry.reads).length} properties read one by one, ${refused} answered with an error${waiting.length > 0 ? `, ${waiting.length} not read` : ""}`);
+}
+
 try {
   await client.connect(new StdioClientTransport({
     command: process.execPath,
@@ -196,6 +264,10 @@ try {
   if (!samePath(open.databaseFilename, options.drawing)) throw new Error(`The active drawing is ${open.databaseFilename}.`);
   expectedDrawing = open;
   for (const kind of kinds) {
+    if (options.reads) {
+      await readEach(kind);
+      continue;
+    }
     console.log(`... ${kind}`);
     const before = await read(kind);
     if (before.missing) {
@@ -217,7 +289,7 @@ try {
     const entry = report.kinds[kind] = { properties: before.count, changed: changed.changed, error: changed.error, unstable, left, single: [] };
     save();
     const alone = options.each
-      ? Object.keys(before.values).filter((name) => !(options.skip ?? []).some((part) => name.endsWith(part))).map((name) => ({ path: name }))
+      ? Object.keys(before.values).filter((name) => !skipped(name)).map((name) => ({ path: name }))
       : left.slice(0, MOST_SINGLE);
     for (const item of alone) {
       if (options.each) console.log(`... ${item.path}`);
@@ -245,5 +317,5 @@ try {
   await client.close().catch(() => {});
 }
 for (const item of report.stays) console.log(`STAYS ${item.kind} ${item.path}: ${item.before} -> set ${item.set}, after the preview ${item.after}`);
-console.log(`${report.stays.length} properties stay after a preview of their own. Report: ${reportFile}`);
+console.log(`${options.reads ? "Nothing was changed." : `${report.stays.length} properties stay after a preview of their own.`} Report: ${reportFile}`);
 process.exitCode = report.stopped ? 1 : 0;

@@ -170,8 +170,10 @@ var incompleteLinks = 0;
 var invalidPoints = 0;
 var invalidShapes = 0;
 var codeCounts = new Dictionary<string, int[]>(codeComparer);
+var labels = new HashSet<string>(StringComparer.Ordinal);
 void Count(List<string> codes, int type)
 {
+    labels.UnionWith(codes);
     foreach (var code in codes.Distinct(codeComparer))
     {
         if (!codeCounts.TryGetValue(code, out var counts)) codeCounts.Add(code, counts = new int[3]);
@@ -294,6 +296,7 @@ return new
     assemblyHandle,
     adjustedElevation,
     kind, codeFilter, exactCodes,
+    mergedCodes = exactCodes ? null : labels.GroupBy(c => c, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.OrderBy(c => c, StringComparer.Ordinal).ToArray()).ToArray(),
     itemsMatched = matchedItems,
     itemsListed = geometryComplete ? matchedItems : 0,
     geometryComplete,
@@ -315,6 +318,7 @@ return new
 - The section is read at a built corridor station. A station within `stationSnapTolerance` of one is read there (`snapped: true`); otherwise the reply names the built stations before and after. `add_sample_line_stations_to_corridor` adds a station to the regions.
 - `offset` is measured from the baseline: negative is left. `elevation`, `startElevation` and `endElevation` are drawing elevations (from the point's XYZ); `elevationToBaseline` and `originElevationToBaseline` are relative to the baseline's profile point at that station. `x` and `y` of a point are drawing coordinates. A link's `slopeOutwardPercent` runs from its end nearer the baseline to the end farther out, so a negative value falls away from the baseline; a vertical link has none.
 - `adjustedElevation` is `null` where Civil 3D cannot give it ("Cannot get adjusted elevation", seen live on a plain corridor along a design profile).
+- `mergedCodes` lists labels that differ only in upper and lower case and were treated as one code because `exactCodes` is false. If they are different edges or layers, repeat with `exactCodes: true`.
 - `codesAtStation` is a legacy total across the requested kinds, including codes omitted by `codeFilter`. `sharedCodes` splits names that occur on multiple kinds into physical item counts. Use `kind` to isolate point, link or shape and `exactCodes: true` for verbatim labels. Use `corridor_code_inventory` for separate namespaces, co-occurring codes and their geometry across stations. Uncoded items are omitted unless `includeUncoded` is true.
 - The parameter values applied at the station (`AppliedSubassembly.Parameters`) are deliberately not read: reading them where a parameter is overridden for a station range has crashed Civil 3D in field use. The geometry here is what those values produced.
 - `corridor_section_check` checks many stations for repeated codes, overlaps, missing shapes and short links; this recipe shows one station in full.

@@ -70,8 +70,10 @@ Folder `skills/profiles/`.
 
 | Recipe | Access | What it does |
 | --- | --- | --- |
+| `compare_profile_to_surface` | read | Compare a design profile with a TIN surface or a ground profile along its alignment and report the fill and cut stretches, where they change, the largest height differences and the parts without ground data |
 | `create_design_profile_from_pvis` | write | Create one local design profile from explicit ordered PVIs and optional symmetric parabolic curves, each set by its length or by a K-value that keeps its radius when a tangent moves |
 | `create_surface_profile_view` | write | Create one full-length dynamic TIN surface profile and one ordinary profile view from explicitly identified local sources |
+| `edit_design_profile_pvis` | write | Edit the PVIs and vertical curves of an existing design profile in place - raise, move, add or remove PVIs, set curves by length or K, or replace the whole PVI list - keeping its handle, labels and corridor links |
 | `list_profiles` | read | List existing profiles with alignment, station range, elevation range, and reference state |
 | `profile_design_check` | read | Verify a design profile against expected PVI stations, elevations and symmetric curves, comparing actual profile heights with independent design calculations at controls and extrema |
 | `profile_elevation_at_station` | read | Read the elevation of an existing profile at one station |
@@ -106,6 +108,7 @@ Folder `skills/corridors/`. See the [project code workflow](CORRIDOR_CODES.md).
 | `code_set_style_inventory` | read | List code set styles and inspect visible entries in a template, including descriptions and display rules |
 | `corridor_applied_section` | read | Read the built corridor section at one station of a baseline - region, assembly, and per applied subassembly its coded points, links with slope and length, and shapes with area, by offset and elevation |
 | `corridor_code_inventory` | read | Discover a corridor's point, link and shape codes, surface inputs, assembly layout and actual built geometry by region and subassembly |
+| `corridor_elevation_check` | read | Compare the built height of one coded edge with its elevation target (profile, 3D polyline or feature line) at every built station of a region, and find sections still built on an old target height |
 | `corridor_offset_check` | read | Check width or offset targets against built cross-sections, the applied attachment point, subassembly side and an optional edge code |
 | `corridor_points_by_code` | read | Read the coded points of the built corridor sections along one baseline, over a station range or at listed stations - per station the offset and elevation of each point with the given codes, the baseline profile elevation, and optionally shape areas by code |
 | `corridor_region_inventory` | read | List the regions of one or all corridors with station range, assembly, applied frequency settings, built and added stations, targets and offset baselines, and report gaps, overlaps, inexact shared boundaries and regions listed out of station order on a baseline |
@@ -117,6 +120,8 @@ Folder `skills/corridors/`. See the [project code workflow](CORRIDOR_CODES.md).
 | `road_context` | read | Map a corridor station range to baseline sources, regions, assemblies, target assignments, offset bases, surfaces and other drawing uses of the same assembly |
 | `road_locator` | read | Find possible corridor baselines and raw stations near one XY point, including several branches at a crossing or along a returning alignment |
 | `road_section` | read | Measure outward crossfall and width on a coded point pair or one two-vertex link per side, with optional design context and grouped slope deviations |
+| `set_corridor_region_frequency` | write | Set the assembly frequency of chosen corridor regions - spacing along tangents, curves, spirals, profile curves and target curves, the curve rule, and sections at geometry points - leaving every other setting as it was |
+| `set_corridor_region_targets` | write | Assign, add, remove or clear the target objects of one subassembly parameter (width or offset, elevation, surface) in chosen corridor regions, leaving every other target mapping as it was |
 
 ## Data shortcuts and references
 

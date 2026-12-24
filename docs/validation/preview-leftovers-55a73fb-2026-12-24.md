@@ -18,21 +18,26 @@ was changed again alone. These stayed in the open drawing although the preview w
 | Profile view | 19 | 17 | none |
 | Sample line group | 3 | 3 | none |
 | Assembly | 7 | 6 | none |
+| Surface | 18 | 17 | none |
+| Alignment style | 16 | 11 | none |
+| Profile view style | 154 | 139 | none |
+| Layout profile, without its stations | 32 | 15 | none |
 
 - `MODAlongCurves` was first seen in the live check of the region recipes the same night.
   `LockToStation` was seen on [2026-11-02](sample-line-rename-6950723-2026-11-02.md), after a script that threw.
 - `CorridorAlongCurvesOption` differed after the common preview and not after one of its own.
 
-Two kinds did not get to their end:
+The last four rows are of a second run, `c62f724`. Two things came up on the way:
 
-- **Layout profile:** a changed station made Civil 3D open a warning ("station outside the limits of the
+- **Layout profile:** at first a changed station made Civil 3D open a warning ("station outside the limits of the
   baseline, or in a gap of a station equation") during the preview, and the call ran out of time after
   150 s. The journal shows nothing committed or saved. The scan leaves stations out since then.
-- **Subassembly:** Civil 3D ended with "INTERNAL ERROR: !dbobji.cpp@8703: eNotOpenForWrite" while the
-  properties of a subassembly open for write were set. Which one did it is not known. The Windows event
+- **Subassembly:** Civil 3D ended with "INTERNAL ERROR: !dbobji.cpp@8703: eNotOpenForWrite", in both
+  runs. In the second one nothing had been changed yet: the journal holds no preview of the subassembly,
+  only the query before it had been sent. So **reading** the properties of a subassembly opened for read,
+  one after another through reflection, ends Civil 3D, and the scan says nothing about what stays there.
+  Which property it is is not known; `--reads yes` reads them one per query to find it. The Windows event
   log has no entry for such an end.
-
-Not run: surface, alignment style, profile view style.
 
 ## What a file read leaves behind (`scripts/live-checks/file-read-leftovers.mjs`)
 
@@ -44,5 +49,6 @@ night. Its cause is still not known.
 ## The smoke test's new waiting
 
 Two starts with `--start-civil` through the new runner (`5df8ecd`) passed at the first try, 60 cases, the
-known X4 warning. Civil 3D did not have to be waited for in either, so the waiting itself is proven in
-the simulated test only.
+known X4 warning, without having to wait. In a third one (`3fd0c47`, on the release `e1417e9`) Civil 3D
+showed its drawing recovery note after the end above: the runner said that it was waiting, the note was
+closed, and the run went on by itself to the same result.

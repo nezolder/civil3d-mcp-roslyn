@@ -1,4 +1,16 @@
-namespace Autodesk.Civil;
+namespace Autodesk.AutoCAD.DatabaseServices
+{
+  public class Curve : RecipeFixtures.DbObject
+  {
+    public virtual double Length => throw new System.NotSupportedException();
+    public double EndParam => 1;
+    public double GetDistanceAtParameter(double value) => Length;
+    public virtual RecipeFixtures.Point3d GetPointAtDist(double distance) => throw new System.NotSupportedException();
+  }
+}
 
-public sealed class PointNotOnEntityException : System.Exception { }
-public enum FeatureLinePointType { PIPoint }
+namespace Autodesk.Civil
+{
+  public sealed class PointNotOnEntityException : System.Exception { }
+  public enum FeatureLinePointType { PIPoint, AllPoints }
+}

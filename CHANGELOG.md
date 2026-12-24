@@ -18,7 +18,8 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
   `--wait-minutes`. No other call is repeated, and a run on an open Civil 3D (`--port`) stops as
   before.
 - **What stays after a preview.** `scripts/live-checks/preview-survivors.mjs` changes the simple properties
-  of twelve kinds of Civil 3D objects in previews and reports what is still changed afterwards.
+  of twelve kinds of Civil 3D objects in previews and reports what is still changed afterwards. With
+  `--reads yes` it only reads them, one property per query, to find one that ends Civil 3D.
 - **What a file read leaves behind.** `scripts/live-checks/file-read-leftovers.mjs` reads the open drawing
   and the saved file and asks .NET to clean up after each kind of read, so that an object left behind
   shows at once.
@@ -27,10 +28,57 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 ([record](docs/validation/preview-leftovers-55a73fb-2026-12-24.md)): five properties stay in the open
 drawing after a preview, also when their owner was open for write: `MODAlongCurves` and
 `MODAlongTargetCurves` of a corridor region, `LockToStation` of a sample line, `CurveGroupIndex` and
-`CurveGroupSubEntityIndex` of an alignment's entities. Nothing refuses them yet. Five kinds of objects
-were not scanned to the end, and one of them, the subassembly, ended Civil 3D. The file reads left
-nothing behind. The waiting of the smoke test is proven on a simulated Civil 3D only: the two real
-starts did not need it. No change of the server, the plugin or a recipe.
+`CurveGroupSubEntityIndex` of an alignment's entities. Nothing refuses them yet. Ten other
+kinds kept nothing, or nothing else. The subassembly could not be scanned: reading its properties one after
+another through reflection ended Civil 3D twice, and which one does it is not known. The recipes that read
+subassemblies are not affected as far as their live tests go. The file reads left nothing behind. The
+waiting of the smoke test was needed and worked in one of three real starts. No change of the server, the
+plugin or a recipe.
+
+## 2026-12-24 · Editing design profiles, corridor targets and frequency
+
+- **`edit_design_profile_pvis` (write).** Raises, moves, adds and removes the PVIs of an existing
+  design profile and sets its curves by length or by K, or takes a complete new layout. The profile
+  object stays, with its handle, labels, views and corridors. The whole layout is checked first. A
+  probe in Civil 3D had shown three things that happen without an error: a PVI added inside a
+  vertical curve is not added, a PVI moved past its neighbour changes the order, and a K value set
+  on a curve defined by length does not change what the curve keeps. The recipe takes affected
+  curves out first, makes them again, and reads every PVI, curve and height back.
+- **`compare_profile_to_surface` (read).** A design profile against a TIN surface, also at offsets
+  from the axis, or against a ground profile: fill and cut stretches, where they change, the largest
+  differences and stretches without ground data.
+- **`set_corridor_region_targets` (write).** Replaces, adds, removes or clears the target objects of
+  one target slot in chosen regions. Every other slot has to read back unchanged.
+- **`set_corridor_region_frequency` (write).** Assembly spacing, curve rule and sections at geometry
+  points of chosen regions. Two live findings shaped it. A corridor made in the session shows a
+  curve rule and mid-ordinate distance that its file does not hold, so a given rule is written also
+  when it already reads so. And a mid-ordinate distance set in a preview stays in the open drawing
+  after the preview is taken back, so the recipe has `checkOnly` and refuses `preview`.
+- **Recipes can refuse a preview.** A write recipe may state in `no_preview` why it cannot be
+  previewed and what to use instead; the server then refuses `preview` for a run by name.
+- **`corridor_elevation_check` (read).** The built height of a coded edge against its elevation
+  target at every built station; finds sections that still hold the height of a target that moved.
+- **Existing recipes.** `corridor_region_inventory` reports `ZERO_LENGTH_REGION` and
+  `DUPLICATE_BASELINE`. `corridor_target_audit` can project offset and elevation targets onto the
+  baseline (`projectTargets`, off by default) and warns about a target that is listed twice or does
+  not reach the region. `rebuild_corridors` has `rereadTargets` (off by default): after a script had
+  moved a target line, Civil 3D kept the corridor marked up to date and a rebuild changed nothing.
+  With it the recipe sets each region's curve rule to itself first, and the rebuild follows the line.
+  The recipes that match codes without case (`corridor_points_by_code`,
+  `corridor_applied_section`, `corridor_section_check`, `road_section`, `corridor_offset_check`)
+  name the labels they took together in `mergedCodes`. No name, required parameter or default of an
+  existing recipe changed.
+
+**Evidence boundaries.** Offline: every recipe compiles against the Civil 3D 2025 metadata and
+passes the write guard as the call it is sent as; the edits, refusals, readbacks and findings run on
+test doubles, 661 random profile edits among them. Live on `310517e`, Civil 3D 2025.2.6
+([record](docs/validation/profile-and-region-edits-310517e-2026-12-24.md)): 43 checks passed, none
+failed. Two runs before it had failed 6 and 2 checks and changed the recipes: a rebuild that did not
+follow a moved target, the mid-ordinate distance that outlives a preview, clearing a target slot, and
+a projection that stopped short. Offline only: these recipes under the newest write guard (the plugin
+of the last run did not have it), `mergedCodes` and the finding about a target listed twice. Not tried
+live: feature lines, surfaces, alignments and profiles as targets, offset baselines, spirals, the undo
+of these writes, and any project corridor.
 
 ## 2026-12-24 · The window that blocks Civil 3D, undo of the last write
 

@@ -4,14 +4,31 @@ public readonly record struct Point3d(double X, double Y, double Z)
 {
   public double DistanceTo(Point3d other) =>
     Math.Sqrt(Math.Pow(X - other.X, 2) + Math.Pow(Y - other.Y, 2) + Math.Pow(Z - other.Z, 2));
+  public static Vector3d operator -(Point3d a, Point3d b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+  public static Point3d operator +(Point3d p, Vector3d v) => new(p.X + v.X, p.Y + v.Y, p.Z + v.Z);
+}
+public readonly record struct Vector3d(double X, double Y, double Z)
+{
+  public static Vector3d operator *(Vector3d v, double factor) => new(v.X * factor, v.Y * factor, v.Z * factor);
 }
 public readonly record struct Point2d(double X, double Y)
 {
   public double GetDistanceTo(Point2d other) => Math.Sqrt(Math.Pow(X - other.X, 2) + Math.Pow(Y - other.Y, 2));
 }
 public sealed class Point3dCollection(params Point3d[] points) : List<Point3d>(points);
-public sealed class Polyline(params Point3d[] points) : DbObject
+public sealed class Polyline(params Point3d[] points) : Autodesk.AutoCAD.DatabaseServices.Curve
 {
+  public override double Length => points.Skip(1).Zip(points, (b, a) => a.DistanceTo(b)).Sum();
+  public override Point3d GetPointAtDist(double distance)
+  {
+    for (var i = 1; i < points.Length; i++)
+    {
+      var part = points[i - 1].DistanceTo(points[i]);
+      if (distance <= part || i == points.Length - 1) return points[i - 1] + (points[i] - points[i - 1]) * (distance / part);
+      distance -= part;
+    }
+    return points[0];
+  }
   public Point3d Normal { get; set; } = new(0, 0, 1);
   public double[] Bulges { get; set; } = Array.Empty<double>();
   public bool Closed { get; set; } = true;
@@ -28,7 +45,7 @@ public sealed class Vertex2d(Point3d point, double bulge) : DbObject
   public Point3d Position => point;
   public double Bulge => bulge;
 }
-public sealed class Polyline2d : DbObject
+public sealed class Polyline2d : Autodesk.AutoCAD.DatabaseServices.Curve
 {
   public Poly2dType PolyType { get; set; }
   public bool Closed { get; set; }
@@ -37,7 +54,7 @@ public sealed class Polyline2d : DbObject
   public IEnumerator<ObjectId> GetEnumerator() => Vertices.GetEnumerator();
   public Point3d VertexPosition(Vertex2d v) => v.Position;
 }
-public sealed class Polyline3d : DbObject
+public sealed class Polyline3d : Autodesk.AutoCAD.DatabaseServices.Curve
 {
   public Poly3dType PolyType { get; set; }
   public bool Closed { get; set; } = true;

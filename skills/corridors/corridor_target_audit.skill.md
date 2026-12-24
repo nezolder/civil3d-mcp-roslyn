@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["nyomterv targetkapcsolatok auditja", "corridor target mapping audit by baseline and region", "corridor target object mapping review", "célhozzárendelések nyomtervi régiónként", "corridor targets", "hiányzó célhozzárendelések, szélességcél és magasságcél", "missing width or elevation target assignment"]
 workflow_tags: ["audit"]
 tested_civil_version: "2025"
-validation_summary: "Live 2025: previous read on an empty corridor left DBMOD unchanged. Offline: scan and paging beyond 100 mappings. Populated targets and self-surface dependencies unverified live."
+validation_summary: "Live 2025: 3D polyline targets, options, projection and a target outside its region read on 310517e; an empty corridor left DBMOD unchanged. Offline: paging beyond 100 mappings. Other target types and self-surface dependencies unverified live."
 parameters:
   - name: corridorHandle
     type: string
@@ -44,6 +44,10 @@ parameters:
     type: int
     required: false
     description: First target to show within each mapping, zero-based. Use objectIndex from a warning.
+  - name: projectTargets
+    type: bool
+    required: false
+    description: Also project the listed offset and elevation targets to the baseline alignment and report their station and offset range in the region (default false)
 ---
 
 ## Code Template
@@ -58,6 +62,7 @@ int targetLimit = 100;
 int targetObjectLimit = 20;
 int targetOffset = 0;
 int targetObjectOffset = 0;
+bool projectTargets = false;
 
 if (string.IsNullOrWhiteSpace(corridorHandle)
     || !System.Text.RegularExpressions.Regex.IsMatch(corridorHandle, "^[0-9A-Fa-f]{1,16}$")
@@ -182,6 +187,101 @@ var cache = new Dictionary<ObjectId, (string handle, string type, string name, s
     }
 }
 
+// Stations and offsets of a target along one alignment, from up to about 400 points on it. A sampled range, not exact coverage.
+var projected = new Dictionary<(ObjectId, ObjectId), (List<(double station, double offset)> points, string error)>();
+(List<(double station, double offset)> points, string error) Project(ObjectId targetId, ObjectId alignmentId)
+{
+    if (projected.TryGetValue((targetId, alignmentId), out var known)) return known;
+    var points = new List<(double station, double offset)>();
+    string error = null;
+    try
+    {
+        var axis = (Alignment)Transaction.GetObject(alignmentId, OpenMode.ForRead);
+        var obj = Transaction.GetObject(targetId, OpenMode.ForRead);
+        var line = new List<Point3d>();
+        void Along(Alignment other, double from, double to)
+        {
+            for (var i = 0; i <= 200; i++)
+            {
+                double x = 0, y = 0;
+                other.PointLocation(from + (to - from) * i / 200, 0, ref x, ref y);
+                line.Add(new Point3d(x, y, 0));
+            }
+        }
+        if (obj is Profile own && own.AlignmentId == alignmentId)
+        {
+            points.Add((own.StartingStation, 0));
+            points.Add((own.EndingStation, 0));
+        }
+        else if (obj is Profile profile) Along((Alignment)Transaction.GetObject(profile.AlignmentId, OpenMode.ForRead), profile.StartingStation, profile.EndingStation);
+        else if (obj is Alignment other) Along(other, other.StartingStation, other.EndingStation);
+        else if (obj is Autodesk.AutoCAD.DatabaseServices.Curve curve && !(obj is Autodesk.Civil.DatabaseServices.Entity))
+        {
+            var length = curve.GetDistanceAtParameter(curve.EndParam);
+            for (var i = 0; i <= 400; i++) line.Add(curve.GetPointAtDist(Math.Min(length, length * i / 400)));
+        }
+        else if (obj is FeatureLine feature)
+        {
+            // Straight and curved sides; the bulge is the tangent of a quarter of the arc's angle, positive to the left.
+            var vertices = feature.GetPoints(Autodesk.Civil.FeatureLinePointType.PIPoint).Cast<Point3d>().ToList();
+            var perSide = Math.Max(1, 400 / Math.Max(1, vertices.Count - 1));
+            double length = 0;
+            void Side(int i)
+            {
+                var (a, b, bulge) = (vertices[i], vertices[(i + 1) % vertices.Count], feature.GetBulge(i));
+                var (dx, dy, angle) = (b.X - a.X, b.Y - a.Y, 4 * Math.Atan(bulge));
+                var chord = Math.Sqrt(dx * dx + dy * dy);
+                var shift = bulge == 0 ? 0 : (1 - bulge * bulge) / (4 * bulge);
+                var (cx, cy) = ((a.X + b.X) / 2 - dy * shift, (a.Y + b.Y) / 2 + dx * shift);
+                length += bulge == 0 ? chord : chord / (2 * Math.Abs(Math.Sin(angle / 2))) * Math.Abs(angle);
+                var parts = bulge == 0 ? perSide : Math.Max(8, perSide);
+                for (var j = 0; j <= parts; j++)
+                {
+                    var t = (double)j / parts;
+                    var (sin, cos) = (Math.Sin(angle * t), Math.Cos(angle * t));
+                    line.Add(bulge == 0 ? new Point3d(a.X + dx * t, a.Y + dy * t, 0)
+                        : new Point3d(cx + (a.X - cx) * cos - (a.Y - cy) * sin, cy + (a.X - cx) * sin + (a.Y - cy) * cos, 0));
+                }
+            }
+            for (var i = 0; i + 1 < vertices.Count; i++) Side(i);
+            var full = feature.Length2D;
+            var eps = Math.Max(1e-6, full * 1e-10);
+            // A closed feature line may not repeat its first point.
+            if (vertices.Count > 1 && length + eps < full) Side(vertices.Count - 1);
+            if (!double.IsFinite(full) || Math.Abs(length - full) > eps) throw new NotSupportedException("Feature line geometry could not be reproduced.");
+        }
+        else error = "Not a line, alignment or profile.";
+        (double station, double offset)? At(Point3d p)
+        {
+            double station = 0, offset = 0;
+            try { axis.StationOffset(p.X, p.Y, ref station, ref offset); }
+            catch (System.Exception ex) when (ex is not OperationCanceledException) { return null; } // beyond the ends of the alignment
+            return (station, offset);
+        }
+        (double station, double offset)? last = null;
+        for (var i = 0; i < line.Count; i++)
+        {
+            var now = At(line[i]);
+            // Where the target passes an end of the alignment, find the place itself, not only the next sample.
+            if (i > 0 && now.HasValue != last.HasValue)
+            {
+                var (on, off) = now.HasValue ? (line[i], line[i - 1]) : (line[i - 1], line[i]);
+                for (var round = 0; round < 40; round++)
+                {
+                    var middle = new Point3d((on.X + off.X) / 2, (on.Y + off.Y) / 2, 0);
+                    if (At(middle).HasValue) on = middle; else off = middle;
+                }
+                points.Add(At(on).Value);
+            }
+            if (now.HasValue) points.Add(now.Value);
+            last = now;
+        }
+        if (error == null && points.Count == 0) error = "No point of the target projects to the alignment.";
+    }
+    catch (System.Exception ex) when (ex is not OperationCanceledException) { error = ex.GetType().Name; }
+    return projected[(targetId, alignmentId)] = (points, error);
+}
+
 void AuditMapping(Baseline baseline, BaselineRegion region, SubassemblyTargetInfo info, int mappingIndex, int regionSlot)
 {
     var show = mappingIndex >= targetOffset && mappingIndex - targetOffset < targetLimit;
@@ -191,10 +291,18 @@ void AuditMapping(Baseline baseline, BaselineRegion region, SubassemblyTargetInf
     if (ids.Count == 0) unassignedMappings++;
     if (selfSurfaceCheckStatus != "complete") codes?.Add("SELF_SURFACE_CHECK_UNKNOWN");
     var inspected = 0;
+    var type = info.TargetType.ToString();
+    var seen = new HashSet<ObjectId>();
     foreach (ObjectId id in ids)
     {
         var index = inspected++;
         targetIdsInspected++;
+        if (!id.IsNull && !seen.Add(id))
+        {
+            const string twice = "DUPLICATE_TARGET_OBJECT";
+            codes?.Add(twice);
+            Warn(twice, baseline.Name, region.Name, mappingIndex, index);
+        }
         var target = ReadTarget(id);
         bool? own = ownSurfaceIds.Contains(id) ? true : selfSurfaceCheckStatus == "complete" ? false : null;
         if (own == true)
@@ -210,18 +318,44 @@ void AuditMapping(Baseline baseline, BaselineRegion region, SubassemblyTargetInf
             codes?.Add(warning);
             Warn(warning, baseline.Name, region.Name, mappingIndex, index);
         }
-        if (show && index >= targetObjectOffset && objects.Count < targetObjectLimit)
-            objects.Add(new {
-                objectIndex = index,
-                handle = target.handle,
-                objectType = target.type,
-                name = target.name,
-                matchesOwnCorridorSurface = own,
-                openErrorType = target.error
-            });
+        if (!show || index < targetObjectOffset || objects.Count >= targetObjectLimit) continue;
+        object inRegion = null;
+        if (projectTargets && target.error == null && (type == "Offset" || type == "Elevation"))
+        {
+            if (baseline.IsFeatureLineBased()) inRegion = new { error = "The baseline is a feature line." };
+            else
+            {
+                var (points, error) = Project(id, baseline.AlignmentId);
+                var ownProfile = points.Count == 2 && points.All(p => p.offset == 0);
+                var inside = points.Where(p => p.station >= region.StartStation && p.station <= region.EndStation).ToList();
+                var crosses = points.Count > 0 && points.Min(p => p.station) <= region.EndStation && points.Max(p => p.station) >= region.StartStation;
+                inRegion = error != null ? new { error } : (object)new
+                {
+                    fromStation = points.Min(p => p.station), toStation = points.Max(p => p.station),
+                    reachesRegion = crosses,
+                    spansRegion = points.Min(p => p.station) <= region.StartStation + 1e-6 && points.Max(p => p.station) >= region.EndStation - 1e-6,
+                    minOffset = ownProfile || inside.Count == 0 ? (double?)null : inside.Min(p => p.offset),
+                    maxOffset = ownProfile || inside.Count == 0 ? (double?)null : inside.Max(p => p.offset)
+                };
+                if (error == null && !crosses)
+                {
+                    const string away = "TARGET_OUTSIDE_REGION";
+                    codes.Add(away);
+                    Warn(away, baseline.Name, region.Name, mappingIndex, index);
+                }
+            }
+        }
+        objects.Add(new {
+            objectIndex = index,
+            handle = target.handle,
+            objectType = target.type,
+            name = target.name,
+            matchesOwnCorridorSurface = own,
+            openErrorType = target.error,
+            projection = inRegion
+        });
     }
     if (inspected != ids.Count) throw new InvalidOperationException("Incomplete TargetIds enumeration");
-    var type = info.TargetType.ToString();
     string choice = null;
     bool? sameSide = null;
     var options = "notApplicable";
@@ -379,6 +513,9 @@ return new
 - The Civil 3D 2025 API documents exceptions on selection properties with fewer than two IDs. This query reads `TargetToOption` only with multiple IDs and `UseSameSideTarget` only for multiple `Offset` targets. A null flag is distinct from false. A failed applicable option read leaves IDs visible and increments `optionReadErrors`. The detail page does not limit that check.
 - Same-side selection refers to the attachment point and the subassembly's Side setting. It can fall back to the first target. The mapping alone cannot tell which target Civil actually used. See [Civil 3D 2025 width or offset targets](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-1D60B4B8-622F-4889-98A4-4B5EE82B1658).
 - Run it before and after a profile is swapped or the corridor is rebuilt, and compare the two results. In field use (Civil 3D 2025, reported, not reproduced here) target mappings came back empty after such a change, once 64 at a time, and 3D polylines were not taken as targets by themselves.
+- With `projectTargets: true` each listed offset or elevation target gets a `projection`: the station range it covers along the baseline alignment, whether it reaches and spans the region, and its smallest and largest offset inside the region (left negative). `TARGET_OUTSIDE_REGION` marks a target that does not reach the region at all. The range comes from about 400 points on the object, so a gap inside it does not show; `corridor_offset_check` and `corridor_elevation_check` answer that at every built station. Only the listed page is projected.
+- `DUPLICATE_TARGET_OBJECT`: the same object is in one slot twice.
+- To change a mapping, use `set_corridor_region_targets` with the `parameterLogicalName` and region GUIDs from here.
 - A `POTENTIAL_SELF_CORRIDOR_SURFACE_TARGET` warning means a target ObjectId matches a surface produced by this same corridor. Treat it as a dependency to review; the warning alone does not prove a build cycle.
 - The audit checks every mapped ID in the selected regions. The two limits control details only.
   Use the zero-based `mappingIndex` and `objectIndex` of a warning as `targetOffset` and

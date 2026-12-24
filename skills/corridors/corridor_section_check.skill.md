@@ -214,6 +214,7 @@ string SubassemblyName(ObjectId id)
 
 var codesSeen = new Dictionary<string, int>(codeComparer);
 var shapesSeen = new Dictionary<string, int>(codeComparer);
+var labels = new HashSet<string>(StringComparer.Ordinal);
 var rules = new List<(string rule, string code)>();
 foreach (var code in uniqueLinkCodes) rules.Add(("unique", code));
 foreach (var code in overlapLinkCodes) rules.Add(("overlap", code));
@@ -251,11 +252,18 @@ void Inspect(AppliedAssembly applied, string name, Guid guid, double station)
     }
     if (requiredShapeCodes.Length > 0)
         foreach (CalculatedShape shape in applied.Shapes)
-            shapeCodes.UnionWith(CodesOf(shape.CorridorCodes));
+        {
+            var codes = CodesOf(shape.CorridorCodes);
+            shapeCodes.UnionWith(codes);
+            labels.UnionWith(codes);
+        }
 
     foreach (var c in shapeCodes) shapesSeen[c] = shapesSeen.TryGetValue(c, out var count) ? count + 1 : 1;
     foreach (var l in links)
+    {
+        labels.UnionWith(l.codes);
         foreach (var c in l.codes.Distinct(codeComparer)) codesSeen[c] = codesSeen.TryGetValue(c, out var seen) ? seen + 1 : 1;
+    }
     for (var i = 0; i < rules.Count; i++)
         if (rules[i].rule == "shape" || (rules[i].code == null ? linkCodes.Count > 0 : linkCodes.Contains(rules[i].code)))
             evaluated[i]++;
@@ -464,7 +472,8 @@ return new
     findingsListed = findings.Count,
     findingsComplete = findings.Count == findingCount,
     nextFindingOffset = findingOffset < findingCount - findings.Count ? findingOffset + findings.Count : (int?)null,
-    exactCodes, overlapEnabled = overlapLinkCodes.Length > 0,
+    exactCodes, mergedCodes = exactCodes ? null : labels.GroupBy(c => c, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.OrderBy(c => c, StringComparer.Ordinal).ToArray()).ToArray(),
+    overlapEnabled = overlapLinkCodes.Length > 0,
     shapeCodesNotSeen = requiredShapeCodes.Length == 0 ? null : requiredShapeCodes.Where(c => !shapesSeen.ContainsKey(c)).ToArray(),
     stationsByShapeCode = requiredShapeCodes.Length == 0 ? null : shapesSeen.OrderByDescending(p => p.Value)
         .ThenBy(p => p.Key, StringComparer.Ordinal).Take(40).ToDictionary(p => p.Key, p => p.Value),
@@ -495,5 +504,6 @@ return new
 - Side is by offset sign: negative is left. A link is placed by the middle of its offset range; length is measured along its points in the section plane (offset and elevation).
 - Choose `overlapLinkCodes` explicitly. The previous implicit English overlap rule is now off. `overlapEnabled` and `ruleCoverage` identify the checks actually run. Short links are still checked by default. To reproduce an older overlap check, pass its actual link code.
 - Use `corridor_code_inventory` first. Pass `exactCodes: true` for verbatim labels. `linkCodesSeen` counts links, `stationsByShapeCode` counts checked stations with each shape when the shape rule is active. Each lists at most 40 entries. `codesNotSeen` concerns links only. `shapeCodesNotSeen` concerns required shapes only. For short links use `detail.codes`, since a single label can itself contain a comma.
+- `mergedCodes` lists labels that differ only in upper and lower case and were treated as one code because `exactCodes` is false. If they are different edges or layers, repeat with `exactCodes: true`.
 - One assembly built from a single Subassembly Composer subassembly with all links (seen live: 8 to 42 links per station) is checked the same way as one built from several stock subassemblies.
 - Found in field use (Civil 3D 2025): duplicated curbs, overlapping links, missing layers and short labelled links had to be found by ad hoc scripts on every review round.
