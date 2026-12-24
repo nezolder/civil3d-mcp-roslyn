@@ -10,13 +10,14 @@
 // should be {} in all of them.
 //
 //   npm run build
-//   node scripts/live-checks/undo-leftovers.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only corridor|others] [--cases breakline,boundary] [--reopen no]
+//   node scripts/live-checks/undo-leftovers.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only corridor|others] [--cases breakline,boundary] [--undo-by command] [--reopen no]
 //   node scripts/live-checks/undo-leftovers.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // The second half (--only others) does the same with one change after another of other kinds, mostly
 // made by a method and not by a property: a design speed, a PVI, bands, breaklines, a corridor surface,
 // a region split in two, a subassembly parameter, a style, a feature line, a point. For each it says
 // whether everything read is as before ("back"), or what is left. --cases runs only the named ones.
+// With --undo-by command they are undone by Civil 3D's own U, as with Ctrl+Z, and not by the plugin.
 //
 // The simple properties of other objects are looked at by preview-survivors.mjs --undo yes.
 //
@@ -62,6 +63,7 @@ const DONE = `return corridor.IsOutOfDate;`;
 const FAIL = `throw new InvalidOperationException("on purpose, after the change");`;
 
 const BODIES = {
+  userUndo: ["query", 'Document.SendStringToExecute("_.U ", true, false, false); return true;'],
   collect: ["query", "for (var i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); } return GC.CollectionCount(2);"],
   styles: ["query", `string First(IEnumerable<ObjectId> ids) => ids.Select(id => Transaction.GetObject(id, OpenMode.ForRead)).OfType<Autodesk.Civil.DatabaseServices.Styles.StyleBase>().Select(s => s.Name).FirstOrDefault();
 var styles = CivilDoc.Styles;
@@ -278,7 +280,7 @@ const options = { reopen: "yes" };
 for (let index = 2; index < process.argv.length; index += 2) {
   const [key, value] = [process.argv[index], process.argv[index + 1]];
   if (key === "--port") options.port = Number(value);
-  else if (["--drawing", "--out", "--only", "--cases", "--reopen", "--bodies"].includes(key) && value) options[key.slice(2)] = value;
+  else if (["--drawing", "--out", "--only", "--cases", "--undo-by", "--reopen", "--bodies"].includes(key) && value) options[key.slice(2)] = value;
   else throw new Error(`Unknown option ${key} ${value ?? ""}`);
 }
 if (options.bodies) {
@@ -430,7 +432,12 @@ async function otherCases() {
       continue;
     }
     const between = await step("read after the write", () => look(name));
-    const reply = await step("undo", () => call("civil3d_execute", { undoWriteId: written.receipt.writeId, description: "Undo leftovers: undo" }));
+    const reply = await step("undo", async () => {
+      if (options["undo-by"] !== "command") return call("civil3d_execute", { undoWriteId: written.receipt.writeId, description: "Undo leftovers: undo" });
+      await query("userUndo");
+      await pause(3000);
+      return { receipt: { undo: "by Civil 3D's own U" } };
+    });
     const after = await step("read after the undo", () => look(name));
     const undo = reply.isError ? `${reply.error.code}: ${reply.error.message}` : reply.receipt?.undo;
     print(id, before === between ? { changedNothing: before, undo } : before === after ? { back: true, undo } : { back: false, before, between, after, undo });
