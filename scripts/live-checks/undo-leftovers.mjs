@@ -41,10 +41,12 @@ var region = corridor.Baselines[0].BaselineRegions[0];
 var setting = region.AppliedAssemblySetting;
 `;
 /** Sets the right lane's width target to one line, or to none. */
-const TARGET = (line) => `var infos = region.GetTargets();
-foreach (SubassemblyTargetInfo info in infos)
-    if (info.TargetType.ToString() == "Offset" && info.SubassemblyName == "$lane") info.TargetIds = new ObjectIdCollection(new ObjectId[] { ${line} });
-region.SetTargets(infos);
+const TARGET = (line, owner = "region") => `var infos = ${owner}.GetTargets();
+var wanted = new ObjectIdCollection();
+${line ? `wanted.Add(${line});
+` : ""}foreach (SubassemblyTargetInfo info in infos)
+    if (info.TargetType.ToString() == "Offset" && info.SubassemblyName == "$lane") info.TargetIds = wanted;
+${owner}.SetTargets(infos);
 `;
 const REBUILD = `corridor.Rebuild();
 return corridor.IsOutOfDate;`;
@@ -99,6 +101,7 @@ var stations = region.SortedStations();
 var edges = stations.Distinct().Select(station => corridor.Baselines[0].GetAppliedAssemblyAtStation(station).Points.Cast<CalculatedPoint>().Max(p => p.StationOffsetElevationToBaseline.Y)).ToList();
 return new
 {
+    corridorText = corridor.Description, regionName = region.Name,
     targets = region.GetTargets().Cast<SubassemblyTargetInfo>().Select(t => t.SubassemblyName + "|" + t.TargetType + "|" + string.Join("+", t.TargetIds.Cast<ObjectId>().Select(id => id.Handle.ToString()))).ToList(),
     options = s.CorridorAlongCurvesOption + "|" + s.TargetCurveOption, tangents = s.FrequencyAlongTangents, curves = s.FrequencyAlongCurves, spirals = s.FrequencyAlongSpirals, profileCurves = s.FrequencyAlongProfileCurves,
     targetCurves = s.FrequencyAlongTargetCurves, midOrdinate = s.MODAlongCurves, midOrdinateTargets = s.MODAlongTargetCurves,
@@ -109,6 +112,15 @@ return new
 
   target: ["write", `${OPEN}${TARGET('Id("$line")')}${DONE}`],
   targetAndRebuild: ["write", `${OPEN}${TARGET('Id("$line")')}${REBUILD}`],
+  // The same change next to one that Civil 3D does take back, before and after it, and set higher up.
+  targetAfterText: ["write", `${OPEN}corridor.Description = "MCP undo " + corridor.Description;
+region.Name = region.Name + "x";
+${TARGET('Id("$line")')}${DONE}`],
+  targetBeforeText: ["write", `${OPEN}${TARGET('Id("$line")')}corridor.Description = "MCP undo " + corridor.Description;
+region.Name = region.Name + "x";
+${DONE}`],
+  targetOfCorridor: ["write", `${OPEN}${TARGET('Id("$line")', "corridor")}${DONE}`],
+  targetOfBaseline: ["write", `${OPEN}${TARGET('Id("$line")', "corridor.Baselines[0]")}${DONE}`],
   clearAndRebuild: ["write", `${OPEN}${TARGET("")}${REBUILD}`],
   rebuild: ["write", `${OPEN}${REBUILD}`],
   midOrdinate: ["write", `${OPEN}setting.MODAlongCurves += 0.05;
@@ -124,7 +136,14 @@ ${REBUILD}`],
 region.AddStation(region.StartStation + 7.5, "MCP");
 ${REBUILD}`],
   // Back to the first state of all cases.
-  reset: ["write", `${OPEN}${TARGET("")}setting.MODAlongCurves = $midOrdinate;
+  reset: ["write", `${OPEN}${TARGET("")}corridor.Description = @"$text";
+region.Name = "$region";
+if (Math.Abs(region.EndStation - $end) > 0.001) region.EndStation = corridor.Baselines[0].EndStation;
+foreach (var station in region.AdditionalStations()) region.DeleteStation(station);
+setting.FrequencyAlongTangents = $tangents;
+setting.CorridorAlongCurvesOption = CorridorAlongCurveOption.$rule;
+setting.AppliedAtProfileHighLowPoints = $highLow;
+setting.MODAlongCurves = $midOrdinate;
 setting.MODAlongTargetCurves = $midOrdinateTargets;
 ${REBUILD}`],
 };
@@ -138,7 +157,8 @@ for (let index = 2; index < process.argv.length; index += 2) {
 }
 if (options.bodies) {
   fs.mkdirSync(options.bodies, { recursive: true });
-  const sample = { corridor: "1F", alignment: "1F", profile: "1F", line: "1F", lane: "X", prefix: "X", name: "X", midOrdinate: "0.1", midOrdinateTargets: "0.1" };
+  const sample = { corridor: "1F", alignment: "1F", profile: "1F", line: "1F", lane: "X", prefix: "X", name: "X", text: "X", region: "X", end: "100.0",
+    tangents: "25", rule: "CurveAtIncrement", highLow: "false", midOrdinate: "0.1", midOrdinateTargets: "0.1" };
   for (const [name, [kind, text]] of Object.entries(BODIES)) fs.writeFileSync(path.join(options.bodies, `${kind}.${name}.passes.cs`), fill(text, sample));
   process.exit(0);
 }
@@ -199,7 +219,8 @@ async function undone(id, writes, inputs = {}) {
   return { before, after };
 }
 async function reset(id, first) {
-  await write("reset", { midOrdinate: first.midOrdinate, midOrdinateTargets: first.midOrdinateTargets });
+  await write("reset", { text: first.corridorText ?? "", region: first.regionName, end: first.end, tangents: first.tangents, rule: first.options.split("|")[0],
+    highLow: first.points.split("|")[3].toLowerCase(), midOrdinate: first.midOrdinate, midOrdinateTargets: first.midOrdinateTargets });
   const left = differences(first, await state());
   if (Object.keys(left).length > 0) print(`${id} reset`, { left });
   await pause(500);
@@ -228,6 +249,10 @@ try {
 
   await undone("K1 a target, no rebuild", [["target", near]]);
   await reset("K1", first);
+  for (const name of ["targetAfterText", "targetBeforeText", "targetOfCorridor", "targetOfBaseline"]) {
+    await undone(`K1 ${name}`, [[name, near]]);
+    await reset(`K1 ${name}`, first);
+  }
   await undone("K2 a target with its rebuild", [["targetAndRebuild", near]]);
   // Does the next rebuild build the target that was taken back?
   const beforeRebuild = await state();
