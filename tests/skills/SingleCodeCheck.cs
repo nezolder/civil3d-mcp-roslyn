@@ -143,6 +143,7 @@ internal static class SingleCodeCheck
       "design-checks.mjs",
       "corridor-target-kinds.mjs",
       "large-design-checks.mjs",
+      "real-model-checks.mjs",
       "style-components.mjs",
     })
     {
