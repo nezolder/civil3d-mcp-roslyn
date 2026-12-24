@@ -138,6 +138,7 @@ internal static class SingleCodeCheck
       "file-read-leftovers.mjs",
       "preview-survivors.mjs",
       "undo-leftovers.mjs",
+      "surface-undo.mjs",
       "design-checks.mjs",
     })
     {
