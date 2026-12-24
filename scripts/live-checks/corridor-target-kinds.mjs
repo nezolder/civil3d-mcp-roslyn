@@ -22,7 +22,7 @@
 //      each with its rebuild, compared by every built point in the drawing and in the saved file
 // A data reference cannot be made here: DataShortcuts.CreateReference needs an active data shortcut
 // project, which is a setting of the computer and not of the drawing.
-import { doubles, ID, near, parseArguments, pause, round3, runCheck, same, STAMP, STYLES } from "./harness.mjs";
+import { doubles, ID, near, parseArguments, pause, round3, runCheck, same, STAMP, StopRun, STYLES } from "./harness.mjs";
 
 const NAME = "corridor-target-kinds";
 const PREFIX = `MCP_Gap_${STAMP}`;
@@ -424,6 +424,12 @@ return new { regions, built, levels, objects = space.Cast<ObjectId>().Count(), a
     corridors = CivilDoc.CorridorCollection.Count, assemblies = CivilDoc.AssemblyCollection.Count, subassemblies = CivilDoc.SubassemblyCollection.Count };`],
 };
 
+/** The text of an answer that says no. After an unknown outcome the whole check ends, so that one goes on. */
+const refusal = (error) => {
+  if (error instanceof StopRun) throw error;
+  return String(error?.message ?? error);
+};
+
 const GROUPS = ["targets", "reread", "surface", "offset", "spirals", "undo"];
 const options = parseArguments({ name: NAME, groups: GROUPS, bodies: BODIES, sample: {
   prefix: "X", surface: "X", alignment: "1F", profile: "1F", corridor: "1F", name: "Main", y: "2650", spacing: "5.0", other: "1F", levels: "1F", line: "1F", side: "1", code: "ETW", by: "0.25", way: "endStation",
@@ -544,7 +550,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
         const seen = { result, before, followsPlainRebuild: follows(plain), plain };
         // Building the regions anew must not change where the sections are.
         for (const again of ["reread", "rereadOnceMore"]) {
-          const done = await rebuild(road.corridor, { rereadTargets: true }).catch((error) => ({ error: String(error?.message ?? error) }));
+          const done = await rebuild(road.corridor, { rereadTargets: true }).catch((error) => ({ error: refusal(error) }));
           seen[again] = done.error ? done : { ...(await shift()), regions: done.corridors[0].regionsReread, check: brief(await checkOf(road, slot)) };
         }
         return [follows(seen.reread) && follows(seen.rereadOnceMore) && seen.reread.sections === start.length && seen.rereadOnceMore.sections === start.length, seen];
@@ -690,7 +696,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX }, async (l
         const tried = {};
         for (const [name, extra] of [["stakeout_points", { alignmentName: `${PREFIX}_Axis`, corridorHandle: road.corridor, featureCode: "ETW", tangentInterval: 50, curveInterval: 50 }],
           ["corridor_section_check", { ...params, startStation: 90, endStation: 110 }]]) {
-          const result = await recipe(name, extra).catch((error) => String(error?.message ?? error));
+          const result = await recipe(name, extra).catch(refusal);
           tried[name] = { notes: result.notes, text: JSON.stringify(result).slice(0, 800) };
         }
         return tried;
