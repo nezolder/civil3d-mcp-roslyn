@@ -19,6 +19,7 @@ const ENDPOINT_SCHEMA_VERSION = 1;
 const MAX_ENDPOINT_RECORDS = 64;
 const MAX_ENDPOINT_RECORD_BYTES = 4_096;
 const INSTANCE_ID_PATTERN = /^[0-9a-f]{32}$/i;
+const WRITE_ID_PATTERN = /^[0-9a-f]{32}$/i;
 // The plugin writes 64 hexadecimal characters; anything else is not sent on.
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,256}$/;
 // A refused loopback connection means nothing listens on that port. Windows
@@ -75,7 +76,7 @@ interface EndpointRecord {
 
 /** Present only while Civil is busy and the plugin reported these markers. */
 interface OperationProgress {
-  currentOperation?: "executeCode" | "getActiveDrawingIdentity";
+  currentOperation?: "executeCode" | "undoWrite" | "getActiveDrawingIdentity";
   operationStage?: string;
   operationElapsedMs?: number;
   stageElapsedMs?: number;
@@ -96,7 +97,14 @@ interface EndpointHealth {
     dbmod: number | null;
     /** The command that held the command line at that look; null when none, or when the plugin does not say. */
     activeCommand: string | null;
+    /** What that command asks for on the command line; null when unknown. */
   } | null;
+  /** The dialog that keeps Civil 3D from taking a command, seen at the moment of the reply. */
+  blockingWindow: BlockingWindow | null;
+  /** Civil 3D's main window has not reacted for some seconds: it is computing or hung. */
+  notResponding: boolean;
+  /** The plugin's newest write in the active drawing; null when there is none to speak of. */
+  lastWrite: LastWrite | null;
   /**
    * Every drawing open in that Civil 3D at the same look, active one marked.
    * Null when the plugin does not say (older plugins).
@@ -118,6 +126,25 @@ interface EndpointHealth {
   authorized: boolean;
   /** Whether the plugin asks for the token; null for a plugin that cannot say. */
   tokenRequired: boolean | null;
+}
+
+/** A dialog open in Civil 3D, as the plugin sees it from outside. It is only named, never answered. */
+export interface BlockingWindow {
+  title: string;
+  text: string | null;
+  buttons: string[];
+  /** True when Civil 3D's main window is locked behind it. */
+  certain: boolean;
+}
+
+/** The newest write of the plugin in a drawing and whether civil3d_execute undoWriteId can take it back. */
+export interface LastWrite {
+  writeId: string;
+  description: string | null;
+  finishedAtUtc: string | null;
+  undoable: boolean;
+  /** Why it cannot be undone any more. */
+  reason: string | null;
 }
 
 /** A drawing open in a Civil 3D instance, as its health reply lists it. */
@@ -174,6 +201,9 @@ export interface InstanceStatus extends OperationProgress {
   /** Every open drawing; null when the plugin cannot say. */
   openDrawings: OpenDrawing[] | null;
   openDrawingsTruncated: boolean;
+  blockingWindow: BlockingWindow | null;
+  notResponding: boolean;
+  lastWrite: LastWrite | null;
   operationInProgress: boolean;
   queueDepth: number | null;
   executionBackend: string | null;
@@ -199,7 +229,49 @@ export async function withApplicationConnection<T>(
     await requireFeatures(endpoint, target.requiredFeatures, settings);
   }
   if (target.signal?.aborted) throw cancelledBeforeSend();
-  return await withDirectConnection(endpoint, operation, settings.connectTimeoutMs);
+  try {
+    return await withDirectConnection(endpoint, operation, settings.connectTimeoutMs);
+  } catch (error) {
+    if (error instanceof Civil3dMcpError && error.code === "CIVIL3D.COMMAND_TIMEOUT") {
+      await nameWhatBlocks(error, endpoint, settings);
+    }
+    throw error;
+  }
+}
+
+/**
+ * No answer in time is often a dialog somebody has to answer in Civil 3D. The
+ * health reply still works then, so ask it and say what it sees. The outcome
+ * of the call stays unknown.
+ */
+async function nameWhatBlocks(
+  error: Civil3dMcpError,
+  endpoint: LiveEndpoint,
+  settings: ConnectionSettings
+): Promise<void> {
+  const health = (await probeEndpoint(endpoint, settings))?.health;
+  if (!health) return;
+  if (health.blockingWindow) {
+    error.message += ` Civil 3D ${describeBlockingWindow(health.blockingWindow)}. ${ANSWER_IN_CIVIL3D}`;
+  } else if (health.notResponding) {
+    error.message += " Civil 3D's main window has not reacted for some seconds: it is computing or hung.";
+  }
+}
+
+/** The assistant only passes the question on: which button is right is the user's decision. */
+export const ANSWER_IN_CIVIL3D = "Tell the user; they have to answer it in Civil 3D, do not press its buttons yourself.";
+
+/** For a sentence that starts with "Civil 3D". */
+export function describeBlockingWindow(window: BlockingWindow): string {
+  const details = [
+    ...(window.text ? [`text: ${window.text}`] : []),
+    ...(window.buttons.length > 0 ? [`buttons: ${window.buttons.join(", ")}`] : []),
+  ];
+  return (
+    (window.certain ? "is stopped by" : "has an open window that may be waiting for an answer,") +
+    (window.title ? ` "${window.title}"` : " a window without a title") +
+    (details.length > 0 ? ` (${details.join("; ")})` : "")
+  );
 }
 
 /**
@@ -237,6 +309,9 @@ export async function listInstances(lookup?: WriteLookup): Promise<InstanceStatu
       activeDrawing: health?.activeDrawing ?? null,
       openDrawings: health?.openDrawings ?? null,
       openDrawingsTruncated: health?.openDrawingsTruncated ?? false,
+      blockingWindow: health?.blockingWindow ?? null,
+      notResponding: health?.notResponding ?? false,
+      lastWrite: health?.lastWrite ?? null,
       operationInProgress: health?.operationInProgress ?? false,
       ...health?.progress,
       ...(lookup ? { writeStatus: health?.writeStatus ?? { state: "unavailable" as const } } : {}),
@@ -628,14 +703,18 @@ const OPERATION_STAGES = new Set([
   "Dispatching", "WaitingForCommandContext", "ResolvingDrawing", "AcquiringDocumentLock",
   "StartingTransaction", "PreparingScript", "CompilingScript", "RunningScript", "SerializingResult",
   "CommittingTransaction", "DisposingTransaction", "DisposingDocumentLock", "SavingDrawing",
-  "WaitingForCommandContextCompletion", "SettlingSave", "SwitchingDrawing", "ReturningResult",
+  "WaitingForCommandContextCompletion", "SettlingSave", "SwitchingDrawing", "UndoingWrite", "ReturningResult",
 ]);
 
 function readProgress(payload: Record<string, unknown>): OperationProgress {
   if (payload.operationInProgress !== true || payload.authorized === false) return {};
   const progress: OperationProgress = {};
   const { currentOperation, operationStage } = payload;
-  if (currentOperation === "executeCode" || currentOperation === "getActiveDrawingIdentity") {
+  if (
+    currentOperation === "executeCode" ||
+    currentOperation === "undoWrite" ||
+    currentOperation === "getActiveDrawingIdentity"
+  ) {
     progress.currentOperation = currentOperation;
   }
   if (typeof operationStage === "string" && OPERATION_STAGES.has(operationStage)) {
@@ -684,6 +763,9 @@ function readEndpointHealth(payload: Record<string, unknown>): EndpointHealth {
     openDrawingsTruncated:
       payload.openDrawingsTruncated === true ||
       (Array.isArray(payload.openDrawings) && payload.openDrawings.length > MAX_OPEN_DRAWINGS),
+    blockingWindow: readBlockingWindow(payload.blockingWindow),
+    notResponding: payload.notResponding === true,
+    lastWrite: readLastWrite(payload.lastWrite),
     build:
       buildRecord && typeof buildRecord.commit === "string"
         ? {
@@ -702,6 +784,42 @@ function readEndpointHealth(payload: Record<string, unknown>): EndpointHealth {
     runtime: typeof payload.runtime === "string" ? payload.runtime : null,
     authorized: payload.authorized !== false,
     tokenRequired: typeof payload.tokenRequired === "boolean" ? payload.tokenRequired : null,
+  };
+}
+
+/** One line of text from Civil 3D or a script description: shown to the assistant as data, cut to a fair length. */
+function readText(value: unknown, limit = 500): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.replace(/\s+/g, " ").trim();
+  if (text === "") return null;
+  return text.length > limit ? `${text.slice(0, limit - 3)}...` : text;
+}
+
+function readBlockingWindow(value: unknown): BlockingWindow | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const { title, text, buttons, certain } = value as Record<string, unknown>;
+  // Null is an answer too: the main window is locked, but by a window that has no title or was not found.
+  if (title !== null && typeof title !== "string") return null;
+  return {
+    title: readText(title, 200) ?? "",
+    text: readText(text),
+    buttons: Array.isArray(buttons)
+      ? buttons.map((button) => readText(button, 80)).filter((button) => button !== null).slice(0, 12)
+      : [],
+    certain: certain === true,
+  };
+}
+
+function readLastWrite(value: unknown): LastWrite | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const { writeId, description, finishedAtUtc, undoable, reason } = value as Record<string, unknown>;
+  if (typeof writeId !== "string" || !WRITE_ID_PATTERN.test(writeId)) return null;
+  return {
+    writeId,
+    description: readText(description, 200),
+    finishedAtUtc: typeof finishedAtUtc === "string" ? finishedAtUtc : null,
+    undoable: undoable === true,
+    reason: readText(reason, 300),
   };
 }
 

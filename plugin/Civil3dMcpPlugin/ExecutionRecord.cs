@@ -15,7 +15,10 @@ internal sealed class ExecutionRecord
 
   // ── Request ──
   internal bool IsWrite { get; private set; }
-  /// <summary>Random correlation id for an acquired idempotency reservation. Never the key.</summary>
+  /// <summary>
+  /// Random id of a committed write, or of an acquired idempotency
+  /// reservation. Never the key. A later call names it to undo the write.
+  /// </summary>
   internal string? WriteId { get; set; }
   internal bool RequireClean { get; set; }
   /// <summary>The caller did not ask for the check itself; a backup request brought it along.</summary>
@@ -59,6 +62,11 @@ internal sealed class ExecutionRecord
   internal DrawingFileInfo? DrawingFile { get; set; }
   /// <summary>What became of the drawing switch the script asked for; null when it asked for none.</summary>
   internal DrawingSwitchReport? DrawingSwitch { get; set; }
+
+  /// <summary>The earlier write this request takes back; null for every other request.</summary>
+  internal string? UndoOf { get; set; }
+  /// <summary>What the Undo did; null when none ran.</summary>
+  internal UndoReport? Undo { get; set; }
 
   /// <summary>Notes on API members the script uses; sent next to the result, never journaled.</summary>
   internal List<ApiNote> Notes { get; } = new();
@@ -159,6 +167,7 @@ internal sealed class ExecutionRecord
       if (receipt["changes"] is JsonObject changes) changes.Remove("rolledBack");
     }
     if (DrawingSwitch != null) receipt["drawingSwitch"] = DrawingSwitch.ToJson();
+    if (Undo != null) receipt["undo"] = Undo.ToJson();
     return receipt;
   }
 

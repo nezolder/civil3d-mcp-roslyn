@@ -82,6 +82,7 @@ public static class CivilExecution
       // Only a write gets a receipt and a journal line.
       var writeRecord = write ? record : null;
       string? namedDrawingPath = null;
+      WriteFootprint? footprint = null;
       try
       {
         progress?.SetStage(OperationStage.ResolvingDrawing);
@@ -98,29 +99,9 @@ public static class CivilExecution
           database.FingerprintGuid,
           () =>
           {
-            if (saveDrawing)
-            {
-              var drawingHasFileName = Convert.ToInt16(
-                App.GetSystemVariable("DWGTITLED")
-              ) != 0;
-              if (!drawingHasFileName || string.IsNullOrWhiteSpace(database.Filename))
-              {
-                throw new JsonRpcDispatchException(
-                  "CIVIL3D.SAVE_PATH_REQUIRED",
-                  "The active drawing has not been named yet. Save it once in Civil 3D before using saveDrawing."
-                );
-              }
-              // Checked before the script runs: otherwise the write would be
-              // committed in memory and only the save at the end would fail.
-              if (doc.IsReadOnly)
-              {
-                throw new JsonRpcDispatchException(
-                  "CIVIL3D.DRAWING_READ_ONLY",
-                  "The active drawing is open read-only, so saveDrawing cannot write its file. Nothing was run. " +
-                    "Reopen the drawing for writing, or run without saveDrawing and save a copy in Civil 3D."
-                );
-              }
-            }
+            // Checked before the script runs: otherwise the write would be
+            // committed in memory and only the save at the end would fail.
+            if (saveDrawing) RequireSavable(doc);
 
             if (writeRecord != null)
             {
@@ -180,6 +161,7 @@ public static class CivilExecution
                 if (changeTracker != null)
                 {
                   writeRecord!.Changes = changeTracker.Finish(operationCommitted, preview);
+                  footprint = changeTracker.Footprint;
                   RestoreCleanMark(writeRecord, database, operationCommitted);
                 }
                 return actionResult;
@@ -245,6 +227,7 @@ public static class CivilExecution
             writeRecord.DbmodAfter = TryReadDbmod();
             writeRecord.RecordFile(namedDrawingPath);
           }
+          RecordUndoStep(writeRecord, footprint);
         }
         // Still on the main thread: keep the health reply's drawing identity current.
         ActiveDrawingTracker.Refresh();
@@ -296,7 +279,56 @@ public static class CivilExecution
     return result!;
   }
 
-  private sealed record SavedDrawing(Document Document, string Filename, string FingerprintGuid);
+  /// <summary>
+  /// Tells the Undo watch what this request left on Civil 3D's Undo list, so
+  /// that a later call can take back exactly this write. A committed write
+  /// gets the id its receipt names. The legacy backend runs no command of its
+  /// own, so nothing is known about its steps.
+  /// </summary>
+  private static void RecordUndoStep(ExecutionRecord record, WriteFootprint? footprint)
+  {
+    try
+    {
+      if (record.Committed) record.WriteId ??= Guid.NewGuid().ToString("N");
+      if (UseNativeBackend || App.DocumentManager.MdiActiveDocument is not { } document) return;
+      var unknown = record.CommitUncertain ? "a later write broke off while it was committed"
+        : record.Committed && footprint == null ? "a later write could not be recorded"
+        : !record.Committed && record.Changes is { NothingLeft: false } ? "a later call left changes behind"
+        : null;
+      UndoWatch.RecordStep(document, unknown == null && record.Committed
+        ? new UndoableWrite(
+          record.WriteId!, ExecutionRecord.ToSingleLine(record.Description, 120), DateTimeOffset.UtcNow, footprint!)
+        : null, unknown);
+      UndoWatch.Publish();
+    }
+    catch (Exception)
+    {
+      // Only a later Undo needs this; the write itself is done.
+    }
+  }
+
+  /// <summary>Refuses a drawing whose file this call could not save, before anything runs.</summary>
+  internal static void RequireSavable(Document doc)
+  {
+    var drawingHasFileName = Convert.ToInt16(App.GetSystemVariable("DWGTITLED")) != 0;
+    if (!drawingHasFileName || string.IsNullOrWhiteSpace(doc.Database.Filename))
+    {
+      throw new JsonRpcDispatchException(
+        "CIVIL3D.SAVE_PATH_REQUIRED",
+        "The active drawing has not been named yet. Save it once in Civil 3D before using saveDrawing."
+      );
+    }
+    if (doc.IsReadOnly)
+    {
+      throw new JsonRpcDispatchException(
+        "CIVIL3D.DRAWING_READ_ONLY",
+        "The active drawing is open read-only, so saveDrawing cannot write its file. Nothing was run. " +
+          "Reopen the drawing for writing, or run without saveDrawing and save a copy in Civil 3D."
+      );
+    }
+  }
+
+  internal sealed record SavedDrawing(Document Document, string Filename, string FingerprintGuid);
 
   /// <summary>
   /// After the command of a saved write has ended: wait, read DBMOD, and save
@@ -308,7 +340,7 @@ public static class CivilExecution
   /// says so. A failure here never turns the finished write into an error.
   /// The operation gate is still held, so no other request runs in between.
   /// </summary>
-  private static async Task<SaveSettleReport> SettleSaveAsync(SavedDrawing saved, ExecutionRecord? record)
+  internal static async Task<SaveSettleReport> SettleSaveAsync(SavedDrawing saved, ExecutionRecord? record)
   {
     var options = SaveSettle;
     var report = new SaveSettleReport { DbmodAfterFirstSave = record?.DbmodAfter };
@@ -340,6 +372,8 @@ public static class CivilExecution
   private static void SettleStep(SavedDrawing saved, bool allowSave, SaveSettleReport report)
   {
     report.Checks++;
+    // What Civil 3D updates around these saves belongs to the write.
+    UndoWatch.ExpectFollowUp();
     var active = App.DocumentManager.MdiActiveDocument;
     var database = saved.Document.Database;
     if (!ReferenceEquals(active, saved.Document)
@@ -379,13 +413,14 @@ public static class CivilExecution
       report.SaveError = ExecutionRecord.ToSingleLine(ex.Message, 200);
     }
     report.LastDbmod = TryReadDbmod();
+    UndoWatch.ExpectFollowUp();
   }
 
   /// <summary>
   /// A settle step changes no object, so it runs under the read command,
   /// which leaves no Undo step between the write and the user's next Ctrl+Z.
   /// </summary>
-  private static Task RunOnMainThreadAsync(Action step)
+  internal static Task RunOnMainThreadAsync(Action step)
   {
     if (UseNativeBackend)
     {
@@ -399,7 +434,7 @@ public static class CivilExecution
   }
 
   /// <summary>Saves the drawing to its own file in its own format.</summary>
-  private static void SaveDatabase(Database database)
+  internal static void SaveDatabase(Database database)
     => database.SaveAs(
       database.Filename,
       true,
@@ -413,7 +448,7 @@ public static class CivilExecution
   /// the backup copy, and shows the caller's description on the command line.
   /// Returns the drawing's file path when the drawing has been named.
   /// </summary>
-  private static string? ApplyWriteSafety(ExecutionRecord record, Document doc, string? databaseFilename)
+  internal static string? ApplyWriteSafety(ExecutionRecord record, Document doc, string? databaseFilename)
   {
     var dbmod = TryReadDbmod();
     record.DbmodBefore = dbmod;
@@ -471,7 +506,6 @@ public static class CivilExecution
     return namedDrawingPath;
   }
 
-  /// <summary>DBMOD is 0 when the drawing has no unsaved changes. Null when it cannot be read.</summary>
   /// <summary>
   /// A preview or a failed write keeps nothing, yet AutoCAD marks the drawing
   /// as modified. When the drawing was clean before and the check found
@@ -485,7 +519,8 @@ public static class CivilExecution
     DrawingModifiedFlag.TryClear(database);
   }
 
-  private static int? TryReadDbmod()
+  /// <summary>DBMOD is 0 when the drawing has no unsaved changes. Null when it cannot be read.</summary>
+  internal static int? TryReadDbmod()
   {
     try
     {

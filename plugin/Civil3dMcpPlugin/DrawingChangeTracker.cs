@@ -44,6 +44,7 @@ internal sealed class DrawingChangeTracker : IDisposable
   private const long MaxHandleScan = 2_000_000;
   private const int MaxTouched = 200_000;
   private const int MaxLayoutChecks = 64;
+  private const int MaxFootprint = 5_000;
 
   private static readonly ConcurrentDictionary<Type, PropertyInfo?> NameProperties = new();
   private static readonly HashSet<string> GenericWrapperNames = new(StringComparer.Ordinal)
@@ -64,6 +65,9 @@ internal sealed class DrawingChangeTracker : IDisposable
   private ChangeList? _previewList;
   private long _previewScanEnd;
   private string? _failure;
+
+  /// <summary>What a committed write left, for its Undo; null before <see cref="Finish"/> or when it could not be read.</summary>
+  internal WriteFootprint? Footprint { get; private set; }
 
   private DrawingChangeTracker(Database database, int itemLimit, long firstNewHandle, bool useEvents)
   {
@@ -160,8 +164,9 @@ internal sealed class DrawingChangeTracker : IDisposable
       if (!committed) return null;
 
       using var reader = _database.TransactionManager.StartOpenCloseTransaction();
-      var list = Describe(id => reader.GetObject(id, OpenMode.ForRead, true, true), preview: false, out _);
+      var list = Describe(id => reader.GetObject(id, OpenMode.ForRead, true, true), preview: false, out var scanEnd);
       reader.Commit();
+      Footprint = ReadFootprint(list, scanEnd);
       return list;
     }
     catch (System.Exception ex)
@@ -305,6 +310,39 @@ internal sealed class DrawingChangeTracker : IDisposable
       }
     }
     return list;
+  }
+
+  /// <summary>The numbers an Undo of this write is checked against; no object is opened for them.</summary>
+  private WriteFootprint ReadFootprint(ChangeList list, long scanEnd)
+  {
+    var touched = new List<(long, string, bool)>(_touched.Count);
+    foreach (var id in _touched)
+    {
+      try
+      {
+        if (id.IsNull || id.Database?.UnmanagedObject != _databasePointer || id.Handle.Value >= _firstNewHandle) continue;
+        touched.Add((id.Handle.Value, id.ObjectClass?.Name ?? string.Empty, _erasedInTransaction.Contains(id) || id.IsErased));
+      }
+      catch (System.Exception)
+      {
+        // An id that cannot be read is no evidence either way.
+      }
+    }
+    return WriteFootprint.Of(
+      _firstNewHandle, scanEnd, list.AddedCount, touched, _touchedOverflow || list.AddedScanTruncated, MaxFootprint);
+  }
+
+  /// <summary>
+  /// What of an earlier write is in the drawing now: how many of the objects
+  /// it added are there and how many of those it erased are still gone.
+  /// </summary>
+  internal static WriteTraces FindTraces(Database database, WriteFootprint footprint)
+  {
+    var look = new DrawingChangeTracker(database, 0, footprint.FirstNewHandle, useEvents: false);
+    var byType = new Dictionary<string, int>(StringComparer.Ordinal);
+    var present = footprint.Added == 0 ? 0 : look.CountLeftNewObjects(footprint.EndHandle, byType);
+    var missing = footprint.Erased.Count(handle => !look.TryGetLiveId(handle, out _));
+    return new WriteTraces(present, missing, byType);
   }
 
   private bool TryGetLiveId(long handleValue, out ObjectId id)

@@ -124,23 +124,25 @@ internal static class SingleCodeCheck
   }
 
   /// <summary>
-  /// Checks the C# bodies of the live checks that can write them out (--bodies):
-  /// each is refused, or passes without a note, as its file name says. So a rule
-  /// that a live run would find broken fails here first.
+  /// Checks the C# bodies of the live checks that can write them out: each is
+  /// refused by the write guard, or passes without a note, as its file name
+  /// says. So a rule that a live run would find broken fails here first.
   /// </summary>
   public static void CheckLiveScripts(string repositoryRoot, IReadOnlyList<MetadataReference> references)
   {
-    foreach (var script in new[] { "write-guard-and-plot", "design-checks" })
-      CheckLiveScript(repositoryRoot, script, references);
+    foreach (var script in new[] { "write-guard-and-plot.mjs", "blocking-window-and-undo.mjs", "design-checks.mjs" })
+    {
+      CheckBodiesOf(script, repositoryRoot, references);
+    }
   }
 
-  private static void CheckLiveScript(string repositoryRoot, string script, IReadOnlyList<MetadataReference> references)
+  private static void CheckBodiesOf(string script, string repositoryRoot, IReadOnlyList<MetadataReference> references)
   {
     var directory = Directory.CreateTempSubdirectory("c3dmcp-guard-bodies-");
     try
     {
       var start = new System.Diagnostics.ProcessStartInfo("node") { UseShellExecute = false, RedirectStandardOutput = true };
-      start.ArgumentList.Add(Path.Combine(repositoryRoot, "scripts", "live-checks", script + ".mjs"));
+      start.ArgumentList.Add(Path.Combine(repositoryRoot, "scripts", "live-checks", script));
       start.ArgumentList.Add("--bodies");
       start.ArgumentList.Add(directory.FullName);
       using (var node = System.Diagnostics.Process.Start(start)!)
@@ -157,9 +159,9 @@ internal static class SingleCodeCheck
         var compilation = CompileBody(File.ReadAllText(file.FullName), file.Name, references);
         var report = Civil3DMcpPlugin.CivilWriteGuard.Inspect(compilation, Enum.Parse<Civil3DMcpPlugin.ScriptCallKind>(parts[0], ignoreCase: true));
         var verdict = report.Failure ?? (report.Refused is not null ? "refused" : report.UnknownOwners.Count > 0 ? "note" : "passes");
-        if (verdict != parts[2]) throw new InvalidOperationException($"The write guard misjudged a live check script, {file.Name}: {verdict}");
+        if (verdict != parts[2]) throw new InvalidOperationException($"The write guard misjudged a script of {script}, {file.Name}: {verdict}");
       }
-      Console.WriteLine($"The {files.Length} scripts of the live check {script} are judged as that check expects.");
+      Console.WriteLine($"The {files.Length} scripts of {script} are judged as the live check expects.");
     }
     finally
     {
