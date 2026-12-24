@@ -12,7 +12,8 @@
 // and nothing else that was there. Copies of the drawing and the LandXML files go to the output folder.
 //
 //   S  an alignment with an arc between two spirals, a design profile, an offset alignment
-//   E  superelevation_audit without superelevation, then against slopes set at known stations
+//   E  superelevation_audit without superelevation, then against slopes set at known stations and
+//      against lanes built from them in a corridor
 //   T  compare_with_template: against a copy of the drawing (no difference), after known changes
 //      (exactly those), and against the template that Civil 3D ships (counts and time only)
 //   B  as_built_check: points, blocks and COGO points with known deviations from the ground plane,
@@ -119,6 +120,30 @@ foreach (var (station, type, region, left, right) in new (double, Superelevation
     });
 }
 return log;`],
+
+  // The unit of a slope from outside the superelevation API: a stock lane that takes the outside lane
+  // slope of the alignment, built in a corridor. Slopes from the points of each section, as rise over run.
+  builtLanes: ["write", `${ID}var place = new Point3d(900, 2450, 0);
+var assemblyId = CivilDoc.AssemblyCollection.Add("$prefix_Lanes", AssemblyType.UndividedCrownedRoad, place);
+var assembly = (Assembly)Transaction.GetObject(assemblyId, OpenMode.ForWrite);
+var laneId = CivilDoc.SubassemblyCollection.ImportStockSubassembly("$prefix_RightLane", "Subassembly.LaneOutsideSuper", place);
+((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(laneId, OpenMode.ForWrite)).Side = SubassemblySideType.Right;
+assembly.AddSubassembly(laneId);
+foreach (ObjectId id in assembly.MirrorSubassembly(laneId).GetSubassemblyIds())
+    ((Autodesk.Civil.DatabaseServices.Subassembly)Transaction.GetObject(id, OpenMode.ForWrite)).Name = "$prefix_LeftLane";
+var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection.Add("$prefix_Lanes", "Axis", Id("$alignment"), Id("$profile"), "Whole", assemblyId), OpenMode.ForWrite);
+corridor.Rebuild();
+var baseline = corridor.Baselines[0];
+var rows = new List<object>();
+foreach (var station in baseline.SortedStations().Distinct())
+{
+    var tops = baseline.GetAppliedAssemblyAtStation(station).Points.Cast<CalculatedPoint>()
+        .GroupBy(p => Math.Round(p.StationOffsetElevationToBaseline.Y, 3)).Select(g => (offset: g.Key, z: g.Max(p => p.XYZ.Z))).OrderBy(t => t.offset).ToList();
+    if (tops.Count < 3) continue;
+    var (left, middle, right) = (tops[0], tops.OrderBy(t => Math.Abs(t.offset)).First(), tops[tops.Count - 1]);
+    rows.Add(new { station, left = (left.z - middle.z) / (middle.offset - left.offset), right = (right.z - middle.z) / (right.offset - middle.offset), width = right.offset - left.offset });
+}
+return rows;`],
 
   layer: ["write", `var layers = (LayerTable)Transaction.GetObject(Database.LayerTableId, OpenMode.ForWrite);
 var layer = new LayerTableRecord { Name = "$prefix_Known", Color = Autodesk.AutoCAD.Colors.Color.FromColorIndex(Autodesk.AutoCAD.Colors.ColorMethod.ByAci, 1) };
@@ -475,6 +500,23 @@ try {
         && data.findingCounts.crossSlope === 4 && data.findingCounts.flatZone === 6 && data.transitionTotal === 10
         && level.length === levels.length && levels.every(([segment, station], i) => level[i][0] === segment && near(level[i][1], station, 0.001)),
         { status: data.status, columns: data.segmentColumns, zeroSegments: data.zeroSegments, bad, counts: data.findingCounts, issues: data.issues, flat, level, transitions: data.transitions, midpoints: data.midpointsChecked }];
+    });
+  }
+
+  if (raised) {
+    await step("E4 a built lane has the slope that the recipe reads", async () => {
+      const built = await write({ code: code("builtLanes", handles) }, "lanes that follow the superelevation");
+      // Between two critical stations the slope is linear; the two ends of the alignment keep 0.
+      const table = [[0, 0, 0], ...slopes.map(([station, , , left, right]) => [station, left, right]), [end, 0, 0]];
+      const expected = (station, side) => {
+        const k = Math.max(1, table.findIndex((row) => row[0] >= station - 1e-6));
+        const [a, b] = [table[k - 1], table[k]];
+        return a[side] + ((b[side] - a[side]) * (station - a[0])) / (b[0] - a[0]);
+      };
+      const rows = built.map((r) => ({ ...r, expectedLeft: expected(r.station, 1), expectedRight: expected(r.station, 2) }));
+      const bad = rows.filter((r) => !near(r.left, r.expectedLeft, 1e-4) || !near(r.right, r.expectedRight, 1e-4));
+      const full = rows.filter((r) => r.station >= 90 && r.station <= 230);
+      return [full.length > 0 && full.every((r) => !bad.includes(r)), { sections: rows.length, full: full.slice(0, 2), bad }];
     });
   }
 
