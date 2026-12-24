@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["stílusok és fóliák összevetése a sablonnal", "rajz ellenőrzése a sablonhoz képest", "eltérő fóliaszín vonalvastagság a sablontól", "sablonban nem szereplő fóliák és stílusok", "compare drawing layers and styles with a template", "layer standards check against a DWT", "find modified Civil 3D styles compared with the template"]
 workflow_tags: ["style_check", "audit", "quality_control"]
 tested_civil_version: "2025"
-validation_summary: "Offline only: compiled against Civil 3D 2025 metadata; the comparison simulated for layers, styles and labels. Reading a real template and large style sets live unverified."
+validation_summary: "Live in Civil 3D 2025: a copy without difference, exactly five planted changes, and the installed metric template, each in under 1 s. Office templates with thousands of styles unverified live."
 parameters:
   - name: templatePath
     type: string

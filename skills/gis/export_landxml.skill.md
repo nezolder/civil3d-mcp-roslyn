@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["LandXML export", "nyomvonal és hossz-szelvény kiadása LandXML fájlba", "terepmodell exportálása LandXML formátumba", "LandXML átadása kitűzéshez, gépvezérléshez", "export alignment, profile and TIN surface to LandXML", "write a LandXML file for machine control"]
 workflow_tags: ["gis_exchange", "alignment_export", "surface_export"]
 tested_civil_version: "2025"
-validation_summary: "Offline only: compiled against Civil 3D 2025 metadata; the file content and refusals simulated. Import of the file by Civil 3D and other software live unverified; not validated against the official schema file."
+validation_summary: "Live in Civil 3D 2025: plan within 0.001 mm and profile within 0.0001 mm of the drawing, spirals included; Civil 3D imported the surface unchanged. Import of alignments, other software and the official schema unverified."
 parameters:
   - name: outputPath
     type: string

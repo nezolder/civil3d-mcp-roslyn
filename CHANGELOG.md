@@ -18,7 +18,9 @@ changed.
 - **`superelevation_audit`.** The critical stations of an alignment with the slope of each lane and
   shoulder, the transitions between them with the station where a lane passes through level, and
   optional checks: steepest cross slope, length of flat stretches, slope of the pavement edge against
-  the axis, and the resultant of cross slope and profile grade. Without limits it only lists.
+  the axis, and the resultant of cross slope and profile grade. Without limits it only lists. Every
+  new alignment has superelevation entries with slope 0: the answer for these is `noSuperelevation`, and
+  lanes that nobody set are named in `zeroSegments` and not checked.
 - **`compare_with_template`.** Layers, text, dimension and line styles, Civil 3D styles, label
   styles, object layers and units of the drawing against a template or any other DWG, which is read
   from disk and never opened. It lists what differs with both values, what the template does not
@@ -32,7 +34,9 @@ changed.
   TIN surfaces and COGO point groups as a LandXML 1.2 file, because the .NET API can only import
   LandXML. The written numbers are compared with the drawing at each element, the file is read back,
   and an existing file stays unless replacing it is asked for. Superelevation, corridors and cross
-  sections are not in the file.
+  sections are not in the file. Inside a spiral of an offset alignment Civil 3D counts the stations in
+  proportion to the parent spiral, so a station lies a little further along the written curve;
+  `spiralStationShift` gives the largest shift.
 - **Live check.** `scripts/live-checks/design-checks.mjs` runs the four recipes on the throwaway
   smoke drawing against values that it works out itself. `npm run test:skills` now also judges its
   scripts with the write guard, as it does for `write-guard-and-plot.mjs`.
@@ -40,8 +44,12 @@ changed.
 **Evidence boundaries.** Offline: all recipes compile against the Civil 3D 2025 metadata and pass the
 write guard on Roslyn 4.12 and 4.0.1; the new ones ran on stand-in objects with known answers. The
 LandXML elements follow the published schema documentation; the file was not validated against the
-official schema file. Not run in Civil 3D yet: raw units of superelevation slopes, reading a real
-template, spiral radii as the API gives them, and the import of the file are **unverified**.
+official schema file. Live on `eec4fd4` ([record](docs/validation/design-checks-eec4fd4-2026-12-24.md)):
+all 25 cases on Civil 3D 2025.2.6, after three runs whose failures changed the recipes and the script.
+Slopes are ratios and equal to those of built corridor lanes; planted deviations and differences were
+found; the plan and profile in the file agree with the drawing and Civil 3D imported the surface
+unchanged. **Unverified**: superelevation from the wizard and divided roads, office templates and project
+surveys, the import of alignments, and other software.
 
 ## 2026-12-24 · Write guard: settings that Civil 3D keeps after a preview
 

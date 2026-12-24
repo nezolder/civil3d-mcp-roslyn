@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["megvalósult és tervezett állapot összevetése", "megvalósulási felmérés eltérése a tervezett felülettől", "bemért pontok magassági eltérése a tervtől tűréssel", "réteg magassági ellenőrzése felmért pontokból", "as-built survey points against the design surface", "height deviation report with tolerances", "surveyed kerb edge offset from the design alignment"]
 workflow_tags: ["audit", "quality_control", "source_state"]
 tested_civil_version: "2025"
-validation_summary: "Offline only: compiled against Civil 3D 2025 metadata; deviations, tolerances, groups and incomplete sources simulated. Real survey drawings and surfaces live unverified."
+validation_summary: "Live in Civil 3D 2025: planted deviations found within 0.2 mm for points, blocks, COGO points, a closed survey DWG and a moved xref; tolerances, offsets and groups as expected. Real surveys and curved surfaces unverified live."
 parameters:
   - name: designSurfaceHandle
     type: string
