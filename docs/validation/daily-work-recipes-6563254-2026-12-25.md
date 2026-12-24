@@ -38,8 +38,9 @@ files changed. The smoke test ran on the same code after that.
   station, also the present one. The start station can be set there. Now its more than a hundred regions are built
   anew in 10 seconds, with the same number of stations before and after. The generated drawing has the same case.
 - `saved_drawing_readback` and `pipe_network_qc` had broken off in daily work on a property that Civil 3D could not
-  give. That could not be repeated here: the guarded reads are tested offline, and both recipes ran on the
-  generated drawing, which has no pipe network.
+  give. That could not be repeated here: the guarded reads are tested offline. Both recipes ran
+  without an unreadable property on copies of designed drawings, one with its own pipe networks and one with
+  referenced ones. The findings of `pipe_network_qc` there were not compared with a second source.
 
 ## Corridors that Civil 3D rebuilds after a write
 

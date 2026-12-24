@@ -6,7 +6,7 @@ requires_write: false
 aliases: ["gravitációs csőhálózat kapcsolati és hosszellenőrzése", "gravity pipe network connectivity and invalid-length QC", "gravitációs közműhálózat alapellenőrzése"]
 workflow_tags: ["quality_control"]
 tested_civil_version: "2025"
-validation_summary: "Offline: 2025 API compilation. Live: empty inventory fixture only; data-bearing cases remain unverified."
+validation_summary: "Live 2025.2.6: ran on copies of two designed drawings, with own and with referenced networks, and read every property; the findings were not compared with a second source. Offline: properties that Civil 3D cannot give are named."
 parameters:
   - name: networkName
     type: string
