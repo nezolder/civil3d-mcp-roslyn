@@ -10,6 +10,49 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-24 · Corridor targets and design checks on the cases left out
+
+Live checks of the recipes of the two entries below on what they had left open, and the faults they
+showed. Server side only; no recipe's name, required parameter or default changed. The recipes that
+read region targets now need a plugin with `drawingFile` (November 2026 or later).
+
+- **`compare_with_template` could end Civil 3D.** Two reads do it on some old drawings: the grid
+  component `GridAtHGP` of a profile view style (seen in a style made in 2003) and the block name of a
+  block in a label style. Neither is read any more; `notCompared` names them.
+- **Wrong heights for an offset assembly.** `corridor_points_by_code`, `corridor_applied_section` and
+  `road_section` gave its points the height above their own baseline (-0.07 in place of 102.07), because
+  Civil 3D gives the XYZ of these points in the assembly's own system. They now give the drawing
+  height, and `offsetAssemblyParts` says which parts these are and from which baseline their offsets
+  count. `stakeout_points` says which feature lines of offset baselines it leaves out.
+- **Targets of a corridor read from a file are unknown, not missing.** Civil 3D answers an empty list
+  for every region of a corridor read with `drawingFile`, also when the open drawing has targets.
+  `corridor_target_audit` now answers `unknownFromFile`, `corridor_region_inventory` and
+  `corridor_summary` give no count, `road_context` and `change_impact` name the region as unread and
+  are `partial`, and the two edge checks say why they cannot run. Step D4 of the smoke test follows.
+- **`rereadTargets`** of `rebuild_corridors` moves the end of the region by up to 0.01 and back. Setting
+  the curve rule to itself, as before, changed the spacing of a new corridor (23 sections became 30)
+  and failed for one whose rule Civil 3D kept. A moved feature line, offset alignment or
+  target profile is followed by a plain rebuild with `onlyOutOfDate: false`; a moved 3D polyline is not.
+- **A rebuild that an earlier call left out.** `set_corridor_region_targets` and
+  `set_corridor_region_frequency` with `rebuild: true` also rebuild when this call changes nothing but
+  the corridor is out of date.
+- **`export_landxml` and `export_alignment_axis`** failed for a drawing read with `drawingFile`; they
+  work now.
+- **`export_landxml`** no longer calls a vertical step of a surface profile (two PVIs at one station) a
+  difference from the drawing; it counts the steps (`verticalSteps`, `highestVerticalStep`).
+- **`compare_with_template`** names the object layer settings that it cannot read.
+- **`corridor_target_audit`** projects old-style 2D polylines, too. `corridor_region_inventory` also
+  gives `targetCurveOption` and `midOrdinateAlongTargetCurves`.
+- **Live checks.** `corridor-target-kinds.mjs`, `large-design-checks.mjs`, `style-components.mjs` and
+  `validate-landxml.ps1` (the official schema of an installed InfraWorks) in `scripts/live-checks`;
+  `npm run test:skills` judges their C# bodies.
+
+**Evidence boundaries.** Live on Civil 3D 2025.2.6 in generated drawings and, read from disk, the
+tutorial drawings that Civil 3D installs: [record](docs/validation/corridor-and-design-cases-d80325d-2026-12-24.md).
+Not produced: superelevation from the wizard, which ended Civil 3D twice on our test alignment for a reason
+not known; the undo of a data reference, which needs a data shortcut project. Office templates, real
+surveys and project corridors were not used.
+
 ## 2026-12-24 · Script guard: two reads that end Civil 3D
 
 - **`Point.IsHidden`** of a subassembly's points closes Civil 3D 2025 when the subassembly is open for
