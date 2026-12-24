@@ -47,6 +47,7 @@ test("the token of the endpoint record travels with every request, also the heal
       observedAtUtc: "2026-11-24T09:00:00Z",
       dbmod: null,
       activeCommand: null,
+      commandPrompt: null,
     });
   });
 });

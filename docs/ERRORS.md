@@ -26,7 +26,15 @@ When the client cancels a tool call (for example the user presses Stop), the ser
 
 An operation whose Civil command has not started within 15 seconds returns `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` with `outcome: "not_started"` and `retryable: false`. A subsequently arriving abandoned token performs no drawing work. This deadline limits admission, not execution: started work retains the serialized gate until the selected backend's host completion, and an uncertain write must still be reconciled rather than repeated. The targeted completion checks do not establish that every possible hang is eliminated.
 
-The timeout message says what is known about the cause: a command or prompt was waiting for input (with the name of the active command when AutoCAD gives one, for example `active command: PLINE`), the command was handed over but did not begin, or Civil 3D did not become idle at all (a command is still running, or its window needs one click).
+The timeout message says what is known about the cause:
+
+- **A dialog.** `Civil 3D shows the window "Security - Unsigned Executable File" (text: …; buttons: Load Once, Do Not Load) and takes no command until it is closed`. The plugin asks Windows which window of this Civil 3D has locked its main window and reads its title, its text and its button labels, also while Civil 3D's main thread stands still.
+- **A command or prompt** that waits for input, with its name and question when AutoCAD gives them, for example `active command: PLINE; it asks: Specify start point:`.
+- Otherwise: the command was handed over but did not begin, or Civil 3D did not become idle at all (a command is still running, or its window needs one click). A dialog that is open beside a main window that still takes input is mentioned as a possible cause only, and so is a main window that has not reacted for some seconds.
+
+`civil3d_skills` with `action: "status"` shows the same at any time, without a command in Civil 3D: `blockingWindow` (`title`, `text`, `buttons`, and `certain`, which is false for a window that only may be the cause), `notResponding`, and `activeDrawing.commandPrompt` beside `activeCommand`. A `warnings` line repeats it. When a started call gets no answer in time (`CIVIL3D.COMMAND_TIMEOUT`), the server asks for the same and adds the window to the message; the outcome stays `unknown`.
+
+The MCP server and the plugin only name the window. They never press a button, because the answer can load a file, overwrite one or discard work: it is for the user to give. What somebody types into a dialog is not read. A dialog that Civil 3D shows before it has loaded the plugin, such as the question whether to load it, cannot be seen; `status` then lists no instance. `CIVIL3D_MCP_WINDOW_WATCH=0` in the environment of Civil 3D switches the look at the windows off.
 
 ## Commands, Undo and a stuck operation
 

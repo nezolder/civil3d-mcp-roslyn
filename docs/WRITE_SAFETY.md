@@ -99,9 +99,34 @@ A preview has limits that follow from how it works:
 - AutoCAD marks the drawing as modified (`DBMOD`) as soon as a script touches it, also when nothing is kept. When the drawing was clean before the preview and the check found nothing left behind, the plugin takes the mark off again, so the real call can still ask for `requireClean` or `backup`; `dbmodAfter` shows the outcome. The same is done after a script that failed before its commit. A drawing that already had unsaved changes, a preview with `rolledBack: false` and a failed commit keep the mark.
 - It is one Undo step in Civil 3D, like a write, and runs under the same command.
 
+## Undoing the last write
+
+`civil3d_execute` with `undoWriteId` instead of `code` or `skill` takes back one write of this Civil 3D session with Civil 3D's own Undo. The id is `writeId` in the receipt of that write, or `lastWrite.writeId` in `status`. `expectedDrawing` is required. `description`, `saveDrawing`, `requireClean`, `backup` and `backupDirectory` work as for a write; the inputs that belong to a script are refused.
+
+Undo takes back the last step of the drawing, whoever made it. The plugin therefore does it only while it knows that the write is that last step. After a write it follows the drawing's own notifications. The list is closed, and `CIVIL3D.UNDO_REFUSED` says why, as soon as
+
+- a command other than the plugin's own has run (looking around with `ZOOM` or `PAN`, listing, regenerating and saving do not count, nor does a command cancelled with Esc before it changed an object),
+- something was edited from a palette, or an object changed in any other way. What Civil 3D updates by itself within three seconds of a write or a save belongs to the write; an update that comes later closes the list as well,
+- a later call left something behind that could not be described, for example an interrupted commit.
+
+Several writes are undone one by one, the last one first. A query, a preview and a failed script do not stand in the way. The list ends when the drawing is closed. `lastWrite` in `status` shows the newest write, whether it is `undoable`, and otherwise the `reason`.
+
+The Undo is checked afterwards. The plugin compares the drawing with what the write had left, and the receipt says in `undo`:
+
+| Field | Meaning |
+| --- | --- |
+| `removed`, `restored` | Objects the write had added that are gone, and objects it had erased that are back. |
+| `reverted` | Objects the write had modified that changed during the Undo. That they changed is seen, not that every value is the old one: read it back. |
+| `complete` | False when an added object is still there (`stillPresent`, `stillPresentTypes`) or an erased one still missing (`stillErased`). |
+| `steps` | Undo steps used. Steps that hold no change, such as a preview's, are passed over, a few unannounced ones included. |
+
+If the step turns out to be another one, `REDO` puts it back at once and the call ends with `CIVIL3D.UNDO_FAILED`: the write is still there. If Civil 3D does not report how the Undo ended, the outcome is `CIVIL3D.COMMIT_UNCERTAIN` (`unknown`). The file on disk changes only with `saveDrawing: true`, also when the write itself had been saved. What a write did outside the drawing (files, system variables, other drawings) stays. `REDO` in Civil 3D brings an undone write back as long as nothing else was done.
+
+It needs a plugin with the feature `undoWrite` and the notifications (`CIVIL3D_MCP_CHANGE_EVENTS` not set to 0).
+
 ## Journal
 
-The plugin appends one line per write request to a local **journal**, `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl` (override with `CIVIL3D_MCP_JOURNAL_DIR` in the Civil 3D process): time, Civil 3D session, drawing, description, SHA-256 and size of the code, success or error code, preview, committed, saved, backup path (and whether it was reused, and how many older copies were removed), `DBMOD` before and after, the number of objects added, modified and erased, duration and plugin commit. It never contains the code, the result or an object name. A journal that cannot be written does not change the outcome of the write.
+The plugin appends one line per write request to a local **journal**, `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl` (override with `CIVIL3D_MCP_JOURNAL_DIR` in the Civil 3D process): time, Civil 3D session, drawing, description, SHA-256 and size of the code, success or error code, preview, committed, saved, backup path (and whether it was reused, and how many older copies were removed), `DBMOD` before and after, the number of objects added, modified and erased, duration and plugin commit. The line of an [undo](#undoing-the-last-write) names the write it took back (`undoOf`). It never contains the code, the result or an object name. A journal that cannot be written does not change the outcome of the write.
 
 ## Idempotency key
 
@@ -118,7 +143,7 @@ Restarting Civil 3D clears the registry.
 
 Use `civil3d_skills` with `action: "status"`, the original `instanceId` and
 `idempotencyKey`. This asks that instance for one reservation, outside the
-drawing queue. Ordinary status does not list keys. A random `writeId` connects the
+drawing queue. Ordinary status does not list keys. The random `writeId` connects the
 reservation to the receipt and journal without writing the key to disk. The drawing
 identity in the lookup is the normalized binding supplied with the original request.
 

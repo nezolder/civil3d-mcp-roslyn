@@ -47,8 +47,9 @@ of `action: "guide"`: `drawing`, `csharp` (before new C#), `civil`, `corridors`,
   it does not match), `operationInProgress` and `queueDepth`. It runs no command in Civil 3D, so
   it does not disturb an instance somebody else is working in.
 - `activeDrawing` includes cached `dbmod` (0 means clean at `observedAtUtc`; `dbmodMeaning` names
-  bits other than 1, objects, such as `view`) and `activeCommand` (command or prompt, `null` when idle). Unavailable values are `null`. The drawing can change
-  after that snapshot. Use `requireClean: true` to check again in a write that needs a clean drawing.
+  bits other than 1, objects, such as `view`), `activeCommand` (`null` when idle or unknown) and the
+  `commandPrompt` it waits with. Use `requireClean: true` to check again in a write that needs a clean drawing.
+- `blockingWindow` (title, text, buttons) is a dialog that stops Civil 3D; see topic `errors`.
 - `otherOpenDrawings` lists the other drawings open in that instance (`databaseFilename`,
   `fingerprintGuid`), as of the same look; missing from an older build. `isReadOnly: true` marks
   a read-only drawing. `view: "full"` adds `openDrawings`, process, port and times.
@@ -132,11 +133,11 @@ separate calls.
 | `description` | One line about the change. Shown on the Civil 3D command line and kept in the write journal. |
 | `timeoutSeconds` | Script time limit, 1 to 1800 seconds, default 120. Set it in advance for a known long operation. |
 | `idempotencyKey` | Optional. Use one on a long or timeout-prone write (rebuild, many objects, reference swap), so that `status` can report its outcome. See `errors`. |
+| `undoWriteId` | Instead of `code` or `skill`: takes back the last write, see below. |
 
 Rules for the script:
 
-- No `Database.SaveAs`, no queued `QSAVE`. Use `saveDrawing: true`.
-- `WBLOCK`, `-WBLOCK` and `Database.Wblock()` are not backups.
+- No `Database.SaveAs`, no queued `QSAVE`; `WBLOCK` is no backup.
 - It runs on the main thread inside the provided `Transaction`, which the call commits. Open what
   you change with it, `ForWrite`. No parallel work, no two writes at once.
 - Check postconditions inside the script. Throw or return `RejectWrite(reason, details)`
@@ -146,19 +147,16 @@ Rules for the script:
 
 Request `backup: true` on the first write to a drawing in a session and before a large or risky
 change (deleting, many objects, rebuilding a corridor or alignment). A later small write in a
-series that saved after each step needs no new copy. After a new copy the plugin removes its
-older copies of that drawing in that folder, except the last days' and each older day's first
-(`backupThinning`); an earlier `backupPath` can be gone. It deletes only its own unchanged
-copies, so a named milestone copy kept in that folder stays. Do not add routine copies by hand. `requireClean` can stay on a later call only when the previous call also saved.
+series that saved after each step needs no new copy. After a new copy the plugin removes its own
+older copies of that drawing, except the last days' and each older day's first (`backupThinning`),
+so an earlier `backupPath` can be gone. Do not add routine copies by hand. `requireClean` can stay on a later call only when the previous call also saved.
 Civil 3D can mark a saved drawing modified by itself (topic `civil`).
 
 ### Several drawings
 
-A call acts on the drawing that is active in the selected Civil 3D instance. The switches, the
-save and the receipt cover that drawing only. To change several drawings, identify all of them
-first, then send one call per drawing, one after another, each with its own `expectedDrawing`,
-backup and save inputs. Stop the series when one call fails or its outcome is unknown, and report
-per drawing which ones were changed and saved.
+A call covers the active drawing of the selected instance only. To change several, identify all
+of them first, then send one call per drawing, one after another, each with its own inputs. Stop
+when one fails or its outcome is unknown, and report which ones were changed and saved.
 
 ### Receipt and readback
 
@@ -184,18 +182,20 @@ that do not apply are left out.
   in another block or space (`AssumeOwnershipOf`). Civil 3D can update dependent objects after a
   real commit. Check `dbmodAfter`; keep `requireClean` and `backup` on the real call.
 - Each write and each preview is one Undo step in Civil 3D; a query adds none.
+- To take back your own mistaken last write, send `undoWriteId` with its `writeId` (receipt, or
+  `lastWrite` in `status`) and `expectedDrawing`, with `saveDrawing: true` if the write was saved.
+  It is refused (`CIVIL3D.UNDO_REFUSED`) once anything else happened in the drawing. Check `undo`
+  in the receipt: `removed`, `restored`, `reverted`, `complete`.
 - The receipt and a clean state do not prove that the geometry is right. Read the result back
   with a targeted query: the requested objects, their values and extents. If not possible,
   report the check as missing.
 - To check the saved file itself rather than the open drawing, run the skill
   `saved_drawing_readback` with the handles from the receipt.
-- Do not repeat a readback method that hung before.
 
 ### Older plugin
 
 `CIVIL3D.PLUGIN_UPDATE_REQUIRED` (`not_started`) names an unsupported feature. No script ran.
-Keep the requested inputs. Compare builds with `status` and arrange a plugin update with the user.
-Removing `preview` would turn a trial into a real write.
+Keep the inputs (without `preview` a trial is a real write) and arrange an update with the user.
 
 <!-- topic: errors -->
 ## Errors, time limits and uncertain outcomes
@@ -217,8 +217,9 @@ server never repeats a call by itself.
 - `CIVIL3D.COMMAND_TIMEOUT`, `CIVIL3D.TRANSPORT_ERROR`, `CIVIL3D.RESPONSE_TOO_LARGE`,
   `CIVIL3D.CANCELLED` after sending and the MCP client's own timeout mean `unknown`. The operation
   may still be running or committed.
-- `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` means nothing started within 15 seconds. Wait for Civil 3D to
-  finish the current command or ask the user to dismiss a prompt.
+- `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` means nothing started within 15 seconds. The message, and
+  `blockingWindow` in `status`, name the dialog or command in the way. Tell the user what it asks;
+  the answer is theirs, so never press its buttons yourself.
 
 ### Uncertain outcome
 
@@ -267,7 +268,8 @@ has reopened the drawing (or the recovered file), with a fresh `status`, path, f
 | `CIVIL3D.SANDBOX_VIOLATION` | `reported_error` | The script uses a refused type or member; the message names it and its line. Nothing ran. See the `csharp` topic. |
 | `CIVIL3D.TRANSACTION_FAILED`, `CIVIL3D.COMMAND_FAILED` | `reported_error` | Check the receipt. A host failure can follow a commit. |
 | `CIVIL3D.WRITE_REJECTED` | `reported_error` | A script refused the write before commit. See `rejection` details if present. |
-| `CIVIL3D.COMMIT_UNCERTAIN` | `unknown` | Commit was interrupted. Reconcile before any write. |
+| `CIVIL3D.COMMIT_UNCERTAIN` | `unknown` | Commit or undo was interrupted. Reconcile before any write. |
+| `CIVIL3D.UNDO_REFUSED`, `CIVIL3D.UNDO_FAILED` | `not_started`, `reported_error` | The write is still in the drawing; the message says why. Correct it with a new write or ask the user. |
 | `CIVIL3D.RESULT_SERIALIZATION_FAILED` | `reported_error` | The return value could not be turned into JSON, before the commit (`committed: false`); return simpler values. |
 | `CIVIL3D.SAVE_FAILED` | `reported_error` | Committed in the open drawing, not saved. Do not repeat the change or close the drawing; resolve the save with the user. |
 

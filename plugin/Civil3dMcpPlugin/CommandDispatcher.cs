@@ -288,7 +288,11 @@ public static class CommandDispatcher
     var status = PluginRuntime.GetStatus();
     var observation = ActiveDrawingTracker.Current;
     var drawing = observation?.Drawing;
-    var host = HostWindows.Look(ActiveDrawingTracker.SinceLastLook);
+    // While a call of ours runs, Civil 3D is busy with that and not with a
+    // modeless dialog that happens to be open: only a certain window counts.
+    var ownWorkRuns = status.OperationInProgress && status.OperationStage is not
+      (null or nameof(OperationStage.Dispatching) or nameof(OperationStage.WaitingForCommandContext));
+    var host = HostWindows.Look(ownWorkRuns ? null : ActiveDrawingTracker.SinceLastLook);
     var lastWrite = drawing == null ? null : UndoWatch.LastWriteOf(drawing.DatabaseFilename, drawing.FingerprintGuid);
     return Task.FromResult<object?>(new
     {

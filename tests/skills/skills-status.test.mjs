@@ -130,7 +130,8 @@ test("status names the server build, its skills folder and every running instanc
 test("status says so when nothing runs or a plugin is too old to report its build", async () => {
   const none = JSON.parse((await readStatus(async () => [])).content[0].text);
   assert.deepEqual(none.instances, []);
-  assert.ok(none.warnings.some((warning) => /No running Civil 3D/.test(warning)));
+  assert.ok(none.warnings.some((warning) => /No running Civil 3D.*Load once/.test(warning)),
+    "a Civil 3D that waits with its load question is no reason to think that none runs");
 
   const older = JSON.parse(
     (
@@ -220,6 +221,40 @@ test("compact and full status keep timings for a busy Civil session", async () =
     const [busy] = JSON.parse(result.content[0].text).instances;
     for (const [field, value] of Object.entries(fields)) assert.equal(busy[field], value);
   }
+});
+
+test("status names the window Civil 3D waits in and the last write, and stays silent without them", async () => {
+  const lastWrite = {
+    writeId: "abcdef0123456789abcdef0123456789", description: "Add lines", finishedAtUtc: "2026-12-24T00:00:00Z",
+    undoable: true, reason: null,
+  };
+  const window = { title: "Options", text: null, buttons: ["OK", "Cancel"], certain: true };
+  const drawing = { databaseFilename: "C:\\Projects\\First.dwg", fingerprintGuid: "{A}", dbmod: 0, activeCommand: null, commandPrompt: null };
+  const read = async (fields) =>
+    JSON.parse((await readStatus(async () => [instance({ pluginBuild: { ...SERVER_BUILD, dirty: false }, ...fields })])).content[0].text);
+
+  const blocked = await read({
+    activeDrawing: { ...drawing, activeCommand: "OPTIONS", commandPrompt: "Command:" }, blockingWindow: window, notResponding: false, lastWrite,
+  });
+  const [shown] = blocked.instances;
+  assert.deepEqual(shown.blockingWindow, window);
+  assert.equal("notResponding" in shown, false);
+  assert.equal(shown.activeDrawing.commandPrompt, "Command:");
+  assert.deepEqual(shown.lastWrite, { writeId: lastWrite.writeId, description: "Add lines", undoable: true });
+  const warning = blocked.warnings.find((text) => text.includes('"Options"'));
+  assert.match(warning, /is stopped by "Options" \(buttons: OK, Cancel\)/);
+  assert.match(warning, /do not press its buttons yourself/, "the answer to a dialog is the user's");
+
+  const doubtful = await read({ activeDrawing: drawing, blockingWindow: { ...window, certain: false } });
+  assert.ok(doubtful.warnings.some((text) => /may be waiting for an answer/.test(text)));
+  const hung = await read({ activeDrawing: drawing, blockingWindow: null, notResponding: true, lastWrite: { ...lastWrite, undoable: false, reason: "the command LINE ran" } });
+  assert.equal(hung.instances[0].notResponding, true);
+  assert.equal(hung.instances[0].lastWrite.reason, "the command LINE ran");
+  assert.ok(hung.warnings.some((text) => /computing or hung/.test(text)));
+
+  const quiet = await read({ activeDrawing: drawing, blockingWindow: null, notResponding: false, lastWrite: null });
+  for (const field of ["blockingWindow", "notResponding", "lastWrite"]) assert.equal(field in quiet.instances[0], false);
+  assert.equal("commandPrompt" in quiet.instances[0].activeDrawing, false);
 });
 
 test("the default status is compact and keeps what a call is decided on", async () => {

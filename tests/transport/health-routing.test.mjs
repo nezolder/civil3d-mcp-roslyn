@@ -259,7 +259,11 @@ test("the instance list shows each plugin build and whether it matches the serve
         observedAtUtc: "2026-11-11T09:00:00Z",
         dbmod: null,
         activeCommand: null,
+        commandPrompt: null,
       });
+      assert.equal(other.blockingWindow, null, "an older plugin does not look at the windows");
+      assert.equal(other.notResponding, false);
+      assert.equal(other.lastWrite, null);
       assert.equal(same.activeDrawing.dbmod, 1);
       assert.equal(same.activeDrawing.activeCommand, "PLINE");
       // Every open drawing, active one marked; malformed entries are left out.
@@ -301,6 +305,74 @@ test("the instance list shows each plugin build and whether it matches the serve
   await withInstances([], async () => {
     assert.deepEqual(await listInstances(), []);
   });
+});
+
+const DIALOG = {
+  title: "Security - Unsigned Executable File",
+  text: "Load once?\r\n  Publisher unknown",
+  buttons: ["Load Once", "Do Not Load", 7, " "],
+  certain: true,
+};
+
+test("the instance list passes on the blocking window and the last write, checked and cut to size", async () => {
+  const writeId = "abcdef0123456789abcdef0123456789";
+  const instance = { instanceId: FIRST_INSTANCE, processId: 41001, drawing: FIRST_DRAWING, reportsDrawing: true };
+  await withInstances(
+    [{
+      ...instance,
+      health: {
+        activeDrawing: { ...FIRST_DRAWING, activeCommand: "PLINE", commandPrompt: "Specify start point:" },
+        blockingWindow: DIALOG,
+        notResponding: true,
+        lastWrite: { writeId, description: "Add\n lines", finishedAtUtc: "2026-12-24T00:00:00Z", undoable: false, reason: "the command LINE ran" },
+        operationInProgress: true,
+        currentOperation: "undoWrite",
+        operationStage: "UndoingWrite",
+      },
+    }],
+    async () => {
+      const [listed] = await listInstances();
+      assert.deepEqual(listed.blockingWindow, {
+        title: DIALOG.title, text: "Load once? Publisher unknown", buttons: ["Load Once", "Do Not Load"], certain: true,
+      });
+      assert.equal(listed.notResponding, true);
+      assert.equal(listed.activeDrawing.commandPrompt, "Specify start point:");
+      assert.deepEqual(listed.lastWrite, {
+        writeId, description: "Add lines", finishedAtUtc: "2026-12-24T00:00:00Z", undoable: false, reason: "the command LINE ran",
+      });
+      assert.equal(listed.currentOperation, "undoWrite");
+      assert.equal(listed.operationStage, "UndoingWrite");
+    }
+  );
+  await withInstances(
+    [{ ...instance, health: { blockingWindow: "none", lastWrite: { writeId: "../x", undoable: true }, notResponding: "yes" } }],
+    async () => {
+      const [listed] = await listInstances();
+      assert.equal(listed.blockingWindow, null);
+      assert.equal(listed.lastWrite, null);
+      assert.equal(listed.notResponding, false);
+    }
+  );
+});
+
+test("a call that gets no answer in time says which window Civil 3D shows, and its outcome stays unknown", async () => {
+  const instance = {
+    instanceId: FIRST_INSTANCE, processId: 41001, drawing: FIRST_DRAWING, reportsDrawing: true, silentScripts: true,
+  };
+  const wait = (client) => client.sendCommand("executeCode", { code: "return 1;" }, undefined, 60);
+  for (const [health, expected] of [
+    [{ blockingWindow: DIALOG }, /is stopped by "Security - Unsigned Executable File" \(text: .*; buttons: Load Once, Do Not Load\)\. Tell the user/],
+    [{ notResponding: true }, /has not reacted for some seconds/],
+    [{}, /^Command timed out after 60ms: executeCode$/],
+  ]) {
+    await withInstances([{ ...instance, health }], async ([plugin]) => {
+      const error = await captureError(withApplicationConnection(wait));
+      assert.equal(error.code, "CIVIL3D.COMMAND_TIMEOUT");
+      assert.equal(error.outcome, "unknown");
+      assert.match(error.message, expected);
+      assert.equal(scriptCalls(plugin), 1, "the call itself is never repeated");
+    });
+  }
 });
 
 test("with the default-port fallback switched off, nothing outside the endpoint records is contacted", async () => {
@@ -391,7 +463,7 @@ async function withInstances(definitions, run) {
  * reportsDrawing=false models a plugin from before the health reply carried
  * the active drawing, the build and the feature list.
  */
-async function startMockPlugin({ instanceId, processId, drawing, reportsDrawing, drawingKnown = true, build, health }) {
+async function startMockPlugin({ instanceId, processId, drawing, reportsDrawing, drawingKnown = true, build, health, silentScripts = false }) {
   const methods = [];
   const lookups = [];
   let port = 0;
@@ -456,6 +528,8 @@ async function startMockPlugin({ instanceId, processId, drawing, reportsDrawing,
         };
       } else if (request.method === "getActiveDrawingIdentity") {
         result = { instanceId, ...(drawing ?? { databaseFilename: "", fingerprintGuid: "" }) };
+      } else if (silentScripts) {
+        return;
       } else {
         result = { servedBy: instanceId };
       }

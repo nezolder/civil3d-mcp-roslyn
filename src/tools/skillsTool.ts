@@ -418,7 +418,7 @@ function buildStatus(instances: InstanceStatus[], skillsDirectory: string) {
     const label = `Instance ${instance.instanceId} (process ${instance.processId ?? "unknown"})`;
     if (instance.blockingWindow) {
       warnings.push(`${label} ${describeBlockingWindow(instance.blockingWindow)}. ${ANSWER_IN_CIVIL3D}`);
-    } else if (instance.notResponding) {
+    } else if (instance.notResponding && !instance.operationInProgress) {
       warnings.push(`${label} has not reacted for some seconds: it is computing or hung.`);
     }
     if (!instance.pluginBuild) {
