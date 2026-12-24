@@ -10,11 +10,15 @@
 // own, to tell the property that stays from one that only follows it.
 //
 //   npm run build
-//   node scripts/live-checks/preview-survivors.mjs --port <port> --drawing <mcp_smoke*.dwg> [--only corridor,profile] [--out <folder>]
+//   node scripts/live-checks/preview-survivors.mjs --port <port> --drawing <mcp_smoke*.dwg> [--only corridor,profile] [--each yes [--skip .Side,.HelpFile]] [--out <folder>]
 //   node scripts/live-checks/preview-survivors.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
+// With --each every property is set in a preview of its own from the start, and its name is printed
+// first: that finds the one that ends Civil 3D or makes it wait. --skip leaves names with these endings out.
+//
 // THROWAWAY DRAWING ONLY, the one the live smoke test made: what stays is not put back, and odd values
-// can end Civil 3D or make it open a warning that waits for a click (`status` names it). Nothing is saved. A call with an unknown outcome stops the run; nothing is sent again.
+// can end Civil 3D or make it open a warning that waits for a click (`status` names it). Nothing is saved.
+// A call with an unknown outcome stops the run; nothing is sent again.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -130,6 +134,8 @@ for (let index = 2; index < process.argv.length; index += 2) {
   else if (key === "--drawing") options.drawing = value;
   else if (key === "--only") options.only = value.split(",");
   else if (key === "--out") options.out = value;
+  else if (key === "--each") options.each = value === "yes";
+  else if (key === "--skip") options.skip = value.split(",");
   else if (key === "--bodies") options.bodies = value;
   else throw new Error(`Unknown option ${key} ${value ?? ""}`);
 }
@@ -199,9 +205,9 @@ try {
     }
     // Two reads in a row must agree, or a difference would say nothing about the preview.
     const unstable = differences(before.values, (await read(kind)).values).map((item) => item.path);
-    let changed;
+    let changed = { changed: 0 };
     try {
-      changed = await change(kind, "");
+      if (!options.each) changed = await change(kind, "");
     } catch (error) {
       if (!error.known) throw error;
       changed = { changed: 0, error: error.message };
@@ -210,7 +216,11 @@ try {
     const left = differences(before.values, after.values).filter((item) => !unstable.includes(item.path));
     const entry = report.kinds[kind] = { properties: before.count, changed: changed.changed, error: changed.error, unstable, left, single: [] };
     save();
-    for (const item of left.slice(0, MOST_SINGLE)) {
+    const alone = options.each
+      ? Object.keys(before.values).filter((name) => !(options.skip ?? []).some((part) => name.endsWith(part))).map((name) => ({ path: name }))
+      : left.slice(0, MOST_SINGLE);
+    for (const item of alone) {
+      if (options.each) console.log(`... ${item.path}`);
       const start = await read(kind);
       let one;
       try {
