@@ -464,7 +464,10 @@ by this repository's own tests.
 
 - After a profile was swapped and the corridor rebuilt, target mappings have come back empty
   (64 at once), and 3D polylines are not taken as targets by themselves. After such a change
-  run `corridor_target_audit` and compare the targets with the state before.
+  run `corridor_target_audit` and compare the targets with the state before. Assign them with
+  `set_corridor_region_targets`; it reads every other slot of the region back.
+- A moved target line changes the corridor only after a rebuild. `corridor_elevation_check` and
+  `corridor_offset_check` compare the built edge with the target as it is now.
 - Reported: `Assembly.AddSubassembly` does not re-attach an existing subassembly. After copying,
   check the new object, its attachment point and the rebuilt result separately.
 - Find a subassembly parameter by `KeyName`, not by `DisplayName`, which follows the language of
@@ -481,12 +484,13 @@ by this repository's own tests.
   region dialog report an error, and Civil 3D later crashed. Removing the later regions and
   adding them again in station order fixed it. Add regions in station order and copy a shared
   boundary from the neighbour's exact value (`startRaw`, `endRaw`). Then run
-  `corridor_region_inventory` and check `REGION_ORDER` and `INEXACT_BOUNDARY` findings.
+  `corridor_region_inventory` and check its findings: `REGION_ORDER`, `INEXACT_BOUNDARY`,
+  `ZERO_LENGTH_REGION` (a leftover of 0.0005 is accepted) and `DUPLICATE_BASELINE`.
 - Reported: editing regions, baselines or targets, rebuilding and saving in one call came before
   fatal errors. Splitting stopped them: the edit in one call, the rebuild in the next, one
   corridor at a time, each saved.
-- Rewrite a profile in one transaction: remove its entities, then add the tangents and curves.
-  Reported: changing it point by point in separate transactions left many open readers
+- Edit or rewrite a design profile with `edit_design_profile_pvis`: one transaction, and the
+  profile object, its labels and corridors stay. Reported: changing it point by point in separate transactions left many open readers
   (`eAtMaxReaders`).
 
 ### Add-ins and crashes

@@ -8,7 +8,11 @@ public sealed partial class CivilDocument
   public readonly List<ObjectId> AssemblyCollection = new();
 }
 
-public sealed class ObjectIdCollection : List<ObjectId> { }
+public sealed class ObjectIdCollection : List<ObjectId>
+{
+  public ObjectIdCollection() { }
+  public ObjectIdCollection(ObjectId[] ids) : base(ids) { }
+}
 public sealed class SubassemblyTargetInfoCollection : List<SubassemblyTargetInfo> { }
 public sealed class SubassemblyTargetInfo
 {
@@ -17,14 +21,27 @@ public sealed class SubassemblyTargetInfo
   public string TargetType { get; set; } = "Offset";
   public bool SameSide { get; set; } = true;
   public bool FailOptions { get; set; }
-  public string TargetToOption => TargetIds?.Count >= 2 && !FailOptions ? "Nearest" :
-    throw new InvalidOperationException("Multiple-target policy unavailable");
-  public bool UseSameSideTarget => TargetIds?.Count >= 2 && TargetType == "Offset" && !FailOptions ? SameSide :
-    throw new InvalidOperationException("Only offset with multiple targets");
-  public string SubassemblyName => "Lane";
-  public string AssemblyGroupName => "Right";
+  public SubassemblyTargetToOption Option { get; set; } = SubassemblyTargetToOption.Nearest;
+  public SubassemblyTargetToOption TargetToOption
+  {
+    get => TargetIds?.Count >= 2 && !FailOptions ? Option : throw new InvalidOperationException("Multiple-target policy unavailable");
+    set => Option = TargetIds?.Count >= 2 ? value : throw new InvalidOperationException("Fewer than two targets");
+  }
+  public bool UseSameSideTarget
+  {
+    get => TargetIds?.Count >= 2 && TargetType == "Offset" && !FailOptions ? SameSide : throw new InvalidOperationException("Only offset with multiple targets");
+    set => SameSide = TargetIds?.Count >= 2 && TargetType == "Offset" ? value : throw new InvalidOperationException("Only offset with multiple targets");
+  }
+  public string SubassemblyName { get; set; } = "Lane";
+  public string AssemblyGroupName { get; set; } = "Right";
   public ObjectIdCollection? TargetIds { get; set; } = new();
+  internal SubassemblyTargetInfo Copy() => new()
+  {
+    LogicalName = LogicalName, TargetType = TargetType, SameSide = SameSide, FailOptions = FailOptions, Option = Option,
+    SubassemblyName = SubassemblyName, AssemblyGroupName = AssemblyGroupName, TargetIds = TargetIds == null ? null : new(TargetIds.ToArray())
+  };
 }
+public enum SubassemblyTargetToOption { Nearest = 1, Farthest, Flattest, Steepest }
 public sealed partial class Corridor : Entity
 {
   public List<Baseline> Baselines { get; } = new();
@@ -39,7 +56,14 @@ public sealed partial class Corridor : Entity
   public string[] GetLinkCodes() => LinkLabels;
   public string[] GetShapeCodes() => ShapeCodeError == null ? ShapeLabels : throw ShapeCodeError;
   public SubassemblyTargetInfoCollection GetTargets() => new();
-  public void Rebuild() => IsOutOfDate = false;
+  public Action? OnRebuild { get; set; }
+  public int Rebuilds { get; private set; }
+  public void Rebuild()
+  {
+    Rebuilds++;
+    IsOutOfDate = false;
+    OnRebuild?.Invoke();
+  }
 }
 public sealed class CorridorSurfaces : List<CorridorSurface>
 {
@@ -89,7 +113,21 @@ public sealed partial class BaselineRegion
   public AppliedAssemblyCollection AppliedAssemblies { get; } = new();
   public double[] SortedStations() => AppliedAssemblies.Stations().ToArray();
   public SubassemblyTargetInfoCollection? Targets { get; set; } = new();
-  public SubassemblyTargetInfoCollection GetTargets() => Targets ?? throw new InvalidOperationException("Not available");
+  /// <summary>A copy, as in Civil 3D: a change of it reaches the region only through SetTargets.</summary>
+  public SubassemblyTargetInfoCollection GetTargets()
+  {
+    var copy = new SubassemblyTargetInfoCollection();
+    copy.AddRange((Targets ?? throw new InvalidOperationException("Not available")).Select(t => t.Copy()));
+    return copy;
+  }
+  public Action<SubassemblyTargetInfoCollection>? OnSetTargets { get; set; }
+  public int TargetWrites { get; private set; }
+  public void SetTargets(SubassemblyTargetInfoCollection targets)
+  {
+    TargetWrites++;
+    Targets = targets;
+    OnSetTargets?.Invoke(targets);
+  }
 }
 public sealed record OffsetBaseline(string Name, bool FeatureBased, ObjectId Axis)
 {
@@ -105,13 +143,16 @@ public sealed class AppliedAssemblyCollection
   public List<double> Values { get; } = new();
   public List<double> Stations() => Values;
 }
+public enum CorridorAlongCurveOption { CurveAtIncrement, CurveByCurvature, CurveBoth }
+public enum CorridorAlongOffsetTargetCurveOption { TargetCurveNone, TargetCurveAtIncrement, TargetCurveByCurvature }
 public sealed record AdditionalAppliedAssemblyInfo(double Station, string Description);
 public sealed class AssemblySettings
 {
   public List<AdditionalAppliedAssemblyInfo> AdditionalAppliedAssemblies { get; } = new();
   public double FrequencyAlongTangents, FrequencyAlongCurves, FrequencyAlongSpirals,
-    FrequencyAlongProfileCurves, FrequencyAlongTargetCurves, MODAlongCurves;
-  public string CorridorAlongCurvesOption = "Other";
+    FrequencyAlongProfileCurves, FrequencyAlongTargetCurves, MODAlongCurves, MODAlongTargetCurves;
+  public CorridorAlongCurveOption CorridorAlongCurvesOption;
+  public CorridorAlongOffsetTargetCurveOption TargetCurveOption;
   public bool AppliedAtHorizontalGeometryPoints, AppliedAtSuperelevationCriticalPoints,
     AppliedAtProfileGeometryPoints, AppliedAtProfileHighLowPoints, AppliedAtOffsetTargetGeometryPoints,
     AppliedAdjacentToOffsetTargetStartEnd;

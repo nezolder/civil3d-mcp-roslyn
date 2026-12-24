@@ -282,6 +282,7 @@ var runs = new List<(string firstKey, string lastKey, int count, string status, 
 var exceptions = 0;
 var unknown = 0;
 var hitDetailsCut = false;
+var labels = new HashSet<string>(StringComparer.Ordinal);
 var previous = -2;
 void Report(int i, string status, string edge, object detail, bool uncertain)
 {
@@ -337,7 +338,11 @@ for (int i = first; i < last; i++)
             {
                 var codes = p.CorridorCodes;
                 for (var c = 0; c < codes.Count; c++)
-                    if (string.Equals(codes[c], edgeCode, exactCodes ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)) edgeOffsets.Add(p.StationOffsetElevationToBaseline.Y);
+                    if (string.Equals(codes[c], edgeCode, exactCodes ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
+                    {
+                        edgeOffsets.Add(p.StationOffsetElevationToBaseline.Y);
+                        labels.Add(codes[c]);
+                    }
             }
         }
         double? observed = edgeOffsets.Count == 1 ? edgeOffsets.Single() : null;
@@ -422,7 +427,7 @@ return new
         sameSideStations = sign == 0 ? (int?)null : summaries[j, 3], edgeMatches = !compareEdge ? (int?)null : summaries[j, 4] }).ToList(),
     builtInWindow = requested.Length, stationOffset = first, inspected, unknown,
     nextStationOffset = last < requested.Length ? (int?)last : null,
-    counts, edgeCode, exactCodes, edgeTolerance, edgeCounts, exceptions, hitDetailsCut,
+    counts, edgeCode, exactCodes, mergedCodes = !exactCodes && labels.Count > 1 ? labels.OrderBy(c => c, StringComparer.Ordinal).ToArray() : null, edgeTolerance, edgeCounts, exceptions, hitDetailsCut,
     hitColumns = new[] { "targetIndex", "baselineOffset", "fromAttachment", "edgeMinusTarget" },
     runsComplete = runs.Count <= limit, runCount = runs.Count,
     runs = runs.Take(limit).Select(r => new { r.firstKey, r.lastKey, r.count, r.status, r.edge }).ToList(),
@@ -438,5 +443,6 @@ return new
 - At each built station the positive direction comes from two alignment points at offsets 0 and 1. Offsets are signed along the infinite normal. Left and right for the subassembly are relative to its applied attachment point, which may be well away from the alignment. A missing Side parameter leaves side counts null. `oppositeOnly` reports geometry, not a design failure. See the [2025 target selection rules](https://help.autodesk.com/view/CIV3D/2025/ENU/?guid=GUID-1D60B4B8-622F-4889-98A4-4B5EE82B1658), including the possible first-target fallback.
 - `gap` means all supported paths missed this sampled normal. `multiple` means several intersections, including repeated hits on a single path. `overlap` marks a target running along the section. Duplicate endpoints are merged per object within 1e-8 drawing units. Closed regions can have shared endpoints. The check leaves ambiguous region membership, changed assemblies, unreadable sources and missing or repeated applied instances unresolved.
 - Optional `edgeCode` must identify a unique offset in that applied subassembly. The comparison uses the observed offset minus each target offset in drawing units. `agrees` means one geometric match. A match, a gap or multiple hits cannot establish which target Civil selected, whether it extrapolated, or whether the corridor is acceptable. Compare with `road_section` and `corridor_transition_audit` before editing.
+- `mergedCodes` lists labels that differ only in upper and lower case and were treated as one code because `exactCodes` is false. If they are different edges or layers, repeat with `exactCodes: true`.
 - Supports horizontal 2D polylines with bulges, simple 3D polylines, feature lines with reproducible PI, length and curve counts, and connected target alignments of lines and circular arcs. A spiral or a failed geometry check leaves the target unresolved. No terrain, profile or pipe targets are evaluated. A stale baseline or corridor leaves a partial result. An excluded baseline or region also leaves a partial result (`rebuildEnabled: false`), even if the corridor reports a current build. There is no interpolation between built stations.
 - Counts include every visited station on this page. `limit` only shortens the summaries, runs and rows. Each detail row lists the first 20 isolated hits. For more detail, request `view: "rows"` on a smaller range. Keep selection inputs fixed with `nextStationOffset`. Inspect `status`, `unknown`, `stale`, `optionError`, `unreadable`, row and hit limits and the serializer's truncation flags separately.

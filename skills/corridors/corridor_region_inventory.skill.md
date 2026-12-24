@@ -96,6 +96,7 @@ foreach (var corridorId in corridorIds)
     var corridor = Transaction.GetObject(corridorId, OpenMode.ForRead) as Corridor;
     if (corridor == null) continue;
     var baselinesOut = new List<object>();
+    var sources = new Dictionary<(ObjectId, ObjectId), string>();
     foreach (Baseline baseline in corridor.Baselines)
     {
         if (!string.IsNullOrWhiteSpace(baselineNameFilter)
@@ -118,6 +119,14 @@ foreach (var corridorId in corridorIds)
                     throw new InvalidOperationException("Invalid region range");
                 ranges.Add((region.Name, start, end, position));
                 rangeRead = true;
+                // Civil 3D refuses a region of length zero but keeps one of half a thousandth; it holds no usable section.
+                if (end - start <= gapTolerance)
+                {
+                    findingCount++;
+                    if (findings.Count < 200)
+                        findings.Add(new { finding = "ZERO_LENGTH_REGION", corridor = corridor.Name, baseline = baseline.Name, region = region.Name,
+                            regionGuid = region.RegionGUID.ToString(), listPosition = position, startRaw = Raw(start), endRaw = Raw(end) });
+                }
                 if (rows.Count >= limit) continue;
 
                 var setting = region.AppliedAssemblySetting;
@@ -301,6 +310,15 @@ foreach (var corridorId in corridorIds)
             readErrors++;
             sourceError = ex.GetType().Name;
         }
+        // Two baselines on the same alignment and profile usually are a copy that was left in the corridor: its sections are built twice.
+        var source = feature == true ? (featureId, ObjectId.Null) : (alignmentId, profileId);
+        if (sourceError == null && !source.Item1.IsNull && !sources.TryAdd(source, baseline.Name))
+        {
+            findingCount++;
+            if (findings.Count < 200)
+                findings.Add(new { finding = "DUPLICATE_BASELINE", corridor = corridor.Name, baseline = baseline.Name, baselineGuid = baseline.BaselineGuid.ToString(),
+                    sameAs = sources[source], source = NameOf(source.Item1), profile = NameOf(source.Item2) });
+        }
         baselinesOut.Add(new
         {
             corridor = corridor.Name,
@@ -365,6 +383,11 @@ return new
   signed raw value (negative: overlap). A shared boundary should be the same number on both
   sides; copy it from `fromEndRaw`. Reported from field use: an overlap of about 1e-11 preceded
   region dialog errors and a crash.
+- `ZERO_LENGTH_REGION`: a region no longer than `gapTolerance`. Civil 3D refuses equal ends but accepts
+  0.0005; such a leftover of an edit has no usable section and disturbs neighbours. Delete it.
+- `DUPLICATE_BASELINE`: another baseline of the corridor (`sameAs`) stands on the same alignment and
+  profile, or on the same feature line. Civil 3D allows it. It is intended when the regions split the
+  work; when the ranges overlap, sections, surfaces and quantities are built twice.
 - All ranges are checked even beyond the detail limit. A contained region does not create a
   gap in the enclosing region. Each overlapping region is compared to the farthest covered
   end so the count is per event, not every possible pair. An unreadable range suppresses

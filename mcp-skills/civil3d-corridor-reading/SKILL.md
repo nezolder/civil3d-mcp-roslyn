@@ -33,6 +33,7 @@ Use `civil3d_query` for these reads.
 | Region ranges, frequency, gaps and overlaps | `corridor_region_inventory` |
 | Target assignments by region | `corridor_target_audit` |
 | Offset target coverage, side and edge agreement | `corridor_offset_check` |
+| Built edge height against its elevation target, also after the target moved | `corridor_elevation_check` |
 | Transitions, overlaps and control stations | `corridor_transition_audit` |
 | Assembly structure and input parameters | `assembly_inventory` |
 | Repeated codes, overlapping or short links | `corridor_section_check` |
@@ -104,6 +105,10 @@ Use `civil3d_execute` to rebuild with `rebuild_corridors` or to add sample cross
 `add_sample_line_stations_to_corridor`. Both change the drawing. Follow the
 server's guide (`civil3d_skills` `action: "guide"`, topic `writing`): run with `preview: true`
 first where appropriate, allow time for large corridors and reconcile any timeout.
+For chosen regions `set_corridor_region_targets` assigns, adds, removes or clears the objects of
+one target slot, and `set_corridor_region_frequency` sets the section spacing. Both read back every
+setting that was not meant to change. Rebuild in the next call, then run `corridor_offset_check`
+or `corridor_elevation_check` on the slot.
 To keep a reviewed crossing plan, use `planOnly` in preview and pass its `planKey` as
 `expectedPlanKey` on later pages and the write. Keep the same rebuild choice. After
 adding sample crossings, pass the nonempty `stationPlan` to `corridor_section_check` on
