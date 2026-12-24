@@ -9,18 +9,19 @@ namespace Autodesk.Civil.DatabaseServices
 namespace RecipeFixtures
 {
   /// <summary>Only a shift; a real transform also turns and scales.</summary>
-  public readonly record struct Matrix3d(double X, double Y, double Z)
+  // A move with a scale along Z only.
+  public readonly record struct Matrix3d(double X, double Y, double Z, double Rise)
   {
-    public static Matrix3d Identity => default;
-    public static Matrix3d operator *(Matrix3d a, Matrix3d b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+    public static Matrix3d Identity => new(0, 0, 0, 1);
+    public static Matrix3d operator *(Matrix3d a, Matrix3d b) => new(a.X + b.X, a.Y + b.Y, a.Z + a.Rise * b.Z, a.Rise * b.Rise);
   }
-  public readonly record struct Placement(double X, double Y, double Z)
+  public static class Moves
   {
-    public Point3d TransformBy(Matrix3d by) => new(X + by.X, Y + by.Y, Z + by.Z);
+    public static Point3d TransformBy(this Point3d at, Matrix3d by) => new(at.X + by.X, at.Y + by.Y, by.Z + by.Rise * at.Z);
   }
   public sealed class DBPoint : Autodesk.AutoCAD.DatabaseServices.Entity
   {
-    public Placement Position { get; init; }
+    public Point3d Position { get; init; }
   }
   public sealed class AttributeReference : DbObject
   {
@@ -29,12 +30,13 @@ namespace RecipeFixtures
   }
   public sealed class BlockReference : Autodesk.AutoCAD.DatabaseServices.Entity
   {
-    public Placement Position { get; init; }
+    public Point3d Position { get; init; }
+    public double ScaleZ { get; init; } = 1;
     public ObjectId BlockTableRecord { get; init; }
     public bool IsDynamicBlock => false;
     public ObjectId DynamicBlockTableRecord => ObjectId.Null;
     public List<ObjectId> AttributeCollection { get; } = new();
-    public Matrix3d BlockTransform => new(Position.X, Position.Y, Position.Z);
+    public Matrix3d BlockTransform => new(Position.X, Position.Y, Position.Z, ScaleZ);
   }
   public static class SymbolUtilityServices
   {
@@ -209,6 +211,21 @@ namespace RecipeFixtures
       var inXref = model.Read();
       Check((int?)inXref["counts"]!["compared"] == 1 && (double?)inXref["rows"]![0]!["deviation"] == 0.05 &&
         ((string?)inXref["rows"]![0]!["source"])!.StartsWith("Survey:"), "xref points are moved with the xref");
+      // Written heights inside the xref move with it; a flat point stays without a height, however high the xref lies.
+      model.Database.Add(serial++, symbol = new BlockTableRecord { Name = "Mark" });
+      var mark = Put(model.Database, xref.Records, new BlockReference { Position = new(6, 0, 0), BlockTableRecord = symbol.ObjectId, Layer = "Survey|FIELD" });
+      Put(model.Database, mark.AttributeCollection, new AttributeReference { Tag = "HEIGHT", TextString = "0,57" });
+      Put(model.Database, xref.Records, new DBPoint { Position = new(7, 0, 0), Layer = "Survey|FIELD" });
+      Check((int?)model.Read()["counts"]!["compared"] == 1 && (int?)model.Read()["counts"]!["withoutHeight"] == 2, "flat points of a raised xref");
+      input["elevationAttributeTag"] = "HEIGHT";
+      var written = model.Read();
+      Check((int?)written["counts"]!["compared"] == 1 && (double?)written["rows"]![0]!["measured"] == 100.57 && written["warnings"]!.AsArray().Count == 0,
+        "a written height moves with the xref: " + written.ToJsonString());
+      Put(model.Database, space.Records, new BlockReference { BlockTableRecord = xref.ObjectId, Position = new(20, 0, 100), ScaleZ = 0.001 });
+      Check(((string?)model.Read()["warnings"]![0])!.Contains("vertical scale: Survey"), "a scaled xref is reported");
+      space.Records.RemoveAt(space.Records.Count - 1);
+      input.Remove("elevationAttributeTag");
+
       // A bare point with a height comes before the COGO point on the same spot.
       void Pair(uint number, double x, double height, string code)
       {

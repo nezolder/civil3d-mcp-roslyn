@@ -248,6 +248,7 @@ var spots = new Dictionary<(long, long), int>();
 var layerCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 var xrefsRead = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
 var xrefsMissing = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+var xrefsScaled = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
 int scanned = 0, filtered = 0, duplicates = 0, heightConflicts = 0, unreadable = 0;
 var complete = true;
 bool Next()
@@ -256,11 +257,12 @@ bool Next()
     scanned++;
     return true;
 }
+// A height of exactly zero in its own drawing is a flat drawing, not a measurement, wherever an xref then puts it.
+double? Height(double own, double here) => own == 0 ? (double?)null : here;
 void Collect(Point3d at, double? z, string name, string code, string layer, string source)
 {
     layerCounts[layer] = layerCounts.TryGetValue(layer, out var seen) ? seen + 1 : 1;
-    // A height of exactly zero is a flat drawing, not a measurement.
-    if (z.HasValue && (!double.IsFinite(z.Value) || z.Value == 0)) z = null;
+    if (z.HasValue && !double.IsFinite(z.Value)) z = null;
     var spot = ((long)Math.Round(at.X * 1000), (long)Math.Round(at.Y * 1000));
     if (!spots.TryGetValue(spot, out var first))
     {
@@ -287,7 +289,7 @@ void Walk(Transaction tr, ObjectId ownerId, Matrix3d transform, int depth, strin
             // A bare point has no code and, when the height is an attribute, no height.
             if (!layerMatches(point.Layer) || keptCodes.Count > 0) { filtered++; continue; }
             var at = point.Position.TransformBy(transform);
-            Collect(at, heightTag.Length == 0 ? at.Z : (double?)null, "", "", point.Layer, prefix + point.Handle.ToString());
+            Collect(at, heightTag.Length == 0 ? Height(point.Position.Z, at.Z) : (double?)null, "", "", point.Layer, prefix + point.Handle.ToString());
         }
         else if (entity is BlockReference block)
         {
@@ -297,7 +299,10 @@ void Walk(Transaction tr, ObjectId ownerId, Matrix3d transform, int depth, strin
                 if (!includeXrefs || depth >= 4) continue;
                 if (surveyPath.Length > 0 || !record.IsResolved) { xrefsMissing.Add(record.Name); continue; }
                 xrefsRead.Add(record.Name);
-                Walk(tr, record.ObjectId, transform * block.BlockTransform, depth + 1, record.Name + ":");
+                var inner = transform * block.BlockTransform;
+                var rise = new Point3d(0, 0, 1).TransformBy(inner).Z - new Point3d(0, 0, 0).TransformBy(inner).Z;
+                if (heightTag.Length > 0 && Math.Abs(rise - 1) > 1e-9) xrefsScaled.Add(record.Name);
+                Walk(tr, record.ObjectId, inner, depth + 1, record.Name + ":");
                 continue;
             }
             if (!includeBlocks) continue;
@@ -310,10 +315,11 @@ void Walk(Transaction tr, ObjectId ownerId, Matrix3d transform, int depth, strin
             string Value(string tag) => tag.Length > 0 && values.TryGetValue(tag, out var text) ? text : "";
             var code = Value(codeTag);
             if (keptCodes.Count > 0 && !keptCodes.Contains(code)) { filtered++; continue; }
-            var at = block.Position.TransformBy(transform);
-            var height = heightTag.Length == 0 ? at.Z : double.TryParse(Value(heightTag).Trim().Replace(',', '.'),
+            // A written height belongs to the drawing of the block, so it moves with the xref like a Z does.
+            double? own = heightTag.Length == 0 ? block.Position.Z : double.TryParse(Value(heightTag).Trim().Replace(',', '.'),
                 System.Globalization.NumberStyles.Float, invariant, out var written) ? written : (double?)null;
-            Collect(at, height, Value(nameTag), code, block.Layer, prefix + block.Handle.ToString());
+            var at = new Point3d(block.Position.X, block.Position.Y, own ?? block.Position.Z).TransformBy(transform);
+            Collect(at, own.HasValue ? Height(own.Value, at.Z) : null, Value(nameTag), code, block.Layer, prefix + block.Handle.ToString());
         }
     }
 }
@@ -347,7 +353,7 @@ object ReadSurvey(Database db, Transaction tr, CivilDocument doc)
             var cogo = (CogoPoint)tr.GetObject(id, OpenMode.ForRead);
             var code = cogo.RawDescription ?? "";
             if ((allowed != null && !allowed.Contains(cogo.PointNumber)) || (keptCodes.Count > 0 && !keptCodes.Contains(code)) || !layerMatches(cogo.Layer)) { filtered++; continue; }
-            Collect(new Point3d(cogo.Easting, cogo.Northing, cogo.Elevation), cogo.Elevation, cogo.PointNumber.ToString(invariant), code, cogo.Layer, "#" + cogo.PointNumber.ToString(invariant));
+            Collect(new Point3d(cogo.Easting, cogo.Northing, cogo.Elevation), Height(cogo.Elevation, cogo.Elevation), cogo.PointNumber.ToString(invariant), code, cogo.Layer, "#" + cogo.PointNumber.ToString(invariant));
         }
         catch (System.Exception ex) when (ex is not OperationCanceledException) { unreadable++; }
     }
@@ -375,6 +381,7 @@ else
 if (failure != null) return failure;
 if (!complete) warnings.Add("Only the first " + scanLimit.ToString(invariant) + " objects were read; the result is not complete.");
 if (xrefsMissing.Count > 0) warnings.Add("Xrefs that were not read: " + string.Join(", ", xrefsMissing.Take(10)) + (surveyPath.Length > 0 ? ". Attached drawings of a separate survey file are not read; give that file itself." : "."));
+if (xrefsScaled.Count > 0) warnings.Add("Xrefs with a vertical scale: " + string.Join(", ", xrefsScaled.Take(10)) + ". The heights written in their blocks were scaled too; check that they are in the unit of that drawing.");
 if (heightConflicts > 0) warnings.Add(heightConflicts.ToString(invariant) + " spots carry two different heights; the first was used.");
 
 // Position along the alignment, then the design height.
@@ -516,7 +523,7 @@ return new
 - Choose the points of the surface to be checked first, by `layerFilter`, `codes` or `pointGroupNames`. Tops of kerbs, manholes and terrain points beside the road would otherwise count as deviations. `outlierLimit` separates what is clearly on something else; the outliers are counted and listed, never dropped silently.
 - For a layer below the finished surface give the surface of that layer, or the top surface with a negative `designShift`. The shift is vertical and does not follow a widening of the lower layers.
 - `surveyDrawingPath` reads a DWG from disk without opening it; a plain AutoCAD drawing is fine. Both drawings must use the same coordinate and height system; nothing is transformed. If every point falls outside the design surface, check this first.
-- Points without a height and points drawn at exactly 0.000 are counted in `withoutHeight`. A survey drawn flat needs `elevationAttributeTag`. When a point and a block lie on the same spot (1 mm), they count once, with the name and code that either of them has; with two different heights the first is used alone, and a warning says so.
+- Points without a height and points drawn at exactly 0.000 are counted in `withoutHeight`. A survey drawn flat needs `elevationAttributeTag`. A height written in a block of an xref moves with the xref, like the Z of a point. When a point and a block lie on the same spot (1 mm), they count once, with the name and code that either of them has; with two different heights the first is used alone, and a warning says so.
 - To check the plan position of an edge, give the alignment of that edge with `expectedOffset: 0` and `offsetTolerance`, and only the points of that edge. The offset is measured square to the alignment, left negative. Points before the start or after the end are counted in `outsideRange`.
 - `partial` means that something was not read (`scanLimit`, unloaded xrefs, unreadable points). `nothingCompared` is not a good result: look at `counts`.
 - `saveRows: true` saves every compared point for a report. To compare two surfaces without survey points use `road_samples` with several sources, or `create_tin_volume_surface` for quantities.
