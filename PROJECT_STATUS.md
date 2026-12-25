@@ -13,7 +13,9 @@ recipes that the logs of daily work asked for (hatches, boundaries of corridor s
 copies of designed drawings, and the smoke test (59 cases, two known warnings). They showed that Civil 3D can crash after a
 write that builds a corridor, while it rebuilds the automatic corridors of a large model by itself. With the garbage
 collection held at the end of the script 64 writes went without a crash, against 7 crashes or hangs in 26 without. The
-plugin now holds it after every write, own code included; that part is tested offline only.
+plugin now holds it after every write, own code included: the
+[checks on `3680de4`](docs/validation/collection-hold-3680de4-2026-12-25.md) passed 32 more writes on copies of that model in
+4 new sessions, and the smoke test (60 cases, one known warning).
 
 The [checks on `b84a46a` and `9431a05`](docs/validation/missing-subassembly-files-b84a46a-2026-12-24.md) ran the read recipes on a
 copy of a designed street model with ten corridors and passed the smoke test (59 cases, two known warnings) on
@@ -144,7 +146,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | `corridor_transition_audit` | Live empty stock corridor transition set. Offline gaps, priority inputs, paging and overlap comparisons | Actual transition order and effects in a populated model |
 | `set_corridor_transitions` | Live on 6563254: sets added, replaced and removed, every kind of curve, overlaps, a preview and an Undo, widths measured on the built sections; one set of a designed model edited and set back | Offset baselines |
 | `corridor_surface_boundaries`, `hatch_inventory` | Live on 6563254: outlines and areas known beforehand on a generated drawing; more than a hundred boundaries and thousands of hatches on copies of designed drawings | Outlines of hatches in tilted planes; hatches in blocks and external references are named only |
-| Automatic corridors after a write (plugin feature `collectionHold`) | Live on 6563254 with the hold in the script: 64 writes on a copy of a large model without a crash, against 7 in 26 without; followers in a generated drawing up to date. Offline: the hold in the plugin, after a write, a preview and a failed script | The plugin's hold in Civil 3D; a computer short of memory; the cause inside Civil 3D; other models; the time after an Undo |
+| Automatic corridors after a write (plugin feature `collectionHold`) | Live on 6563254 with the hold in the script: 64 writes on a copy of a large model without a crash, against 7 in 26 without; followers in a generated drawing up to date. Live on 3680de4 with the plugin's own hold: 32 writes in 4 new sessions without a crash; held after a write, a preview and a failed script, not after a query. Offline: too little memory | A rebuild called inside the script, which the hold does not cover; a computer short of memory in Civil 3D; the cause inside Civil 3D; other models; the time after an Undo |
 | `change_impact` | Live profile to corridor link. Offline 250 graphs, 10,000 blocked dependents, synthetic corridor, profile, offset, target and volume links | Actual rebuild propagation and cross-drawing dependencies |
 | `profile_design_check` | Live generated profile and midpoint on active drawing and saved backup. Offline 1000 quadratic samples and changed or partial reads | References and other native profile geometries |
 | `civil3d_skills` result pages | Live D3 read two saved grid pages and filtered right offsets. Offline projection, expiry and changed files | Project drawings, long-running sessions and native section comparisons |

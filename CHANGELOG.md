@@ -24,9 +24,11 @@ nine calls in ten carry own code.
 - The journal notes for every write whether the collection was held.
 - `scripts/live-checks/automatic-corridors.mjs` has a new part `hold` for the plugin.
 
-**Evidence boundaries.** Offline only: the plugin core tests, and the memory behaviour in a small program of its own. The live
-series of the entry below started the hold with the same call as the last step of the script. That the plugin's own hold
-does the same in Civil 3D needs this plugin on the machine.
+**Evidence boundaries.** Live on 2025.2.6 with server and plugin `3680de4`
+([record](docs/validation/collection-hold-3680de4-2026-12-25.md)): held after own code that wrote, was previewed or failed, not
+after a query or without an automatic corridor; 32 writes on copies of a large model in 4 new sessions without a crash;
+the smoke test. Offline only: a computer short of memory, and the memory behaviour of .NET in a small program of its own.
+Not covered: a rebuild that the script itself calls. Not known: other models, long sessions, the time after an Undo.
 
 ## 2026-12-25 · What a month of daily work asked for, and corridors rebuilt after a write
 
