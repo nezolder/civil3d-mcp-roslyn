@@ -516,8 +516,8 @@ by this repository's own tests.
 - A new corridor has no sections until `Rebuild()`; call it in the script that creates it.
 - `saveWarning` in a receipt, or a save that "was not tried", names a corridor that nobody can read
   any more; no save works. Do not erase it: after a failed save that took its alignment, profile
-  and sample lines too. Let the user close without saving and open again. The same goes for a save
-  that stopped at an "error writing/closing file" window.
+  and sample lines too. Let the user close without saving and open again. Likewise after
+  a save that stopped at the window "error writing/closing file".
 - A script that changes a profile and then calls `Rebuild()` built a corridor made in the same
   session with the old heights, without an error. Rebuild it in the next call.
 - After a write that builds a corridor or edits its profile, Civil 3D itself rebuilds corridors
