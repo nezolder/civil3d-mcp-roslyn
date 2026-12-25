@@ -185,6 +185,12 @@ export function pluginErrorHint(code: string, message: string): string | undefin
     );
   }
   if (code === "CIVIL3D.SAVE_FAILED") {
+    if (message.includes("it was not tried")) {
+      return (
+        "Hint: The change is in the open drawing only, and the file is as it was. Do what the message says before " +
+        "any other write or save, and do not close the drawing before the user knows."
+      );
+    }
     const cause = /eFileAccessErr/i.test(message)
       ? " File contention is one possible cause of eFileAccessErr. Inspect Civil's command history for object or write errors." +
         " After a crash or fatal error an \"error writing/closing file\" dialog can block Civil 3D: ask the user to close it," +

@@ -398,10 +398,9 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
 ### Reads that can end Civil 3D
 
 - `SampleLineGroup.GetSectionSources()` needs the group opened for write. On a group opened for
-  read Civil 3D 2025 has closed with a fatal `eNotOpenForWrite`, repeatedly after a corridor was
-  added to or removed from the drawing. `civil3d_query` refuses a script that calls it. Read the
-  list in `civil3d_execute` with the group opened `ForWrite`. Use `preview: true` to abandon the
-  transaction. Check `changes.rolledBack` and `dbmodAfter`.
+  read Civil 3D 2025 has closed with a fatal `eNotOpenForWrite`. `civil3d_query` refuses a script
+  that calls it. Read the list in `civil3d_execute` with the group opened `ForWrite` and
+  `preview: true`. Check `changes.rolledBack` and `dbmodAfter`.
 - `IsHidden` of a point of a subassembly (`Subassembly.Points`) ended Civil 3D the same way and is
   refused the same way. `IsEditable` of a profile and `Feature.IsEditableFeature(id)` ended it with an
   access violation, also with the profile open for write, and are refused in every call;
@@ -412,6 +411,7 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
   `Block.BlockName.Value` of a label style's block component. Leave them out of a loop over all styles.
 - A loop over the triangles of a TIN surface that has none ends it too. A script that takes
   `GetTriangles()` must read their `Count` first, or it is refused.
+- `QTOUtility.GenerateXMLReport` ends it every time and is refused; use `material_quantity_report`.
 
 ### Data shortcuts
 
@@ -466,11 +466,11 @@ by this repository's own tests.
 - Discover project labels with `corridor_code_inventory`. Point, link and shape
   codes can share a name. Check surface inputs and built geometry by region,
   side and part. Keep `exactCodes: true` for follow-up measurements. Supply
-  `overlapLinkCodes` to check overlaps. `code_set_style_inventory` shows visible
-  display rules even without an assembly. Their presence cannot prove actual use.
+  `overlapLinkCodes` to check overlaps. `code_set_style_inventory` shows display
+  rules, which do not prove use.
 - One code can sit on several links of a section, for example a top surface in pieces. Take an
   edge from every point carrying the code in that section, not from the end of the first link
-  (reported: that gave a wrong pavement edge). `road_section` collects every coded point and link.
+  (reported: a wrong pavement edge). `road_section` collects every coded point and link.
 - Read region targets (`GetTargets()`) in the open drawing. With `drawingFile` Civil 3D answers
   empty lists, also for regions that have targets; the recipes then say that the targets are
   unknown. A disk copy still serves to compare built points and surfaces.
@@ -488,8 +488,8 @@ by this repository's own tests.
   code. The user makes the files reachable and opens the drawing again.
 - `corridor_section_check` finds sections built so earlier (`subassembliesWithoutGeometry`);
   `rebuild_corridors` with `buildAnew` repairs them once the file is found.
-- After a profile was swapped and the corridor rebuilt, target mappings have come back empty
-  (64 at once), and 3D polylines are not taken as targets by themselves. After such a change
+- After a profile was swapped and the corridor rebuilt, target mappings have come back empty,
+  and 3D polylines are not taken as targets by themselves. After such a change
   run `corridor_target_audit` and compare the targets with the state before. Assign them with
   `set_corridor_region_targets`; it reads every other slot of the region back.
 - A moved target line changes the corridor only after a rebuild, and a rebuild can skip it: after
@@ -504,9 +504,8 @@ by this repository's own tests.
 
 ### Changing baselines and regions
 
-- Remove baselines one at a time, by name: find the next one by name in the collection as it is
-  now. Reported: removing the items of a list collected beforehand removed the wrong baseline.
-  Read back the remaining names.
+- Remove baselines one at a time, each found by name in the collection as it is now. Reported:
+  removing the items of a list made beforehand removed the wrong one. Read back the names.
 - New regions go to the end of the baseline's region list. Reported: a region added between
   existing ones by station, or a boundary overlapping its neighbour by about 1e-11, made the
   region dialog report an error, and Civil 3D later crashed. Removing the later regions and
@@ -514,6 +513,9 @@ by this repository's own tests.
   boundary from the neighbour's exact value (`startRaw`, `endRaw`). Then run
   `corridor_region_inventory` and check its findings: `REGION_ORDER`, `INEXACT_BOUNDARY`,
   `ZERO_LENGTH_REGION` (a leftover of 0.0005 is accepted) and `DUPLICATE_BASELINE`.
+- Call `Rebuild()` on a corridor you create, at the end of the same script. Left unbuilt in a freshly
+  started Civil 3D it could not be read any more, and no save worked (`saveWarning`): undo that
+  write or erase the corridor, then create it again.
 - A script that changes a profile and then calls `Rebuild()` built a corridor made in the same
   session with the old heights, without an error. Rebuild it in the next call.
 - After a write that builds a corridor or edits its profile, Civil 3D itself rebuilds corridors
@@ -534,12 +536,10 @@ by this repository's own tests.
 ### Add-ins and crashes
 
 - Reported: with the Grading Optimization add-in loaded, writes touching several hundred corridor
-  objects led to `eAtMaxReaders`, a failed save (`eFileAccessErr`) and a fatal error; with the
-  add-in turned off similar writes ran. Before such a write run
-  `loaded_addins` and tell the user what it flags; turning an add-in off is the user's decision.
-- Reported: after a crash a save failed with `eFileAccessErr` and an "error writing/closing file"
-  dialog blocked Civil 3D. The user closed it, ran AUDIT with fixing errors on and saved in
-  Civil 3D; that worked. Do not resend the write.
+  objects led to `eAtMaxReaders`, a failed save and a fatal error; without it similar writes ran.
+  Before such a write run `loaded_addins` and tell the user what it flags.
+- Reported: after a crash an "error writing/closing file" dialog blocked Civil 3D. The user closed
+  it, ran AUDIT with fixing errors on and saved; that worked. Do not resend the write.
 
 <!-- topic: results -->
 ## Reading a snapshot without another drawing call

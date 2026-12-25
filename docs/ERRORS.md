@@ -30,6 +30,9 @@ Next to a result or an error, `{"recipeHint": ...}` names the reviewed recipes f
 assistant's own just did. It refuses nothing, names a recipe at most once in two hours, and never comes with a
 recipe run by name. The server finds them by a few API members in the script text (`src/tools/recipeHints.ts`).
 
+A save that is known to stop at an error window is not started; the answer is `CIVIL3D.SAVE_FAILED` with the words
+"it was not tried" ([when](WRITE_SAFETY.md#a-new-corridor-that-stops-the-save)).
+
 ## Time limit and cancelling
 
 A script may run for 120 seconds. `timeoutSeconds` (1–1800) on `civil3d_query` and `civil3d_execute` changes the limit for that one call; use it for a known long operation such as a large rebuild. At the limit the script is stopped at its next loop iteration and the transaction is rolled back. A script that reaches no loop cannot be stopped midway, but when it returns after the limit its result is discarded and nothing is committed either. In both cases the reply is `CIVIL3D.TIMEOUT` with `outcome: "reported_error"`: the drawing is unchanged, and the same write can be sent again with a larger `timeoutSeconds`.

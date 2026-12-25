@@ -73,6 +73,22 @@ are left on the computer: .NET would take the rest without getting enough. The r
 `garbageCollectionHeld: false`. The journal keeps the value for every write (`null` in a drawing with neither). An
 Undo starts no hold of its own.
 
+The plugin ends the hold itself and lets .NET clean up while Civil 3D waits: ten seconds after the last write, once no
+command and no call is running, or before a drawing is closed. Build `54d790d` and `3680de4` left that to .NET. The
+clean-up then came while Civil 3D was closing, and Civil 3D ended with an access violation in 8 of 8 closings after a
+write; the saved files were whole. With one of these builds save every open drawing before closing Civil 3D.
+
+### A new corridor that stops the save
+
+A corridor that a script creates without building it can be left in a state in which Civil 3D lets nobody read it any
+more (`eAtMaxReaders`). Every save of the drawing then stops at the window "Error writing/closing file", also a save by
+hand, and the file stays as it was. It came up in a freshly started Civil 3D, with subassemblies made in Subassembly
+Composer that were loaded from the drawing file and not built yet. `Rebuild()` at the end of the script that creates the
+corridor prevents it.
+
+The plugin looks for such a corridor before every save and then does not start it: `CIVIL3D.SAVE_FAILED` with "it was not
+tried" and what to do, `committed: true`, `saved: false`. A write that asked for no save has `saveWarning` in its receipt.
+
 ## Backup copies: reuse and thinning
 
 The plugin keeps a list of the backup copies it made itself (`backup-index.jsonl`) and uses it for two things, so that repeated `backup: true` writes do not fill a folder with full copies:

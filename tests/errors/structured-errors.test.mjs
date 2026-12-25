@@ -231,6 +231,14 @@ test("known Civil 3D situations add a hint to the plugin message", () => {
   assert.match(readers.message, /do not resend the write/);
   assert.match(readers.message, /loaded_addins/);
 
+  const untried = civil3dErrorFromPlugin({
+    code: "CIVIL3D.SAVE_FAILED",
+    message: "Drawing changes were committed in memory, but saving the active drawing failed: it was not tried. " +
+      "Civil 3D lets nobody read corridor 5A1 (handle) any more (eAtMaxReaders)",
+  });
+  assert.match(untried.message, /the file is as it was/);
+  assert.doesNotMatch(untried.message, /arranging a save|command history/);
+
   const otherSave = civil3dErrorFromPlugin({
     code: "CIVIL3D.SAVE_FAILED",
     message: "Drawing changes were committed in memory, but saving the active drawing failed: eDiskFull",
