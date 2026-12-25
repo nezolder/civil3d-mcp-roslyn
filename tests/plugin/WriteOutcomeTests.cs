@@ -129,8 +129,8 @@ internal static partial class PluginCoreTests
       ResetEnvironment();
       var id = new Autodesk.AutoCAD.DatabaseServices.ObjectId(new(0x5A1));
       Autodesk.Civil.ApplicationServices.CivilApplication.ActiveDocument!.CorridorCollection.Add(id);
-      if (failure == null) CurrentDatabase.TransactionManager.Objects[id] = new Autodesk.Civil.DatabaseServices.Corridor();
-      else CurrentDatabase.TransactionManager.OpenFailures[id] = failure;
+      CurrentDatabase.TransactionManager.Objects[id] = new Autodesk.Civil.DatabaseServices.Corridor();
+      if (failure != null) CurrentDatabase.TransactionManager.OpenFailures[id] = failure;
       RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(code);
     }
 
@@ -138,7 +138,7 @@ internal static partial class PluginCoreTests
     var refused = await SendAsync(CreateGuardedWriteRequest("unsavable", "body", saveDrawing: true));
     AssertError(refused, "CIVIL3D.SAVE_FAILED");
     Assert(refused.Contains("it was not tried", StringComparison.Ordinal) && refused.Contains("corridor 5A1", StringComparison.Ordinal)
-      && refused.Contains("Rebuild()", StringComparison.Ordinal), $"the answer says why and what to do, got {refused}");
+      && refused.Contains("without saving", StringComparison.Ordinal), $"the answer says why and what to do, got {refused}");
     Assert(CurrentDatabase.SaveAsCallCount == 0 && CurrentDatabase.TransactionManager.CommittedCount >= 1,
       "the write is committed and no save was started");
 

@@ -513,8 +513,11 @@ by this repository's own tests.
   boundary from the neighbour's exact value (`startRaw`, `endRaw`). Then run
   `corridor_region_inventory` and check its findings: `REGION_ORDER`, `INEXACT_BOUNDARY`,
   `ZERO_LENGTH_REGION` (a leftover of 0.0005 is accepted) and `DUPLICATE_BASELINE`.
+- A new corridor has no sections until `Rebuild()`; call it in the script that creates it.
 - `saveWarning` in a receipt, or a save that "was not tried", names a corridor that nobody can read
-  any more; no save works, also by hand. Erase it, save, create it again with `Rebuild()` in one script.
+  any more; no save works. Do not erase it: after a failed save that took its alignment, profile
+  and sample lines too. Let the user close without saving and open again. The same goes for a save
+  that stopped at an "error writing/closing file" window.
 - A script that changes a profile and then calls `Rebuild()` built a corridor made in the same
   session with the old heights, without an error. Rebuild it in the next call.
 - After a write that builds a corridor or edits its profile, Civil 3D itself rebuilds corridors
@@ -537,8 +540,6 @@ by this repository's own tests.
 - Reported: with the Grading Optimization add-in loaded, writes touching several hundred corridor
   objects led to `eAtMaxReaders`, a failed save and a fatal error; without it similar writes ran.
   Before such a write run `loaded_addins` and tell the user what it flags.
-- Reported: after a crash an "error writing/closing file" dialog blocked Civil 3D. The user closed
-  it, ran AUDIT with fixing errors on and saved; that worked. Do not resend the write.
 
 <!-- topic: results -->
 ## Reading a snapshot without another drawing call

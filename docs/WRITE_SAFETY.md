@@ -91,8 +91,12 @@ the drawing, also by hand, stopped at the window "Error writing/closing file" an
 
 The plugin no longer leaves such objects, but a script or an add-in still can. It therefore looks for such a corridor
 before every save and then does not start it: `CIVIL3D.SAVE_FAILED` with "it was not tried" and what to do, `committed: true`,
-`saved: false`. A write that asked for no save has `saveWarning` in its receipt. Erasing the corridor made the drawing
-savable again.
+`saved: false`. A write that asked for no save has `saveWarning` in its receipt.
+
+The file on disk is whole then, so the safe way out is to close the drawing without saving, open it again and repeat what
+is missing. Erasing the corridor makes the drawing savable, but after a failed save it also took the alignment, the
+profile, the assembly with its subassemblies and all sample lines, and the next save wrote that to the file (2 of 2). The
+receipt lists them in `changes.erased`.
 
 ## Backup copies: reuse and thinning
 

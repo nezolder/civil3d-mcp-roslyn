@@ -8,10 +8,14 @@ namespace Civil3DMcpPlugin;
 ///
 /// Seen live: a corridor was damaged while Civil 3D built it at the commit.
 /// After that nobody could open it any more (eAtMaxReaders), and every save of
-/// the drawing, also by hand, stopped at "Error writing/closing file" until the
-/// corridor was erased. The plugin's own cause of this is gone (see
+/// the drawing, also by hand, stopped at "Error writing/closing file". The
+/// plugin's own cause of this is gone (see
 /// <see cref="DrawingChangeTracker.BeforeTransactionEnds"/>); a script or an
 /// add-in can still have one.
+///
+/// Erasing the corridor made the drawing savable, but once a save had failed
+/// it took the alignment, the profile, the assembly and the sample lines with
+/// it (seen twice). So the way out is the file on disk, which is whole.
 /// </summary>
 internal static class SaveObstacle
 {
@@ -30,9 +34,10 @@ internal static class SaveObstacle
       }
       if (locked == null) return null;
       return $"Civil 3D lets nobody read corridor {string.Join(", ", locked)} (handle) any more ({LockedForReading}), and a save, " +
-        "also by hand, would stop at an error window and leave the file as it was. Opened for write it can still be erased, " +
-        "and then the drawing can be saved. Tell the user, erase it if they agree, save, and create it again with its " +
-        "Rebuild() at the end of the same script.";
+        "also by hand, would stop at an error window. The file is as it was. Tell the user. The safe way is to close the " +
+        "drawing without saving, open it again and repeat what is missing, with Rebuild() at the end of the script that " +
+        "creates the corridor. Do not erase the corridor and save: after a failed save that also took its alignment, " +
+        "profile, assembly and sample lines.";
     }
     catch (System.Exception)
     {
@@ -44,7 +49,8 @@ internal static class SaveObstacle
   {
     try
     {
-      using var reader = database.TransactionManager.StartTransaction();
+      // An ordinary transaction still opens such a corridor and tells nothing.
+      using var reader = database.TransactionManager.StartOpenCloseTransaction();
       reader.GetObject(id, OpenMode.ForRead);
       reader.Commit();
       return false;

@@ -25,7 +25,8 @@ Found by repeating four faults that were reported from work with Subassembly Com
 - **The held collection has an end.** It is caught up 30 seconds after the last write, or before a drawing closes, while
   Civil 3D waits.
 - **A save that would stop at an error window is not started**, should a corridor be unreadable for another reason. The
-  answer is `CIVIL3D.SAVE_FAILED`, "it was not tried", with what to do; a write without a save has `saveWarning`.
+  answer is `CIVIL3D.SAVE_FAILED`, "it was not tried", with what to do; a write without a save has `saveWarning`. It says
+  not to erase the corridor: after a failed save that also took its alignment, profile, assembly and sample lines.
 - **A call no longer waits for a save that a window holds.** The server looks every 30 seconds during a save and stops
   waiting when the same window has held it for three looks (outcome unknown). Calls behind it are refused after 30 seconds
   with the window's text instead of waiting their full time.
