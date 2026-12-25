@@ -53,6 +53,12 @@ No crash of Civil 3D was logged by Windows during the checks of `24d675b`.
 `3f3237c` missed the damaged corridor before the save: an ordinary transaction still opens it, only an open/close
 transaction reports `eAtMaxReaders`.
 
+A review then changed the trace of a running write (`WriteTrace.cs` only: a file for each write). Plugin `da3a04f`, on
+generated drawings: smoke test 60 passed, 1 known warning (X4), folder `running` empty after it; Civil 3D ended while a
+script ran and started again: one trace file while it ran, afterwards one journal line `CIVIL3D.PROCESS_ENDED` with
+`RunningScript` and no trace; closed without saving 2 of 2 clean. That a trace stays when the journal cannot be written
+was tested offline only.
+
 ## Erasing a damaged corridor loses more than the corridor
 
 After a save had failed, erasing the unreadable corridor also took one alignment, one profile, one assembly with its six
