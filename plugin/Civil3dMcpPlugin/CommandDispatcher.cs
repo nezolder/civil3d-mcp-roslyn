@@ -76,6 +76,7 @@ public static class CommandDispatcher
     // Keep the plugin debug output free of caller-provided description text.
     System.Diagnostics.Debug.WriteLine($"[C3D-MCP] {(readOnly ? "QUERY" : "EXECUTE")}");
     var drawingSwitch = readOnly ? null : new DrawingSwitchSlot();
+    if (!readOnly && record != null) record.KindsToKeep = KeptValues.KindsIn(code);
 
     // Execute on Civil 3D main thread with proper document locking
     var result = await CivilExecution.ExecuteAsync((doc, civilDoc, db, tr) =>
@@ -124,11 +125,6 @@ public static class CommandDispatcher
         {
           // A missing provenance field disables the optional snapshot only.
         }
-      }
-      if (!readOnly && record != null && KeptValues.KindsIn(code) is var kept and not KeptKinds.None)
-      {
-        // Needed when the write is taken back, and then nobody can tell them any more.
-        record.KeptBefore = KeptValueReader.Read(context.Database, context.CivilDoc, kept);
       }
       try { return ExecuteAndSerialize(context); }
       finally { context.RegisterImages(); }

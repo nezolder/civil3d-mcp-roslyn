@@ -111,6 +111,12 @@ public static class CivilExecution
             progress?.SetStage(OperationStage.AcquiringDocumentLock);
             using (var documentLock = doc.LockDocument())
             {
+              // Needed when the write is taken back, and then nobody can tell them any more. Read before the
+              // script's transaction and not within it: that one builds what it holds when it is committed.
+              if (writeRecord is { KindsToKeep: not KeptKinds.None and var kinds })
+              {
+                writeRecord.KeptBefore = KeptValueReader.Read(database, civilDoc, kinds);
+              }
               // Watches what the write does to the drawing, for the receipt.
               var changeTracker = writeRecord == null
                 ? null
