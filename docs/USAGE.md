@@ -381,13 +381,16 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
 - `DBMOD` shows that the open drawing differs from its file, not that the user has unsaved work.
   Civil 3D raises it by itself: some time after a save while section views and other dynamic
   objects regenerate (about 30 seconds was seen), when opening a drawing synchronises data
-  references, and after a layout switch, a plot or a screen capture. Right after a save it can
-  still update dependents (profile views, corridors); a second save then clears it.
+  references, and after a layout switch, a plot or a screen capture.
 - So after a saved write the plugin waits a second, reads `DBMOD` and saves again while it is 1,
   at most three times; `dbmodAfter` is the state after that. The receipt's `saveSettle` tells how
   it went: `clean`, `checks`, `extraSaves`, `dbmodAfterFirstSave`, and `stopped` when it gave up
   (`extraSaveLimitReached`, `extraSaveFailed`, `activeDrawingChanged`, `stepDidNotRun`). Only the
   written drawing is saved again. Re-marking that comes later (the 30 seconds above) is not covered.
+- An IFC export (`IFCInfraExport`) writes into the drawing: property sets and a base point at
+  first, some label blocks each time; `DBMOD` is 5 after it. The next write with `requireClean`
+  is rightly refused. Export from a copy, or, if the drawing was clean before the export, save
+  it with a call that changes nothing and has no `requireClean`.
 - Compare `dbmodBefore` and `dbmodAfter` on the source. After switching back, a destination
   showed 0 in `status` and 1 by the first script statement. A 1 alone cannot identify the cause.
   Investigate with the user before saving, discarding changes or relaxing `requireClean`.
@@ -507,19 +510,20 @@ by this repository's own tests.
 - New regions go to the end of the baseline's region list. Reported: a region added between
   existing ones by station, or a boundary overlapping its neighbour by about 1e-11, made the
   region dialog report an error, and Civil 3D later crashed. Removing the later regions and
-  adding them again in station order fixed it. Add regions in station order and copy a shared
+  adding them again in order fixed it. Add regions in station order and copy a shared
   boundary from the neighbour's exact value (`startRaw`, `endRaw`). Then run
   `corridor_region_inventory` and check its findings: `REGION_ORDER`, `INEXACT_BOUNDARY`,
   `ZERO_LENGTH_REGION` (a leftover of 0.0005 is accepted) and `DUPLICATE_BASELINE`.
+- A script that changes a profile and then calls `Rebuild()` built a corridor made in the same
+  session with the old heights, without an error. Rebuild it in the next call.
 - After a write that builds a corridor or edits its profile, Civil 3D itself rebuilds corridors
-  with `RebuildAutomatic`. In a large model it crashed or hung there in one write of four, when
-  .NET collected garbage meanwhile. A plugin with the feature `collectionHold` (`status`) holds the
-  collection after every write there. With an older one, or after a receipt with
-  `garbageCollectionHeld: false` (low memory), tell the user before writing to one.
-- Reported: editing regions, baselines or targets, rebuilding and saving in one call came before
-  fatal errors; one step and one corridor per call, each saved, stopped them.
-- After undoing a corridor write read `isOutOfDate` in `corridor_summary` and rebuild when it is
-  true: after a changed region end the last sections stayed missing until a rebuild.
+  with `RebuildAutomatic`; in a large model .NET's garbage collection crashed it there. A plugin
+  with the feature `collectionHold` holds that off. With an older one, or after a receipt with
+  `garbageCollectionHeld: false`, tell the user before writing to one.
+- Reported: editing regions or targets, rebuilding and saving in one call came before fatal
+  errors; one step and one corridor per call, each saved, stopped them.
+- After undoing a corridor write read `isOutOfDate` in `corridor_summary` and rebuild when true:
+  after a changed region end the last sections stayed missing.
 - Set the section spacing with `set_corridor_region_frequency`. Do not preview a script that sets
   a mid-ordinate distance (`MODAlongCurves`): the value stayed in the open drawing afterwards. A
   corridor made in this session can show another curve rule than its file holds; set it once.
@@ -531,7 +535,7 @@ by this repository's own tests.
 
 - Reported: with the Grading Optimization add-in loaded, writes touching several hundred corridor
   objects led to `eAtMaxReaders`, a failed save (`eFileAccessErr`) and a fatal error; with the
-  add-in turned off similar writes ran. Not tested in a controlled way. Before such a write run
+  add-in turned off similar writes ran. Before such a write run
   `loaded_addins` and tell the user what it flags; turning an add-in off is the user's decision.
 - Reported: after a crash a save failed with `eFileAccessErr` and an "error writing/closing file"
   dialog blocked Civil 3D. The user closed it, ran AUDIT with fixing errors on and saved in
