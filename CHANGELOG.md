@@ -21,8 +21,10 @@ their parameters, had ended, and the drawing was saved.
 - Part `hold` of `scripts/live-checks/automatic-corridors.mjs` expects that.
 
 **Evidence boundaries.** The function and the place of that crash were read from the Windows event log; how it came about is
-reported from that work. Offline only: the wider condition. Not known: whether the hold prevents this crash, which was
-seen once and not repeated.
+reported from that work. Live on 2025.2.6 with server and plugin `54d790d`
+([record](docs/validation/collection-hold-subassemblies-54d790d-2026-12-25.md)): held from the first subassembly on, without an
+automatic corridor; 16 more writes on copies of the large model without a crash; the smoke test. Not known: whether the
+hold prevents this crash, which was seen once and not repeated.
 
 ## 2026-12-25 · The plugin holds the garbage collection after every write
 
