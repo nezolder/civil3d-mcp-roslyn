@@ -60,16 +60,18 @@ field names in ordinary return values. See [return values](SCRIPTING.md#return-v
 
 The server passes the receipt on in a compact form, because every reply stays in the assistant's context for the rest of a session: fields without a value are left out (no `backupPath` without a copy), `preview` and `backupReused` appear only when true, `saveSettle` only when the drawing needed an extra save or the step stopped, and the file size is dropped. The `drawing` block (`databaseFilename`, `fingerprintGuid`) appears only when the written drawing is not the call's `expectedDrawing`, which the plugin has already checked before the script ran. The write journal on the Civil 3D computer keeps the plugin's full record.
 
-### Corridors that Civil 3D rebuilds after a write
+### What Civil 3D builds after a write
 
 After a write Civil 3D itself rebuilds the corridors that are set to rebuild automatically. In a large model it
 crashed or hung there in 7 of 26 writes, and in none of 64 with the garbage collection of .NET held during that
-rebuild ([record](validation/daily-work-recipes-6563254-2026-12-25.md)). In a drawing with such a corridor the plugin (feature
-`collectionHold`) therefore holds the collection at the end of every script that can write, also of a preview and
-of one that failed, until Civil 3D has used 512 MB more. Its memory use can stay that much higher for a while.
-Nothing is held when less than 2.5 GB of memory, page file included, are left on the computer: .NET would take the
-rest without getting enough. The receipt then has `garbageCollectionHeld: false`. The journal keeps the value for
-every write (`null` without such a corridor). An Undo starts no hold of its own.
+rebuild ([record](validation/daily-work-recipes-6563254-2026-12-25.md)). The same crash was reported in a drawing
+without such a corridor, after a script had imported subassemblies and set their parameters. In a drawing with a
+subassembly or an automatic corridor the plugin (feature `collectionHold`) therefore holds the collection at the end
+of every script that can write, also of a preview and of one that failed, until Civil 3D has used 512 MB more. Its
+memory use can stay that much higher for a while. Nothing is held when less than 2.5 GB of memory, page file included,
+are left on the computer: .NET would take the rest without getting enough. The receipt then has
+`garbageCollectionHeld: false`. The journal keeps the value for every write (`null` in a drawing with neither). An
+Undo starts no hold of its own.
 
 ## Backup copies: reuse and thinning
 

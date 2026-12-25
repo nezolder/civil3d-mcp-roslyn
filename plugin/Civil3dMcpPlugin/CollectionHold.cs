@@ -4,11 +4,11 @@ using System.Runtime.InteropServices;
 namespace Civil3DMcpPlugin;
 
 /// <summary>
-/// Keeps .NET from collecting garbage while Civil 3D rebuilds corridors by
-/// itself. It does so once a write has ended, for the corridors that are set
-/// to rebuild automatically. On a copy of a large model it crashed or hung
-/// there in 7 of 26 writes, and in none of 64 with the collection held
-/// (docs/validation/daily-work-recipes-6563254-2026-12-25.md).
+/// Keeps .NET from collecting garbage while Civil 3D builds subassemblies by
+/// itself. It does so once a write has ended, for example for the corridors
+/// that are set to rebuild automatically. On a copy of a large model it
+/// crashed or hung there in 7 of 26 writes, and in none of 64 with the
+/// collection held (docs/validation/daily-work-recipes-6563254-2026-12-25.md).
 /// </summary>
 internal static class CollectionHold
 {
