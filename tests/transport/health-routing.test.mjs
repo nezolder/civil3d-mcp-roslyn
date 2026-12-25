@@ -383,6 +383,36 @@ test("a call that gets no answer in time says which window Civil 3D shows, and i
   }
 });
 
+test("a save that a window holds ends the wait early, and only that", async () => {
+  const instance = {
+    instanceId: FIRST_INSTANCE, processId: 41001, drawing: FIRST_DRAWING, reportsDrawing: true, silentScripts: true,
+  };
+  const window = { title: "Message", text: "Error writing file.", buttons: ["OK"], certain: true };
+  const saving = { operationInProgress: true, currentOperation: "executeCode", operationStage: "SavingDrawing" };
+  const wait = (limit) => (client) => client.sendCommand("executeCode", { code: "return 1;" }, undefined, limit);
+
+  await withInstances([{ ...instance, health: { ...saving, blockingWindow: window } }], async ([plugin]) => {
+    const error = await captureError(withApplicationConnection(wait(20_000), { saveWatchIntervalMs: 15 }));
+    assert.equal(error.code, "CIVIL3D.COMMAND_TIMEOUT");
+    assert.equal(error.outcome, "unknown");
+    assert.match(error.message, /^Stopped waiting after \d+ s: Civil 3D is stopped by "Message" \(text: Error writing file\.; buttons: OK\) in the middle of the save\./);
+    assert.equal(error.message.match(/is stopped by/g).length, 1, "the window is named once");
+    assert.equal(scriptCalls(plugin), 1);
+  });
+
+  // A running script, a window that need not be the cause, or no window: the call waits as before.
+  for (const health of [
+    { ...saving, operationStage: "RunningScript", blockingWindow: window },
+    { ...saving, blockingWindow: { ...window, certain: false } },
+    saving,
+  ]) {
+    await withInstances([{ ...instance, health }], async () => {
+      const error = await captureError(withApplicationConnection(wait(250), { saveWatchIntervalMs: 15 }));
+      assert.match(error.message, /^Command timed out after 250ms: executeCode/);
+    });
+  }
+});
+
 test("with the default-port fallback switched off, nothing outside the endpoint records is contacted", async () => {
   // Stands in for a Civil 3D that listens on the default port without a record.
   const connections = [];

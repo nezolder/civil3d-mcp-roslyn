@@ -245,6 +245,13 @@ export class ApplicationClientConnection {
     }
   }
 
+  /** Ends the wait for the reply with this error. The plugin sees the same as after a time limit. */
+  public stopWaiting(error: Civil3dMcpError): void {
+    if (this.responseCallbacks.size === 0) return;
+    this.failPendingResponses(error);
+    this.socket.destroy();
+  }
+
   public disconnect(): void {
     this.socket.end();
     this.isConnected = false;
