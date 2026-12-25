@@ -18,6 +18,7 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ChangeList.cs" Link="ChangeList.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\SessionAuth.cs" Link="SessionAuth.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\WriteJournal.cs" Link="WriteJournal.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\WriteTrace.cs" Link="WriteTrace.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\ApiLookup.cs" Link="ApiLookup.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\CommandDispatcher.cs" Link="CommandDispatcher.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\CommandContextAdmission.cs" Link="CommandContextAdmission.cs" />
@@ -49,6 +50,7 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\SlopeSchedule.cs" Link="SlopeSchedule.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\OffsetPath.cs" Link="OffsetPath.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\SerializedOperationGate.cs" Link="SerializedOperationGate.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\QueueBlockWatch.cs" Link="QueueBlockWatch.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\HostWindows.cs" Link="HostWindows.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\WindowQuestions.cs" Link="WindowQuestions.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\UndoLedger.cs" Link="UndoLedger.cs" />
@@ -63,6 +65,7 @@
     <Compile Include="WriteOutcomeTests.cs" />
     <Compile Include="UndoTests.cs" />
     <Compile Include="HostWindowTests.cs" />
+    <Compile Include="HeldOperationTests.cs" />
     <Compile Include="ResultPageTests.cs" />
     <Compile Include="ResultSerializerTests.cs" />
     <Compile Include="ApiLookupRankingTests.cs" />

@@ -216,7 +216,8 @@ server never repeats a call by itself.
 - `CIVIL3D.COMMAND_TIMEOUT`, `CIVIL3D.TRANSPORT_ERROR`, `CIVIL3D.RESPONSE_TOO_LARGE`,
   `CIVIL3D.CANCELLED` after sending and the MCP client's own timeout mean `unknown`. The operation
   may still be running or committed.
-- `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` means nothing started within 15 seconds. The message, and
+- `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` means the call did not start: nothing began within 15 seconds,
+  or a window has held the operation before it for half a minute. The message, and
   `blockingWindow` in `status`, name the dialog or command in the way. Tell the user which it is;
   the answer is theirs, so never press its buttons yourself.
 
@@ -232,8 +233,8 @@ server never repeats a call by itself.
 3. If the write used an `idempotencyKey`, pass it with the original `instanceId` to status.
    Check `writeStatus` for pending, committed or uncertain writes. Neither `notRetained`
    nor `unavailable` proves rollback. Match `writeId` with the receipt and local journal
-   `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl`. Its entries include
-   `timeUtc`, `description`, `ok`, `errorCode`, `committed`, `saved` and `backupPath`.
+   `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl` (`timeUtc`, `description`,
+   `ok`, `errorCode`, `committed`, `saved`, `backupPath`). One that has not ended: folder `running`.
 4. Identify the drawing again and compare the real objects and the saved state with what the
    write intended. Only then decide whether anything has to be sent again.
 5. A repeated `idempotencyKey` can return `CIVIL3D.IDEMPOTENCY_COMPLETED`, `_IN_PROGRESS`,

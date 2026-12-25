@@ -42,51 +42,59 @@ internal static class WriteJournal
     try
     {
       var nowUtc = DateTimeOffset.UtcNow;
-      var line = new JsonObject
-      {
-        ["timeUtc"] = nowUtc.ToString("o", CultureInfo.InvariantCulture),
-        ["instanceId"] = PluginRuntime.InstanceId,
-        ["writeId"] = record.WriteId,
-        ["processId"] = Environment.ProcessId,
-        ["pluginCommit"] = BuildInfo.Commit,
-        ["drawing"] = record.DatabaseFilename,
-        ["fingerprintGuid"] = record.FingerprintGuid,
-        ["description"] = record.Description,
-        ["undoOf"] = record.UndoOf,
-        ["codeSha256"] = record.CodeSha256,
-        ["codeBytes"] = record.CodeBytes,
-        ["ok"] = errorCode == null,
-        ["errorCode"] = errorCode,
-        ["preview"] = record.Preview,
-        ["committed"] = record.CommitOutcome,
-        ["saveRequested"] = record.SaveRequested,
-        ["saved"] = record.Saved,
-        ["requireClean"] = record.RequireClean,
-        ["backupPath"] = record.BackupPath,
-        ["backupReused"] = record.BackupPath != null ? record.BackupReused : null,
-        ["backupsRemoved"] = record.BackupThinning?.RemovedCount,
-        ["dbmodBefore"] = record.DbmodBefore,
-        ["dbmodAfter"] = record.DbmodAfter,
-        ["extraSaves"] = record.SaveSettle?.ExtraSaves,
-        ["settledClean"] = record.SaveSettle?.Clean,
-        ["added"] = record.Changes is { IsAvailable: true } added ? added.AddedCount : null,
-        ["modified"] = record.Changes is { IsAvailable: true } modified ? modified.ModifiedCount : null,
-        ["erased"] = record.Changes is { IsAvailable: true } erased ? erased.ErasedCount : null,
-        ["garbageCollectionHeld"] = record.CollectionHeld,
-        ["durationMs"] = Math.Round(durationMs),
-      }.ToJsonString(JsonOptions) + "\n";
-
-      var path = ResolveFilePath(nowUtc);
-      Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-      var bytes = new UTF8Encoding(false).GetBytes(line);
-      lock (Sync)
-      {
-        AppendExclusively(path, bytes);
-      }
+      AppendLine(CreateLine(record, errorCode, durationMs, nowUtc), nowUtc);
     }
     catch (Exception)
     {
       // The drawing operation has already finished; its answer must not change.
+    }
+  }
+
+  internal static JsonObject CreateLine(
+    ExecutionRecord record, string? errorCode, double? durationMs, DateTimeOffset timeUtc)
+    => new()
+    {
+      ["timeUtc"] = timeUtc.ToString("o", CultureInfo.InvariantCulture),
+      ["instanceId"] = PluginRuntime.InstanceId,
+      ["writeId"] = record.WriteId,
+      ["processId"] = Environment.ProcessId,
+      ["pluginCommit"] = BuildInfo.Commit,
+      ["drawing"] = record.DatabaseFilename,
+      ["fingerprintGuid"] = record.FingerprintGuid,
+      ["description"] = record.Description,
+      ["undoOf"] = record.UndoOf,
+      ["codeSha256"] = record.CodeSha256,
+      ["codeBytes"] = record.CodeBytes,
+      ["ok"] = errorCode == null,
+      ["errorCode"] = errorCode,
+      ["preview"] = record.Preview,
+      ["committed"] = record.CommitOutcome,
+      ["saveRequested"] = record.SaveRequested,
+      ["saved"] = record.Saved,
+      ["requireClean"] = record.RequireClean,
+      ["backupPath"] = record.BackupPath,
+      ["backupReused"] = record.BackupPath != null ? record.BackupReused : null,
+      ["backupsRemoved"] = record.BackupThinning?.RemovedCount,
+      ["dbmodBefore"] = record.DbmodBefore,
+      ["dbmodAfter"] = record.DbmodAfter,
+      ["extraSaves"] = record.SaveSettle?.ExtraSaves,
+      ["settledClean"] = record.SaveSettle?.Clean,
+      ["added"] = record.Changes is { IsAvailable: true } added ? added.AddedCount : null,
+      ["modified"] = record.Changes is { IsAvailable: true } modified ? modified.ModifiedCount : null,
+      ["erased"] = record.Changes is { IsAvailable: true } erased ? erased.ErasedCount : null,
+      ["garbageCollectionHeld"] = record.CollectionHeld,
+      ["durationMs"] = durationMs is { } duration ? Math.Round(duration) : null,
+    };
+
+  /// <summary>Throws when the file cannot be written.</summary>
+  internal static void AppendLine(JsonObject line, DateTimeOffset timeUtc)
+  {
+    var path = ResolveFilePath(timeUtc);
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    var bytes = new UTF8Encoding(false).GetBytes(line.ToJsonString(JsonOptions) + "\n");
+    lock (Sync)
+    {
+      AppendExclusively(path, bytes);
     }
   }
 
@@ -111,7 +119,7 @@ internal static class WriteJournal
     }
   }
 
-  private static readonly JsonSerializerOptions JsonOptions = new()
+  internal static readonly JsonSerializerOptions JsonOptions = new()
   {
     WriteIndented = false,
     // Keep drawing paths with accented letters readable in the file.

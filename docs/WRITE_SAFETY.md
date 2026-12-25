@@ -154,6 +154,17 @@ A reading that takes more than five seconds is broken off, and `valuesUnread` sa
 
 The plugin appends one line per write request to a local **journal**, `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl` (override with `CIVIL3D_MCP_JOURNAL_DIR` in the Civil 3D process): time, Civil 3D session, drawing, description, SHA-256 and size of the code, success or error code, preview, committed, saved, backup path (and whether it was reused, and how many older copies were removed), `DBMOD` before and after, the number of objects added, modified and erased, duration and plugin commit. The line of an [undo](#undoing-the-last-write) names the write it took back (`undoOf`). It never contains the code, the result or an object name. A journal that cannot be written does not change the outcome of the write.
 
+The line is written when the write is over. For a write that never ends, because Civil 3D crashed or was ended while it hung, a small file `running\<instanceId>.json` in the journal folder holds the line to be written in that case; the write removes it at its end. The next Civil 3D that loads the plugin moves what a vanished process left behind into the journal, with `errorCode: "CIVIL3D.PROCESS_ENDED"`, the time and the `stage` in which the write was last seen, and:
+
+| `stage` | `committed` | `saved` |
+|---|---|---|
+| `RunningScript` | `false` | `false` |
+| `CommittingTransaction`, `UndoingWrite` | `null`: not known | `false` |
+| `SavingDrawing` | `true` | `null`: look at the file |
+| `WaitingForCommandContextCompletion`, `SettlingSave` | as it was | as it was |
+
+What was committed and not saved is lost with the process: the file on disk is what counts.
+
 ## Idempotency key
 
 `civil3d_execute` accepts an optional opaque `idempotencyKey` (1–128 ASCII letters, digits, `.`, `_`, `:`, `-`). In one plugin session it binds the key to the UTF-8 C# SHA-256, normalized `expectedDrawing` identity, and `saveDrawing` choice. A preview never consumes a key. A failure before commit releases the reservation.

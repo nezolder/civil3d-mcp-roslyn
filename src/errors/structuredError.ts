@@ -155,6 +155,14 @@ const KNOWN_CIVIL_MESSAGES: ReadonlyArray<readonly [RegExp, string]> = [
  */
 export function pluginErrorHint(code: string, message: string): string | undefined {
   if (code === "CIVIL3D.COMMAND_CONTEXT_TIMEOUT" && message.includes("takes no command until it is closed")) {
+    // Behind a held operation the next call depends on how that one ended.
+    if (message.includes("The operation before it")) {
+      return (
+        "Hint: tell the user now which window it is and what it says; they have to answer it in Civil 3D, do not press " +
+        "its buttons yourself. Queue nothing more. Then find out with action 'status' and a read how the operation " +
+        "before this one ended, before anything is sent again."
+      );
+    }
     return (
       "Hint: nothing was run. Tell the user which window it is and what it asks; they have to answer it in " +
       "Civil 3D, do not press its buttons yourself. Then send the call again once."
