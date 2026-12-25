@@ -73,7 +73,7 @@ are left on the computer: .NET would take the rest without getting enough. The r
 `garbageCollectionHeld: false`. The journal keeps the value for every write (`null` in a drawing with neither). An
 Undo starts no hold of its own.
 
-The plugin ends the hold itself and lets .NET clean up while Civil 3D waits: ten seconds after the last write, once no
+The plugin ends the hold itself and lets .NET clean up while Civil 3D waits: thirty seconds after the last write, once no
 command and no call is running, or before a drawing is closed. Build `54d790d` and `3680de4` left that to .NET. The
 clean-up then came while Civil 3D was closing, and Civil 3D ended with an access violation in 8 of 8 closings after a
 write; the saved files were whole. With one of these builds save every open drawing before closing Civil 3D.

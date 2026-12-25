@@ -26,8 +26,11 @@ internal static class CollectionHold
   private const long DefaultBytes = 512L * 1024 * 1024;
   /// <summary>What has to be left for Civil 3D and everybody else after that.</summary>
   private const long Reserve = 2048L * 1024 * 1024;
-  /// <summary>Civil 3D has begun its own rebuild 40-60 ms after a write; this leaves it time to come to rest.</summary>
-  private static readonly TimeSpan DefaultRest = TimeSpan.FromSeconds(10);
+  /// <summary>
+  /// Civil 3D has begun its own rebuild 40-60 ms after a write. Whether it pauses between two corridors is not known,
+  /// so this is generous: waiting costs only memory, and a drawing that is closed earlier does not wait for it.
+  /// </summary>
+  private static readonly TimeSpan DefaultRest = TimeSpan.FromSeconds(30);
   /// <summary>The clean-up runs on a thread of .NET; Civil 3D does not wait for it longer than this.</summary>
   private static readonly TimeSpan CleanUpWait = TimeSpan.FromSeconds(5);
   internal static TimeSpan? RestOverrideForTests { get; set; }
