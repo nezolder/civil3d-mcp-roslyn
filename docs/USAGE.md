@@ -512,9 +512,9 @@ by this repository's own tests.
   `ZERO_LENGTH_REGION` (a leftover of 0.0005 is accepted) and `DUPLICATE_BASELINE`.
 - After a write that builds a corridor or edits its profile, Civil 3D itself rebuilds corridors
   with `RebuildAutomatic`. In a large model it crashed or hung there in one write of four, when
-  .NET collected garbage meanwhile. The recipes hold the collection; end own code of this kind with
-  `if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();`
-  `GC.TryStartNoGCRegion(512L * 1024 * 1024);`
+  .NET collected garbage meanwhile. A plugin with the feature `collectionHold` (`status`) holds the
+  collection after every write there. With an older one, or after a receipt with
+  `garbageCollectionHeld: false` (low memory), tell the user before writing to one.
 - Reported: editing regions, baselines or targets, rebuilding and saving in one call came before
   fatal errors; one step and one corridor per call, each saved, stopped them.
 - After undoing a corridor write read `isOutOfDate` in `corridor_summary` and rebuild when it is

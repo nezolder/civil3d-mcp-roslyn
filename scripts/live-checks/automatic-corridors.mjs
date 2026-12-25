@@ -3,10 +3,11 @@
 // and of building a corridor anew whose regions are not in station order, through this checkout's
 // built server, in a throwaway drawing that the live smoke test made (it needs the smoke test's
 // corridor). The crash that the held garbage collection prevents needs a large model; here the check
-// is that the hold is there when it should be and that Civil 3D's own rebuild still does its work.
+// is that the plugin holds it when it should and that Civil 3D's own rebuild still does its work.
+// It needs a plugin with the feature collectionHold.
 //
 //   npm run build
-//   node scripts/live-checks/automatic-corridors.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only automatic,order]
+//   node scripts/live-checks/automatic-corridors.mjs --port <port> --drawing <mcp_smoke*.dwg> [--out <folder>] [--only automatic,hold,order]
 //   node scripts/live-checks/automatic-corridors.mjs --bodies <folder>   (only writes the C# bodies, for the check in tests/skills)
 //
 // It makes its own objects, all named MCP_Auto_<time>, and saves them in the throwaway drawing.
@@ -14,6 +15,8 @@
 //   A  automatic: one corridor and three that rebuild automatically. The first follows its lane edge through a
 //      dynamic feature line, the second hits its surface, the third has nothing to do with it. After each
 //      recipe the first two have followed and none is out of date, also after a failed and an undone call
+//   H  hold: the plugin holds the collection after own code that writes, is previewed or fails, not after
+//      a query, and not when no corridor rebuilds automatically (skipped when others in the drawing do)
 //   O  order: a corridor whose regions are not listed by station is built anew
 import { ID, parseArguments, runCheck, same, STAMP } from "./harness.mjs";
 
@@ -108,6 +111,27 @@ return result;`],
 profile.PVIs[1].Elevation += $by;
 return new { success = true, corridorOutOfDate = ((Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead)).IsOutOfDate };`],
 
+  // Ends the hold of the call before, so that the next look shows what this call left.
+  release: ["write", `if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();
+if ($fails) throw new InvalidOperationException("fails on purpose");
+return new { success = true };`],
+
+  held: ["query", `return new { held = System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion };`],
+
+  automatic: ["write", `var own = new List<string>();
+var others = 0;
+foreach (ObjectId id in CivilDoc.CorridorCollection)
+{
+    var c = (Corridor)Transaction.GetObject(id, OpenMode.ForRead);
+    if (c.IsReferenceObject) continue;
+    if (!new[] { "$prefix_Edge", "$prefix_Slope", "$prefix_Alone" }.Contains(c.Name)) { if (c.RebuildAutomatic) others++; continue; }
+    c = (Corridor)Transaction.GetObject(id, OpenMode.ForWrite);
+    c.RebuildAutomatic = $on;
+    own.Add(c.Name);
+}
+if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();
+return new { success = true, own = own.Count, others };`],
+
   // The region from 60 on is made first and the one before it afterwards, so the list is not in station order.
   unordered: ["write", `${ID}var main = (Corridor)Transaction.GetObject(Id("$corridor"), OpenMode.ForRead);
 var corridor = (Corridor)Transaction.GetObject(CivilDoc.CorridorCollection.Add("$prefix_Order", "Axis", main.Baselines[0].AlignmentId, main.Baselines[0].ProfileId), OpenMode.ForWrite);
@@ -122,8 +146,8 @@ return corridor.Baselines[0].BaselineRegions.Cast<BaselineRegion>().Select(r => 
 };
 
 const options = parseArguments({
-  name: NAME, groups: ["automatic", "order"], bodies: BODIES,
-  sample: { prefix: PREFIX, corridor: "1A2", profile: "1A3", assembly: "1A4", by: 0.1 },
+  name: NAME, groups: ["automatic", "hold", "order"], bodies: BODIES,
+  sample: { prefix: PREFIX, corridor: "1A2", profile: "1A3", assembly: "1A4", by: 0.1, fails: false, on: true },
 });
 
 await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: false }, async (live) => {
@@ -131,6 +155,7 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
   const others = ["Alone", "Edge", "Slope"];
   const upToDate = (now) => others.every((name) => now[name].automatic && !now[name].outOfDate);
   const state = () => live.read("state", {});
+  const held = async () => (await live.read("held", {})).held;
   const set = (width) => ({ skill: "set_corridor_transitions", params: { corridorHandle: main.corridor, regionGuid: main.region, setName: `Wide ${width}`, subassembly: main.lane, parameter: "Width",
     transitions: [{ startStation: 20, endStation: 80, startValue: width, endValue: width }] } });
 
@@ -143,10 +168,10 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
     // What the three look like once the call has ended.
     const followed = async (id, args, before) => live.step(id, async () => {
       const reply = await live.commit(args, id);
-      const after = await state();
+      const [quiet, after] = [await held(), await state()];
       const moved = Object.keys(after).filter((name) => after[name].built !== before[name].built).sort();
-      return [reply.data.garbageCollectionHeld === true && upToDate(after)
-        && same(moved, ["Edge", "Main", "Slope"]), { moved, after }];
+      return [quiet && reply.receipt.garbageCollectionHeld === undefined && upToDate(after)
+        && same(moved, ["Edge", "Main", "Slope"]), { quiet, moved, after }];
     });
     const slopeSet = { skill: "set_corridor_transitions", params: { ...set(4.6).params, setName: "Fall", parameter: "Slope", transitions: [{ startStation: 0, endStation: 90, startValue: -0.05, endValue: -0.05 }] } };
     await followed("A2 transitions", slopeSet, await state());
@@ -156,21 +181,22 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
     await live.step("A4 closer sections", async () => {
       const reply = await live.commit({ skill: "set_corridor_region_frequency", params: { corridorHandle: main.corridor, regionGuids: [main.region], alongTangents: 4, rebuild: true } }, "frequency");
       const after = await state();
-      return [reply.data.rebuilt && reply.data.garbageCollectionHeld === true && upToDate(after), { after }];
+      return [reply.data.rebuilt && upToDate(after), { after }];
     });
     await live.step("A5 a profile edited and set back", async () => {
       const before = await state();
       const by = async (raiseBy) => live.commit({ skill: "edit_design_profile_pvis", params: { profileHandle: main.profile, raiseBy } }, "raise the profile");
-      const [up, down] = [await by(0.2), await by(-0.2)];
+      await by(0.2);
+      await by(-0.2);
       await live.commit({ skill: "rebuild_corridors", params: { corridorHandles: [main.corridor] } }, "rebuild after the profile edits");
-      return [up.data.garbageCollectionHeld === true && down.data.garbageCollectionHeld === true && same(await state(), before), { before, after: await state() }];
+      return [same(await state(), before), { before, after: await state() }];
     });
     await live.step("A6 a check, a preview and a refused call change nothing", async () => {
       const before = await state();
-      const check = await live.execute({ ...set(5), params: { ...set(5).params, checkOnly: true } }, "check only");
+      await live.execute({ ...set(5), params: { ...set(5).params, checkOnly: true } }, "check only");
       const preview = await live.execute({ ...set(5), preview: true }, "preview");
       const refused = await live.refused({ ...set(5), params: { ...set(5).params, setName: "Fall" } }, /already/, "a name that is taken");
-      return [check.data.garbageCollectionHeld === false && preview.data.changed && refused.ok && same(await state(), before), { refused: refused.text, notRestored: preview.receipt?.notRestored }];
+      return [preview.data.changed && refused.ok && same(await state(), before), { refused: refused.text, notRestored: preview.receipt?.notRestored }];
     });
     await live.step("A7 undone, the others follow back", async () => {
       const before = await state();
@@ -181,6 +207,30 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
       // Known from the earlier checks: a corridor made in this session shows another curve rule than it saves.
       const known = undo.ok || (undo.undo?.notRestored ?? []).length > 0 && undo.undo.notRestored.every((item) => item.setting === "CorridorAlongCurvesOption");
       return [known && wide.Edge.built !== before.Edge.built && same(after, before), { undo: undo.undo ?? undo.message, wide, after }];
+    });
+  }
+
+  if (options.groups.includes("hold")) {
+    const others = async (on) => live.make("automatic", { on }, `automatic rebuild ${on ? "on" : "off"}`);
+    if (!options.groups.includes("automatic")) await live.make("followers", { corridor: main.corridor }, "automatic corridors");
+    await live.step("H1 held after own code: written, previewed, failed; not after a query", async () => {
+      const seen = {};
+      await live.write({ code: live.code("release", { fails: false }) }, "own code");
+      seen.written = await held();
+      await live.execute({ code: live.code("release", { fails: false }), preview: true }, "own code, preview");
+      seen.previewed = await held();
+      const failed = await live.refused({ code: live.code("release", { fails: true }) }, /fails on purpose/, "own code that fails");
+      seen.failed = await held();
+      await live.query({ code: live.code("release", { fails: false }) });
+      seen.queried = await held();
+      return [failed.ok && same(seen, { written: true, previewed: true, failed: true, queried: false }), seen];
+    });
+    await live.step("H2 not held when no corridor rebuilds automatically", async () => {
+      const off = await others(false);
+      const without = await held();
+      await others(true);
+      const again = await held();
+      return [off.own === 3 && again && (off.others > 0 || !without), { ...off, without, again }];
     });
   }
 

@@ -276,27 +276,13 @@ if (!checkOnly && !unchanged)
     var kept = Find(writable).Value.baseline.getTransitions().Select(Text).ToList();
     if (!kept.SequenceEqual(expected)) throw new InvalidOperationException("Civil 3D does not keep the transition sets as given; nothing was changed.");
 }
-// After the call Civil 3D rebuilds the corridors that are set to rebuild automatically. In a large model it crashed or hung
-// there in about one write of four, when .NET collected garbage meanwhile, and in none of 64 with the collection held.
-// So none is collected until 512 MB more have been used.
-bool HoldGarbageCollection()
-{
-    if (!CivilDoc.CorridorCollection.Cast<ObjectId>().Any(id => Transaction.GetObject(id, OpenMode.ForRead) is Corridor { IsReferenceObject: false, RebuildAutomatic: true })) return false;
-    try
-    {
-        if (System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion) GC.EndNoGCRegion();
-        return GC.TryStartNoGCRegion(512L * 1024 * 1024);
-    }
-    catch (System.Exception ex) when (ex is InvalidOperationException or ArgumentException) { return false; }
-}
-var garbageCollectionHeld = !checkOnly && !unchanged && HoldGarbageCollection();
 var result = (Corridor)Transaction.GetObject(corridorId, OpenMode.ForRead);
 return new
 {
     success = true, checkOnly, mode, changed = !checkOnly && !unchanged, corridor = result.Name, corridorHandle = result.Handle.ToString(),
     baseline = baseline.Name, region = region.Name, regionStart = region.StartStation, regionEnd = region.EndStation,
     before = old, after = Shown(planned), position = mode == "remove" ? (int?)null : place, setsBefore = before.Count, setsAfter = expected.Count,
-    overlapCount = overlaps.Count, overlaps = overlaps.Take(50).ToList(), builtInThisCall = !checkOnly && !unchanged, rebuiltAsWell, corridorOutOfDate = result.IsOutOfDate, garbageCollectionHeld, missingSubassemblyFiles
+    overlapCount = overlaps.Count, overlaps = overlaps.Take(50).ToList(), builtInThisCall = !checkOnly && !unchanged, rebuiltAsWell, corridorOutOfDate = result.IsOutOfDate, missingSubassemblyFiles
 };
 ```
 
@@ -309,5 +295,4 @@ return new
 - At a station where one transition ends and the next begins with another value, the later one decides. For a jump, end the first one a little before.
 - Stations are raw and must lie in the region. When a region gets a new start or end later, check its sets again.
 - Read the full `Database.Filename` and `FingerprintGuid` first and follow the write order of the usage guide (`civil3d_skills` with `action: "guide"`, topic `writing`): send the write once with the matching `expectedDrawing` and `saveDrawing: true`.
-- `garbageCollectionHeld` is true when other corridors rebuild automatically after the call; see `rebuild_corridors` for the reason.
 - A corridor with a subassembly whose file Civil 3D cannot find (`missingSubassemblyFiles`) is refused, see `rebuild_corridors`. `checkOnly` still answers.

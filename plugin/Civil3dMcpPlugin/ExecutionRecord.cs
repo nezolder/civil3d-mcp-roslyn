@@ -76,6 +76,12 @@ internal sealed class ExecutionRecord
   /// <summary>What became of it after a preview or a failed script; null when it was not looked at.</summary>
   internal KeptOutcome? KeptAfterRollback { get; set; }
 
+  /// <summary>
+  /// Whether .NET holds its garbage collection for the corridors that Civil 3D
+  /// rebuilds after this call; null when the drawing has none.
+  /// </summary>
+  internal bool? CollectionHeld { get; set; }
+
   /// <summary>Notes on API members the script uses; sent next to the result, never journaled.</summary>
   internal List<ApiNote> Notes { get; } = new();
 
@@ -173,6 +179,8 @@ internal sealed class ExecutionRecord
       KeptAfterRollback.AddTo(receipt);
       if (!KeptAfterRollback.Clean && receipt["changes"] is JsonObject rolledBack) rolledBack["rolledBack"] = false;
     }
+    // Only the bad news: the hold itself asks nothing of the caller.
+    if (CollectionHeld == false) receipt["garbageCollectionHeld"] = false;
     if (CommitUncertain)
     {
       receipt["commitUncertain"] = true;

@@ -82,6 +82,7 @@ internal static partial class PluginCoreTests
       ("health and the start timeout name the window or the question that holds Civil 3D", BlockingWindowInRepliesAsync),
       ("explicit rejection prevents commit, save, switch and key consumption", RejectWriteAsync),
       ("keyed write status outside the Civil queue", KeyedWriteStatusAsync),
+      ("the garbage collection is held for corridors that rebuild after a write", CollectionHoldAsync),
       ("failed listener start does not report running", FailedListenerStartDoesNotReportRunningAsync),
       ("listener fallback publishes and removes a per-instance endpoint", EndpointRegistrationLifecycleAsync),
       ("a new session removes endpoint records of processes that are gone", StaleEndpointRecordsAsync),
@@ -130,7 +131,7 @@ internal static partial class PluginCoreTests
       HealthBypassesSerializedQueueAsync, ApiLookupBypassesSerializedQueueAsync,
       CancellationAndErrorCleanupAsync, GateWaitMeasurementAsync, ExecuteResultSerializationAsync,
       IdempotencyFirstSuccessAndCompletedDuplicateAsync, IdempotencyInProgressDuplicateAsync,
-      UncertainCommitKeepsKeyAsync, RejectWriteAsync, KeyedWriteStatusAsync,
+      UncertainCommitKeepsKeyAsync, RejectWriteAsync, KeyedWriteStatusAsync, CollectionHoldAsync,
       IdempotencyConflictAsync, IdempotencyFailureReleasesKeyAsync, IdempotencyCapacityEvictionAsync,
       IdempotencyInvalidKeyAsync, ScriptImageReplyAsync, ResultFilesReplyAsync, ResultPagesAsync, QueryInputsAsync,
     };
@@ -3576,6 +3577,7 @@ internal static partial class PluginCoreTests
         "corridorCodes",
         "blockingWindow",
         "undoWrite",
+        "collectionHold",
       }) == true,
       "health lists what this plugin build can do");
 

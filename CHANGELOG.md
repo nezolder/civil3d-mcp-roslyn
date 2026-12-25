@@ -10,6 +10,27 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-25 · The plugin holds the garbage collection after every write
+
+Follows the entry below. There six recipes held the collection at their end and own code had to do it itself, although
+nine calls in ten carry own code.
+
+- **The plugin does it now** (feature `collectionHold`), after every script that can write, in a drawing with a corridor
+  that rebuilds automatically; also after a preview and a failed script. The six recipes no longer do, and
+  `garbageCollectionHeld` is gone from their results.
+- **It looks at the memory first.** `GC.TryStartNoGCRegion` does not refuse cleanly: asked for more than there was, .NET
+  8.0.34 took all the memory the computer had left, said no and gave it back only later. The recipes had no
+  such check. With less than 2.5 GB left nothing is held and the receipt says `garbageCollectionHeld: false`.
+- The journal notes for every write whether the collection was held.
+- `scripts/live-checks/automatic-corridors.mjs` has a new part `hold` for the plugin.
+
+**Evidence boundaries.** Live on 2025.2.6 with server and plugin `3680de4`
+([record](docs/validation/collection-hold-3680de4-2026-12-25.md)): held after own code that wrote, was previewed or failed, not
+after a query or without an automatic corridor; 32 writes on copies of a large model in 4 new sessions without a crash;
+the smoke test. Offline only: a computer short of memory, and the memory behaviour of .NET in a small program of its own.
+Not covered: a drawing without an automatic corridor, where a crash of the same kind was reported the same night after a
+script had set subassembly parameters, and a rebuild that the script itself calls. Not known: other models, long sessions, the time after an Undo.
+
 ## 2026-12-25 · What a month of daily work asked for, and corridors rebuilt after a write
 
 Found by reading the logs of daily work: about nine calls in ten carried their own C#, few sessions searched the
