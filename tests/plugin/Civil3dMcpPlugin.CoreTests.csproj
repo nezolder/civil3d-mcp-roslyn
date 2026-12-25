@@ -58,6 +58,7 @@
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\WriteUndo.cs" Link="WriteUndo.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\KeptValues.cs" Link="KeptValues.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\CollectionHold.cs" Link="CollectionHold.cs" />
+    <Compile Include="..\..\plugin\Civil3dMcpPlugin\SaveObstacle.cs" Link="SaveObstacle.cs" />
     <Compile Include="..\..\plugin\Civil3dMcpPlugin\SubassemblyBuilds.cs" Link="SubassemblyBuilds.cs" />
     <Compile Include="AutodeskStubs.cs" />
     <Compile Include="PluginTestDoubles.cs" />

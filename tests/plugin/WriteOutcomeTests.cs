@@ -61,7 +61,8 @@ internal static partial class PluginCoreTests
         request["params"]!["preview"] = kind == "preview";
         var answer = JsonNode.Parse(await SendAsync(request.ToJsonString()))!;
         Assert((answer["error"] != null) == (kind == "failed"), $"{kind}: got {answer.ToJsonString()}");
-        Assert(Opens().SequenceEqual(["ForRead, 1 open, 0 committed"]),
+        // What is read after the commit is the look whether the drawing can still be saved.
+        Assert(Opens().Where(open => open.EndsWith(" 0 committed", StringComparison.Ordinal)).SequenceEqual(["ForRead, 1 open, 0 committed"]),
           $"{kind}: one automatic corridor is enough, seen before the transaction ends, got {string.Join("; ", Opens())}");
         var receipt = answer["receipt"] ?? answer["error"]!["data"]!["receipt"]!;
         Assert(!receipt.AsObject().ContainsKey("garbageCollectionHeld"), $"{kind}: a hold that is there needs no word in the receipt");
@@ -115,6 +116,118 @@ internal static partial class PluginCoreTests
       CollectionHold.BytesOverrideForTests = null;
       CollectionHold.AvailableOverrideForTests = null;
     }
+  }
+
+  /// <summary>
+  /// A new corridor that nobody can read any more stops every save at an error window, so the save is not tried,
+  /// and a write that asked for none says that the next one would fail.
+  /// </summary>
+  private static async Task UnsavableCorridorAsync()
+  {
+    static void Prepare(string? failure)
+    {
+      ResetEnvironment();
+      var id = new Autodesk.AutoCAD.DatabaseServices.ObjectId(new(0x5A1));
+      Autodesk.Civil.ApplicationServices.CivilApplication.ActiveDocument!.CorridorCollection.Add(id);
+      if (failure == null) CurrentDatabase.TransactionManager.Objects[id] = new Autodesk.Civil.DatabaseServices.Corridor();
+      else CurrentDatabase.TransactionManager.OpenFailures[id] = failure;
+      RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(code);
+    }
+
+    Prepare("eAtMaxReaders");
+    var refused = await SendAsync(CreateGuardedWriteRequest("unsavable", "body", saveDrawing: true));
+    AssertError(refused, "CIVIL3D.SAVE_FAILED");
+    Assert(refused.Contains("it was not tried", StringComparison.Ordinal) && refused.Contains("corridor 5A1", StringComparison.Ordinal)
+      && refused.Contains("Rebuild()", StringComparison.Ordinal), $"the answer says why and what to do, got {refused}");
+    Assert(CurrentDatabase.SaveAsCallCount == 0 && CurrentDatabase.TransactionManager.CommittedCount >= 1,
+      "the write is committed and no save was started");
+
+    Prepare("eAtMaxReaders");
+    var receipt = JsonNode.Parse(await SendAsync(CreateGuardedWriteRequest("unsavable-later", "body")))!["receipt"]!.AsObject();
+    Assert(receipt["saveWarning"]?.GetValue<string>().StartsWith("This drawing cannot be saved now. ", StringComparison.Ordinal) == true,
+      $"a write without a save warns, got {receipt.ToJsonString()}");
+
+    // Any other trouble with a corridor, or none at all, is no reason to hold a save back.
+    foreach (var failure in new[] { null, "eWasErased" })
+    {
+      Prepare(failure);
+      AssertResult(await SendAsync(CreateGuardedWriteRequest("savable", "body", saveDrawing: true)), "body");
+      Assert(CurrentDatabase.SaveAsCallCount == 1, $"{failure ?? "a readable corridor"}: the drawing is saved");
+      Prepare(failure);
+      receipt = JsonNode.Parse(await SendAsync(CreateGuardedWriteRequest("savable-later", "body")))!["receipt"]!.AsObject();
+      Assert(receipt["saveWarning"] == null, $"{failure ?? "a readable corridor"}: no warning");
+    }
+  }
+
+  /// <summary>
+  /// Left to itself, the collection came while Civil 3D was closing and ended it. It has to come while the
+  /// drawing is there: once Civil 3D is at rest, or at the latest before a drawing closes.
+  /// </summary>
+  private static async Task CollectionCaughtUpAsync()
+  {
+    static bool Held() => System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion;
+    var finalized = 0;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void LeaveObject() => _ = new Leftover(() => Interlocked.Increment(ref finalized));
+    void Hold()
+    {
+      Assert(CollectionHold.Begin(), "the collection is held");
+      finalized = 0;
+      LeaveObject();
+    }
+
+    ResetEnvironment();
+    CollectionHold.BytesOverrideForTests = 16 * 1024 * 1024;
+    CollectionHold.AvailableOverrideForTests = 8L * 1024 * 1024 * 1024;
+    CollectionHold.RestOverrideForTests = TimeSpan.FromMinutes(5);
+    CollectionHold.Initialize();
+    try
+    {
+      Hold();
+      Application.RaiseIdle();
+      Assert(Held() && finalized == 0, "nothing is collected while Civil 3D may still be building");
+
+      // At rest, but only when neither a command nor a call is at work.
+      CollectionHold.RestOverrideForTests = TimeSpan.Zero;
+      CurrentDocument.Editor.IsQuiescent = false;
+      Application.RaiseIdle();
+      Assert(Held() && finalized == 0, "a command of the user is not disturbed");
+      CurrentDocument.Editor.IsQuiescent = true;
+      var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+      RoslynExecutor.Handler = async (code, _) => { await release.Task; return code; };
+      var running = Task.Run(() => SendAsync(CreateRequest("hold-running", readOnly: true, code: "body")));
+      await WaitUntilAsync(() => RoslynExecutor.CallCount == 1);
+      Application.RaiseIdle();
+      Assert(finalized == 0, "a call at work is not disturbed");
+      release.SetResult();
+      AssertResult(await running, "body");
+      Application.RaiseIdle();
+      Assert(!Held() && finalized == 1, "at rest the hold ends and what was left is cleaned up before the main thread goes on");
+
+      // Nothing is owed any more: closing a drawing costs nothing then.
+      var collections = GC.CollectionCount(2);
+      Application.DocumentManager.Destroy(CurrentDocument);
+      Assert(GC.CollectionCount(2) == collections, "without a hold nothing is collected");
+
+      // A drawing closed right after a write does not wait for the rest.
+      CollectionHold.RestOverrideForTests = TimeSpan.FromMinutes(5);
+      Hold();
+      Application.DocumentManager.Destroy(CurrentDocument);
+      Assert(!Held() && finalized == 1, "the clean-up comes before the drawing is gone");
+    }
+    finally
+    {
+      CollectionHold.Terminate();
+      if (Held()) GC.EndNoGCRegion();
+      CollectionHold.BytesOverrideForTests = null;
+      CollectionHold.AvailableOverrideForTests = null;
+      CollectionHold.RestOverrideForTests = null;
+    }
+  }
+
+  private sealed class Leftover(Action finalized)
+  {
+    ~Leftover() => finalized();
   }
 
   private static async Task KeyedWriteStatusAsync()

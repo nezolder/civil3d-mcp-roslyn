@@ -127,6 +127,8 @@ namespace Autodesk.Civil.DatabaseServices
   }
 
   public class Corridor : Feature { public void Rebuild() { } }
+  public class CorridorCollection { public int Add(string name) => name.Length; }
+  public static class QTOUtility { public static void GenerateXMLReport(string path) { } public static int Other() => 7; }
 
   // Stands in for the real group, whose section source list needs write access.
   public class SampleLineGroup : Entity

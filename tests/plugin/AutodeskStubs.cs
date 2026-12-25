@@ -131,6 +131,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public Exception? CommitException { get; set; }
 
     public Dictionary<ObjectId, DBObject> Objects { get; } = new();
+    public Dictionary<ObjectId, string> OpenFailures { get; } = new();
     /// <summary>How each object was opened, with the transactions there were at that moment.</summary>
     public List<string> Opens { get; } = new();
 
@@ -159,6 +160,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public DBObject GetObject(ObjectId id, OpenMode mode)
     {
       _owner!.Opens.Add($"{mode}, {_owner.ActiveCount} open, {_owner.CommittedCount} committed");
+      if (_owner.OpenFailures.TryGetValue(id, out var failure)) throw new InvalidOperationException(failure);
       return _owner.Objects.TryGetValue(id, out var found) ? found : throw new InvalidOperationException("eWasErased");
     }
 

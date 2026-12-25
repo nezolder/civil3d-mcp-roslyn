@@ -230,6 +230,12 @@ public static class CivilExecution
             );
           }
         }
+        else if (operationCommitted && writeRecord != null && footprint is not { Added: 0 }
+          && SaveObstacle.Find(database) is { } obstacle)
+        {
+          // Said by the write that caused it, not by the save that comes later.
+          writeRecord.SaveWarning = $"This drawing cannot be saved now. {obstacle}";
+        }
       }
       catch (Exception ex)
       {
@@ -467,14 +473,20 @@ public static class CivilExecution
     return ModalCommandAdmission.ExecuteAsync(step, CancellationToken.None, () => false, readOnly: true);
   }
 
-  /// <summary>Saves the drawing to its own file in its own format.</summary>
+  /// <summary>
+  /// Saves the active drawing to its own file in its own format. Throws without
+  /// trying when the save is known to stop at an error window.
+  /// </summary>
   internal static void SaveDatabase(Database database)
-    => database.SaveAs(
+  {
+    if (SaveObstacle.Find(database) is { } obstacle) throw new InvalidOperationException($"it was not tried. {obstacle}");
+    database.SaveAs(
       database.Filename,
       true,
       database.OriginalFileVersion,
       database.SecurityParameters
     );
+  }
 
   /// <summary>
   /// Runs before the document lock and the script: notes the unsaved-changes
