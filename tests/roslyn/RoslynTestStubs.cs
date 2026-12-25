@@ -126,6 +126,8 @@ namespace Autodesk.Civil.DatabaseServices
     public void AddPVI(double station, double elevation) => Count++;
   }
 
+  public class Corridor : Feature { public void Rebuild() { } }
+
   // Stands in for the real group, whose section source list needs write access.
   public class SampleLineGroup : Entity
   {

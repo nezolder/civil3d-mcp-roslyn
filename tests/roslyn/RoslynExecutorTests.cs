@@ -968,6 +968,16 @@ static async Task ApiNotesFoundAsync()
     $"notes in reading order, one per id: {string.Join(", ", ids)}");
   Assert(notes[1].Member == "Autodesk.AutoCAD.ApplicationServices.DocumentCollectionExtension.Open" && notes[1].Line == 3,
     $"an extension method is found under its static class: {notes[1]}");
+
+  // A rebuild after a change of a profile in the same script gets a note of its own; either alone does not.
+  const string changeProfile = "new Autodesk.Civil.DatabaseServices.Profile().PVIs.AddPVI(0, 100);\n";
+  const string rebuild = "new Autodesk.Civil.DatabaseServices.Corridor().Rebuild();\n";
+  async Task<string> IdsAsync(string code)
+    => string.Join(", ", (await RunWithNotesAsync(code + "return 1;")).Notes.Select(note => $"{note.Id}@{note.Line}"));
+  ids = [await IdsAsync(changeProfile), await IdsAsync(rebuild), await IdsAsync(changeProfile + rebuild)];
+  Assert(ids.SequenceEqual(new[]
+    { "", "corridor-rebuild-long@1", "corridor-rebuild-long@2, corridor-rebuild-after-profile-change@2" }),
+    $"the note on a profile change comes only with a rebuild: {string.Join(" | ", ids)}");
 }
 
 static async Task ApiNotesSkipLookAlikesAsync()
