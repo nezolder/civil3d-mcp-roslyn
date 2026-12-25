@@ -51,7 +51,7 @@ internal sealed class SerializedOperationGate
 
     try
     {
-      await _semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+      await WaitForTurnAsync(cancellationToken).ConfigureAwait(false);
     }
     catch
     {
@@ -95,6 +95,37 @@ internal sealed class SerializedOperationGate
       _semaphore.Release();
       throw;
     }
+  }
+
+  /// <summary>
+  /// Waits on the semaphore once, so that a caller keeps its place, and looks
+  /// beside it whether the operation in front can still end by itself.
+  /// </summary>
+  private async Task WaitForTurnAsync(CancellationToken cancellationToken)
+  {
+    using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    var turn = _semaphore.WaitAsync(giveUp.Token);
+    var watch = new QueueBlockWatch();
+    while (!turn.IsCompleted)
+    {
+      await Task.WhenAny(turn, Task.Delay(QueueBlockWatch.LookInterval, giveUp.Token)).ConfigureAwait(false);
+      if (turn.IsCompleted) break;
+      OperationProgress? running;
+      lock (_sync) { running = _progress; }
+      if (watch.Look(running, running?.GetStatus(), Stopwatch.GetTimestamp()) is not { } reason) continue;
+
+      giveUp.Cancel();
+      try
+      {
+        await turn.ConfigureAwait(false);
+        return; // The operation in front ended in the last moment.
+      }
+      catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+      {
+        throw new JsonRpcDispatchException("CIVIL3D.COMMAND_CONTEXT_TIMEOUT", reason);
+      }
+    }
+    await turn.ConfigureAwait(false);
   }
 
   private void Exit()

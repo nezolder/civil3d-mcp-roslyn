@@ -16,9 +16,11 @@
 //      dynamic feature line, the second hits its surface, the third has nothing to do with it. After each
 //      recipe the first two have followed and none is out of date, also after a failed and an undone call
 //   H  hold: the plugin holds the collection after own code that writes, is previewed or fails, not after
-//      a query; also when no corridor rebuilds automatically, because the drawing has subassemblies
+//      a query; also when no corridor rebuilds automatically, because the drawing has subassemblies. It ends
+//      the hold by itself once Civil 3D is at rest. That closing Civil 3D right after a write does not end it
+//      with an error is checked by hand: close it and look for a crash of acad.exe in the Windows event log
 //   O  order: a corridor whose regions are not listed by station is built anew
-import { ID, parseArguments, runCheck, same, STAMP } from "./harness.mjs";
+import { ID, parseArguments, pause, runCheck, same, STAMP } from "./harness.mjs";
 
 const NAME = "automatic-corridors";
 const PREFIX = `MCP_Auto_${STAMP}`;
@@ -231,6 +233,13 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
       await others(true);
       const again = await held();
       return [off.own === 3 && without && again, { ...off, without, again }];
+    });
+    await live.step("H3 the hold ends by itself once Civil 3D is at rest", async () => {
+      await live.write({ code: "return new { settle = true };" }, "a write before the rest");
+      const right = await held();
+      await pause(60000);
+      const rested = await held();
+      return [right && !rested, { right, rested }];
     });
   }
 

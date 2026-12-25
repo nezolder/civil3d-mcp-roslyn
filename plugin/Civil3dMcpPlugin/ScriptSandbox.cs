@@ -72,7 +72,13 @@ public static class ScriptSandbox
     [("System.AppDomain", "ExecuteAssembly")] = LoadReason,
     [("System.AppDomain", "ExecuteAssemblyByName")] = LoadReason,
     [("System.AppDomain", "Load")] = LoadReason,
+    [(QuantityReport, "GenerateXMLReport")] =
+      "QTOUtility.GenerateXMLReport has ended Civil 3D 2025 with an access violation every time it was called from a " +
+      "script, also in a drawing without pay items. For quantities of materials use recipe material_quantity_report; " +
+      "for a pay item report ask the user to run the command TAKEOFF",
   };
+
+  private const string QuantityReport = "Autodesk.Civil.DatabaseServices.QTOUtility";
 
   /// <summary>
   /// Members refused for one kind of object, in every call, because reading them
@@ -127,7 +133,8 @@ public static class ScriptSandbox
 
   /// <summary>Every refused Civil 3D member, for the check against the Civil 3D 2025 metadata.</summary>
   internal static IEnumerable<(string Type, string Member)> CivilMembers => QueryBlockedMembers.Keys.Concat(KindBlockedMembers.Keys)
-    .Concat(TriangleQuestions).Append((CivilObjects + "TinSurface", "GetTriangles")).Append((CivilObjects + "TinSurface", "Triangles"));
+    .Concat(TriangleQuestions).Append((CivilObjects + "TinSurface", "GetTriangles")).Append((CivilObjects + "TinSurface", "Triangles"))
+    .Append((QuantityReport, "GenerateXMLReport"));
 
   /// <summary>
   /// The check that needs no compiler: there must be code at all.

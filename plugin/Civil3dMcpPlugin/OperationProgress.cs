@@ -111,6 +111,9 @@ internal sealed class OperationProgress
     _stageStartedAt = _startedAt;
   }
 
+  /// <summary>Told of each new stage, on the thread that reached it. Must not throw.</summary>
+  internal Action<OperationStage>? StageReached { get; set; }
+
   public bool CompletionDiagnosticsEnabled => _completionDiagnosticsEnabled;
 
   private double ElapsedMs => Stopwatch.GetElapsedTime(_startedAt).TotalMilliseconds;
@@ -273,6 +276,7 @@ internal sealed class OperationProgress
       _stage = stage;
       _stageStartedAt = Stopwatch.GetTimestamp();
     }
+    StageReached?.Invoke(stage);
   }
 
   public OperationProgressSnapshot GetStatus()

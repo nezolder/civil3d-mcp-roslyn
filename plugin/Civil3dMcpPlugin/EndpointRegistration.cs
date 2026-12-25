@@ -211,7 +211,7 @@ internal sealed class EndpointRegistration : IDisposable
     string? Token = null
   );
 
-  private static readonly string? CurrentProcessName = ReadCurrentProcessName();
+  internal static readonly string? CurrentProcessName = ReadCurrentProcessName();
 
   private static string? ReadCurrentProcessName()
   {

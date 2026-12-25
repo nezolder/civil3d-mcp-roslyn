@@ -30,6 +30,9 @@ Next to a result or an error, `{"recipeHint": ...}` names the reviewed recipes f
 assistant's own just did. It refuses nothing, names a recipe at most once in two hours, and never comes with a
 recipe run by name. The server finds them by a few API members in the script text (`src/tools/recipeHints.ts`).
 
+A save that is known to stop at an error window is not started; the answer is `CIVIL3D.SAVE_FAILED` with the words
+"it was not tried" ([when](WRITE_SAFETY.md#a-corridor-that-stops-the-save)).
+
 ## Time limit and cancelling
 
 A script may run for 120 seconds. `timeoutSeconds` (1–1800) on `civil3d_query` and `civil3d_execute` changes the limit for that one call; use it for a known long operation such as a large rebuild. At the limit the script is stopped at its next loop iteration and the transaction is rolled back. A script that reaches no loop cannot be stopped midway, but when it returns after the limit its result is discarded and nothing is committed either. In both cases the reply is `CIVIL3D.TIMEOUT` with `outcome: "reported_error"`: the drawing is unchanged, and the same write can be sent again with a larger `timeoutSeconds`.
@@ -47,6 +50,10 @@ The timeout message says what is known about the cause:
 - **A dialog.** `Civil 3D shows the window "Security - Unsigned Executable File" (text: …; buttons: Load Once, Do Not Load) and takes no command until it is closed`. The plugin asks Windows which window of this Civil 3D has locked its main window and reads its title, its text and its button labels, also while Civil 3D's main thread stands still.
 - **A command or prompt** that waits for input, with its name when AutoCAD gives it, for example `active command: PLINE`. What the command asks for is not said: AutoCAD keeps only the line before it.
 - Otherwise: the command was handed over but did not begin, or Civil 3D did not become idle at all (a command is still running, or its window needs one click). A dialog that is open beside a main window that still takes input is mentioned as a possible cause only, and so is a main window that has not reacted for some seconds.
+
+A call that waits for its turn is refused in the same way when a window that locks Civil 3D's main window has held the operation before it unchanged for 30 seconds, for example an error message in the middle of a save: `This call did not run. The operation before it (stage SavingDrawing, running for 96 s) is held: Civil 3D shows the window …`. Otherwise every queued call would wait out its own time limit behind that window. The operation in front is not touched and its outcome stays open. A window whose text changes, such as a progress window, does not count.
+
+A call that saves does not wait out its limit behind such a window either: when three looks, 30 seconds apart, find the same window in the stage `SavingDrawing` or `SettlingSave`, the server stops waiting and returns `CIVIL3D.COMMAND_TIMEOUT` with `outcome: "unknown"` and the window. The change is then committed in the open drawing; whether the file has it shows only after the window was answered. When another call waits as well, the held save can be that of another write (a plugin older than the refusal above lets a call wait behind it), and the message says so instead.
 
 `civil3d_skills` with `action: "status"` shows the same at any time, without a command in Civil 3D: `blockingWindow` (`title`, `text`, `buttons`, and `certain`, which is false for a window that only may be the cause), `notResponding`, and `activeDrawing.activeCommand`. A `warnings` line repeats it. When a started call gets no answer in time (`CIVIL3D.COMMAND_TIMEOUT`), the server asks for the same and adds the window to the message; the outcome stays `unknown`.
 

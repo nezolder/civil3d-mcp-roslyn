@@ -216,7 +216,8 @@ server never repeats a call by itself.
 - `CIVIL3D.COMMAND_TIMEOUT`, `CIVIL3D.TRANSPORT_ERROR`, `CIVIL3D.RESPONSE_TOO_LARGE`,
   `CIVIL3D.CANCELLED` after sending and the MCP client's own timeout mean `unknown`. The operation
   may still be running or committed.
-- `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` means nothing started within 15 seconds. The message, and
+- `CIVIL3D.COMMAND_CONTEXT_TIMEOUT` means the call did not start: nothing began within 15 seconds,
+  or a window has held the operation before it for half a minute. The message, and
   `blockingWindow` in `status`, name the dialog or command in the way. Tell the user which it is;
   the answer is theirs, so never press its buttons yourself.
 
@@ -232,8 +233,8 @@ server never repeats a call by itself.
 3. If the write used an `idempotencyKey`, pass it with the original `instanceId` to status.
    Check `writeStatus` for pending, committed or uncertain writes. Neither `notRetained`
    nor `unavailable` proves rollback. Match `writeId` with the receipt and local journal
-   `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl`. Its entries include
-   `timeUtc`, `description`, `ok`, `errorCode`, `committed`, `saved` and `backupPath`.
+   `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl` (`timeUtc`, `description`,
+   `ok`, `errorCode`, `committed`, `saved`, `backupPath`). One that has not ended: folder `running`.
 4. Identify the drawing again and compare the real objects and the saved state with what the
    write intended. Only then decide whether anything has to be sent again.
 5. A repeated `idempotencyKey` can return `CIVIL3D.IDEMPOTENCY_COMPLETED`, `_IN_PROGRESS`,
@@ -380,13 +381,16 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
 - `DBMOD` shows that the open drawing differs from its file, not that the user has unsaved work.
   Civil 3D raises it by itself: some time after a save while section views and other dynamic
   objects regenerate (about 30 seconds was seen), when opening a drawing synchronises data
-  references, and after a layout switch, a plot or a screen capture. Right after a save it can
-  still update dependents (profile views, corridors); a second save then clears it.
+  references, and after a layout switch, a plot or a screen capture.
 - So after a saved write the plugin waits a second, reads `DBMOD` and saves again while it is 1,
   at most three times; `dbmodAfter` is the state after that. The receipt's `saveSettle` tells how
   it went: `clean`, `checks`, `extraSaves`, `dbmodAfterFirstSave`, and `stopped` when it gave up
   (`extraSaveLimitReached`, `extraSaveFailed`, `activeDrawingChanged`, `stepDidNotRun`). Only the
   written drawing is saved again. Re-marking that comes later (the 30 seconds above) is not covered.
+- An IFC export (`IFCInfraExport`) writes into the drawing: property sets and a base point at
+  first, some label blocks each time; `DBMOD` is 5 after it. The next write with `requireClean`
+  is rightly refused. Export from a copy, or, if the drawing was clean before the export, save
+  it with a call that changes nothing and has no `requireClean`.
 - Compare `dbmodBefore` and `dbmodAfter` on the source. After switching back, a destination
   showed 0 in `status` and 1 by the first script statement. A 1 alone cannot identify the cause.
   Investigate with the user before saving, discarding changes or relaxing `requireClean`.
@@ -394,10 +398,9 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
 ### Reads that can end Civil 3D
 
 - `SampleLineGroup.GetSectionSources()` needs the group opened for write. On a group opened for
-  read Civil 3D 2025 has closed with a fatal `eNotOpenForWrite`, repeatedly after a corridor was
-  added to or removed from the drawing. `civil3d_query` refuses a script that calls it. Read the
-  list in `civil3d_execute` with the group opened `ForWrite`. Use `preview: true` to abandon the
-  transaction. Check `changes.rolledBack` and `dbmodAfter`.
+  read Civil 3D 2025 has closed with a fatal `eNotOpenForWrite`. `civil3d_query` refuses a script
+  that calls it. Read the list in `civil3d_execute` with the group opened `ForWrite` and
+  `preview: true`. Check `changes.rolledBack` and `dbmodAfter`.
 - `IsHidden` of a point of a subassembly (`Subassembly.Points`) ended Civil 3D the same way and is
   refused the same way. `IsEditable` of a profile and `Feature.IsEditableFeature(id)` ended it with an
   access violation, also with the profile open for write, and are refused in every call;
@@ -408,6 +411,7 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
   `Block.BlockName.Value` of a label style's block component. Leave them out of a loop over all styles.
 - A loop over the triangles of a TIN surface that has none ends it too. A script that takes
   `GetTriangles()` must read their `Count` first, or it is refused.
+- `QTOUtility.GenerateXMLReport` ends it every time and is refused; use `material_quantity_report`.
 
 ### Data shortcuts
 
@@ -462,11 +466,11 @@ by this repository's own tests.
 - Discover project labels with `corridor_code_inventory`. Point, link and shape
   codes can share a name. Check surface inputs and built geometry by region,
   side and part. Keep `exactCodes: true` for follow-up measurements. Supply
-  `overlapLinkCodes` to check overlaps. `code_set_style_inventory` shows visible
-  display rules even without an assembly. Their presence cannot prove actual use.
+  `overlapLinkCodes` to check overlaps. `code_set_style_inventory` shows display
+  rules, which do not prove use.
 - One code can sit on several links of a section, for example a top surface in pieces. Take an
   edge from every point carrying the code in that section, not from the end of the first link
-  (reported: that gave a wrong pavement edge). `road_section` collects every coded point and link.
+  (reported: a wrong pavement edge). `road_section` collects every coded point and link.
 - Read region targets (`GetTargets()`) in the open drawing. With `drawingFile` Civil 3D answers
   empty lists, also for regions that have targets; the recipes then say that the targets are
   unknown. A disk copy still serves to compare built points and surfaces.
@@ -484,8 +488,8 @@ by this repository's own tests.
   code. The user makes the files reachable and opens the drawing again.
 - `corridor_section_check` finds sections built so earlier (`subassembliesWithoutGeometry`);
   `rebuild_corridors` with `buildAnew` repairs them once the file is found.
-- After a profile was swapped and the corridor rebuilt, target mappings have come back empty
-  (64 at once), and 3D polylines are not taken as targets by themselves. After such a change
+- After a profile was swapped and the corridor rebuilt, target mappings have come back empty,
+  and 3D polylines are not taken as targets by themselves. After such a change
   run `corridor_target_audit` and compare the targets with the state before. Assign them with
   `set_corridor_region_targets`; it reads every other slot of the region back.
 - A moved target line changes the corridor only after a rebuild, and a rebuild can skip it: after
@@ -500,25 +504,30 @@ by this repository's own tests.
 
 ### Changing baselines and regions
 
-- Remove baselines one at a time, by name: find the next one by name in the collection as it is
-  now. Reported: removing the items of a list collected beforehand removed the wrong baseline.
-  Read back the remaining names.
+- Remove baselines one at a time, each found by name in the collection as it is now. Reported:
+  removing a list made beforehand removed the wrong one. Read back the names.
 - New regions go to the end of the baseline's region list. Reported: a region added between
   existing ones by station, or a boundary overlapping its neighbour by about 1e-11, made the
   region dialog report an error, and Civil 3D later crashed. Removing the later regions and
-  adding them again in station order fixed it. Add regions in station order and copy a shared
+  adding them again in order fixed it. Add regions in station order and copy a shared
   boundary from the neighbour's exact value (`startRaw`, `endRaw`). Then run
   `corridor_region_inventory` and check its findings: `REGION_ORDER`, `INEXACT_BOUNDARY`,
   `ZERO_LENGTH_REGION` (a leftover of 0.0005 is accepted) and `DUPLICATE_BASELINE`.
+- A new corridor has no sections until `Rebuild()`; call it in the script that creates it.
+- `saveWarning` in a receipt, or a save that "was not tried", names a corridor nobody can read any
+  more; no save works. Do not erase it: after a failed save that took its alignment, profile
+  and sample lines too. Let the user close without saving and open again. Likewise after
+  a save that stopped at the window "error writing/closing file".
+- A script that changes a profile and then calls `Rebuild()` built a corridor made in the same
+  session with the old heights, without an error. Rebuild it in the next call.
 - After a write that builds a corridor or edits its profile, Civil 3D itself rebuilds corridors
-  with `RebuildAutomatic`. In a large model it crashed or hung there in one write of four, when
-  .NET collected garbage meanwhile. A plugin with the feature `collectionHold` (`status`) holds the
-  collection after every write there. With an older one, or after a receipt with
-  `garbageCollectionHeld: false` (low memory), tell the user before writing to one.
-- Reported: editing regions, baselines or targets, rebuilding and saving in one call came before
-  fatal errors; one step and one corridor per call, each saved, stopped them.
-- After undoing a corridor write read `isOutOfDate` in `corridor_summary` and rebuild when it is
-  true: after a changed region end the last sections stayed missing until a rebuild.
+  with `RebuildAutomatic`; in a large model .NET's garbage collection crashed it there. A plugin
+  with the feature `collectionHold` holds that off. With an older one, or after a receipt with
+  `garbageCollectionHeld: false`, tell the user before writing to one.
+- Reported: editing regions or targets, rebuilding and saving in one call came before fatal
+  errors; one step and one corridor per call, each saved, stopped them.
+- After undoing a corridor write read `isOutOfDate` in `corridor_summary` and rebuild when true:
+  after a changed region end the last sections stayed missing.
 - Set the section spacing with `set_corridor_region_frequency`. Do not preview a script that sets
   a mid-ordinate distance (`MODAlongCurves`): the value stayed in the open drawing afterwards. A
   corridor made in this session can show another curve rule than its file holds; set it once.
@@ -529,12 +538,8 @@ by this repository's own tests.
 ### Add-ins and crashes
 
 - Reported: with the Grading Optimization add-in loaded, writes touching several hundred corridor
-  objects led to `eAtMaxReaders`, a failed save (`eFileAccessErr`) and a fatal error; with the
-  add-in turned off similar writes ran. Not tested in a controlled way. Before such a write run
-  `loaded_addins` and tell the user what it flags; turning an add-in off is the user's decision.
-- Reported: after a crash a save failed with `eFileAccessErr` and an "error writing/closing file"
-  dialog blocked Civil 3D. The user closed it, ran AUDIT with fixing errors on and saved in
-  Civil 3D; that worked. Do not resend the write.
+  objects led to `eAtMaxReaders`, a failed save and a fatal error; without it similar writes ran.
+  Before such a write run `loaded_addins` and tell the user what it flags.
 
 <!-- topic: results -->
 ## Reading a snapshot without another drawing call

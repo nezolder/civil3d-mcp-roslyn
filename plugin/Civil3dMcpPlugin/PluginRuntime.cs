@@ -92,6 +92,7 @@ public static class PluginRuntime
         Port = boundPort;
         _server = server;
         _endpointRegistration = registration;
+        _ = Task.Run(WriteTrace.CollectEnded);
       }
       catch
       {
@@ -221,6 +222,7 @@ public static class PluginRuntime
     var record = method is "executeCode" or "undoWrite" ? ExecutionRecord.FromRequest(parameters) : null;
     var startedAt = Stopwatch.GetTimestamp();
     string? journalErrorCode = null;
+    WriteTrace? trace = null;
     IdempotencyReservation reservation = IdempotencyReservation.None;
     try
     {
@@ -240,6 +242,7 @@ public static class PluginRuntime
         if (record != null) record.WriteId = reservation.WriteId;
         using (var lease = await OperationGate.EnterAsync(method, cancellationToken, benchmarkMeasurement))
         {
+          trace = WriteTrace.Follow(record, lease.Progress);
           result = await CommandDispatcher.DispatchAsync(
             method,
             parameters,
@@ -293,6 +296,7 @@ public static class PluginRuntime
         WriteJournal.Append(
           record, journalErrorCode, Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
       }
+      trace?.Dispose();
     }
   }
 

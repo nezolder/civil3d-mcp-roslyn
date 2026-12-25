@@ -10,6 +10,39 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-25 · A drawing that could not be saved, and Civil 3D ending when it is closed: one cause, in the plugin
+
+Found by repeating four faults that were reported from work with Subassembly Composer parts, on throwaway copies.
+
+- **The plugin no longer leaves .NET objects behind that touch the drawing later.** To see what a write changed it asked
+  `TransactionManager.GetAllObjects()`. Every item is a new .NET object that believes it owns the object of the drawing, and
+  .NET cleans it up at a time of its own. Two faults came from that:
+  - *During the commit*, while Civil 3D built a new corridor for the first time, it left that corridor unreadable
+    (`eAtMaxReaders`). Every save then stopped at the window "Error writing/closing file", also by hand.
+  - *When Civil 3D was closed* after a write it ended with an access violation. The collection held since the entries below
+    had kept the objects until then, which made it certain.
+- A script that calls `GetAllObjects()` itself gets the note `all-objects-not-owned`.
+- **The held collection has an end.** It is caught up 30 seconds after the last write, or before a drawing closes, while
+  Civil 3D waits.
+- **A save that would stop at an error window is not started**, should a corridor be unreadable for another reason. The
+  answer is `CIVIL3D.SAVE_FAILED`, "it was not tried", with what to do; a write without a save has `saveWarning`. It says
+  not to erase the corridor: after a failed save that also took its alignment, profile, assembly and sample lines.
+- **A call no longer waits for a save that a window holds.** The server looks every 30 seconds during a save and stops
+  waiting when the same window has held it for three looks (outcome unknown). Calls behind it are refused after 30 seconds
+  with the window's text instead of waiting their full time.
+- **A write that never ends leaves a trace.** The plugin keeps a small file with the stage a write is in; when Civil 3D is
+  ended meanwhile, the next start puts it into the journal as `CIVIL3D.PROCESS_ENDED`.
+- **A profile changed and its corridor rebuilt in one script** built a corridor of the same session with the old heights. Such
+  a script gets the note `corridor-rebuild-after-profile-change`: rebuild in the next call.
+- **`QTOUtility.GenerateXMLReport` is refused** in every call: it ended Civil 3D in every try, also without pay items.
+- The usage guide says why a write after an IFC export is refused (the first export writes into the drawing) and what
+  settles it.
+
+**Evidence boundaries.** Live on 2025.2.6 ([record](docs/validation/left-over-objects-24d675b-2026-12-25.md)): every fault
+repeated with `54d790d`; the cause shown outside the plugin by playing its steps one by one; with the fixed build a new
+corridor saved in 6 of 6 runs, no crash when Civil 3D was closed, and the other points above as described. The old heights
+come from Civil 3D itself. Not known: whether the crashes of the large model that led to the hold had the same cause.
+
 ## 2026-12-25 · The collection is also held in a drawing without an automatic corridor
 
 The entry below held it only where a corridor rebuilds automatically. The same night another Civil 3D ended in the same

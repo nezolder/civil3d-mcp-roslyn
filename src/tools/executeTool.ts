@@ -64,6 +64,8 @@ function readReceipt(response: Record<string, unknown>): Record<string, unknown>
     : undefined;
 }
 const SAVE_COMMAND_TIMEOUT_MS = readTimeoutEnvironment("CIVIL3D_SAVE_TIMEOUT", 600_000);
+/** A save that hangs behind a window is noticed after three looks, long before the limit above. */
+const SAVE_WATCH_INTERVAL_MS = 30_000;
 
 /**
  * civil3d_execute — Executes C# code in Civil 3D with WRITE access.
@@ -239,6 +241,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
             instanceId: args.instanceId,
             signal: ctx.mcpReq.signal,
             requiredFeatures: requiredFeatures.length > 0 ? requiredFeatures : undefined,
+            saveWatchIntervalMs: args.saveDrawing && args.preview !== true ? SAVE_WATCH_INTERVAL_MS : undefined,
           }
         );
         const result = benchmarkTrace

@@ -44,7 +44,16 @@ export interface ApplicationConnectionTarget {
    * is refused before it is sent when one is missing.
    */
   requiredFeatures?: string[];
+  /**
+   * For a call that saves: look this often whether a window holds the save,
+   * and stop waiting when it does. Without it the call waits out its limit.
+   */
+  saveWatchIntervalMs?: number;
 }
+
+const SAVE_STAGES: ReadonlySet<string | undefined> = new Set(["SavingDrawing", "SettlingSave"]);
+/** How many looks in a row must find the same window in the middle of a save. */
+const HELD_SAVE_LOOKS = 3;
 
 interface ConnectionSettings {
   host: string;
@@ -230,13 +239,88 @@ export async function withApplicationConnection<T>(
   }
   if (target.signal?.aborted) throw cancelledBeforeSend();
   try {
-    return await withDirectConnection(endpoint, operation, settings.connectTimeoutMs);
+    const watchInterval = target.saveWatchIntervalMs;
+    return await withDirectConnection(
+      endpoint,
+      watchInterval === undefined
+        ? operation
+        : async (client) => {
+            const stopWatch = watchForHeldSave(client, endpoint, settings, watchInterval);
+            try {
+              return await operation(client);
+            } finally {
+              stopWatch();
+            }
+          },
+      settings.connectTimeoutMs
+    );
   } catch (error) {
-    if (error instanceof Civil3dMcpError && error.code === "CIVIL3D.COMMAND_TIMEOUT") {
+    if (error instanceof Civil3dMcpError && error.code === "CIVIL3D.COMMAND_TIMEOUT" && !(error instanceof HeldSaveError)) {
       await nameWhatBlocks(error, endpoint, settings);
     }
     throw error;
   }
+}
+
+/** The wait ended because a window holds the save, not because the time was up; it names the window already. */
+class HeldSaveError extends Civil3dMcpError {}
+
+/**
+ * A save asks nothing, so a window that locks Civil 3D in the middle of one is
+ * an error message or a question of Windows, and nobody may be at the computer
+ * to see it. Seen live: "Error writing/closing file" held a save until the
+ * whole limit was over. Reads the health reply only.
+ */
+function watchForHeldSave(
+  client: ApplicationClientConnection,
+  endpoint: LiveEndpoint,
+  settings: ConnectionSettings,
+  intervalMs: number
+): () => void {
+  const startedAt = Date.now();
+  let stopped = false;
+  let timer: NodeJS.Timeout | undefined;
+  let lastWindow: string | undefined;
+  let looks = 0;
+  const look = async () => {
+    const health = (await probeEndpoint(endpoint, settings))?.health;
+    if (stopped) return;
+    const held =
+      health && SAVE_STAGES.has(health.progress.operationStage) && health.blockingWindow?.certain
+        ? describeBlockingWindow(health.blockingWindow)
+        : undefined;
+    looks = held !== undefined && held === lastWindow ? looks + 1 : held === undefined ? 0 : 1;
+    lastWindow = held;
+    if (held !== undefined && looks >= HELD_SAVE_LOOKS) {
+      stopped = true;
+      client.stopWaiting(
+        new HeldSaveError(
+          "CIVIL3D.COMMAND_TIMEOUT",
+          `Stopped waiting after ${Math.round((Date.now() - startedAt) / 1000)} s: Civil 3D ${held} in the middle of the ` +
+            "save. " +
+            // The health reply names no caller. Only with nobody waiting is the save certainly that of this call; an
+            // older plugin lets a queued call wait behind the held one without a word.
+            (health?.queueDepth === 0
+              ? "The change is then committed in the open drawing, but the file may be without it. "
+              : "More than one call is under way: this can be the save of another write, and this one may not have run at all. ") +
+            ANSWER_IN_CIVIL3D,
+          "timeout",
+          "transport",
+          "unknown"
+        )
+      );
+      return;
+    }
+    schedule();
+  };
+  const schedule = () => {
+    timer = setTimeout(() => void look().catch(schedule), intervalMs);
+  };
+  schedule();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  };
 }
 
 /**

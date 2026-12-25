@@ -73,6 +73,31 @@ are left on the computer: .NET would take the rest without getting enough. The r
 `garbageCollectionHeld: false`. The journal keeps the value for every write (`null` in a drawing with neither). An
 Undo starts no hold of its own.
 
+The plugin ends the hold itself and lets .NET clean up while Civil 3D waits: thirty seconds after the last write, once no
+command and no call is running, or before a drawing is closed. A commit that itself uses more than the 512 MB is not
+covered to its end.
+
+Builds before this left .NET objects behind that each write had made to see what it changed (every item of
+`TransactionManager.GetAllObjects()`). Cleaned up at the wrong moment they reached for objects of the drawing that were
+not theirs. With the builds `3680de4` and `54d790d`, which hold the collection without an end, this happened while Civil
+3D was closing, and it ended with an access violation every time after a write that had opened an object; the saved files
+were whole. With one of these builds save every open drawing before closing Civil 3D.
+
+### A corridor that stops the save
+
+The same left-over objects could damage a new corridor while Civil 3D built it for the first time, at the commit of the
+script that had created it. After that Civil 3D let nobody read the corridor any more (`eAtMaxReaders`), and every save of
+the drawing, also by hand, stopped at the window "Error writing/closing file" and left the file as it was.
+
+The plugin no longer leaves such objects, but a script or an add-in still can. It therefore looks for such a corridor
+before every save and then does not start it: `CIVIL3D.SAVE_FAILED` with "it was not tried" and what to do, `committed: true`,
+`saved: false`. A write that asked for no save has `saveWarning` in its receipt.
+
+The file on disk is whole then, so the safe way out is to close the drawing without saving, open it again and repeat what
+is missing. Erasing the corridor makes the drawing savable, but after a failed save it also took the alignment, the
+profile, the assembly with its subassemblies and all sample lines, and the next save wrote that to the file (2 of 2). The
+receipt lists them in `changes.erased`.
+
 ## Backup copies: reuse and thinning
 
 The plugin keeps a list of the backup copies it made itself (`backup-index.jsonl`) and uses it for two things, so that repeated `backup: true` writes do not fill a folder with full copies:
@@ -153,6 +178,17 @@ A reading that takes more than five seconds is broken off, and `valuesUnread` sa
 ## Journal
 
 The plugin appends one line per write request to a local **journal**, `%LOCALAPPDATA%\Civil3dMcpRoslyn\journal\<year>-<month>.jsonl` (override with `CIVIL3D_MCP_JOURNAL_DIR` in the Civil 3D process): time, Civil 3D session, drawing, description, SHA-256 and size of the code, success or error code, preview, committed, saved, backup path (and whether it was reused, and how many older copies were removed), `DBMOD` before and after, the number of objects added, modified and erased, duration and plugin commit. The line of an [undo](#undoing-the-last-write) names the write it took back (`undoOf`). It never contains the code, the result or an object name. A journal that cannot be written does not change the outcome of the write.
+
+The line is written when the write is over. For a write that never ends, because Civil 3D crashed or was ended while it hung, a small file of its own in the folder `running` of the journal folder holds the line to be written in that case; the write removes it at its end. The next Civil 3D that loads the plugin moves what a vanished process left behind into the journal, with `errorCode: "CIVIL3D.PROCESS_ENDED"`, the time and the `stage` in which the write was last seen, and:
+
+| `stage` | `committed` | `saved` |
+|---|---|---|
+| `RunningScript` | `false` | `false` |
+| `CommittingTransaction`, `UndoingWrite` | `null`: not known | `false` |
+| `SavingDrawing` | `true` | `null`: look at the file |
+| `WaitingForCommandContextCompletion`, `SettlingSave` | as it was | as it was |
+
+What was committed and not saved is lost with the process: the file on disk is what counts.
 
 ## Idempotency key
 

@@ -65,6 +65,8 @@ internal sealed class ExecutionRecord
 
   /// <summary>Why this write must not be undone; null for a normal one.</summary>
   internal string? UndoWarning { get; set; }
+  /// <summary>Why the drawing cannot be saved after this write; null when nothing is known against it.</summary>
+  internal string? SaveWarning { get; set; }
 
   /// <summary>The earlier write this request takes back; null for every other request.</summary>
   internal string? UndoOf { get; set; }
@@ -170,6 +172,7 @@ internal sealed class ExecutionRecord
     };
     if (WriteId != null) receipt["writeId"] = WriteId;
     if (UndoWarning != null) receipt["undoWarning"] = UndoWarning;
+    if (SaveWarning != null) receipt["saveWarning"] = SaveWarning;
     if (BackupPath != null) receipt["backupReused"] = BackupReused;
     if (BackupThinning is { RemovedCount: > 0 }) receipt["backupThinning"] = BackupThinning.ToJson();
     if (SaveSettle != null) receipt["saveSettle"] = SaveSettle.ToJson();

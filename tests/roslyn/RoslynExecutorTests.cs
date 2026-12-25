@@ -50,6 +50,7 @@ var tests = new (string Name, Func<Task> Run)[]
   ("a query may not read section sources; a write may, cached or not", QueryRefusesSectionSourcesAsync),
   ("reads that ended Civil 3D are refused before anything runs", FatalReadsRefusedAsync),
   ("the triangles of a surface are not walked over unasked", UnaskedTrianglesRefusedAsync),
+  ("the quantity report that ends Civil 3D is refused in every call", QuantityReportRefusedAsync),
   ("the query-only guard lets look-alike names through", QueryGuardAllowsLookAlikesAsync),
   ("a change that could outlive the call is refused by how the script was sent", WriteGuardAsync),
   ("scripts are compiled as optimized code and keep their line numbers", OptimizedScriptsAsync),
@@ -811,6 +812,36 @@ static async Task FatalReadsRefusedAsync()
     "the property of another object is allowed");
 }
 
+// It ended Civil 3D in every try, also in a drawing without pay items, so no kind of call may start it.
+static async Task QuantityReportRefusedAsync()
+{
+  var context = Context();
+  foreach (var code in new[]
+  {
+    "Value = 99;\nQTOUtility.GenerateXMLReport(\"report.xml\");",
+    "Value = 99;\nAction<string> report = QTOUtility.GenerateXMLReport;\nreport(\"report.xml\");",
+  })
+  {
+    foreach (var readOnly in new[] { true, false })
+    {
+      try
+      {
+        await RoslynExecutor.ExecuteAsync(code, context, null, readOnly: readOnly);
+      }
+      catch (JsonRpcDispatchException refused)
+      {
+        Assert(refused.Code == "CIVIL3D.SANDBOX_VIOLATION" && refused.Message.Contains("material_quantity_report", StringComparison.Ordinal),
+          $"{code}: {refused.Code} {refused.Message}");
+        continue;
+      }
+      throw new InvalidOperationException($"it was expected to be refused, readOnly {readOnly}: {code}");
+    }
+  }
+  Assert(context.Value == 41, "no statement of a refused script may run");
+  Assert(Equals(await RoslynExecutor.ExecuteAsync("return QTOUtility.Other();", Context(), null, readOnly: true), 7),
+    "the other members of the class are allowed");
+}
+
 // Walking over the triangles of a surface without any ended Civil 3D; asking for their number did not.
 static async Task UnaskedTrianglesRefusedAsync()
 {
@@ -968,6 +999,18 @@ static async Task ApiNotesFoundAsync()
     $"notes in reading order, one per id: {string.Join(", ", ids)}");
   Assert(notes[1].Member == "Autodesk.AutoCAD.ApplicationServices.DocumentCollectionExtension.Open" && notes[1].Line == 3,
     $"an extension method is found under its static class: {notes[1]}");
+
+  // A rebuild after a change of a profile in the same script gets a note of its own; either alone does not.
+  const string changeProfile = "new Autodesk.Civil.DatabaseServices.Profile().PVIs.AddPVI(0, 100);\n";
+  const string rebuild = "new Autodesk.Civil.DatabaseServices.Corridor().Rebuild();\n";
+  async Task<string> IdsAsync(string code)
+    => string.Join(", ", (await RunWithNotesAsync(code + "return 1;")).Notes.Select(note => $"{note.Id}@{note.Line}"));
+  ids = [await IdsAsync(changeProfile), await IdsAsync(rebuild), await IdsAsync(changeProfile + rebuild)];
+  Assert(ids.SequenceEqual(new[]
+    { "", "corridor-rebuild-long@1", "corridor-rebuild-long@2, corridor-rebuild-after-profile-change@2" }),
+    $"the note on a profile change comes only with a rebuild: {string.Join(" | ", ids)}");
+  Assert(await IdsAsync("var open = new Autodesk.AutoCAD.DatabaseServices.TransactionManager().GetAllObjects();\n") == "all-objects-not-owned@1",
+    "objects that nobody lets go get a note");
 }
 
 static async Task ApiNotesSkipLookAlikesAsync()

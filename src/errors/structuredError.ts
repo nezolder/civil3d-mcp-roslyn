@@ -155,6 +155,14 @@ const KNOWN_CIVIL_MESSAGES: ReadonlyArray<readonly [RegExp, string]> = [
  */
 export function pluginErrorHint(code: string, message: string): string | undefined {
   if (code === "CIVIL3D.COMMAND_CONTEXT_TIMEOUT" && message.includes("takes no command until it is closed")) {
+    // Behind a held operation the next call depends on how that one ended.
+    if (message.includes("The operation before it")) {
+      return (
+        "Hint: tell the user now which window it is and what it says; they have to answer it in Civil 3D, do not press " +
+        "its buttons yourself. Queue nothing more. Then find out with action 'status' and a read how the operation " +
+        "before this one ended, before anything is sent again."
+      );
+    }
     return (
       "Hint: nothing was run. Tell the user which window it is and what it asks; they have to answer it in " +
       "Civil 3D, do not press its buttons yourself. Then send the call again once."
@@ -177,10 +185,19 @@ export function pluginErrorHint(code: string, message: string): string | undefin
     );
   }
   if (code === "CIVIL3D.SAVE_FAILED") {
+    if (message.includes("it was not tried")) {
+      return (
+        "Hint: The change is in the open drawing only, and the file is as it was. Write nothing more into this drawing " +
+        "and do not close it before the user has decided: closing it without saving gives up everything since the last save."
+      );
+    }
     const cause = /eFileAccessErr/i.test(message)
       ? " File contention is one possible cause of eFileAccessErr. Inspect Civil's command history for object or write errors." +
-        " After a crash or fatal error an \"error writing/closing file\" dialog can block Civil 3D: ask the user to close it," +
-        " run AUDIT with fixing errors on and save in Civil 3D (Ctrl+S), then read the saved file back."
+        " An \"error writing/closing file\" dialog can block Civil 3D: ask the user to close it. The safe way on is to" +
+        " close the drawing without saving and open it again. In one reported case AUDIT with fixing errors on and a save" +
+        " by hand (Ctrl+S) worked; then compare the saved file with the drawing." +
+        " Do not erase objects to get the save through: after a failed save, erasing a corridor also took its alignment," +
+        " profile, assembly and sample lines."
       : "";
     return (
       "Hint: The in-memory change may be absent from the file. Do not close the drawing or repeat the change." +

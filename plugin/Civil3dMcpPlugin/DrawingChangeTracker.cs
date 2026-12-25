@@ -108,6 +108,11 @@ internal sealed class DrawingChangeTracker : IDisposable
     {
       foreach (AcDbObject opened in _database.TransactionManager.GetAllObjects())
       {
+        // Each item is a second .NET object for one that the transaction has open, and it believes it owns that one.
+        // Cleaned up by .NET at some later time, on a thread of its own, it reached for an object that was not its to
+        // touch. During the commit this left a new corridor that nobody could read or save; at the end of the process
+        // it ended Civil 3D (both seen live, and neither with this line).
+        if (opened != null) GC.SuppressFinalize(opened);
         try
         {
           // Only an object open for write can have been changed here; one

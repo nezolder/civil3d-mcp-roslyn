@@ -131,6 +131,8 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public Exception? CommitException { get; set; }
 
     public Dictionary<ObjectId, DBObject> Objects { get; } = new();
+    /// <summary>What only an open/close transaction fails with; an ordinary one still opens the object, as in Civil 3D.</summary>
+    public Dictionary<ObjectId, string> OpenFailures { get; } = new();
     /// <summary>How each object was opened, with the transactions there were at that moment.</summary>
     public List<string> Opens { get; } = new();
 
@@ -139,6 +141,12 @@ namespace Autodesk.AutoCAD.DatabaseServices
       Interlocked.Increment(ref _startedCount);
       Interlocked.Increment(ref _activeCount);
       return new Transaction(this);
+    }
+
+    public Transaction StartOpenCloseTransaction()
+    {
+      Interlocked.Increment(ref _activeCount);
+      return new Transaction(this) { OpenClose = true };
     }
 
     internal void RecordCommit() => Interlocked.Increment(ref _committedCount);
@@ -150,6 +158,8 @@ namespace Autodesk.AutoCAD.DatabaseServices
     private TransactionManager? _owner;
     private bool _committed;
 
+    internal bool OpenClose { get; init; }
+
     internal Transaction(TransactionManager owner)
     {
       _owner = owner;
@@ -159,6 +169,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public DBObject GetObject(ObjectId id, OpenMode mode)
     {
       _owner!.Opens.Add($"{mode}, {_owner.ActiveCount} open, {_owner.CommittedCount} committed");
+      if (OpenClose && _owner.OpenFailures.TryGetValue(id, out var failure)) throw new InvalidOperationException(failure);
       return _owner.Objects.TryGetValue(id, out var found) ? found : throw new InvalidOperationException("eWasErased");
     }
 

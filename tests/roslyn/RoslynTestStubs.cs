@@ -43,6 +43,7 @@ namespace Autodesk.Civil.Settings { public class SettingsStub { } }
 
 namespace Autodesk.AutoCAD.DatabaseServices
 {
+  public class TransactionManager { public List<object> GetAllObjects() => new(); }
   public readonly record struct Extents2d(
     Autodesk.AutoCAD.Geometry.Point2d MinPoint, Autodesk.AutoCAD.Geometry.Point2d MaxPoint);
   public readonly record struct Extents3d(
@@ -125,6 +126,9 @@ namespace Autodesk.Civil.DatabaseServices
     public int Count { get; private set; }
     public void AddPVI(double station, double elevation) => Count++;
   }
+
+  public class Corridor : Feature { public void Rebuild() { } }
+  public static class QTOUtility { public static void GenerateXMLReport(string path) { } public static int Other() => 7; }
 
   // Stands in for the real group, whose section source list needs write access.
   public class SampleLineGroup : Entity

@@ -21,6 +21,14 @@ internal static class ApiNotes
 
   internal const int MaxNotesPerScript = 8;
 
+  private static readonly Note AllObjects = new(
+    "all-objects-not-owned",
+    "live",
+    "Every item of GetAllObjects() is a new .NET object that believes it owns the object of the drawing. Left to the " +
+      "garbage collector it damaged a corridor that was being built and ended Civil 3D when it was closed. Call " +
+      "GC.SuppressFinalize(item) on every item first and never dispose one, or keep the objects you opened yourself.",
+    null);
+
   private static readonly Dictionary<(string Type, string Member), Note> Notes = new()
   {
     [("Autodesk.Civil.DatabaseServices.AppliedSubassembly", "Parameters")] = new(
@@ -50,13 +58,15 @@ internal static class ApiNotes
         "closed with a fatal eNotOpenForWrite.",
       "civil"),
     [("Autodesk.Civil.DatabaseServices.Corridor", "Rebuild")] = new(
-      "corridor-rebuild-long",
+      RebuildNoteId,
       "field",
       "A corridor rebuild can take long and Civil 3D updates its dependents after the command. Rebuild one corridor " +
         "per call, nothing else heavy in the same call; afterwards check targets (recipe corridor_target_audit). " +
         "Civil 3D then rebuilds corridors with RebuildAutomatic itself and has crashed there in a large model: use " +
         "recipe rebuild_corridors, or end the script as the guide shows under \"Changing baselines and regions\".",
       "corridors"),
+    [("Autodesk.AutoCAD.DatabaseServices.TransactionManager", "GetAllObjects")] = AllObjects,
+    [("Autodesk.AutoCAD.DatabaseServices.Transaction", "GetAllObjects")] = AllObjects,
     [("Autodesk.Civil.DatabaseServices.Assembly", "AddSubassembly")] = new(
       "assembly-add-subassembly",
       "field",
@@ -105,6 +115,24 @@ internal static class ApiNotes
       "drawing"),
   };
 
+  private const string RebuildNoteId = "corridor-rebuild-long";
+
+  /// <summary>Shown beside the note of Corridor.Rebuild when the script also works on the geometry of a profile.</summary>
+  private static readonly Note RebuildAfterProfileChange = new(
+    "corridor-rebuild-after-profile-change",
+    "live",
+    "When this script changes a profile before Rebuild: a corridor made in this Civil 3D session was then built with " +
+      "the old heights, without an error. Rebuild it in the next call (recipe rebuild_corridors); that build was right " +
+      "every time.",
+    "corridors");
+  private static readonly HashSet<string> ProfileGeometryTypes = new(StringComparer.Ordinal)
+  {
+    "Autodesk.Civil.DatabaseServices.ProfilePVI",
+    "Autodesk.Civil.DatabaseServices.ProfilePVICollection",
+    "Autodesk.Civil.DatabaseServices.ProfileEntity",
+    "Autodesk.Civil.DatabaseServices.ProfileEntityCollection",
+  };
+
   /// <summary>Every noted member, for the check against the Civil 3D 2025 metadata.</summary>
   internal static IEnumerable<(string Type, string Member)> NotedMembers => Notes.Keys;
 
@@ -123,6 +151,7 @@ internal static class ApiNotes
       if (!MemberNames.Any(name => code.Contains(name, StringComparison.Ordinal))) return Array.Empty<ApiNote>();
       var found = new List<ApiNote>();
       var seen = new HashSet<string>(StringComparer.Ordinal);
+      var changesProfile = false;
       foreach (var (symbol, use) in ScriptSandbox.ResolvedSymbols(compilation))
       {
         if (symbol is not (IMethodSymbol or IPropertySymbol) || symbol.ContainingType is null) continue;
@@ -131,11 +160,17 @@ internal static class ApiNotes
         for (var owner = member.ContainingType; owner is not null; owner = owner.BaseType)
         {
           var ownerName = ScriptSandbox.FullName(owner);
+          changesProfile |= ProfileGeometryTypes.Contains(ownerName);
           if (!Notes.TryGetValue((ownerName, member.Name), out var note)) continue;
           if (seen.Add(note.Id)) found.Add(new ApiNote(note.Id, ownerName + "." + member.Name, use.Line, note.Source, note.Text, note.Topic));
           break;
         }
         if (found.Count >= MaxNotesPerScript) break;
+      }
+      if (changesProfile && found.FindIndex(note => note.Id == RebuildNoteId) is var at and >= 0)
+      {
+        var (id, source, text, topic) = RebuildAfterProfileChange;
+        found.Insert(at + 1, new ApiNote(id, found[at].Member, found[at].Line, source, text, topic));
       }
       return found;
     }

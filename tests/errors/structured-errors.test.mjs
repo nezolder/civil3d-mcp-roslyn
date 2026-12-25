@@ -194,6 +194,18 @@ test("known Civil 3D situations add a hint to the plugin message", () => {
   assert.doesNotMatch(dialog.message, /Civil 3D was busy/);
   assert.equal(dialog.outcome, "not_started");
 
+  // A call behind an operation that a window holds: the next step is that operation, not a second try.
+  const behind = civil3dErrorFromPlugin({
+    code: "CIVIL3D.COMMAND_CONTEXT_TIMEOUT",
+    message: "This call did not run. The operation before it (stage SavingDrawing, running for 96 s) is held: Civil 3D shows " +
+      "the window \"Message\" (text: Error writing file.; buttons: OK) and takes no command until it is closed. " +
+      "How that operation ends is not known yet; do not repeat it.",
+  });
+  assert.match(behind.message, /Queue nothing more/);
+  assert.match(behind.message, /how the operation before this one ended/);
+  assert.doesNotMatch(behind.message, /send the call again once/);
+  assert.equal(behind.outcome, "not_started");
+
   const released = civil3dErrorFromPlugin({
     code: "CIVIL3D.COMMAND_CONTEXT_TIMEOUT",
     message: "The waiting request was released in Civil 3D with C3DMCPRESET before it started; the script did not run.",
@@ -218,6 +230,14 @@ test("known Civil 3D situations add a hint to the plugin message", () => {
   assert.match(readers.message, /Hint: eAtMaxReaders/);
   assert.match(readers.message, /do not resend the write/);
   assert.match(readers.message, /loaded_addins/);
+
+  const untried = civil3dErrorFromPlugin({
+    code: "CIVIL3D.SAVE_FAILED",
+    message: "Drawing changes were committed in memory, but saving the active drawing failed: it was not tried. " +
+      "Civil 3D lets nobody read corridor 5A1 (handle) any more (eAtMaxReaders)",
+  });
+  assert.match(untried.message, /the file is as it was/);
+  assert.doesNotMatch(untried.message, /arranging a save|command history/);
 
   const otherSave = civil3dErrorFromPlugin({
     code: "CIVIL3D.SAVE_FAILED",
