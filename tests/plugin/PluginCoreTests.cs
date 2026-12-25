@@ -82,7 +82,7 @@ internal static partial class PluginCoreTests
       ("health and the start timeout name the window or the question that holds Civil 3D", BlockingWindowInRepliesAsync),
       ("explicit rejection prevents commit, save, switch and key consumption", RejectWriteAsync),
       ("keyed write status outside the Civil queue", KeyedWriteStatusAsync),
-      ("the garbage collection is held for corridors that rebuild after a write", CollectionHoldAsync),
+      ("the garbage collection is held for what Civil 3D builds after a write", CollectionHoldAsync),
       ("failed listener start does not report running", FailedListenerStartDoesNotReportRunningAsync),
       ("listener fallback publishes and removes a per-instance endpoint", EndpointRegistrationLifecycleAsync),
       ("a new session removes endpoint records of processes that are gone", StaleEndpointRecordsAsync),

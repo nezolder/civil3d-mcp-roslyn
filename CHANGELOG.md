@@ -10,6 +10,22 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-25 · The collection is also held in a drawing without an automatic corridor
+
+The entry below held it only where a corridor rebuilds automatically. The same night another Civil 3D ended in the same
+function and at the same place in .NET without one: a script had imported three Subassembly Composer parts and set
+their parameters, had ended, and the drawing was saved.
+
+- **One subassembly in the drawing is enough now.** The plugin holds the collection at the end of every script that can
+  write in a drawing with a subassembly or an automatic corridor.
+- Part `hold` of `scripts/live-checks/automatic-corridors.mjs` expects that.
+
+**Evidence boundaries.** The function and the place of that crash were read from the Windows event log; how it came about is
+reported from that work. Live on 2025.2.6 with server and plugin `54d790d`
+([record](docs/validation/collection-hold-subassemblies-54d790d-2026-12-25.md)): held from the first subassembly on, without an
+automatic corridor; 16 more writes on copies of the large model without a crash; the smoke test. Not known: whether the
+hold prevents this crash, which was seen once and not repeated.
+
 ## 2026-12-25 · The plugin holds the garbage collection after every write
 
 Follows the entry below. There six recipes held the collection at their end and own code had to do it itself, although
@@ -29,7 +45,8 @@ nine calls in ten carry own code.
 after a query or without an automatic corridor; 32 writes on copies of a large model in 4 new sessions without a crash;
 the smoke test. Offline only: a computer short of memory, and the memory behaviour of .NET in a small program of its own.
 Not covered: a drawing without an automatic corridor, where a crash of the same kind was reported the same night after a
-script had set subassembly parameters, and a rebuild that the script itself calls. Not known: other models, long sessions, the time after an Undo.
+script had set subassembly parameters, and a rebuild that the script itself calls. Not known: other models, long
+sessions, the time after an Undo.
 
 ## 2026-12-25 · What a month of daily work asked for, and corridors rebuilt after a write
 

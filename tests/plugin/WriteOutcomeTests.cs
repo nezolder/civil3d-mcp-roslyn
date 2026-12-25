@@ -74,7 +74,16 @@ internal static partial class PluginCoreTests
       Assert(CollectionHold.Begin() && Held(), "a hold that is still there starts anew");
       Release();
 
-      // Without such a corridor nothing is held; one that cannot be read counts as such. A query does not even look.
+      // A subassembly is enough, also without a corridor: Civil 3D builds it for its assembly.
+      ResetEnvironment();
+      ClearSafetyFiles();
+      Corridors(manual);
+      Autodesk.Civil.ApplicationServices.CivilApplication.ActiveDocument!.SubassemblyCollection.Add(new(new(0x600)));
+      AssertResult(await SendAsync(CreateGuardedWriteRequest("hold-part", "body")), "ok");
+      Assert(JsonNode.Parse(ReadJournalLines().Single())!["garbageCollectionHeld"]!.GetValue<bool>(), "held for a subassembly");
+      Release();
+
+      // Without either nothing is held; a corridor that cannot be read counts as such. A query does not even look.
       foreach (var unreadable in new[] { false, true })
       {
         ResetEnvironment();

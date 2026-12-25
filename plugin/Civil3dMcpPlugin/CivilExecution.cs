@@ -131,8 +131,8 @@ public static class CivilExecution
                     finally
                     {
                       // Also when the script failed or is only previewed: it may
-                      // have changed what a corridor depends on by then.
-                      if (writeRecord != null && AutomaticCorridors.Exist(civilDoc, transaction))
+                      // have changed what a corridor or a subassembly depends on by then.
+                      if (writeRecord != null && SubassemblyBuilds.CanFollow(civilDoc, transaction))
                       {
                         writeRecord.CollectionHeld = CollectionHold.Begin();
                       }

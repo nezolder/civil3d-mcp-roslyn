@@ -16,7 +16,7 @@
 //      dynamic feature line, the second hits its surface, the third has nothing to do with it. After each
 //      recipe the first two have followed and none is out of date, also after a failed and an undone call
 //   H  hold: the plugin holds the collection after own code that writes, is previewed or fails, not after
-//      a query, and not when no corridor rebuilds automatically (skipped when others in the drawing do)
+//      a query; also when no corridor rebuilds automatically, because the drawing has subassemblies
 //   O  order: a corridor whose regions are not listed by station is built anew
 import { ID, parseArguments, runCheck, same, STAMP } from "./harness.mjs";
 
@@ -225,12 +225,12 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
       seen.queried = await held();
       return [failed.ok && same(seen, { written: true, previewed: true, failed: true, queried: false }), seen];
     });
-    await live.step("H2 not held when no corridor rebuilds automatically", async () => {
+    await live.step("H2 held for the subassemblies too, when no corridor rebuilds automatically", async () => {
       const off = await others(false);
       const without = await held();
       await others(true);
       const again = await held();
-      return [off.own === 3 && again && (off.others > 0 || !without), { ...off, without, again }];
+      return [off.own === 3 && without && again, { ...off, without, again }];
     });
   }
 

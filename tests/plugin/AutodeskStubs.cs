@@ -522,6 +522,7 @@ namespace Autodesk.Civil.ApplicationServices
   public sealed class CivilDocument
   {
     public List<Autodesk.AutoCAD.DatabaseServices.ObjectId> CorridorCollection { get; } = new();
+    public List<Autodesk.AutoCAD.DatabaseServices.ObjectId> SubassemblyCollection { get; } = new();
   }
 
   public static class CivilApplication
