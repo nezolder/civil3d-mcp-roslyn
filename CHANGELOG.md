@@ -38,8 +38,10 @@ Found by repeating four faults that were reported from work with Subassembly Com
 - The usage guide says why a write after an IFC export is refused (the first export writes into the drawing) and what
   settles it.
 
-**Evidence boundaries.** The live checks of this build are not finished; this entry will name their record. Live with
-`54d790d`: every fault repeated, and the cause shown outside the plugin by playing its steps one by one.
+**Evidence boundaries.** Live on 2025.2.6 ([record](docs/validation/left-over-objects-24d675b-2026-12-25.md)): every fault
+repeated with `54d790d`; the cause shown outside the plugin by playing its steps one by one; with the fixed build a new
+corridor saved in 6 of 6 runs, no crash when Civil 3D was closed, and the other points above as described. The old heights
+come from Civil 3D itself. Not known: whether the crashes of the large model that led to the hold had the same cause.
 
 ## 2026-12-25 · The collection is also held in a drawing without an automatic corridor
 
