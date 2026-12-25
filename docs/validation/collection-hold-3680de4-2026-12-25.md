@@ -44,11 +44,13 @@ Each session was a new Civil 3D on a new copy. No script held anything itself.
 
 ## Not proven
 
+- A drawing whose corridors all rebuild on request only. The plugin holds nothing there, and that is too narrow: the
+  same night another Civil 3D on this computer, with the earlier plugin, ended in the same function and at the same place
+  in .NET, while it built a Subassembly Composer part. Reported from that work, not repeated here: the drawing had one
+  corridor, not automatic, and the script, which had imported the parts and set their parameters, had already ended and
+  the drawing was saved.
 - A rebuild that the script itself calls. The hold starts when the script ends, so a collection can still fall into
-  such a rebuild. It did in this series, without a crash. The same night another Civil 3D on this computer, with the
-  earlier plugin, ended at the same place in .NET while it built a Subassembly Composer part in a small drawing; whether
-  the script was still running then is not known.
-- A drawing whose corridors all rebuild on request only: the plugin holds nothing there.
+  such a rebuild. It did in this series, without a crash.
 - A computer short of memory, where the plugin holds nothing (`garbageCollectionHeld: false`): offline only.
 - Other models and subassemblies, long working sessions, several Civil 3D at once.
 - The time after an Undo, which starts no hold of its own.

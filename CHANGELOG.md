@@ -28,7 +28,8 @@ nine calls in ten carry own code.
 ([record](docs/validation/collection-hold-3680de4-2026-12-25.md)): held after own code that wrote, was previewed or failed, not
 after a query or without an automatic corridor; 32 writes on copies of a large model in 4 new sessions without a crash;
 the smoke test. Offline only: a computer short of memory, and the memory behaviour of .NET in a small program of its own.
-Not covered: a rebuild that the script itself calls. Not known: other models, long sessions, the time after an Undo.
+Not covered: a drawing without an automatic corridor, where a crash of the same kind was reported the same night after a
+script had set subassembly parameters, and a rebuild that the script itself calls. Not known: other models, long sessions, the time after an Undo.
 
 ## 2026-12-25 · What a month of daily work asked for, and corridors rebuilt after a write
 
