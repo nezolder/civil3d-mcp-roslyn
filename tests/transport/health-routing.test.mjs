@@ -395,9 +395,17 @@ test("a save that a window holds ends the wait early, and only that", async () =
     const error = await captureError(withApplicationConnection(wait(20_000), { saveWatchIntervalMs: 15 }));
     assert.equal(error.code, "CIVIL3D.COMMAND_TIMEOUT");
     assert.equal(error.outcome, "unknown");
-    assert.match(error.message, /^Stopped waiting after \d+ s: Civil 3D is stopped by "Message" \(text: Error writing file\.; buttons: OK\) in the middle of the save\./);
+    assert.match(error.message, /^Stopped waiting after \d+ s: Civil 3D is stopped by "Message" \(text: Error writing file\.; buttons: OK\) in the middle of the save\. The change is then committed/);
     assert.equal(error.message.match(/is stopped by/g).length, 1, "the window is named once");
     assert.equal(scriptCalls(plugin), 1);
+  });
+
+  // With another call waiting the held save can be that of another write; nothing is said about this one's commit.
+  await withInstances([{ ...instance, health: { ...saving, blockingWindow: window, queueDepth: 1 } }], async () => {
+    const error = await captureError(withApplicationConnection(wait(20_000), { saveWatchIntervalMs: 15 }));
+    assert.equal(error.outcome, "unknown");
+    assert.match(error.message, /this can be the save of another write, and this one may not have run at all/);
+    assert.doesNotMatch(error.message, /committed/);
   });
 
   // A running script, a window that need not be the cause, or no window: the call waits as before.

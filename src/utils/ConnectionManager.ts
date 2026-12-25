@@ -297,7 +297,13 @@ function watchForHeldSave(
         new HeldSaveError(
           "CIVIL3D.COMMAND_TIMEOUT",
           `Stopped waiting after ${Math.round((Date.now() - startedAt) / 1000)} s: Civil 3D ${held} in the middle of the ` +
-            "save. The change is then committed in the open drawing, but the file may be without it. " + ANSWER_IN_CIVIL3D,
+            "save. " +
+            // The health reply names no caller. Only with nobody waiting is the save certainly that of this call; an
+            // older plugin lets a queued call wait behind the held one without a word.
+            (health?.queueDepth === 0
+              ? "The change is then committed in the open drawing, but the file may be without it. "
+              : "More than one call is under way: this can be the save of another write, and this one may not have run at all. ") +
+            ANSWER_IN_CIVIL3D,
           "timeout",
           "transport",
           "unknown"
