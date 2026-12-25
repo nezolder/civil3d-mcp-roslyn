@@ -6,11 +6,12 @@ namespace Civil3DMcpPlugin;
 /// <summary>
 /// Finds what would stop a save at an error window before the save is tried.
 ///
-/// Seen live: a script created a corridor in a Civil 3D that had built none of
-/// its subassemblies yet, and did not build it. After the commit nobody could
-/// open that corridor any more (eAtMaxReaders), and every save of the drawing,
-/// also by hand, stopped at "Error writing/closing file". Nothing but taking
-/// the corridor out of the drawing helped.
+/// Seen live: a corridor was damaged while Civil 3D built it at the commit.
+/// After that nobody could open it any more (eAtMaxReaders), and every save of
+/// the drawing, also by hand, stopped at "Error writing/closing file" until the
+/// corridor was erased. The plugin's own cause of this is gone (see
+/// <see cref="DrawingChangeTracker.BeforeTransactionEnds"/>); a script or an
+/// add-in can still have one.
 /// </summary>
 internal static class SaveObstacle
 {
@@ -29,9 +30,9 @@ internal static class SaveObstacle
       }
       if (locked == null) return null;
       return $"Civil 3D lets nobody read corridor {string.Join(", ", locked)} (handle) any more ({LockedForReading}), and a save, " +
-        "also by hand, would stop at an error window and leave the file as it was. This comes from creating a corridor " +
-        "without building it. Take that write back with undoWriteId or erase the corridor, then create it again and call " +
-        "its Rebuild() at the end of the same script.";
+        "also by hand, would stop at an error window and leave the file as it was. Opened for write it can still be erased, " +
+        "and then the drawing can be saved. Tell the user, erase it if they agree, save, and create it again with its " +
+        "Rebuild() at the end of the same script.";
     }
     catch (System.Exception)
     {

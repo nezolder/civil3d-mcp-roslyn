@@ -74,20 +74,25 @@ are left on the computer: .NET would take the rest without getting enough. The r
 Undo starts no hold of its own.
 
 The plugin ends the hold itself and lets .NET clean up while Civil 3D waits: thirty seconds after the last write, once no
-command and no call is running, or before a drawing is closed. Build `54d790d` and `3680de4` left that to .NET. The
-clean-up then came while Civil 3D was closing, and Civil 3D ended with an access violation in 8 of 8 closings after a
-write; the saved files were whole. With one of these builds save every open drawing before closing Civil 3D.
+command and no call is running, or before a drawing is closed. A commit that itself uses more than the 512 MB is not
+covered to its end.
 
-### A new corridor that stops the save
+Builds before this left .NET objects behind that each write had made to see what it changed (every item of
+`TransactionManager.GetAllObjects()`). Cleaned up at the wrong moment they reached for objects of the drawing that were
+not theirs. With the builds `3680de4` and `54d790d`, which hold the collection without an end, this happened while Civil
+3D was closing, and it ended with an access violation every time after a write that had opened an object; the saved files
+were whole. With one of these builds save every open drawing before closing Civil 3D.
 
-A corridor that a script creates without building it can be left in a state in which Civil 3D lets nobody read it any
-more (`eAtMaxReaders`). Every save of the drawing then stops at the window "Error writing/closing file", also a save by
-hand, and the file stays as it was. It came up in a freshly started Civil 3D, with subassemblies made in Subassembly
-Composer that were loaded from the drawing file and not built yet. `Rebuild()` at the end of the script that creates the
-corridor prevents it.
+### A corridor that stops the save
 
-The plugin looks for such a corridor before every save and then does not start it: `CIVIL3D.SAVE_FAILED` with "it was not
-tried" and what to do, `committed: true`, `saved: false`. A write that asked for no save has `saveWarning` in its receipt.
+The same left-over objects could damage a new corridor while Civil 3D built it for the first time, at the commit of the
+script that had created it. After that Civil 3D let nobody read the corridor any more (`eAtMaxReaders`), and every save of
+the drawing, also by hand, stopped at the window "Error writing/closing file" and left the file as it was.
+
+The plugin no longer leaves such objects, but a script or an add-in still can. It therefore looks for such a corridor
+before every save and then does not start it: `CIVIL3D.SAVE_FAILED` with "it was not tried" and what to do, `committed: true`,
+`saved: false`. A write that asked for no save has `saveWarning` in its receipt. Erasing the corridor made the drawing
+savable again.
 
 ## Backup copies: reuse and thinning
 

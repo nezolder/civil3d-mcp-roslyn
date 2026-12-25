@@ -21,6 +21,14 @@ internal static class ApiNotes
 
   internal const int MaxNotesPerScript = 8;
 
+  private static readonly Note AllObjects = new(
+    "all-objects-not-owned",
+    "live",
+    "Every item of GetAllObjects() is a new .NET object that believes it owns the object of the drawing. Left to the " +
+      "garbage collector it damaged a corridor that was being built and ended Civil 3D when it was closed. Call " +
+      "GC.SuppressFinalize(item) on every item first and never dispose one, or keep the objects you opened yourself.",
+    null);
+
   private static readonly Dictionary<(string Type, string Member), Note> Notes = new()
   {
     [("Autodesk.Civil.DatabaseServices.AppliedSubassembly", "Parameters")] = new(
@@ -57,13 +65,8 @@ internal static class ApiNotes
         "Civil 3D then rebuilds corridors with RebuildAutomatic itself and has crashed there in a large model: use " +
         "recipe rebuild_corridors, or end the script as the guide shows under \"Changing baselines and regions\".",
       "corridors"),
-    [("Autodesk.Civil.DatabaseServices.CorridorCollection", "Add")] = new(
-      BuildNewCorridorNoteId,
-      "live",
-      "Call Rebuild() on a new corridor at the end of the script that creates it. Left unbuilt in a freshly started " +
-        "Civil 3D, a corridor from Subassembly Composer parts could not be opened any more and the drawing could not be " +
-        "saved, not even by hand.",
-      "corridors"),
+    [("Autodesk.AutoCAD.DatabaseServices.TransactionManager", "GetAllObjects")] = AllObjects,
+    [("Autodesk.AutoCAD.DatabaseServices.Transaction", "GetAllObjects")] = AllObjects,
     [("Autodesk.Civil.DatabaseServices.Assembly", "AddSubassembly")] = new(
       "assembly-add-subassembly",
       "field",
@@ -113,8 +116,6 @@ internal static class ApiNotes
   };
 
   private const string RebuildNoteId = "corridor-rebuild-long";
-  /// <summary>Left out when the script calls Rebuild, which is what it asks for.</summary>
-  private const string BuildNewCorridorNoteId = "corridor-build-in-same-call";
 
   /// <summary>Shown beside the note of Corridor.Rebuild when the script also works on the geometry of a profile.</summary>
   private static readonly Note RebuildAfterProfileChange = new(
@@ -166,7 +167,6 @@ internal static class ApiNotes
         }
         if (found.Count >= MaxNotesPerScript) break;
       }
-      if (found.Any(note => note.Id == RebuildNoteId)) found.RemoveAll(note => note.Id == BuildNewCorridorNoteId);
       if (changesProfile && found.FindIndex(note => note.Id == RebuildNoteId) is var at and >= 0)
       {
         var (id, source, text, topic) = RebuildAfterProfileChange;

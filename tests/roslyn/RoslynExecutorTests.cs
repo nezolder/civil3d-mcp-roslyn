@@ -1009,12 +1009,8 @@ static async Task ApiNotesFoundAsync()
   Assert(ids.SequenceEqual(new[]
     { "", "corridor-rebuild-long@1", "corridor-rebuild-long@2, corridor-rebuild-after-profile-change@2" }),
     $"the note on a profile change comes only with a rebuild: {string.Join(" | ", ids)}");
-
-  // A new corridor asks to be built, unless the script does so.
-  const string create = "new Autodesk.Civil.DatabaseServices.CorridorCollection().Add(\"C\");\n";
-  ids = [await IdsAsync(create), await IdsAsync(create + rebuild)];
-  Assert(ids.SequenceEqual(new[] { "corridor-build-in-same-call@1", "corridor-rebuild-long@2" }),
-    $"the note on a new corridor goes away with the rebuild: {string.Join(" | ", ids)}");
+  Assert(await IdsAsync("var open = new Autodesk.AutoCAD.DatabaseServices.TransactionManager().GetAllObjects();\n") == "all-objects-not-owned@1",
+    "objects that nobody lets go get a note");
 }
 
 static async Task ApiNotesSkipLookAlikesAsync()

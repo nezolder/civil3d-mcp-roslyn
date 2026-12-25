@@ -31,7 +31,7 @@ assistant's own just did. It refuses nothing, names a recipe at most once in two
 recipe run by name. The server finds them by a few API members in the script text (`src/tools/recipeHints.ts`).
 
 A save that is known to stop at an error window is not started; the answer is `CIVIL3D.SAVE_FAILED` with the words
-"it was not tried" ([when](WRITE_SAFETY.md#a-new-corridor-that-stops-the-save)).
+"it was not tried" ([when](WRITE_SAFETY.md#a-corridor-that-stops-the-save)).
 
 ## Time limit and cancelling
 

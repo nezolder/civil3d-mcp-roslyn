@@ -119,7 +119,7 @@ internal static partial class PluginCoreTests
   }
 
   /// <summary>
-  /// A new corridor that nobody can read any more stops every save at an error window, so the save is not tried,
+  /// A corridor that nobody can read any more stops every save at an error window, so the save is not tried,
   /// and a write that asked for none says that the next one would fail.
   /// </summary>
   private static async Task UnsavableCorridorAsync()

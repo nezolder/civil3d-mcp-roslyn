@@ -513,9 +513,8 @@ by this repository's own tests.
   boundary from the neighbour's exact value (`startRaw`, `endRaw`). Then run
   `corridor_region_inventory` and check its findings: `REGION_ORDER`, `INEXACT_BOUNDARY`,
   `ZERO_LENGTH_REGION` (a leftover of 0.0005 is accepted) and `DUPLICATE_BASELINE`.
-- Call `Rebuild()` on a corridor you create, at the end of the same script. Left unbuilt in a freshly
-  started Civil 3D it could not be read any more, and no save worked (`saveWarning`): undo that
-  write or erase the corridor, then create it again.
+- `saveWarning` in a receipt, or a save that "was not tried", names a corridor that nobody can read
+  any more; no save works, also by hand. Erase it, save, create it again with `Rebuild()` in one script.
 - A script that changes a profile and then calls `Rebuild()` built a corridor made in the same
   session with the old heights, without an error. Rebuild it in the next call.
 - After a write that builds a corridor or edits its profile, Civil 3D itself rebuilds corridors

@@ -209,7 +209,7 @@ ObjectEventHandler note = (sender, change) =>
 };
 Database.ObjectModified += note;
 try { corridor.Rebuild(); } finally { Database.ObjectModified -= note; }
-var open = Transaction.GetAllObjects().Cast<DBObject>().Where(o => o is Autodesk.Civil.DatabaseServices.Surface && o.IsWriteEnabled).Select(o => new { o.Handle, o.IsModified }).Select(o => o.Handle + (o.IsModified ? " modified" : "")).ToList();
+var open = Transaction.GetAllObjects().Cast<DBObject>().Select(o => { GC.SuppressFinalize(o); return o; }).Where(o => o is Autodesk.Civil.DatabaseServices.Surface && o.IsWriteEnabled).Select(o => new { o.Handle, o.IsModified }).Select(o => o.Handle + (o.IsModified ? " modified" : "")).ToList();
 return new { raised = raised.Select(p => new { surface = ((Autodesk.Civil.DatabaseServices.Surface)Transaction.GetObject(p.Key, OpenMode.ForRead)).Name, times = p.Value, corridor = owners.TryGetValue(p.Key, out var owner) ? owner : null }).ToList(),
     open, kinds, own = owners.Where(p => p.Value.StartsWith("$corridor", StringComparison.OrdinalIgnoreCase)).Select(p => p.Key.Handle + ": " + p.Value).ToList() };`],
   userUndo: ["query", 'Document.SendStringToExecute("_.U ", true, false, false); return true;'],

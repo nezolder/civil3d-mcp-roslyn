@@ -277,7 +277,7 @@ internal static partial class PluginCoreTests
       Assert(undo["complete"]!.GetValue<bool>() == complete && answer["result"]!["undone"]!.GetValue<bool>() == complete
         && (undo["valuesSetBack"]?.GetValue<int>() ?? 0) == setBack && (undo["notRestored"]?.AsArray().Count ?? 0) == left
         && (undo["valuesUnread"] != null) == unread && undo["reverted"]!.GetValue<int>() == 1, $"what stays is named, got {undo.ToJsonString()}");
-      Assert(KeptValueReader.Calls.SequenceEqual(["read CorridorRegions, transactions 0", "set back CorridorRegions, transactions 0, locks 1"]),
+      Assert(KeptValueReader.Calls.SequenceEqual(["read CorridorRegions, transactions 1", "set back CorridorRegions, transactions 0, locks 1"]),
         $"read before the script and set back after the Undo, got {string.Join("; ", KeptValueReader.Calls)}");
       if (left == 0 || setBack == 0) continue;
       Assert(undo["notRestored"]![0]!.ToJsonString() == """
@@ -322,7 +322,7 @@ internal static partial class PluginCoreTests
       var left = ReferenceEquals(now, changed);
       Assert((receipt["valuesSetBack"] != null) == !left && (receipt["notRestored"] != null) == left
         && receipt["changes"]!["rolledBack"]!.GetValue<bool>() == !left, $"a rollback says what stayed, got {receipt.ToJsonString()}");
-      Assert(KeptValueReader.Calls.SequenceEqual(["read CorridorRegions, transactions 0", "set back CorridorRegions, transactions 0, locks 1"]),
+      Assert(KeptValueReader.Calls.SequenceEqual(["read CorridorRegions, transactions 1", "set back CorridorRegions, transactions 0, locks 1"]),
         $"set back after the transaction is gone and under the lock, got {string.Join("; ", KeptValueReader.Calls)}");
     }
 

@@ -73,8 +73,6 @@ internal sealed class ExecutionRecord
   /// <summary>What the Undo did; null when none ran.</summary>
   internal UndoReport? Undo { get; set; }
 
-  /// <summary>Which values Civil 3D would not take back the script may change.</summary>
-  internal KeptKinds KindsToKeep { get; set; }
   /// <summary>What Civil 3D would not take back of this call, as it was before it; null when the script changes none of it.</summary>
   internal KeptValues? KeptBefore { get; set; }
   /// <summary>What became of it after a preview or a failed script; null when it was not looked at.</summary>
