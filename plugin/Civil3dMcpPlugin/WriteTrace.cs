@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -23,6 +24,9 @@ internal sealed class WriteTrace : IDisposable
   private const string FolderName = "running";
   private const int MaxFileBytes = 16_384;
   private const int MaxFilesToInspect = 64;
+  /// <summary>Files of ended writes that could not be deleted yet; left there they would be taken for a write that never ended.</summary>
+  private static readonly ConcurrentQueue<string> Undeleted = new();
+  private static int _count;
 
   private readonly ExecutionRecord _record;
   private readonly string _path;
@@ -36,11 +40,16 @@ internal sealed class WriteTrace : IDisposable
 
   internal static string ResolveDirectory() => Path.Combine(WriteJournal.ResolveDirectory(), FolderName);
 
-  /// <summary>Follows one write through its stages. Only one runs at a time, so one file per session is enough.</summary>
+  /// <summary>
+  /// Follows one write through its stages. Each has a file of its own: the next write can already run while the reply
+  /// and the journal line of this one are still being made, and only after them is its file deleted.
+  /// </summary>
   internal static WriteTrace? Follow(ExecutionRecord? record, OperationProgress progress)
   {
     if (record is not { IsWrite: true }) return null;
-    var trace = new WriteTrace(record, Path.Combine(ResolveDirectory(), PluginRuntime.InstanceId + ".json"));
+    for (var left = Undeleted.Count; left > 0 && Undeleted.TryDequeue(out var path); left--) Delete(path);
+    var number = Interlocked.Increment(ref _count).ToString(CultureInfo.InvariantCulture);
+    var trace = new WriteTrace(record, Path.Combine(ResolveDirectory(), $"{PluginRuntime.InstanceId}.{number}.json"));
     progress.StageReached = trace.Reached;
     return trace;
   }
@@ -94,11 +103,16 @@ internal sealed class WriteTrace : IDisposable
   /// <summary>The write is over and has its journal line.</summary>
   public void Dispose()
   {
-    if (!_written) return;
-    try { File.Delete(_path); }
+    if (_written) Delete(_path);
+  }
+
+  private static void Delete(string path)
+  {
+    try { File.Delete(path); }
     catch (Exception)
     {
-      // The next write of this session overwrites it.
+      // Tried again at the next write.
+      Undeleted.Enqueue(path);
     }
   }
 
@@ -149,7 +163,16 @@ internal sealed class WriteTrace : IDisposable
       // Two sessions can start at once: the one that gets the file writes the line.
       var taken = $"{path}.{PluginRuntime.InstanceId}.taken";
       File.Move(path, taken);
-      WriteJournal.AppendLine(line, lastSeenUtc);
+      try
+      {
+        WriteJournal.AppendLine(line, lastSeenUtc);
+      }
+      catch (Exception)
+      {
+        // The journal cannot be written now; the next session tries again.
+        File.Move(taken, path);
+        return false;
+      }
       File.Delete(taken);
       return true;
     }

@@ -71,8 +71,8 @@ internal static partial class PluginCoreTests
     ClearSafetyFiles();
     ResetEnvironment();
     var directory = Path.Combine(JournalDirectory, "running");
-    var ownFile = Path.Combine(directory, PluginRuntime.InstanceId + ".json");
-    JsonObject ReadLine() => JsonNode.Parse(File.ReadAllText(ownFile))!["line"]!.AsObject();
+    string[] OwnFiles() => Directory.Exists(directory) ? Directory.GetFiles(directory, PluginRuntime.InstanceId + ".*.json") : [];
+    JsonObject ReadLine() => JsonNode.Parse(File.ReadAllText(OwnFiles().Single()))!["line"]!.AsObject();
 
     // While the script runs and while the file is saved the trace says how far the write got.
     JsonObject? running = null, saving = null;
@@ -96,13 +96,30 @@ internal static partial class PluginCoreTests
       && saving.ContainsKey("saved") && saving["saved"] == null,
       $"during a save the change is committed and the file unknown, got {saving.ToJsonString()}");
     Assert(!saving.ToJsonString().Contains("secret", StringComparison.Ordinal), "the trace holds neither code nor result");
-    Assert(!File.Exists(ownFile) && ReadJournalLines().Length == 1, "a write that ended leaves its one line and no trace");
+    Assert(OwnFiles().Length == 0 && ReadJournalLines().Length == 1, "a write that ended leaves its one line and no trace");
 
     // A query leaves none.
     running = null;
-    RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(File.Exists(ownFile));
+    RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(OwnFiles().Length > 0);
     var query = JsonNode.Parse(await SendAsync(CreateRequest("untraced", readOnly: true)))!;
     Assert(query["result"]!.GetValue<bool>() == false, "a query leaves no trace");
+
+    // A write that is just being cleaned up does not take the trace of the next one with it.
+    var request = new JsonObject { ["code"] = "return 1;", ["readOnly"] = false };
+    WriteTrace Run()
+    {
+      var progress = new OperationProgress();
+      var trace = WriteTrace.Follow(ExecutionRecord.FromRequest(request), progress)!;
+      progress.SetStage(OperationStage.RunningScript);
+      return trace;
+    }
+    var ending = Run();
+    var next = Run();
+    Assert(OwnFiles().Length == 2, "each write has a trace of its own");
+    ending.Dispose();
+    Assert(OwnFiles().Length == 1, "the trace of the write that still runs stays");
+    next.Dispose();
+    Assert(OwnFiles().Length == 0, "and goes with it");
 
     // The next session writes the line of a process that is gone, and only of that one.
     ClearSafetyFiles();
@@ -125,6 +142,10 @@ internal static partial class PluginCoreTests
     var gone = Leave("gone", int.MaxValue - 1, seen);
     var reused = Leave("reused", Environment.ProcessId, seen);
     var own = Leave("own", Environment.ProcessId, DateTimeOffset.UtcNow, PluginRuntime.InstanceId);
+    var journal = Path.Combine(JournalDirectory, "2026-03.jsonl");
+    Directory.CreateDirectory(journal);
+    Assert(WriteTrace.CollectEnded() == 0 && File.Exists(gone) && File.Exists(reused), "a journal that cannot be written loses no trace");
+    Directory.Delete(journal);
     var foreign = Path.Combine(directory, "foreign.json");
     File.WriteAllText(foreign, "not json");
     Assert(WriteTrace.CollectEnded() == 2, "the two traces of vanished sessions are collected");
