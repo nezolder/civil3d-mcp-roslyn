@@ -505,7 +505,7 @@ by this repository's own tests.
 ### Changing baselines and regions
 
 - Remove baselines one at a time, each found by name in the collection as it is now. Reported:
-  removing the items of a list made beforehand removed the wrong one. Read back the names.
+  removing a list made beforehand removed the wrong one. Read back the names.
 - New regions go to the end of the baseline's region list. Reported: a region added between
   existing ones by station, or a boundary overlapping its neighbour by about 1e-11, made the
   region dialog report an error, and Civil 3D later crashed. Removing the later regions and
@@ -514,8 +514,8 @@ by this repository's own tests.
   `corridor_region_inventory` and check its findings: `REGION_ORDER`, `INEXACT_BOUNDARY`,
   `ZERO_LENGTH_REGION` (a leftover of 0.0005 is accepted) and `DUPLICATE_BASELINE`.
 - A new corridor has no sections until `Rebuild()`; call it in the script that creates it.
-- `saveWarning` in a receipt, or a save that "was not tried", names a corridor that nobody can read
-  any more; no save works. Do not erase it: after a failed save that took its alignment, profile
+- `saveWarning` in a receipt, or a save that "was not tried", names a corridor nobody can read any
+  more; no save works. Do not erase it: after a failed save that took its alignment, profile
   and sample lines too. Let the user close without saving and open again. Likewise after
   a save that stopped at the window "error writing/closing file".
 - A script that changes a profile and then calls `Rebuild()` built a corridor made in the same
