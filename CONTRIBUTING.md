@@ -8,7 +8,9 @@
 - A change should answer a problem seen in real work, or a validation that is still missing.
 - The repository is public and is about controlling Civil 3D only. It holds no client or project
   data, no office-specific standards, style or layer names, and no personal paths, computer names
-  or network shares; office habits are recipe parameters. Repository text is English.
+  or network shares; office habits are recipe parameters. Repository text is English. The same holds
+  for pull request texts and commit messages. `scripts/check-public-text.mjs` looks for such text in
+  all of them on every pull request ([workflow](.github/workflows/public-text.yml)).
 - Work on a branch and merge to `main` through a pull request with green CI.
 
 ## Setting up
@@ -41,7 +43,8 @@ the regional setting hu-HU, so text built from numbers must use `CultureInfo.Inv
 - `npm run test:mcp`
 - `npm run test:smoke` (the live smoke runner against a simulated Civil 3D)
 - `npm run test:packaging` (the connector plugin in `packaging/claude-plugin/`, `packaging/codex-plugin/`
-  and `packaging/antigravity-plugin/`, and the release package with its installer)
+  and `packaging/antigravity-plugin/`, the release package with its installer, and the check for
+  private text; `node scripts/check-public-text.mjs` runs that one alone)
 - After changing `packaging/codex-plugin/`: `node scripts/package-connector.mjs`, then
   `node scripts/check-codex-install.mjs --codex-js <@openai/codex>/bin/codex.js` (CI runs it too)
 

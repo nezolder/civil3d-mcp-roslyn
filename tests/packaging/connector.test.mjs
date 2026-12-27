@@ -256,7 +256,7 @@ test("the check refuses a Codex plugin that relies on a plugin-root variable", (
 test("the privacy check finds local and network paths, user folders and e-mail addresses", () => {
   assert.deepEqual(privacyProblems("README.md", "Node is C:\\Program Files\\nodejs\\node.exe; see https://example.com"), []);
   assert.equal(privacyProblems("README.md", "C:\\Users\\someone\\build\\index.js").length, 1);
-  assert.equal(privacyProblems("README.md", "M:\\projects\\x").length, 1);
+  assert.equal(privacyProblems("README.md", "X:\\projects\\x").length, 1);
   assert.equal(privacyProblems("README.md", "\\\\server\\share\\x").length, 1);
   assert.equal(privacyProblems("a.mjs", 'join(home, "Documents", "x")').length, 1);
   assert.equal(privacyProblems("README.md", "write to someone@example.com").length, 1);

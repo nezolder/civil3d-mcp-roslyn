@@ -13,6 +13,10 @@ code with Roslyn and runs it with full access to the Civil 3D and AutoCAD .NET A
 - **Honest about evidence:** what was proven in a running Civil 3D and what was only compiled is
   kept apart, recipe by recipe.
 
+**Tried on:** the Hungarian version of Civil 3D 2025, most recently 2025.2.6, with metric drawings.
+Other languages, modelling in feet and the update 2025.2.7, which moves Civil 3D to .NET 10, have not
+been tried in a running Civil 3D yet. Details: [PROJECT_STATUS.md](PROJECT_STATUS.md#at-a-glance).
+
 Windows only. Independent project, not affiliated with or endorsed by Autodesk; no Autodesk file is
 included. MIT licence.
 

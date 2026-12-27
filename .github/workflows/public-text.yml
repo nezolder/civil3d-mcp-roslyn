@@ -1,0 +1,31 @@
+name: Public text
+
+# The files, the pull request's title and description, its branch name and its commit messages:
+# no path or name of somebody's own computer or network, no e-mail address, no private name.
+# A workflow of its own, because it runs again when only the text of the pull request changes.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-text-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: No private text
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The whole history, for the commit messages of the pull request.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-public-text.mjs --event "$GITHUB_EVENT_PATH"

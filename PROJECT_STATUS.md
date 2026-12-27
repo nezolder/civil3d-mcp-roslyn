@@ -89,9 +89,10 @@ style selection, sheet units, GIS field handling and plotting changes.
 
 - **Target:** Autodesk Civil 3D 2025 on Windows. The live tests ran on Civil 3D 2025 with a
   Hungarian metric profile and the regional setting hu-HU (decimal comma). Other Civil 3D versions,
-  languages and templates are **unverified**. That includes the update 2025.2.7, which moves Civil
-  3D 2025 from .NET 8 to .NET 10: the plugin's host-independent tests pass on both, a start inside
-  2025.2.7 has not been tried.
+  languages and templates are **unverified**. Drawings in feet are covered offline only, except that
+  `compare_with_template` read an imperial template live. The update 2025.2.7, which moves Civil 3D
+  2025 from .NET 8 to .NET 10, is unverified too: the plugin's host-independent tests pass on both, a
+  start inside 2025.2.7 has not been tried.
 - **Public surface:** exactly three MCP tools, `civil3d_query`, `civil3d_execute` and
   `civil3d_skills`. New capability goes into recipes, not into new tools.
 - **Server:** Node.js/TypeScript on the MCP TypeScript SDK v2; it answers a client of the 2025
@@ -106,7 +107,8 @@ style selection, sheet units, GIS field handling and plotting changes.
   builds the release package. The plugin core (test doubles) and all benchmark tests also run
   offline on Linux. The [road workflow](tests/road/README.md) connects MCP, Roslyn and
   the result reader to one synthetic drawing. Benchmark retry counts use ordered compilation outcomes. The
-  optional v2 operation index separates independent steps in one task.
+  optional v2 operation index separates independent steps in one task. A check of its own keeps private
+  paths, addresses and names out of the files, the pull request texts and the commit messages.
 
 ## Current catalogue
 
