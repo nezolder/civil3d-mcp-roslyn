@@ -1133,7 +1133,7 @@ test("a preview reported as not rolled back fails W10 and names what was left", 
 });
 
 test("a drawing that is not the run's own fixture gets no write", async () => {
-  const civil = simulatedCivil({ drawing: "M:\\Projekt\\terv.dwg" });
+  const civil = simulatedCivil({ drawing: "X:\\Projects\\plan.dwg" });
   const report = await run(civil);
   assert.equal(report.ok, false);
   assert.match(report.stopped, /not this run's mcp_smoke/);

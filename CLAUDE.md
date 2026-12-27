@@ -39,7 +39,7 @@ assistant --stdio--> Node MCP server (src/) --TCP JSON-RPC--> Civil 3D plugin (p
 | `docs/ENGINEERING_SKILLS.md`, `docs/LIVE_SMOKE.md` | Engineering recipes; one-command live smoke test |
 | `docs/validation/` | Records of live tests, named `<topic>-<commit>-<date>.md`, indexed in its `README.md` |
 | `tests/` | `errors`, `transport`, `plugin`, `roslyn`, `skills`, `benchmark`, `live-smoke`, `packaging` |
-| `scripts/` | Build helpers, `install.mjs` (server and plugin install, also from a release package), `package-release.mjs` (the prebuilt release ZIP, published by `.github/workflows/release.yml`), `fetch-autodesk-references.mjs` (reference DLLs from NuGet), `live-smoke.mjs`, `package-connector.mjs` (connector plugin packaging), `check-codex-install.mjs` (installs the Codex plugin with a real Codex CLI, reads it back and checks its approval rules in real calls), `check-codex-server.mjs` (a real Codex CLI starts the built server, calls it and lists its skills) |
+| `scripts/` | Build helpers, `install.mjs` (server and plugin install, also from a release package), `package-release.mjs` (the prebuilt release ZIP, published by `.github/workflows/release.yml`), `fetch-autodesk-references.mjs` (reference DLLs from NuGet), `live-smoke.mjs`, `package-connector.mjs` (connector plugin packaging), `check-public-text.mjs` (no private path, address or name in files, pull request texts and commit messages; `.github/workflows/public-text.yml`), `check-codex-install.mjs` (installs the Codex plugin with a real Codex CLI, reads it back and checks its approval rules in real calls), `check-codex-server.mjs` (a real Codex CLI starts the built server, calls it and lists its skills) |
 | `packaging/claude-plugin/`, `packaging/codex-plugin/`, `packaging/antigravity-plugin/` | The connector plugin `nezolder-civil3d-mcp` for Claude, Codex and Antigravity (launcher only, no skills; the launcher lives in `claude-plugin/`). Keep the name and the server name `civil3d_roslyn` (Antigravity: `roslyn`, its tool names would be too long); bump `version` in all three manifests to release it (`.github/workflows/connector-release.yml`) |
 | `C_References/` | Autodesk reference DLLs, never committed (see its README) |
 | `CHANGELOG.md` | Dated change log with evidence boundaries, newest first; add an entry with each feature |
@@ -58,7 +58,7 @@ npm run test:transport
 npm run test:skills    # builds, then compiles every recipe against the Civil 3D 2025 DLLs
 npm run test:mcp
 npm run test:smoke     # live smoke runner against a simulated Civil 3D
-npm run test:packaging # connector plugin: files, privacy check, marketplace update, launcher
+npm run test:packaging # connector plugin: files, privacy check, marketplace update, launcher; private text in the repository
 ```
 
 `npm run build` must run before the Node tests (the `test:*` scripts do it themselves).

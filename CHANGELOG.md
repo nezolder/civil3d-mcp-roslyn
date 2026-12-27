@@ -10,6 +10,19 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-27 · What it has been tried on, and a check for private text
+
+- **The README says what the project has been tried on:** the Hungarian version of Civil 3D 2025 with metric drawings, and
+  not yet other languages, modelling in feet or the update 2025.2.7. Until now only `PROJECT_STATUS.md` said so.
+- **`scripts/check-public-text.mjs`** looks for text that does not belong in a public repository: paths on mapped drives,
+  user folders, network shares, e-mail addresses, computer names and a few private names, which it holds as hashes. It
+  covers the files (`npm run test:packaging`) and, in a workflow of its own, the title, description, branch name and commit
+  messages of a pull request, also after its text was edited. Drive `X:` is the one for made-up examples.
+
+Evidence boundaries: **proven offline:** the files of the repository pass, planted examples of every kind are found, and a
+run over the texts of the 85 earlier pull requests and all 332 commits gave no false alarm. It knows only the patterns and
+names entered in it. No server, plugin or recipe changed; nothing was run in Civil 3D.
+
 ## 2026-12-25 · A drawing that could not be saved, and Civil 3D ending when it is closed: one cause, in the plugin
 
 Found by repeating four faults that were reported from work with Subassembly Composer parts, on throwaway copies.
