@@ -32,7 +32,8 @@ const COMPUTER_NAME = /\bnezolder-(?!ai\b|civil3d\b)[a-z0-9]+/gi;
 
 // Private names (companies, computers, projects, private packages) as the start of their SHA-256, so
 // that this public file does not spell them out. A short hash can be guessed: enter only names whose
-// guessing does no harm. Compared without case and accents, one word or two neighbouring words.
+// guessing does no harm. Compared by letters alone, without case and accents: one word or two
+// neighbouring words, whatever stands between them.
 const PRIVATE_NAMES = new Set([
   "2e2ad7d96af3a4ca",
   "6ce1d300f0eca805",
@@ -40,7 +41,18 @@ const PRIVATE_NAMES = new Set([
 ]);
 
 const plain = (word) => word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-export const nameHash = (word) => createHash("sha256").update(plain(word)).digest("hex").slice(0, 16);
+const wordHash = (word) => createHash("sha256").update(word).digest("hex").slice(0, 16);
+const WORD = /\p{L}+/gu;
+
+// Refuses a name that the comparison could never find, or that would stand for an ordinary short word.
+export function nameHash(name) {
+  const words = name.normalize("NFC").match(WORD) ?? [];
+  const letters = plain(words.join(""));
+  if (words.length > 2 || letters.length < 5) {
+    throw new Error("A private name needs one or two words and at least five letters; digits and punctuation do not count.");
+  }
+  return wordHash(letters);
+}
 
 export function publicTextProblems(label, source, privateNames = PRIVATE_NAMES) {
   const text = source.normalize("NFC");
@@ -60,11 +72,11 @@ export function publicTextProblems(label, source, privateNames = PRIVATE_NAMES) 
 
   const known = new Map();
   const isPrivate = (word) => {
-    if (!known.has(word)) known.set(word, privateNames.has(nameHash(word)));
+    if (!known.has(word)) known.set(word, privateNames.has(wordHash(word)));
     return known.get(word);
   };
   let previous;
-  for (const match of text.matchAll(/\p{L}+/gu)) {
+  for (const match of text.matchAll(WORD)) {
     const word = plain(match[0]);
     if (isPrivate(word) || (previous && isPrivate(previous + word))) add(match.index, `private name: ${match[0]}`);
     previous = word;

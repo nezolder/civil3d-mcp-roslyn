@@ -60,6 +60,13 @@ test("a private name is found without case and accents, also in two words", () =
   assert.deepEqual(publicTextProblems("x", "an example of a firm, examplefirms", names), []);
 });
 
+test("a private name is found in the form it was entered in, or refused", () => {
+  for (const name of ["Example Firm", "example-firm", "examplefirm-01", "Example_Firm 2", "Mintafalu\u0301"]) {
+    assert.equal(publicTextProblems("x", `at ${name}.`, new Set([nameHash(name)])).length, 1, name);
+  }
+  for (const name of ["", "2401", "pc-1", "an example firm"]) assert.throws(() => nameHash(name), /one or two words/, name);
+});
+
 test("a pull request is checked with its texts and commit messages", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "c3dmcp-public-text-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
