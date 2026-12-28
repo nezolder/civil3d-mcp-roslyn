@@ -1,8 +1,9 @@
 # Creating a corridor from given baselines and regions: live check (ac8ffc0, 2026-12-28)
 
 On a Windows PC with Civil 3D 2025.2.6 in Hungarian, plugin release `f82fb3a` and the server of `ac8ffc0` (no plugin code
-changed between them). The only drawing was the generated one of the [live smoke test](../LIVE_SMOKE.md), which had passed
-right before on the same recipes (59 cases, 2 known warnings: S1b, builds that differ on purpose, and X4).
+changed between them). The only drawing was the generated one of the [live smoke test](../LIVE_SMOKE.md), which had made
+it right before, from the working copy that became `ac8ffc0`, and passed (59 cases, 2 known warnings: S1b, builds that
+differ on purpose, and X4).
 
 `scripts/live-checks/create-corridor.mjs`: 22 passed, none failed. What it measures comes from its own code, not from the
 recipe, in the open drawing and, for the first corridor, in the saved file.
