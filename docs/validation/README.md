@@ -29,6 +29,7 @@ date, and a newer record replaces its conclusions where the code changed.
 
 | Date | Record | Tested commit |
 | --- | --- | --- |
+| 2026-12-28 | [Creating a corridor from given baselines and regions: live check](create-corridor-ac8ffc0-2026-12-28.md) | `ac8ffc0` |
 | 2026-12-25 | [.NET objects left behind after a write: cause and live checks](left-over-objects-24d675b-2026-12-25.md) | `24d675b` |
 | 2026-12-25 | [The hold in a drawing without an automatic corridor: live checks](collection-hold-subassemblies-54d790d-2026-12-25.md) | `54d790d` |
 | 2026-12-25 | [The plugin holds the garbage collection after a write: live checks](collection-hold-3680de4-2026-12-25.md) | `3680de4` |

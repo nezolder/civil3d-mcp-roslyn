@@ -10,6 +10,20 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-28 · A recipe that creates a corridor
+
+- **`create_corridor`** makes a corridor from any number of baselines (an alignment with a profile, or a feature line) and
+  regions with assemblies that are in the drawing, with section spacing, corridor surfaces and styles when asked. It builds
+  it, reads it back, and lists gaps between regions and target slots without an object. Until now this needed own code.
+- It prescribes no way of modelling: how a road is split into corridors, baselines and regions is left to the assistant and
+  the designer. It refuses only what would leave the corridor damaged or empty, such as overlapping regions, a region past
+  its profile or an assembly whose part files are missing.
+- A region without a start begins exactly where the one before it ends, so no hair-thin gap or overlap comes from rounding.
+
+Evidence boundaries: **proven live** on 2025.2.6, on the generated drawing ([record](docs/validation/create-corridor-ac8ffc0-2026-12-28.md)):
+22 cases, measured without the recipe and in the saved file. **Unverified:** Subassembly Composer parts, offset assemblies
+and large models. No server or plugin code changed.
+
 ## 2026-12-27 · What it has been tried on, and a check for private text
 
 - **The README says what the project has been tried on:** the Hungarian version of Civil 3D 2025 with metric drawings, and

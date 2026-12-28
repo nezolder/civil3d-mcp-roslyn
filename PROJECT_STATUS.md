@@ -1,12 +1,16 @@
 # Project status
 
-Updated: 2026-12-25
+Updated: 2026-12-28
 
 What this repository contains today and how far each part is proven. The dated history, with the
 evidence boundaries of every change, is in [CHANGELOG.md](CHANGELOG.md); the records of the live
 tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
+
+The [check on `ac8ffc0`](docs/validation/create-corridor-ac8ffc0-2026-12-28.md) passed all 22 cases for the new recipe
+`create_corridor` on Civil 3D 2025.2.6, on the generated drawing only: baselines on an alignment and a feature line, regions,
+spacing, surfaces, preview, undo and the saved file. Subassembly Composer parts and large models are not verified with it.
 
 The [checks on `24d675b`](docs/validation/left-over-objects-24d675b-2026-12-25.md) found one cause, in the plugin, for two faults:
 .NET objects that each write left behind could damage a new corridor during the commit, after which the drawing could not
