@@ -1,12 +1,16 @@
 # Project status
 
-Updated: 2026-12-25
+Updated: 2026-12-28
 
 What this repository contains today and how far each part is proven. The dated history, with the
 evidence boundaries of every change, is in [CHANGELOG.md](CHANGELOG.md); the records of the live
 tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
+
+The [check on `ac8ffc0`](docs/validation/create-corridor-ac8ffc0-2026-12-28.md) passed all 22 cases for the new recipe
+`create_corridor` on Civil 3D 2025.2.6, on the generated drawing only: baselines on an alignment and a feature line, regions,
+spacing, surfaces, preview, undo and the saved file. Subassembly Composer parts and large models are not verified with it.
 
 The [checks on `24d675b`](docs/validation/left-over-objects-24d675b-2026-12-25.md) found one cause, in the plugin, for two faults:
 .NET objects that each write left behind could damage a new corridor during the commit, after which the drawing could not
@@ -112,7 +116,7 @@ style selection, sheet units, GIS field handling and plotting changes.
 
 ## Current catalogue
 
-The catalogue contains **82 skills** with **82 C# templates**; **82** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
+The catalogue contains **83 skills** with **83 C# templates**; **83** of the skills run by name. They are listed in [docs/RECIPES.md](docs/RECIPES.md). These numbers, the ones in the README and the rows of that list are compared with the `skills/` folder by `tests/skills/documented-counts.test.mjs`, so a change to the folder fails the test until the text follows. Counts inside [CHANGELOG.md](CHANGELOG.md) describe the state at their date and are not updated.
 
 Next to the recipes the server ships four task guides through the MCP Skills extension
 (`mcp-skills/`): corridor reading, cross sections, surfaces, and alignments with profiles.

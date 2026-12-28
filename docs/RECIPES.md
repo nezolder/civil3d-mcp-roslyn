@@ -121,6 +121,7 @@ Folder `skills/corridors/`. See the [project code workflow](CORRIDOR_CODES.md).
 | `corridor_surface_boundaries` | read | Read the boundaries and masks of corridor surfaces - what each one is made from, inside or outside, and its outline in parts with points, area and extents - and name the surfaces that have no boundary |
 | `corridor_target_audit` | read | Audit target mappings for one corridor handle with optional baseline and region name filters |
 | `corridor_transition_audit` | read | Inspect configured corridor transitions on a baseline, including raw ranges, parameter and side, candidate overlaps, sampling gaps and nearby built section keys |
+| `create_corridor` | write | Create a corridor from any number of baselines (alignment with profile, or feature line) and regions with existing assemblies, with section spacing and corridor surfaces when asked, build it and list its regions and empty target slots |
 | `rebuild_corridors` | write | Rebuild corridors of the drawing - those that are out of date, or the listed ones - and optionally out-of-date surfaces, and report for each whether it was out of date before and after |
 | `road_context` | read | Map a corridor station range to baseline sources, regions, assemblies, target assignments, offset bases, surfaces and other drawing uses of the same assembly |
 | `road_locator` | read | Find possible corridor baselines and raw stations near one XY point, including several branches at a crossing or along a returning alignment |
