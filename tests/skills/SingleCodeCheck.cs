@@ -148,6 +148,7 @@ internal static class SingleCodeCheck
       "style-components.mjs",
       "automatic-corridors.mjs",
       "field-log-gaps.mjs",
+      "create-corridor.mjs",
     })
     {
       CheckBodiesOf(script, repositoryRoot, references);
