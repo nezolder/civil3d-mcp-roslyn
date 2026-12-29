@@ -319,8 +319,9 @@ if (Math.Abs(alignment.StartingStation) > 1e-9 || alignment.StationEquations.Cou
     return RejectWrite("This first recipe supports only actual zero starting station with no station equations.");
 if (alignment.UseDesignCriteriaFile || alignment.UseDesignCheckSet)
     return RejectWrite("Design-criteria-file and design-check-set state are outside this recipe.");
-if (System.Convert.ToInt32(Application.GetSystemVariable("DBMOD")) != 0)
-    return RejectWrite("Drawing must be clean at the approved backup/guard baseline before mutation.");
+// 8 (window) and 16 (view) are no unsaved content; requireClean lets them through too.
+if ((System.Convert.ToInt32(Application.GetSystemVariable("DBMOD")) & ~24) != 0)
+    return RejectWrite("Drawing must have no unsaved content at the approved backup/guard baseline before mutation.");
 if (alignment.Entities.Count < 1 || alignment.Entities.Count > 64)
     return RejectWrite("The existing alignment exceeds this recipe's bounded entity traversal limit.");
 

@@ -153,25 +153,25 @@ internal sealed class DrawingChangeTracker : IDisposable
 }
 
 /// <summary>
-/// Stand-in for the plugin's DrawingModifiedFlag: takes the test drawing's
-/// DBMOD back to zero and counts the calls.
+/// Stand-in for the plugin's DrawingModifiedFlag: sets the test drawing's
+/// DBMOD back and counts the calls.
 /// </summary>
 internal static class DrawingModifiedFlag
 {
-  public static int ClearCount { get; private set; }
+  public static int SetCount { get; private set; }
   public static bool Fail { get; set; }
 
-  internal static bool TryClear(Autodesk.AutoCAD.DatabaseServices.Database database)
+  internal static bool TrySet(Autodesk.AutoCAD.DatabaseServices.Database database, int before)
   {
-    ClearCount++;
+    SetCount++;
     if (Fail) return false;
-    Autodesk.AutoCAD.ApplicationServices.Application.DbMod = 0;
+    Autodesk.AutoCAD.ApplicationServices.Application.DbMod = before;
     return true;
   }
 
   public static void Reset()
   {
-    ClearCount = 0;
+    SetCount = 0;
     Fail = false;
   }
 }

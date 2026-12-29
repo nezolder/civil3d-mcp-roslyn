@@ -127,7 +127,7 @@ export function registerExecuteTool(server: McpServer, options: ScriptSourceOpti
       requireClean: z
         .boolean()
         .optional()
-        .describe("Require DBMOD=0. Defaults to backup."),
+        .describe("Refuse unsaved content (a zoom is none). Defaults to backup."),
       backup: z
         .boolean()
         .optional()

@@ -59,6 +59,7 @@ internal static partial class PluginCoreTests
       ("save into a read-only drawing is refused before the script runs", ReadOnlyDrawingSaveAsync),
       ("requireClean refuses a drawing with unsaved changes before the script runs", RequireCleanAsync),
       ("a clean status snapshot cannot satisfy a later requireClean or backup check", CachedCleanStatusAsync),
+      ("a changed view or window is no unsaved content; every other mark still is", ViewOnlyChangesAsync),
       ("backup copies the saved drawing first and fails closed", BackupBeforeWriteAsync),
       ("an unchanged drawing is not copied again and older copies of the plugin are thinned", BackupReuseAndThinningAsync),
       ("a write returns a receipt next to its result and a query does not", WriteReceiptAsync),
@@ -127,7 +128,7 @@ internal static partial class PluginCoreTests
       DirectGuardContractAsync, DrawingIdentityOrderingAsync, PrivateDrawingIdentityAsync,
       SaveAfterCommitOrderingAsync, SaveRequestValidationAsync, SaveFailureCompletesIdempotencyAsync,
       ReadOnlyDrawingSaveAsync, ScriptTimeLimitParameterAsync,
-      RequireCleanAsync, CachedCleanStatusAsync, BackupBeforeWriteAsync, BackupReuseAndThinningAsync,
+      RequireCleanAsync, CachedCleanStatusAsync, ViewOnlyChangesAsync, BackupBeforeWriteAsync, BackupReuseAndThinningAsync,
       WriteReceiptAsync, WriteJournalAsync, DescriptionEchoAsync, CallBehindHeldOperationAsync, WriteTraceAsync,
       ChangeListReceiptAsync, SaveSettleAsync, UnsavableCorridorAsync, ApiNotesReplyAsync, PreviewKeepsNothingAsync,
       DrawingFileReadAsync, DrawingSwitchAfterWriteAsync,
@@ -2601,12 +2602,88 @@ internal static partial class PluginCoreTests
       Assert(receipt?["dbmodBefore"]?.GetValue<int>() == 1
         && receipt["committed"]?.GetValue<bool>() == false && receipt["saved"]?.GetValue<bool>() == false,
         $"{guard} checks the drawing in the write command");
-      Assert(CurrentDatabase.SaveAsCallCount == 0 && DrawingModifiedFlag.ClearCount == 0
+      Assert(CurrentDatabase.SaveAsCallCount == 0 && DrawingModifiedFlag.SetCount == 0
         && (!Directory.Exists(BackupDirectory) || !Directory.EnumerateFiles(BackupDirectory).Any()),
         "the refused write leaves the drawing and backup folder alone");
       Assert((await GetHealthAsync())["activeDrawing"]?["dbmod"]?.GetValue<int>() == 1,
         "the refusal refreshes status with the modified state");
     }
+  }
+
+  private static async Task ViewOnlyChangesAsync()
+  {
+    Assert(new int?[] { 0, 8, 16, 24 }.All(mark => !UnsavedContent.Has(mark)), "window and view hold no content");
+    Assert(new int?[] { null, -1, 1, 2, 4, 32, 64, 9, 17, 25, 12, 28, 48 }.All(UnsavedContent.Has),
+      "every other bit counts, and so does a mark that is unknown or could not be read");
+
+    // The mark is read in the write command: what status said before does not matter.
+    foreach (var guard in new[] { "requireClean", "backup" })
+    {
+      foreach (var (seen, now, runs) in new[]
+      {
+        (0, 0, true), (0, 16, true), (8, 8, true), (16, 16, true), (24, 24, true),
+        (16, 17, false), (0, 1, false), (0, 2, false), (0, 4, false), (0, 32, false), (0, 9, false), (0, 25, false),
+        (0, 64, false),
+      })
+      {
+        ClearSafetyFiles();
+        var path = CreateTestDrawingFile("View.dwg");
+        ResetEnvironment(actualPath: path);
+        Application.DbMod = seen;
+        ActiveDrawingTracker.Refresh();
+        Application.DbMod = now;
+        RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(code);
+        var reply = await SendAsync(CreateSafetyWriteRequest($"view-{guard}-{now}", "written", path, p => p[guard] = true));
+        var receipt = JsonNode.Parse(reply)!["receipt"]!;
+        Assert(receipt["dbmodBefore"]?.GetValue<int>() == now, "the receipt names the mark the write was let through with");
+        if (runs)
+        {
+          AssertResult(reply, "written");
+          Assert((receipt["backupPath"] != null) == (guard == "backup"), "a backup is still made when it was asked for");
+          continue;
+        }
+        AssertError(reply, "CIVIL3D.DRAWING_NOT_CLEAN");
+        AssertNoCivilResourcesOpened();
+        Assert(!Directory.Exists(BackupDirectory) || !Directory.EnumerateFiles(BackupDirectory).Any(), "a refused write makes no backup");
+      }
+    }
+
+    // A preview and a failed script put the mark back as it was, so the real write is let through.
+    var drawingPath = CreateTestDrawingFile("View.dwg");
+    foreach (var fails in new[] { false, true })
+    {
+      ResetEnvironment(actualPath: drawingPath);
+      Application.DbMod = 16;
+      RoslynExecutor.Handler = (code, _) =>
+      {
+        Application.DbMod = 17;
+        return fails ? throw new InvalidOperationException("script failed") : Task.FromResult<object?>(code);
+      };
+      var tried = JsonNode.Parse(await SendAsync(CreateSafetyWriteRequest($"view-tried-{fails}", "tried", drawingPath, p =>
+      {
+        p["requireClean"] = true;
+        if (!fails) p["preview"] = true;
+      })))!["receipt"]!;
+      Assert(tried["dbmodBefore"]?.GetValue<int>() == 16 && tried["dbmodAfter"]?.GetValue<int>() == 16
+        && DrawingModifiedFlag.SetCount == 1, $"the mark is the view again, got: {tried.ToJsonString()}");
+      RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(code);
+      AssertResult(await SendAsync(CreateSafetyWriteRequest($"view-real-{fails}", "real", drawingPath, p => p["requireClean"] = true)), "real");
+    }
+
+    // A zoom after the save is no reason to write the file again.
+    foreach (var mark in new[] { 8, 16, 24 })
+    {
+      ResetEnvironment(actualPath: drawingPath);
+      CivilExecution.SaveSettleOverrideForTests = new CivilExecution.SaveSettleOptions(3, TimeSpan.Zero);
+      RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(code);
+      CurrentDatabase.BeforeSaveAs = () => Application.DbMod = mark;
+      var saved = JsonNode.Parse(await SendAsync(CreateSafetyWriteRequest($"view-saved-{mark}", "saved", drawingPath,
+        p => p["saveDrawing"] = true)))!["receipt"]!;
+      Assert(CurrentDatabase.SaveAsCallCount == 1 && saved["saved"]!.GetValue<bool>() && saved["dbmodAfter"]?.GetValue<int>() == mark
+        && saved["saveSettle"]!["clean"]!.GetValue<bool>() && saved["saveSettle"]!["extraSaves"]?.GetValue<int>() == 0,
+        $"one save is enough, got: {saved.ToJsonString()}");
+    }
+    ResetEnvironment();
   }
 
   private static async Task BackupBeforeWriteAsync()
@@ -3170,7 +3247,7 @@ internal static partial class PluginCoreTests
     Assert(DrawingChangeTracker.FailedCount == 1 && DrawingChangeTracker.ActiveTransactionsAtFinish == 0,
       "what a failed script left behind is checked after its transaction is gone");
     Assert(DrawingChangeTracker.DisposeCount == 1, "the tracker is released after a failure as well");
-    Assert(DrawingModifiedFlag.ClearCount == 1 && failed["receipt"]?["dbmodBefore"]?.GetValue<int>() == 0
+    Assert(DrawingModifiedFlag.SetCount == 1 && failed["receipt"]?["dbmodBefore"]?.GetValue<int>() == 0
       && failed["receipt"]?["dbmodAfter"]?.GetValue<int>() == 0,
       "a failed write that kept nothing leaves a clean drawing clean");
 
@@ -3185,7 +3262,7 @@ internal static partial class PluginCoreTests
     var leftBehind = JsonNode.Parse(await SendAsync(Write("changes-left", "changes-left")))!["receipt"]!.AsObject();
     Assert(leftBehind["changes"]!["rolledBack"]!.GetValue<bool>() == false
       && leftBehind["changes"]!["leftBehind"]!.GetValue<int>() == 2
-      && DrawingModifiedFlag.ClearCount == 0 && leftBehind["dbmodAfter"]?.GetValue<int>() == 1,
+      && DrawingModifiedFlag.SetCount == 0 && leftBehind["dbmodAfter"]?.GetValue<int>() == 1,
       "objects a failed script left behind are reported and the drawing stays marked as modified");
 
     // A failed commit is reported the same way, but the drawing stays marked
@@ -3203,7 +3280,7 @@ internal static partial class PluginCoreTests
       && commitFailed["receipt"]!["changes"]!["rolledBack"] == null
       && DrawingChangeTracker.DisposeCount == 1,
       "a failed commit reports no changes and releases the tracker");
-    Assert(DrawingModifiedFlag.ClearCount == 0 && commitFailed["receipt"]!["dbmodAfter"]?.GetValue<int>() == 1,
+    Assert(DrawingModifiedFlag.SetCount == 0 && commitFailed["receipt"]!["dbmodAfter"]?.GetValue<int>() == 1,
       "after a failed commit the drawing stays marked as modified");
 
     // A committed write is never marked clean again.
@@ -3214,7 +3291,7 @@ internal static partial class PluginCoreTests
       return Task.FromResult<object?>(code);
     };
     var kept = JsonNode.Parse(await SendAsync(Write("changes-kept", "kept")))!["receipt"]!.AsObject();
-    Assert(kept["committed"]?.GetValue<bool>() == true && DrawingModifiedFlag.ClearCount == 0
+    Assert(kept["committed"]?.GetValue<bool>() == true && DrawingModifiedFlag.SetCount == 0
       && kept["dbmodAfter"]?.GetValue<int>() == 1,
       "a committed write leaves the drawing marked as modified");
 
@@ -3290,7 +3367,7 @@ internal static partial class PluginCoreTests
     Assert(DrawingChangeTracker.LastPreview == true && DrawingChangeTracker.LastCommitted == false
       && DrawingChangeTracker.ActiveTransactionsAtCapture == 1 && DrawingChangeTracker.ActiveTransactionsAtFinish == 0,
       "the preview is described inside the transaction and checked after it was abandoned");
-    Assert(DrawingModifiedFlag.ClearCount == 1 && receipt["dbmodBefore"]?.GetValue<int>() == 0
+    Assert(DrawingModifiedFlag.SetCount == 1 && receipt["dbmodBefore"]?.GetValue<int>() == 0
       && receipt["dbmodAfter"]?.GetValue<int>() == 0 && Application.DbMod == 0,
       "a preview that kept nothing leaves a clean drawing clean, so the real write can ask for a clean drawing");
     var message = CurrentDocument.Editor.Messages.Single(text => text.Contains("[Civil 3D MCP]", StringComparison.Ordinal));
@@ -3357,8 +3434,8 @@ internal static partial class PluginCoreTests
       "CIVIL3D.INVALID_INPUT");
     AssertNoCivilResourcesOpened();
 
-    // The mark is only taken off when the drawing was clean before and the
-    // check found nothing left. A drawing with unsaved changes stays marked.
+    // The mark is only set back when the drawing had no unsaved content before
+    // and the check found nothing left. A drawing with unsaved changes stays marked.
     ResetEnvironment(actualPath: drawingPath);
     Application.DbMod = 4;
     RoslynExecutor.Handler = (code, _) =>
@@ -3368,7 +3445,7 @@ internal static partial class PluginCoreTests
     };
     var onDirty = JsonNode.Parse(await SendAsync(CreateSafetyWriteRequest(
       "preview-on-dirty", "preview-on-dirty", drawingPath, p => p["preview"] = true)))!["receipt"]!.AsObject();
-    Assert(DrawingModifiedFlag.ClearCount == 0 && onDirty["dbmodBefore"]?.GetValue<int>() == 4
+    Assert(DrawingModifiedFlag.SetCount == 0 && onDirty["dbmodBefore"]?.GetValue<int>() == 4
       && onDirty["dbmodAfter"]?.GetValue<int>() == 5,
       "a preview on a drawing with unsaved changes never marks it clean");
     // Something stayed behind: the drawing did change.
@@ -3381,7 +3458,7 @@ internal static partial class PluginCoreTests
     DrawingChangeTracker.Changes = list => list.LeftAfterPreview = 1;
     var leftover = JsonNode.Parse(await SendAsync(CreateSafetyWriteRequest(
       "preview-leftover", "preview-leftover", drawingPath, p => p["preview"] = true)))!["receipt"]!.AsObject();
-    Assert(leftover["changes"]!["rolledBack"]!.GetValue<bool>() == false && DrawingModifiedFlag.ClearCount == 0
+    Assert(leftover["changes"]!["rolledBack"]!.GetValue<bool>() == false && DrawingModifiedFlag.SetCount == 0
       && leftover["dbmodAfter"]?.GetValue<int>() == 1,
       "a preview that left something behind keeps the drawing marked as modified");
     // The mark cannot be taken off: the preview is still a preview.

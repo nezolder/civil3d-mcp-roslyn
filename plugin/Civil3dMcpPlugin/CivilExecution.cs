@@ -372,7 +372,7 @@ public static class CivilExecution
 
   /// <summary>
   /// After the command of a saved write has ended: wait, read DBMOD, and save
-  /// again while the drawing is marked modified, at most
+  /// again while the drawing has unsaved content, at most
   /// <see cref="SaveSettleOptions.MaxExtraSaves"/> times. Each step runs in a
   /// command of its own on the main thread, so Civil 3D finishes its updates
   /// in between. Only the drawing that was saved is ever saved again; when
@@ -431,8 +431,9 @@ public static class CivilExecution
       report.Stopped = SaveSettleReport.DbmodUnreadable;
       return;
     }
-    if (dbmod == 0)
+    if (!UnsavedContent.Has(dbmod))
     {
+      // Somebody who zooms meanwhile is no reason to write the file again.
       report.Clean = true;
       return;
     }
@@ -490,8 +491,9 @@ public static class CivilExecution
 
   /// <summary>
   /// Runs before the document lock and the script: notes the unsaved-changes
-  /// state, refuses a drawing that is not clean when that was asked for, makes
-  /// the backup copy, and shows the caller's description on the command line.
+  /// state, refuses a drawing with unsaved content when that was asked for (a
+  /// changed view is none), makes the backup copy, and shows the caller's
+  /// description on the command line.
   /// Returns the drawing's file path when the drawing has been named.
   /// </summary>
   internal static string? ApplyWriteSafety(ExecutionRecord record, Document doc, string? databaseFilename)
@@ -513,7 +515,7 @@ public static class CivilExecution
       // Unknown counts as not named: no file facts in the receipt, no backup.
     }
 
-    if (record.RequireClean && dbmod != 0)
+    if (record.RequireClean && UnsavedContent.Has(dbmod))
     {
       throw new JsonRpcDispatchException(
         "CIVIL3D.DRAWING_NOT_CLEAN",
@@ -554,16 +556,16 @@ public static class CivilExecution
 
   /// <summary>
   /// A preview or a failed write keeps nothing, yet AutoCAD marks the drawing
-  /// as modified. When the drawing was clean before and the check found
-  /// nothing left behind, the mark is taken off again, so that the real write
-  /// can still ask for a clean drawing or a backup.
+  /// as modified. When the drawing had no unsaved content before and the check
+  /// found nothing left behind, the mark is set back to what it was, so that
+  /// the real write can still ask for a clean drawing or a backup.
   /// </summary>
   private static void RestoreCleanMark(ExecutionRecord record, Database database, bool committed)
   {
-    if (committed || record.DbmodBefore != 0 || record.Changes is not { NothingLeft: true }
-      || record.KeptAfterRollback is { Clean: false }) return;
-    if (TryReadDbmod() is not int now || now == 0) return;
-    DrawingModifiedFlag.TryClear(database);
+    if (committed || record.DbmodBefore is not int before || UnsavedContent.Has(before)
+      || record.Changes is not { NothingLeft: true } || record.KeptAfterRollback is { Clean: false }) return;
+    if (TryReadDbmod() is not int now || now == before) return;
+    DrawingModifiedFlag.TrySet(database, before);
   }
 
   /// <summary>DBMOD is 0 when the drawing has no unsaved changes. Null when it cannot be read.</summary>

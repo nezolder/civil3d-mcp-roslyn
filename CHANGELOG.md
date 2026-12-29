@@ -10,6 +10,19 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-29 · A zoom no longer counts as unsaved work
+
+- **`requireClean` (and `backup`, which asks for it) refuses unsaved content, not a changed view.** Until now any `DBMOD`
+  other than 0 stopped a write, also when somebody had only zoomed or panned. 8 (window) and 16 (view) are now let through;
+  every other bit, an unknown one and an unreadable value are refused as before. No new input: the plugin decides it in the
+  command that runs the write, and the receipt's `dbmodBefore` shows the value it started with. An older plugin stays strict.
+- **A preview or a failed script puts the mark back as it was.** On a drawing with only the view changed it left 17 instead
+  of 16, and the real write after it would have been refused.
+- **A zoom during the save no longer causes extra saves:** the look after a saved write takes window and view as clean.
+- `drawing_info` reports `hasUnsavedChanges` by the same rule, and `replace_alignment_with_fixed_primitives` asks for it.
+
+Evidence boundaries: **proven offline** (plugin tests with every bit, in both execution routes). **Unverified:** live behaviour.
+
 ## 2026-12-28 · A recipe that creates a corridor
 
 - **`create_corridor`** makes a corridor from any number of baselines (an alignment with a profile, or a feature line) and

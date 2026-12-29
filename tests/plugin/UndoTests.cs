@@ -654,11 +654,17 @@ internal static partial class PluginCoreTests
     AssertError(await SendAsync(UndoRequest(id, parameters => parameters["preview"] = true)), "CIVIL3D.INVALID_INPUT");
     Application.DbMod = 1;
     AssertError(await SendAsync(UndoRequest(id, parameters => parameters["requireClean"] = true)), "CIVIL3D.DRAWING_NOT_CLEAN");
+    Application.DbMod = 17;
+    AssertError(await SendAsync(UndoRequest(id, parameters => parameters["requireClean"] = true)), "CIVIL3D.DRAWING_NOT_CLEAN");
     CurrentDocument.IsReadOnly = true;
     AssertError(await SendAsync(UndoRequest(id, parameters => parameters["saveDrawing"] = true)), "CIVIL3D.DRAWING_READ_ONLY");
     CurrentDocument.IsReadOnly = false;
     Assert(drawing.UndoCount == 0, "no refusal sends an Undo");
     Assert((await LastWriteAsync())!["undoable"]!.GetValue<bool>(), "a refused input leaves the write undoable");
+    Application.DbMod = 16;
+    Assert(JsonNode.Parse(await SendAsync(UndoRequest(id, parameters => parameters["requireClean"] = true)))!["error"] == null
+      && drawing.UndoCount == 1, "a zoom since the write is no unsaved content for an undo either");
+    id = (await WriteStepAsync(() => drawing.Step(add: 1)))["writeId"]!.GetValue<string>();
 
     // Without the drawing's notifications nobody can tell whose the last step is.
     Environment.SetEnvironmentVariable(DrawingChangeTracker.EventsEnvironmentVariable, "0");
