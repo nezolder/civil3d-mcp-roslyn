@@ -1,12 +1,16 @@
 # Project status
 
-Updated: 2026-12-28
+Updated: 2026-12-29
 
 What this repository contains today and how far each part is proven. The dated history, with the
 evidence boundaries of every change, is in [CHANGELOG.md](CHANGELOG.md); the records of the live
 tests are in [docs/validation/](docs/validation/README.md).
 
 ## Latest live result
+
+The [check on `08184f8`](docs/validation/view-only-changes-08184f8-2026-12-29.md) passed all 17 cases on Civil 3D 2025.2.6, on
+the generated drawing: after a zoom or a pan in model space a write with `requireClean` runs; after one on a sheet or inside
+its viewport it is refused, because the sheet itself can have changed. The smoke test passed (60 cases, one known warning).
 
 The [check on `ac8ffc0`](docs/validation/create-corridor-ac8ffc0-2026-12-28.md) passed all 22 cases for the new recipe
 `create_corridor` on Civil 3D 2025.2.6, on the generated drawing only: baselines on an alignment and a feature line, regions,
@@ -144,7 +148,7 @@ Next to the recipes the server ships four task guides through the MCP Skills ext
 | Running C# in Civil 3D: compilation, script cache, error diagnostics, results and their size limits | Offline tests; live checks of the cache, the diagnostics, lazy sequences and tuples, rounding, enum names and the cut of long results | General speed gains; memory in very long sessions |
 | Time limit, cancel, a call that cannot start | Live: per-call limits on looping and loop-free scripts, a client cancel without commit, the 15-second start refusal, one Undo step per write and none for queries | A raised limit on a real long Civil 3D operation; Stop pressed in a desktop client; `C3DMCPRESET` on a really stuck operation (core tests only) |
 | Target drawing guard and several Civil 3D instances | Live with two instances: routing by `expectedDrawing` without a command in either, refusal without a target | Three or more instances; an older plugin next to a new one |
-| Write inputs, receipt and journal | Live: `requireClean`, backup of an open drawing, the receipt on success, refusal and failure, the journal from two instances | A very large drawing; two instances writing the journal at the same moment |
+| Write inputs, receipt and journal | Live: `requireClean`, also after a zoom in model space (let through) and in a viewport of a sheet (refused) on 08184f8, backup of an open drawing, the receipt on success, refusal and failure, the journal from two instances | A very large drawing; a zoom with the mouse wheel before a write; two instances writing the journal at the same moment |
 | Write idempotency | Offline: duplicate prevention after save failure, interrupted commit and native command completion failure | Host failures on an actual drawing and reconciliation of its dependent objects |
 | Write status and operation progress | Live W6a matched a save receipt. Offline keyed reads during a call and after commit, save error, rejection or eviction | An actual disconnect with subsequent lookup on the original instance |
 | Catalogue write validation | Live W0a and W0b rejected invalid profile and crossing inputs before commit or save. Offline both execution backends | Declined writes with unusual proxies or reference errors |

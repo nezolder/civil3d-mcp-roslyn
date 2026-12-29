@@ -24,7 +24,9 @@ that entries before 2026-12-06 place in the README is now in [docs/](docs/README
 - **A zoom during the save no longer causes extra saves:** the look after a saved write follows the same rule.
 - `drawing_info` reports `hasUnsavedChanges` by the same rule, and `replace_alignment_with_fixed_primitives` asks for it.
 
-Evidence boundaries: **proven offline** (plugin tests with every bit, in both execution routes). **Unverified:** live behaviour.
+Evidence boundaries: **proven live** on 2025.2.6, on the generated drawing ([record](docs/validation/view-only-changes-08184f8-2026-12-29.md)):
+17 cases in model space and on a sheet. Offline: every kind of value, in both execution routes. **Unverified:** a zoom with the
+mouse wheel; the check uses the commands.
 
 ## 2026-12-28 · A recipe that creates a corridor
 
