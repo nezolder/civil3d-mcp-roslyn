@@ -6,7 +6,7 @@ using Autodesk.AutoCAD.DatabaseServices;
 namespace Civil3DMcpPlugin;
 
 /// <summary>
-/// Takes the "modified" mark (DBMOD) off a drawing after a request that kept
+/// Sets the "modified" mark (DBMOD) of a drawing back after a request that kept
 /// nothing. An abandoned transaction leaves the drawing as it was, but
 /// AutoCAD still marks it as modified (seen live: a preview on a clean drawing
 /// raised DBMOD from 0 to 1). The next write that asks for a clean drawing,
@@ -36,10 +36,11 @@ internal static class DrawingModifiedFlag
   private static bool _lookedUp;
 
   /// <summary>
-  /// Marks the drawing as not modified. Call only when the drawing was clean
-  /// before the request and the request verifiably kept nothing.
+  /// Sets the mark back to <paramref name="before"/>, the value read before the
+  /// request. Call only when the drawing had no unsaved content then
+  /// (<see cref="UnsavedContent"/>) and the request verifiably kept nothing.
   /// </summary>
-  internal static bool TryClear(Database database)
+  internal static bool TrySet(Database database, int before)
   {
     try
     {
@@ -47,7 +48,7 @@ internal static class DrawingModifiedFlag
       if (setDbmod == null) return false;
       var pointer = database.UnmanagedObject;
       if (pointer == IntPtr.Zero) return false;
-      setDbmod(pointer, 0);
+      setDbmod(pointer, before);
       return true;
     }
     catch (Exception)

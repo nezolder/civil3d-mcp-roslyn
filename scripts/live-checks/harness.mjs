@@ -2,7 +2,7 @@
 // through this checkout's built server, steps with a result, and the report. A step that fails is
 // recorded and the next one runs. A call with an unknown outcome stops the run; nothing is sent
 // again. Used by corridor-target-kinds.mjs, field-log-gaps.mjs, large-design-checks.mjs,
-// missing-subassembly-files.mjs, real-model-checks.mjs and style-components.mjs; the older checks
+// missing-subassembly-files.mjs, real-model-checks.mjs, style-components.mjs and view-only-changes.mjs; the older checks
 // carry their own copy.
 import fs from "node:fs";
 import os from "node:os";

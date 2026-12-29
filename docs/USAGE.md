@@ -106,7 +106,7 @@ of `action: "guide"`: `drawing`, `csharp` (before new C#), `civil`, `corridors`,
   `Application` and `WorkingDatabase` still mean the active drawing. The reply's `drawingFile`
   block names the file, its fingerprint and time, and `openInThisCivil`: unsaved changes of a
   drawing open in Civil 3D are not in the read. Reading the active drawing's own file once raised
-  its `DBMOD` to 16 (view only) in a test; check `dbmod` before a write with `requireClean`.
+  its `DBMOD` to 16 (view only) in a test; on a sheet that refuses `requireClean`.
 - Pass `timeoutSeconds` in advance for a read that is known to take long.
 - To see the drawing, run the skill `plot_view_image`: it returns a picture of the extents or of
   a window, drawn by the plot engine. A picture shows the look; read sizes and coordinates with
@@ -124,9 +124,9 @@ separate calls.
 | Input | Effect |
 | --- | --- |
 | `expectedDrawing` | Required for a write. The freshly identified full path and fingerprint. On a difference nothing runs. With several instances it selects the right one. |
-| `requireClean: true` | Nothing runs on a drawing with unsaved changes (`CIVIL3D.DRAWING_NOT_CLEAN`, `not_started`). |
+| `requireClean: true` | Nothing runs on a drawing with unsaved content (`CIVIL3D.DRAWING_NOT_CLEAN`, `not_started`). A zoom in model space (`DBMOD` 16) is none; on a sheet it counts. |
 | `backup: true` | Before the script runs, the saved DWG file is copied to a time-stamped file. A file unchanged since its last copy is not copied again (`backupReused`). It needs a named drawing and asks for a clean one unless `requireClean: false` is set. If the copy fails nothing runs (`CIVIL3D.BACKUP_FAILED`). |
-| `backupDirectory` | Absolute folder for that copy; by default a per-user folder on the computer that runs Civil 3D. Ask the user where backups belong. |
+| `backupDirectory` | Absolute folder for that copy; by default a per-user folder there. Ask the user where backups belong. |
 | `saveDrawing: true` | The call saves the named drawing after the transaction and the document lock are closed. A read-only or unnamed drawing is refused before anything runs. |
 | `preview: true` | The script runs with write access, then its transaction is abandoned: no commit, no save, no backup, and `idempotencyKey` is not used up. Leave the other inputs as the real call will have them; their checks still run. |
 | `changeItems` | How many objects the receipt lists by handle and name in each group, 0 to 100, default 10. |
@@ -146,10 +146,10 @@ Rules for the script:
   read the state back between them.
 
 Request `backup: true` on the first write to a drawing in a session and before a large or risky
-change (deleting, many objects, rebuilding a corridor or alignment). A later small write in a
+change (deleting, many objects, rebuilding). A later small write in a
 series that saved after each step needs no new copy. After a new copy the plugin removes its own
 older copies of that drawing, except the last days' and each older day's first (`backupThinning`),
-so an earlier `backupPath` can be gone. Do not add routine copies by hand. `requireClean` can stay on a later call only when the previous call also saved.
+so an earlier `backupPath` can be gone. Do not copy by hand. `requireClean` can stay on a later call only when the previous call also saved.
 Civil 3D can mark a saved drawing modified by itself (topic `civil`).
 
 ### Several drawings
@@ -166,8 +166,8 @@ Fields: `dbmodBefore`, `dbmodAfter`, `preview`, `committed`, `saved`, `fileLastW
 `backupPath`, `changes`, `saveSettle`, and `drawing` when it is not the `expectedDrawing`.
 
 - `committed` says whether the change is in the open drawing, `saved` whether this call wrote the
-  file. Take the save state (`saved: true`, `dbmodAfter: 0`) and the backup location from the
-  receipt, not from a separate `DBMOD` query.
+  file. Take the save state (`saved: true`, `dbmodAfter` 0 or 16) and the backup
+  location from the receipt, not from a query.
 - After a failed save the receipt shows `committed: true`, `saved: false`: the change is in the
   open drawing and not in the file.
 - `changes` is what the write did, read back from the drawing and not taken from the script:
@@ -382,14 +382,14 @@ Seen in live Civil 3D 2025 work. A point not proven by this repository's own tes
   Civil 3D raises it by itself: some time after a save while section views and other dynamic
   objects regenerate (about 30 seconds was seen), when opening a drawing synchronises data
   references, and after a layout switch, a plot or a screen capture.
-- So after a saved write the plugin waits a second, reads `DBMOD` and saves again while it is 1,
-  at most three times; `dbmodAfter` is the state after that. The receipt's `saveSettle` tells how
+- So after a saved write the plugin waits a second, reads `DBMOD` and saves again while content
+  is unsaved, at most three times; `dbmodAfter` is the state after that. The receipt's `saveSettle` tells how
   it went: `clean`, `checks`, `extraSaves`, `dbmodAfterFirstSave`, and `stopped` when it gave up
   (`extraSaveLimitReached`, `extraSaveFailed`, `activeDrawingChanged`, `stepDidNotRun`). Only the
   written drawing is saved again. Re-marking that comes later (the 30 seconds above) is not covered.
 - An IFC export (`IFCInfraExport`) writes into the drawing: property sets and a base point at
-  first, some label blocks each time; `DBMOD` is 5 after it. The next write with `requireClean`
-  is rightly refused. Export from a copy, or, if the drawing was clean before the export, save
+  first, some label blocks each time; `DBMOD` is 5 after it. `requireClean` rightly refuses the
+  next write. Export from a copy, or, if the drawing was clean before the export, save
   it with a call that changes nothing and has no `requireClean`.
 - Compare `dbmodBefore` and `dbmodAfter` on the source. After switching back, a destination
   showed 0 in `status` and 1 by the first script statement. A 1 alone cannot identify the cause.
