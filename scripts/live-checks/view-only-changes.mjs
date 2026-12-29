@@ -41,9 +41,11 @@ return new
     tab = (string)Application.GetSystemVariable("CTAB"), viewport = System.Convert.ToInt32(Application.GetSystemVariable("CVPORT")),
     lines = space.Cast<ObjectId>().Count(id => id.ObjectClass.Name == "AcDbLine"), sheets
 };`],
-  layouts: ["query", `return ((DBDictionary)Transaction.GetObject(Database.LayoutDictionaryId, OpenMode.ForRead)).Cast<DBDictionaryEntry>()
-    .Select(entry => (Layout)Transaction.GetObject(entry.Value, OpenMode.ForRead)).Where(layout => !layout.ModelType)
-    .OrderBy(layout => layout.TabOrder).Select(layout => layout.LayoutName).ToArray();`],
+  // Not with Cast<DBDictionaryEntry>(): it compiles, but LINQ gets the dictionary's untyped entries and the cast fails.
+  layouts: ["query", `var sheets = new List<Layout>();
+foreach (DBDictionaryEntry entry in (DBDictionary)Transaction.GetObject(Database.LayoutDictionaryId, OpenMode.ForRead))
+    if (Transaction.GetObject(entry.Value, OpenMode.ForRead) is Layout layout && !layout.ModelType) sheets.Add(layout);
+return sheets.OrderBy(layout => layout.TabOrder).Select(layout => layout.LayoutName).ToArray();`],
   lines: ["query", `var space = (BlockTableRecord)Transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(Database), OpenMode.ForRead);
 return space.Cast<ObjectId>().Count(id => id.ObjectClass.Name == "AcDbLine");`],
   save: ["write", "return new { settle = true };"],
