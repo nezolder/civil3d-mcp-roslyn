@@ -126,8 +126,9 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
       const model = await read();
       await send(`_.-LAYOUT _S ${layouts[0]}\\n`);
       const moved = !same(before.port, left.port);
-      // The scale or the place on the sheet has changed: content, so another bit than window and view has to be set by the end.
-      return [before.dbmod === 0 && moved && !viewOnly(model.dbmod), { moved, inside: after.dbmod, sheet: left.dbmod, model: model.dbmod, before: before.port, after: after.port, left: left.port }];
+      // The scale or the place on the sheet has changed: content, so another bit than window and view has to be set wherever a write can come from,
+      // also while the viewport is still active.
+      return [before.dbmod === 0 && moved && [after, left, model].every((at) => !viewOnly(at.dbmod)), { moved, inside: after.dbmod, sheet: left.dbmod, model: model.dbmod, before: before.port, after: after.port, left: left.port }];
     });
     await inside("V2 a zoom inside it", "_.ZOOM 2x ");
     await inside("V3 a pan inside it", "_.-PAN 0,0 5,5 ");
