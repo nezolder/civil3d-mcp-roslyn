@@ -41,6 +41,8 @@ internal sealed class ExecutionRecord
   internal string? DatabaseFilename { get; private set; }
   internal string? FingerprintGuid { get; private set; }
   internal int? DbmodBefore { get; set; }
+  /// <summary>What <see cref="DbmodBefore"/> meant on the tab that was active then (<see cref="UnsavedContent"/>).</summary>
+  internal bool UnsavedContentBefore { get; set; }
   internal int? DbmodAfter { get; set; }
   internal bool Committed { get; set; }
   internal bool CommitUncertain { get; set; }

@@ -654,8 +654,12 @@ internal static partial class PluginCoreTests
     AssertError(await SendAsync(UndoRequest(id, parameters => parameters["preview"] = true)), "CIVIL3D.INVALID_INPUT");
     Application.DbMod = 1;
     AssertError(await SendAsync(UndoRequest(id, parameters => parameters["requireClean"] = true)), "CIVIL3D.DRAWING_NOT_CLEAN");
-    Application.DbMod = 17;
-    AssertError(await SendAsync(UndoRequest(id, parameters => parameters["requireClean"] = true)), "CIVIL3D.DRAWING_NOT_CLEAN");
+    foreach (var (mark, tab) in new[] { (17, 1), (16, 0) })
+    {
+      (Application.DbMod, Application.TileMode) = (mark, tab);
+      AssertError(await SendAsync(UndoRequest(id, parameters => parameters["requireClean"] = true)), "CIVIL3D.DRAWING_NOT_CLEAN");
+    }
+    Application.TileMode = 1;
     CurrentDocument.IsReadOnly = true;
     AssertError(await SendAsync(UndoRequest(id, parameters => parameters["saveDrawing"] = true)), "CIVIL3D.DRAWING_READ_ONLY");
     CurrentDocument.IsReadOnly = false;

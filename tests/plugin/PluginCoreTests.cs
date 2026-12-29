@@ -59,7 +59,7 @@ internal static partial class PluginCoreTests
       ("save into a read-only drawing is refused before the script runs", ReadOnlyDrawingSaveAsync),
       ("requireClean refuses a drawing with unsaved changes before the script runs", RequireCleanAsync),
       ("a clean status snapshot cannot satisfy a later requireClean or backup check", CachedCleanStatusAsync),
-      ("a changed view or window is no unsaved content; every other mark still is", ViewOnlyChangesAsync),
+      ("a zoom in model space is no unsaved content; every other mark still is, and so is a zoom on a sheet", ViewOnlyChangesAsync),
       ("backup copies the saved drawing first and fails closed", BackupBeforeWriteAsync),
       ("an unchanged drawing is not copied again and older copies of the plugin are thinned", BackupReuseAndThinningAsync),
       ("a write returns a receipt next to its result and a query does not", WriteReceiptAsync),
@@ -2612,18 +2612,20 @@ internal static partial class PluginCoreTests
 
   private static async Task ViewOnlyChangesAsync()
   {
-    Assert(new int?[] { 0, 8, 16, 24 }.All(mark => !UnsavedContent.Has(mark)), "window and view hold no content");
-    Assert(new int?[] { null, -1, 1, 2, 4, 32, 64, 9, 17, 25, 12, 28, 48 }.All(UnsavedContent.Has),
-      "every other bit counts, and so does a mark that is unknown or could not be read");
+    Assert(!UnsavedContent.Has(0, true) && !UnsavedContent.Has(0, false) && !UnsavedContent.Has(16, true), "a view in model space is no content");
+    Assert(new int?[] { null, -1, 1, 2, 4, 8, 32, 64, 9, 17, 24, 25, 12, 28, 48 }.All(mark => UnsavedContent.Has(mark, true)),
+      "every other mark counts, and so does one that is unknown or could not be read");
+    Assert(new int?[] { null, 1, 8, 16, 24 }.All(mark => UnsavedContent.Has(mark, false)), "on a sheet a zoom can have changed a viewport");
 
     // The mark is read in the write command: what status said before does not matter.
     foreach (var guard in new[] { "requireClean", "backup" })
     {
-      foreach (var (seen, now, runs) in new[]
+      // The tab is the one of the write's own moment as well: 1 the Model tab, 0 a sheet, null unknown.
+      foreach (var (seen, now, tab, runs) in new (int, int, int?, bool)[]
       {
-        (0, 0, true), (0, 16, true), (8, 8, true), (16, 16, true), (24, 24, true),
-        (16, 17, false), (0, 1, false), (0, 2, false), (0, 4, false), (0, 32, false), (0, 9, false), (0, 25, false),
-        (0, 64, false),
+        (0, 0, 1, true), (0, 16, 1, true), (16, 16, 1, true), (0, 0, 0, true), (0, 0, null, true),
+        (16, 17, 1, false), (0, 1, 1, false), (0, 2, 1, false), (0, 4, 1, false), (0, 8, 1, false), (0, 32, 1, false),
+        (0, 24, 1, false), (0, 64, 1, false), (16, 16, 0, false), (0, 24, 0, false), (16, 16, null, false),
       })
       {
         ClearSafetyFiles();
@@ -2632,8 +2634,9 @@ internal static partial class PluginCoreTests
         Application.DbMod = seen;
         ActiveDrawingTracker.Refresh();
         Application.DbMod = now;
+        Application.TileMode = tab;
         RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(code);
-        var reply = await SendAsync(CreateSafetyWriteRequest($"view-{guard}-{now}", "written", path, p => p[guard] = true));
+        var reply = await SendAsync(CreateSafetyWriteRequest($"view-{guard}-{now}-{tab}", "written", path, p => p[guard] = true));
         var receipt = JsonNode.Parse(reply)!["receipt"]!;
         Assert(receipt["dbmodBefore"]?.GetValue<int>() == now, "the receipt names the mark the write was let through with");
         if (runs)
@@ -2670,18 +2673,32 @@ internal static partial class PluginCoreTests
       AssertResult(await SendAsync(CreateSafetyWriteRequest($"view-real-{fails}", "real", drawingPath, p => p["requireClean"] = true)), "real");
     }
 
-    // A zoom after the save is no reason to write the file again.
-    foreach (var mark in new[] { 8, 16, 24 })
+    // On a sheet the view may be content, so a preview that kept nothing takes no mark off.
+    ResetEnvironment(actualPath: drawingPath);
+    (Application.DbMod, Application.TileMode) = (16, 0);
+    RoslynExecutor.Handler = (code, _) =>
     {
+      Application.DbMod = 17;
+      return Task.FromResult<object?>(code);
+    };
+    var onSheet = JsonNode.Parse(await SendAsync(CreateSafetyWriteRequest("view-sheet", "tried", drawingPath, p => p["preview"] = true)))!["receipt"]!;
+    Assert(onSheet["dbmodBefore"]?.GetValue<int>() == 16 && onSheet["dbmodAfter"]?.GetValue<int>() == 17 && DrawingModifiedFlag.SetCount == 0,
+      $"the mark stays, got: {onSheet.ToJsonString()}");
+
+    // A zoom after the save is no reason to write the file again, except on a sheet.
+    foreach (var (tab, saves) in new[] { (1, 1), (0, 4) })
+    {
+      const int mark = 16;
       ResetEnvironment(actualPath: drawingPath);
+      Application.TileMode = tab;
       CivilExecution.SaveSettleOverrideForTests = new CivilExecution.SaveSettleOptions(3, TimeSpan.Zero);
       RoslynExecutor.Handler = (code, _) => Task.FromResult<object?>(code);
       CurrentDatabase.BeforeSaveAs = () => Application.DbMod = mark;
-      var saved = JsonNode.Parse(await SendAsync(CreateSafetyWriteRequest($"view-saved-{mark}", "saved", drawingPath,
+      var saved = JsonNode.Parse(await SendAsync(CreateSafetyWriteRequest($"view-saved-{tab}", "saved", drawingPath,
         p => p["saveDrawing"] = true)))!["receipt"]!;
-      Assert(CurrentDatabase.SaveAsCallCount == 1 && saved["saved"]!.GetValue<bool>() && saved["dbmodAfter"]?.GetValue<int>() == mark
-        && saved["saveSettle"]!["clean"]!.GetValue<bool>() && saved["saveSettle"]!["extraSaves"]?.GetValue<int>() == 0,
-        $"one save is enough, got: {saved.ToJsonString()}");
+      Assert(CurrentDatabase.SaveAsCallCount == saves && saved["saved"]!.GetValue<bool>() && saved["dbmodAfter"]?.GetValue<int>() == mark
+        && saved["saveSettle"]!["clean"]!.GetValue<bool>() == (tab == 1) && saved["saveSettle"]!["extraSaves"]?.GetValue<int>() == saves - 1,
+        $"saved {saves} time(s), got: {saved.ToJsonString()}");
     }
     ResetEnvironment();
   }
@@ -4632,6 +4649,7 @@ internal static partial class PluginCoreTests
     Application.DocumentManager.CommandContextDelay = TimeSpan.Zero;
     Application.DwgTitled = (dwgTitled ?? !string.IsNullOrEmpty(actualPath)) ? 1 : 0;
     Application.DbMod = 0;
+    Application.TileMode = 1;
     Application.UndoCtl = 1 | 4;
     UndoWatch.Terminate();
     HostWindows.LookOverrideForTests = null;

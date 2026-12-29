@@ -106,7 +106,7 @@ of `action: "guide"`: `drawing`, `csharp` (before new C#), `civil`, `corridors`,
   `Application` and `WorkingDatabase` still mean the active drawing. The reply's `drawingFile`
   block names the file, its fingerprint and time, and `openInThisCivil`: unsaved changes of a
   drawing open in Civil 3D are not in the read. Reading the active drawing's own file once raised
-  its `DBMOD` to 16 (view only) in a test; that stops no write.
+  its `DBMOD` to 16 (view only) in a test; on a sheet that refuses `requireClean`.
 - Pass `timeoutSeconds` in advance for a read that is known to take long.
 - To see the drawing, run the skill `plot_view_image`: it returns a picture of the extents or of
   a window, drawn by the plot engine. A picture shows the look; read sizes and coordinates with
@@ -124,7 +124,7 @@ separate calls.
 | Input | Effect |
 | --- | --- |
 | `expectedDrawing` | Required for a write. The freshly identified full path and fingerprint. On a difference nothing runs. With several instances it selects the right one. |
-| `requireClean: true` | Nothing runs on a drawing with unsaved content (`CIVIL3D.DRAWING_NOT_CLEAN`, `not_started`). A changed view or window (`DBMOD` 8, 16, 24) is none. |
+| `requireClean: true` | Nothing runs on a drawing with unsaved content (`CIVIL3D.DRAWING_NOT_CLEAN`, `not_started`). A zoom in model space (`DBMOD` 16) is none; on a sheet it counts. |
 | `backup: true` | Before the script runs, the saved DWG file is copied to a time-stamped file. A file unchanged since its last copy is not copied again (`backupReused`). It needs a named drawing and asks for a clean one unless `requireClean: false` is set. If the copy fails nothing runs (`CIVIL3D.BACKUP_FAILED`). |
 | `backupDirectory` | Absolute folder for that copy; by default a per-user folder there. Ask the user where backups belong. |
 | `saveDrawing: true` | The call saves the named drawing after the transaction and the document lock are closed. A read-only or unnamed drawing is refused before anything runs. |
@@ -166,7 +166,7 @@ Fields: `dbmodBefore`, `dbmodAfter`, `preview`, `committed`, `saved`, `fileLastW
 `backupPath`, `changes`, `saveSettle`, and `drawing` when it is not the `expectedDrawing`.
 
 - `committed` says whether the change is in the open drawing, `saved` whether this call wrote the
-  file. Take the save state (`saved: true`, `dbmodAfter` 0 or view only) and the backup
+  file. Take the save state (`saved: true`, `dbmodAfter` 0 or 16) and the backup
   location from the receipt, not from a query.
 - After a failed save the receipt shows `committed: true`, `saved: false`: the change is in the
   open drawing and not in the file.

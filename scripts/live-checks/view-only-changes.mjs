@@ -11,14 +11,16 @@
 // before each one, so that DBMOD shows that command alone.
 //
 //   M  marks: the value after each command in model space and after a change of the tab
-//   V  viewport: a zoom inside an unlocked viewport of a sheet changes its scale, which is content; does DBMOD say so?
-//   W  writes: with only the view changed a write, a backup, a preview, a failed script and an undo go on; with a line
+//   V  viewport: a zoom or a pan inside an unlocked viewport of a sheet changes its scale or place, which is content, and
+//      DBMOD says only 16 or 24 about it; a write is refused inside it, on the sheet and back in model space
+//   W  writes: after a zoom in model space a write, a backup, a preview, a failed script and an undo go on; with a line
 //      drawn by hand they are refused; a zoom right after a save causes no second save (needs a plugin with this rule)
 import { parseArguments, pause, runCheck, same, STAMP } from "./harness.mjs";
 
 const NAME = "view-only-changes";
 const PREFIX = `MCP_View_${STAMP}`;
-const viewOnly = (mark) => Number.isInteger(mark) && (mark & ~24) === 0;
+/** What the plugin lets a write through with on the Model tab. */
+const viewOnly = (mark) => mark === 0 || mark === 16;
 
 const BODIES = {
   // Runs when the query that queues it has ended: to the plugin it is somebody else's command.
@@ -94,6 +96,10 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
   const facts = (reply) => ({ error: reply.error?.code, data: reply.isError ? undefined : reply.data, dbmodBefore: reply.receipt?.dbmodBefore, dbmodAfter: reply.receipt?.dbmodAfter,
     committed: reply.receipt?.committed, saved: reply.receipt?.saved, backup: Boolean(reply.receipt?.backupPath), settle: reply.receipt?.saveSettle });
 
+  const line = (y) => live.code("line", { y });
+  const guarded = { requireClean: true, saveDrawing: true };
+  const refused = (args = {}) => live.refused({ ...guarded, ...args, code: line(1960) }, /DRAWING_NOT_CLEAN/, "must be refused");
+
   const layouts = await live.read("layouts");
   await send("_.MODEL ");
 
@@ -120,17 +126,16 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
       await send("_.MSPACE ");
       await clean();
       const before = await read();
-      await send(command);
-      const after = await read();
-      await send("_.PSPACE ");
-      const left = await read();
-      await send("_.MODEL ");
-      const model = await read();
+      // The scale or the place on the sheet changes: content, so a write is refused wherever it comes from.
+      const places = {};
+      for (const [place, step] of [["inside", command], ["sheet", "_.PSPACE "], ["model", "_.MODEL "]]) {
+        await send(step);
+        const at = await read();
+        const write = await refused();
+        places[place] = { dbmod: at.dbmod, tab: at.tab, viewport: at.viewport, refused: write.ok, moved: !same(before.port, at.port), port: at.port };
+      }
       await send(`_.-LAYOUT _S ${layouts[0]}\\n`);
-      const moved = !same(before.port, left.port);
-      // The scale or the place on the sheet has changed: content, so another bit than window and view has to be set wherever a write can come from,
-      // also while the viewport is still active.
-      return [before.dbmod === 0 && moved && [after, left, model].every((at) => !viewOnly(at.dbmod)), { moved, inside: after.dbmod, sheet: left.dbmod, model: model.dbmod, before: before.port, after: after.port, left: left.port }];
+      return [before.dbmod === 0 && Object.values(places).every((at) => at.refused && at.moved), { before: before.port, ...places }];
     });
     await inside("V2 a zoom inside it", "_.ZOOM 2x ");
     await inside("V3 a pan inside it", "_.-PAN 0,0 5,5 ");
@@ -141,7 +146,11 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
       await send("_.PSPACE ");
       return { entered, left: await live.dbmod() };
     });
-    await live.note("V5 a zoom on the sheet itself", async () => ({ mark: await markOf("_.ZOOM 0.9x ") }));
+    await live.step("V5 a zoom on the sheet itself", async () => {
+      const mark = await markOf("_.ZOOM 0.9x ");
+      const write = await refused();
+      return [mark !== 0 && write.ok, { mark, write }];
+    });
     await send("_.MODEL ");
   }
 
@@ -151,8 +160,6 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
       if (!viewOnly(mark) || mark === 0) throw new Error(`DBMOD is ${mark} after a zoom, so this case says nothing`);
       return mark;
     };
-    const line = (y) => live.code("line", { y });
-    const guarded = { requireClean: true, saveDrawing: true };
     let count = await live.read("lines");
 
     await live.step("W1 a saved write after a zoom", async () => {
@@ -196,9 +203,8 @@ await runCheck({ name: NAME, bodies: BODIES, options, prefix: PREFIX, ground: fa
     await live.step("W7 a zoom and a line drawn by hand", async () => {
       await looked();
       await send("_.LINE 900,1950 950,1950  ");
-      const refused = await live.refused({ ...guarded, code: line(1960) }, /DRAWING_NOT_CLEAN/, "must be refused");
-      const preview = await live.refused({ ...guarded, preview: true, code: line(1960) }, /DRAWING_NOT_CLEAN/, "must be refused as a preview too");
-      return [refused.ok && preview.ok && (await live.read("lines")) === count + 1, { refused, preview, mark: await live.dbmod() }];
+      const [write, preview] = [await refused(), await refused({ preview: true })];
+      return [write.ok && preview.ok && (await live.read("lines")) === count + 1, { write, preview, mark: await live.dbmod() }];
     });
     await clean();
   }

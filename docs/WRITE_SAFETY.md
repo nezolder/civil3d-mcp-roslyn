@@ -13,7 +13,7 @@ Committing the `civil3d_execute` transaction changes the open drawing but does n
 
 | Input | Effect |
 |-------|--------|
-| `requireClean: true` | Runs only when the drawing has no unsaved content. Otherwise nothing runs: `CIVIL3D.DRAWING_NOT_CLEAN`, `outcome: "not_started"`. A changed window or view alone ([below](#what-counts-as-unsaved)) is not content. |
+| `requireClean: true` | Runs only when the drawing has no unsaved content. Otherwise nothing runs: `CIVIL3D.DRAWING_NOT_CLEAN`, `outcome: "not_started"`. A zoom or a pan in model space ([below](#what-counts-as-unsaved)) is not content. |
 | `backup: true` | Copies the saved DWG file to a time-stamped copy before the script runs, for example `Plan.20261111-103000.dwg`. The copy is verified by size, and an existing file is never overwritten. If it cannot be made, nothing runs (`CIVIL3D.BACKUP_FAILED`); an unnamed drawing is refused with `CIVIL3D.SAVE_PATH_REQUIRED`. Because the copy shows the last saved state, `backup` also asks for a clean drawing unless `requireClean: false` is set explicitly. |
 | `backupDirectory` | Absolute folder for that copy. Default: `CIVIL3D_MCP_BACKUP_DIR` of the Civil 3D process, else `%LOCALAPPDATA%\Civil3dMcpRoslyn\backups`. The plugin thins its own copies, see [backup copies](#backup-copies-reuse-and-thinning). |
 | `description` | One line about the change. It is shown on the Civil 3D command line as `[Civil 3D MCP] …` before the script runs, and kept in the journal. |
@@ -24,9 +24,13 @@ A plugin from before these inputs would ignore them silently. The server therefo
 
 ### What counts as unsaved
 
-AutoCAD keeps what has changed since the last save in `DBMOD`, a sum of bits: 1 objects, 2 symbol tables, 4 variables kept in the drawing, 8 window, 16 view, 32 fields. A zoom or a pan in model space sets only 16 and another window layout only 8: the file then lacks nothing but the way the drawing was looked at. The plugin therefore lets 0, 8, 16 and 24 through and refuses every other value, also one it does not know or cannot read. It reads `DBMOD` itself in the command that runs the write, so an earlier `status` never lets a write through, and `dbmodBefore` in the receipt (with `dbmodBeforeMeaning`, for example `view`) and in the journal shows the value the write started with. The save after such a write keeps the current view in the file.
+AutoCAD keeps what has changed since the last save in `DBMOD`, a sum of bits: 1 objects, 2 symbol tables, 4 variables kept in the drawing, 8 window, 16 view, 32 fields. A zoom or a pan on the Model tab sets 16 alone: the file then lacks nothing but the way the drawing was looked at, so the plugin lets a write through. Every other value but 0 is refused, also one it does not know or cannot read.
 
-A plugin build from before 2026-12-29 refuses 8, 16 and 24 as well; nothing has to be checked for it.
+On a sheet 16 is refused too. A zoom or a pan inside an unlocked viewport changes its scale or place, which is content, and `DBMOD` says no more than 16 (24 back on the sheet) about it. A window change (8) is refused on every tab, because a change of the tab sets it, and what was done on the sheet before may be behind it. To go on, save the drawing.
+
+The plugin reads `DBMOD` and the tab itself in the command that runs the write, so an earlier `status` never lets a write through, and `dbmodBefore` in the receipt (with `dbmodBeforeMeaning`, for example `view`) and in the journal shows the value the write started with. The save after such a write keeps the current view in the file.
+
+A plugin build from before 2026-12-29 refuses 16 in model space as well; nothing has to be checked for it.
 
 ## Receipt
 

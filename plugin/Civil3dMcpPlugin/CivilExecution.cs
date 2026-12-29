@@ -431,7 +431,7 @@ public static class CivilExecution
       report.Stopped = SaveSettleReport.DbmodUnreadable;
       return;
     }
-    if (!UnsavedContent.Has(dbmod))
+    if (!HasUnsavedContent(dbmod))
     {
       // Somebody who zooms meanwhile is no reason to write the file again.
       report.Clean = true;
@@ -492,14 +492,15 @@ public static class CivilExecution
   /// <summary>
   /// Runs before the document lock and the script: notes the unsaved-changes
   /// state, refuses a drawing with unsaved content when that was asked for (a
-  /// changed view is none), makes the backup copy, and shows the caller's
-  /// description on the command line.
+  /// zoom in model space is none), makes the backup copy, and shows the
+  /// caller's description on the command line.
   /// Returns the drawing's file path when the drawing has been named.
   /// </summary>
   internal static string? ApplyWriteSafety(ExecutionRecord record, Document doc, string? databaseFilename)
   {
     var dbmod = TryReadDbmod();
     record.DbmodBefore = dbmod;
+    record.UnsavedContentBefore = HasUnsavedContent(dbmod);
 
     string? namedDrawingPath = null;
     try
@@ -515,7 +516,7 @@ public static class CivilExecution
       // Unknown counts as not named: no file facts in the receipt, no backup.
     }
 
-    if (record.RequireClean && UnsavedContent.Has(dbmod))
+    if (record.RequireClean && record.UnsavedContentBefore)
     {
       throw new JsonRpcDispatchException(
         "CIVIL3D.DRAWING_NOT_CLEAN",
@@ -562,7 +563,7 @@ public static class CivilExecution
   /// </summary>
   private static void RestoreCleanMark(ExecutionRecord record, Database database, bool committed)
   {
-    if (committed || record.DbmodBefore is not int before || UnsavedContent.Has(before)
+    if (committed || record.DbmodBefore is not int before || record.UnsavedContentBefore
       || record.Changes is not { NothingLeft: true } || record.KeptAfterRollback is { Clean: false }) return;
     if (TryReadDbmod() is not int now || now == before) return;
     DrawingModifiedFlag.TrySet(database, before);
@@ -579,6 +580,21 @@ public static class CivilExecution
     {
       return null;
     }
+  }
+
+  /// <summary><see cref="UnsavedContent"/> for a DBMOD just read, with the tab that is active now.</summary>
+  private static bool HasUnsavedContent(int? dbmod)
+  {
+    var onModelTab = false;
+    try
+    {
+      onModelTab = Convert.ToInt32(App.GetSystemVariable("TILEMODE"), System.Globalization.CultureInfo.InvariantCulture) == 1;
+    }
+    catch (Exception)
+    {
+      // Unknown counts as a sheet, where a changed view counts.
+    }
+    return UnsavedContent.Has(dbmod, onModelTab);
   }
 
   /// <summary>

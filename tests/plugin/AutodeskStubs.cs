@@ -480,6 +480,8 @@ namespace Autodesk.AutoCAD.ApplicationServices
     public static int DwgTitled { get; set; } = 1;
     /// <summary>Unsaved-changes flag of the active drawing; 0 means clean.</summary>
     public static int DbMod { get; set; }
+    /// <summary>1 on the Model tab, 0 on a sheet; null: the variable cannot be read.</summary>
+    public static int? TileMode { get; set; } = 1;
     /// <summary>The commands holding the command line, as the CMDNAMES variable gives them.</summary>
     public static string CmdNames { get; set; } = string.Empty;
     /// <summary>The last line on the command line.</summary>
@@ -492,6 +494,7 @@ namespace Autodesk.AutoCAD.ApplicationServices
       {
         "DWGTITLED" => DwgTitled,
         "DBMOD" => DbMod,
+        "TILEMODE" => TileMode ?? throw new InvalidOperationException("TILEMODE cannot be read"),
         "CMDNAMES" => CmdNames,
         "UNDOCTL" => UndoCtl,
         _ => throw new InvalidOperationException($"Unsupported test system variable: {name}"),

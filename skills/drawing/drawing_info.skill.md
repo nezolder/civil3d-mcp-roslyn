@@ -36,8 +36,9 @@ var siteCount = CivilDoc.GetSiteIds().Count;
 var pipeNetworkCount = CivilDoc.GetPipeNetworkIds().Count;
 var pointCount = CivilDoc.CogoPoints.Count;
 
-// 8 (window) and 16 (view) say only how the drawing was looked at.
-var unsavedContent = ((dbmod ?? 0) & ~24) != 0;
+// 16 alone on the Model tab is a zoom or a pan. On a sheet it can be a viewport with another scale.
+var onModelTab = !fromFile && Convert.ToInt32(Autodesk.AutoCAD.ApplicationServices.Application.GetSystemVariable("TILEMODE")) == 1;
+var unsavedContent = dbmod != 0 && !(dbmod == 16 && onModelTab);
 
 return new {
     drawing = new {
@@ -68,7 +69,7 @@ return new {
 ## Usage Notes
 - This is a good first query to understand the drawing contents
 - `path`, `fingerprintGuid`, and `dbmod` are the minimum identity check before a separately approved write
-- `hasUnsavedChanges` leaves out a changed view or window (`DBMOD` 8, 16, 24), as `requireClean` does; `isSavedAndClean` is true only for a named drawing without unsaved changes
+- `hasUnsavedChanges` leaves out a zoom or a pan in model space (`DBMOD` 16 on the Model tab), as `requireClean` does; `isSavedAndClean` is true only for a named drawing without unsaved changes
 - `isReadOnly` is true when the drawing was opened read-only; `saveDrawing` is refused for it before anything runs
 - Coordinate system code follows EPSG or Autodesk format
 - Units can be Meter, Foot, etc.
