@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: public-text-${{ github.ref }}
+  group: public-text-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -28,4 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # After the merge the branch is deleted, and its commits are left only under the pull request.
+      - run: git fetch --no-tags origin "refs/pull/$NUMBER/head"
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
       - run: node scripts/check-public-text.mjs --event "$GITHUB_EVENT_PATH"

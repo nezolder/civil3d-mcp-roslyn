@@ -10,6 +10,17 @@ Numbers inside an entry (recipe counts, test totals, case counts) describe the s
 and are not updated afterwards. File names are the ones of that date as well: the reference text
 that entries before 2026-12-06 place in the README is now in [docs/](docs/README.md).
 
+## 2026-12-30 · Housekeeping: private-text check after a merge, dev dependency
+
+- **The check for private text no longer fails when a pull request's text is edited after its merge.** The branch is deleted
+  by then, so the check did not find its commits and stopped before it looked at anything. It now fetches them from the pull
+  request itself. Runs of two merged pull requests no longer cancel each other either.
+- `minimatch`, a dependency of the build's clean step, and two packages under it are updated (`npm audit`: one moderate
+  finding, now none). It is not in the release package.
+
+Evidence boundaries: offline only; the failure and the fix were tried on a merged pull request in a clone without its branch.
+Nothing in the server, the plugin or the recipes changed.
+
 ## 2026-12-29 · A zoom no longer counts as unsaved work
 
 - **`requireClean` (and `backup`, which asks for it) refuses unsaved content, not a zoom in model space.** Until now any
